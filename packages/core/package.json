@@ -1,0 +1,9 @@
+{
+  "name": "@usual-office/core",
+  "description": "The engine in TypeScript: the wasm build of usual-core, typed, with its errors made readable.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

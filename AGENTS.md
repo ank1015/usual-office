@@ -1,0 +1,103 @@
+# Usual Office
+
+An office suite that runs entirely in the browser, offline: Sheets first, then Docs, then
+Slides. Files live in the browser. Later: a cloud copy of each person's files, live
+collaboration, and AI agents working in documents as collaborators.
+
+This file is for anyone who works here, people and agents alike: read it first. Each folder
+with code has an `AGENTS.md` of its own, with its rules and recipes: read it when you work there.
+When this file and a folder's disagree, the folder's is the more specific, and wins.
+
+## Where things are
+
+| Folder           | What it is                                                                    |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `crates/core`    | The engine, in Rust: documents, the operations that change them, their files. |
+| `crates/wasm`    | The engine for the browser: `crates/core` behind wasm-bindgen. Nothing else.  |
+| `packages/core`  | The engine in TypeScript: loads the wasm, typed, with readable errors.        |
+| `apps/web`       | The app, in React: the workspace and the editors. Stores files in IndexedDB.  |
+| `scripts`        | Setup, the checks, the wasm build.                                            |
+| `docs/decisions` | Why things are as they are. Read before changing something that looks odd.    |
+
+How a change flows: the app turns what a person does into an operation (`Op`), the engine
+applies it (`Workbook.apply`), and the app saves the engine's file (`toJson`) to IndexedDB.
+`boundaries.json` says what each part may depend on, and `pnpm check` enforces it.
+
+## Commands
+
+| Command            | What it does                                                         | Takes   |
+| ------------------ | -------------------------------------------------------------------- | ------- |
+| `scripts/setup.sh` | Makes a clean machine ready: toolchains, dependencies, the browser.  | minutes |
+| `pnpm dev`         | Runs the app at http://localhost:5173.                               | seconds |
+| `pnpm check`       | The fast checks: format, lint, types, boundaries, Rust and TS tests. | ~10 s   |
+| `pnpm check:full`  | Those, then the shipped build tested in a browser. What CI runs.     | ~1 min  |
+| `pnpm fix`         | Formats everything and fixes what lint can fix.                      | seconds |
+| `pnpm test:e2e`    | Only the browser tests, on a fresh build.                            | ~30 s   |
+| `pnpm build`       | Builds the app as it ships, into `apps/web/dist`.                    | seconds |
+
+Narrower, while working: `cargo test -p usual-core <name>`, `pnpm vitest run <file>`,
+`pnpm playwright test <file>`. A failing check prints only its own output, and says which it was.
+
+## How to work here
+
+1. **See it before you change it.** Reproduce a bug as a failing test first, or run the app and
+   watch it happen. A fix without a test that failed before it is not done.
+2. **Run `pnpm check` often, and `pnpm check:full` before a pull request.**
+3. **Copy what is here, not your habits.** Find the nearest example and follow it. Good ones:
+   an operation is `SetCell` in `crates/core/src/op.rs`; engine tests are
+   `crates/core/tests/workbook.rs`; a browser test is `apps/web/e2e/sheet.spec.ts`.
+4. **When the task does not say how something should behave, ask.** Do not fill the gap with a
+   default of your own. If you must decide, say so in the pull request (see "Decisions made").
+5. **One concern per pull request.** Something else you noticed is a separate one.
+6. **The repository is the memory.** If you learned something the next person would need, put it
+   in the right `AGENTS.md` or a decision, in the same pull request.
+
+## Rules
+
+Most rules are checks: Prettier, oxlint, `tsc` (strict), rustfmt, clippy (pedantic, warnings
+fail), `boundaries.json`. These are the ones no tool checks, with why:
+
+- **A document changes only by an operation applied by the engine.** Never by editing its file
+  or its state another way. Why: people, agents and tests then do the same thing; and when
+  editing goes live and multiplayer, operations are what is sent and merged.
+- **The engine is pure Rust**: no browser, no clock, no randomness. IDs come from the caller.
+  Why: the same operations always give the same document, so tests are exact, and the engine can
+  run anywhere (on a server, for agents, later).
+- **Types are written once, in Rust.** TypeScript gets them generated (tsify); never write a
+  TypeScript type by hand for something Rust defines.
+- **Files are the users' data.** The engine's file format and the browser storage's shape are
+  versioned. Every version ever shipped must still open. See `crates/core/AGENTS.md` and
+  `docs/decisions/0004-users-data.md`.
+- **Tests find things as people do**: by role and label (`getByRole('gridcell', { name: 'B3' })`),
+  not by CSS class or test ID. If a test cannot find something that way, the app needs a label.
+- **No flaky tests, no retries, no sleeps.** Wait for a condition. A test that passes only
+  sometimes is a bug.
+- **A comment says why**, or what a reader could not tell from the code.
+- **Do not rule out what is coming** (`docs/decisions/0003-what-the-base-must-not-rule-out.md`):
+  edits from many people merging, documents with code of their own in them, elements with a
+  stable identity.
+
+## What needs a person
+
+`.github/CODEOWNERS` lists what a person must review: the rules themselves, the checks, CI,
+dependencies, the file format, the browser storage, the decisions, deployment.
+
+Never weaken a check to make it pass: no deleting or skipping tests, no disabling a lint rule, no
+widening a type to `any`, no catching an error to drop it. If a check is wrong, say why in the
+pull request, and leave it to a person.
+
+## Making a pull request
+
+- A branch per change, named `<kind>/<short-name>`: `feat/`, `fix/`, `chore/`, `docs/`.
+- Commit messages: a short line saying what the change does, then why, if it is not obvious.
+- Fill in every section of the template (`.github/pull_request_template.md`). The most
+  important is "Decisions made": what the task left open and you settled.
+- Keep it small: under about 400 changed lines, not counting tests and generated files. Larger
+  work is a sequence of pull requests.
+- `pnpm check:full` passes before you open it. CI runs it again, and deploys a preview of the
+  app, whose address it posts on the pull request.
+
+## Decisions
+
+`docs/decisions/` has one short file per decision: what was chosen, why, and what was not.
+Something that looks wrong may be deliberate: look there first. A new decision is a new file.

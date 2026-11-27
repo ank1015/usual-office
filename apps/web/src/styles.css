@@ -1,0 +1,211 @@
+:root {
+  --green: #1f6f43;
+  --line: #dadce0;
+  --muted: #5f6368;
+  --head: #f8f9fa;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: #202124;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar h1 {
+  font-size: 18px;
+  margin: 0;
+  flex: 1;
+}
+
+.bar a {
+  color: inherit;
+  text-decoration: none;
+  font-size: 20px;
+}
+
+.workspace main {
+  padding: 16px;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.files {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.files th,
+.files td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.title {
+  flex: 1;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid transparent;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.title:hover,
+.title:focus {
+  border-color: var(--line);
+}
+
+.status {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.error {
+  margin: 0;
+  padding: 6px 16px;
+  background: #fce8e6;
+  color: #a50e0e;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.formula {
+  display: flex;
+  gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  min-height: 32px;
+}
+
+.address {
+  min-width: 48px;
+  color: var(--muted);
+}
+
+.formula input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font: inherit;
+  padding: 0;
+}
+
+.grid {
+  flex: 1;
+  overflow: auto;
+  outline: none;
+}
+
+.grid table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.grid th {
+  position: sticky;
+  background: var(--head);
+  color: var(--muted);
+  font-weight: normal;
+  border: 1px solid var(--line);
+  z-index: 1;
+}
+
+.grid thead th {
+  top: 0;
+  width: 100px;
+}
+
+.grid tbody th {
+  left: 0;
+  width: 44px;
+}
+
+.grid th.corner {
+  left: 0;
+  z-index: 2;
+  width: 44px;
+}
+
+.grid td {
+  border: 1px solid var(--line);
+  height: 24px;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.grid td.number {
+  text-align: right;
+}
+
+.grid td.bool {
+  text-align: center;
+}
+
+.grid td[aria-selected='true'] {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+.grid td.editing {
+  background: #e6f4ea;
+}
+
+.missing {
+  padding: 32px;
+}

@@ -1,0 +1,45 @@
+# apps/web: the app
+
+React, on the engine (`@usual-office/core`). It runs entirely in the browser and works offline.
+
+| File             | What it is                                                           |
+| ---------------- | -------------------------------------------------------------------- |
+| `src/main.tsx`   | Loads the engine, then renders.                                      |
+| `src/route.ts`   | Where the app is, in the URL's hash (`#/`, `#/sheet/<id>`).          |
+| `src/storage.ts` | Files in IndexedDB. The users' data: see below.                      |
+| `src/workspace/` | The workspace: every file, and making new ones.                      |
+| `src/sheet/`     | The spreadsheet editor: `SheetEditor` loads and saves, `Grid` edits. |
+| `e2e/`           | Browser tests, with Playwright, on the shipped build.                |
+| `vite.config.ts` | The build, and the service worker that makes it work offline.        |
+| `wrangler.jsonc` | How it is deployed, to Cloudflare.                                   |
+
+## Rules
+
+- **The app changes a document only by applying an `Op`** to the engine, then saves the engine's
+  file. It never builds or edits a document's JSON itself.
+- **Everything a person can use has a role and a name** (a label, `aria-label`): that is how the
+  tests, screen readers and agents driving a browser find it.
+- **The keyboard goes to one input** in the sheet (the formula bar's), which keeps the focus.
+  Never add an input that takes the focus only when editing starts: keys typed before it has the
+  focus are lost, as fast typing (an agent's, a test's) shows. See `src/sheet/Grid.tsx`.
+- **`src/storage.ts` is the users' data.** Its database is versioned (`DB_VERSION`, `upgrade`):
+  a change to its shape is a new version that upgrades every earlier one, and needs a person's
+  review. Before there is a cloud copy, a mistake here loses people's files for good.
+- **Saving**: each change is saved once applied, one save after another; the status says when
+  all are saved ("All changes saved"). Tests wait for it before reloading.
+
+## Seeing it
+
+- `pnpm dev` runs it with hot reload, at http://localhost:5173. The service worker is off there.
+- `pnpm build` then `pnpm --filter @usual-office/web preview` runs the shipped build at
+  http://localhost:4173, with the service worker: what offline behaviour needs.
+- After a build, a browser that has the old service worker keeps the old version until it
+  updates: reload twice, or clear the site's data.
+
+## Recipes
+
+**Add a browser test**: a `test()` in `e2e/`, finding things by role and name, waiting for
+conditions (`expect(...).toHaveText`), never for time. Run it with `pnpm test:e2e`.
+
+**Add a page**: a route in `src/route.ts` (with its case in `route.test.ts`), its component in
+a folder of its own, and its case in `App.tsx`.

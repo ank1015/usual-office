@@ -1,0 +1,18 @@
+# Decisions
+
+One file per decision: what was chosen, why, and what was not. Read the ones about what you
+are changing before you change it. Something that looks wrong may be one of these.
+
+| #    | Decision                                                                   |
+| ---- | -------------------------------------------------------------------------- |
+| 0001 | [A Rust engine in wasm, a React app, one repository](0001-shape.md)        |
+| 0002 | [Documents change only by operations](0002-operations.md)                  |
+| 0003 | [What the base must not rule out](0003-what-the-base-must-not-rule-out.md) |
+| 0004 | [Files are the users' data](0004-users-data.md)                            |
+| 0005 | [Offline first](0005-offline-first.md)                                     |
+| 0006 | [How work is checked](0006-checks.md)                                      |
+| 0007 | [Deployed to Cloudflare, with a preview per pull request](0007-deploy.md)  |
+
+A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
+**Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
+decision that is changed gets a new file that says which one it replaces; the old one stays.

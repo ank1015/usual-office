@@ -1,0 +1,124 @@
+// The engine, for TypeScript: usual-core's wasm build, loaded once, with its errors turned into
+// `CoreError`s that say their code. Every type here is generated from the Rust types, so this
+// file only loads the module and wraps its calls.
+
+import init, {
+  fileVersion,
+  fromA1 as wasmFromA1,
+  initSync,
+  toA1 as wasmToA1,
+  Workbook as WasmWorkbook,
+} from '../wasm/usual_wasm.js';
+import type { CellRef, CellView, Op, SheetInfo } from '../wasm/usual_wasm.js';
+
+export type { CellRef, CellView, Op, SheetInfo, Value } from '../wasm/usual_wasm.js';
+
+let loading: Promise<void> | undefined;
+
+/**
+ * Loads the engine, in a browser: from the `.wasm` file beside this module, once. Everything
+ * else here needs it to have finished.
+ */
+export function loadCore(): Promise<void> {
+  loading ??= init().then(() => undefined);
+  return loading;
+}
+
+/** Loads the engine from its bytes, at once: for Node, where there is nothing to fetch. */
+export function loadCoreSync(wasm: BufferSource): void {
+  initSync({ module: wasm });
+  loading = Promise.resolve();
+}
+
+/**
+ * Why the engine refused something. `code` is the kind, which stays the same between
+ * versions (such as `unknown_sheet`); the message is for people.
+ */
+export class CoreError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'CoreError';
+    this.code = code;
+  }
+}
+
+/** The engine's errors, which start with their code in brackets, as `CoreError`s. */
+function call<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const match = /^\[([a-z_]+)\] (.*)$/s.exec(message);
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      throw new CoreError(match[1], match[2]);
+    }
+    throw new CoreError('unknown', message);
+  }
+}
+
+/**
+ * A workbook. It is changed only by `apply`: what a person does in the app and what an agent
+ * does through code are the same operations. Free it with `free()`, or `using`.
+ */
+export class Workbook implements Disposable {
+  #inner: WasmWorkbook;
+
+  private constructor(inner: WasmWorkbook) {
+    this.#inner = inner;
+  }
+
+  /** A new workbook, with one empty sheet. */
+  static create(): Workbook {
+    return new Workbook(new WasmWorkbook());
+  }
+
+  /** The workbook a file holds, of this version or an earlier one. */
+  static fromJson(json: string): Workbook {
+    return new Workbook(call(() => WasmWorkbook.fromJson(json)));
+  }
+
+  /** Applies an operation. Refused, it throws a `CoreError` and changes nothing. */
+  apply(op: Op): void {
+    call(() => this.#inner.apply(op));
+  }
+
+  /** The sheets, in order. */
+  sheets(): SheetInfo[] {
+    return call(() => this.#inner.sheets());
+  }
+
+  /** The cells of a sheet that are not empty, in row and then column order. */
+  cells(sheet: string): CellView[] {
+    return call(() => this.#inner.cells(sheet));
+  }
+
+  /** The workbook's file, at the current version. */
+  toJson(): string {
+    return this.#inner.toJson();
+  }
+
+  free(): void {
+    this.#inner.free();
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}
+
+/** A cell's address as people write it, such as `B3`. */
+export function toA1(row: number, col: number): string {
+  return call(() => wasmToA1(row, col));
+}
+
+/** The cell an address such as `B3` names. */
+export function fromA1(address: string): CellRef {
+  return call(() => wasmFromA1(address));
+}
+
+/** The version of the workbook file this build writes. */
+export function workbookFileVersion(): number {
+  return fileVersion();
+}

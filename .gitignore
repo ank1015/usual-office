@@ -1,0 +1,10 @@
+node_modules/
+target/
+dist/
+packages/core/wasm/
+test-results/
+playwright-report/
+.wrangler/
+*.tsbuildinfo
+.DS_Store
+.claude/

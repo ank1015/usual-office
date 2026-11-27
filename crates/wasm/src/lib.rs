@@ -1,0 +1,116 @@
+//! `usual-core` for the browser. Nothing is decided here: each function turns JavaScript values
+//! into the core's and back, and calls the core.
+//!
+//! Values cross as plain JavaScript objects (by serde), and their TypeScript types are generated
+//! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
+
+use usual_core::{CellRef, Op};
+use wasm_bindgen::prelude::*;
+
+/// A workbook, held in the module's memory. Call `free()` when done with it.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct Workbook {
+    inner: usual_core::Workbook,
+}
+
+#[wasm_bindgen]
+impl Workbook {
+    /// A new workbook, with one empty sheet.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The workbook a file holds. Throws when it is not one, or a newer app wrote it.
+    ///
+    /// # Errors
+    ///
+    /// Why the file was refused.
+    #[wasm_bindgen(js_name = fromJson)]
+    pub fn from_json(json: &str) -> Result<Workbook, JsError> {
+        Ok(Self {
+            inner: usual_core::file::from_json(json).map_err(error)?,
+        })
+    }
+
+    /// The workbook's file, at the current version.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> String {
+        usual_core::file::to_json(&self.inner)
+    }
+
+    /// Applies an operation. Throws, having changed nothing, when it is refused.
+    ///
+    /// # Errors
+    ///
+    /// Why the operation was refused, or that it is not an operation.
+    pub fn apply(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Op")] op: JsValue,
+    ) -> Result<(), JsError> {
+        let op: Op = serde_wasm_bindgen::from_value(op)
+            .map_err(|e| JsError::new(&format!("not an operation: {e}")))?;
+        self.inner.apply(op).map_err(error)
+    }
+
+    /// The sheets, in order.
+    ///
+    /// # Errors
+    ///
+    /// Never, in practice: only if the value cannot be made.
+    #[wasm_bindgen(unchecked_return_type = "SheetInfo[]")]
+    pub fn sheets(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.sheets())
+    }
+
+    /// The cells of a sheet that are not empty, in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "CellView[]")]
+    pub fn cells(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.cells(sheet).map_err(error)?)
+    }
+}
+
+/// A cell's address as people write it, such as `B3`.
+///
+/// # Errors
+///
+/// When the cell is outside a sheet.
+#[wasm_bindgen(js_name = toA1)]
+pub fn to_a1(row: u32, col: u32) -> Result<String, JsError> {
+    Ok(CellRef::new(row, col).map_err(error)?.to_a1())
+}
+
+/// The cell an address such as `B3` names.
+///
+/// # Errors
+///
+/// When it is not an address, or is outside a sheet.
+#[wasm_bindgen(js_name = fromA1, unchecked_return_type = "CellRef")]
+pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
+    to_js(&CellRef::from_a1(address).map_err(error)?)
+}
+
+/// The version of the workbook file this build writes.
+#[wasm_bindgen(js_name = fileVersion)]
+pub fn file_version() -> u32 {
+    usual_core::file::VERSION
+}
+
+/// The core's error, as a JavaScript one whose message starts with its code in brackets, such
+/// as `[unknown_sheet] no sheet has the ID "x"`. The TypeScript side reads the code back.
+// By value, as `map_err` passes it.
+#[allow(clippy::needless_pass_by_value)]
+fn error(e: usual_core::Error) -> JsError {
+    JsError::new(&format!("[{}] {e}", e.code()))
+}
+
+fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsError> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| JsError::new(&e.to_string()))
+}
