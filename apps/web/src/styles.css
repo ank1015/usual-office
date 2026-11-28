@@ -62,10 +62,6 @@ button.primary {
   font-size: 20px;
 }
 
-.workspace main {
-  padding: 16px;
-}
-
 .empty {
   color: var(--muted);
 }

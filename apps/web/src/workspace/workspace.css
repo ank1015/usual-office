@@ -1,0 +1,172 @@
+.workspace {
+  font-size: 14px;
+}
+
+.workspace .bar {
+  flex-wrap: wrap;
+}
+
+.workspace input[type='search'] {
+  width: min(37vw, 680px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.workspace main {
+  padding: 20px clamp(16px, 5vw, 64px);
+}
+
+.files-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.files-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.workspace :is(.text-button, .upload, .icon-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.workspace .upload {
+  border: 1px solid var(--line);
+  margin-left: 12px;
+  color: inherit;
+}
+
+.workspace .icon-button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.workspace :is(.text-button, .upload, .icon-button):hover,
+.file-menu button:is(:hover, :focus-visible) {
+  background: #f5f5f5;
+}
+
+.workspace .files td {
+  height: 48px;
+}
+.workspace .files th {
+  height: 40px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.files .secondary {
+  width: min(200px, 25vw);
+  color: var(--muted);
+}
+.files .actions {
+  width: 48px;
+  text-align: right;
+}
+.files tr:has(.file-menu:popover-open) td {
+  background: #e8f2ec;
+}
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.file-name svg {
+  flex: none;
+}
+.file-name a {
+  color: inherit;
+  text-decoration: none;
+}
+.file-name a:hover {
+  text-decoration: underline;
+}
+.file-name input {
+  min-width: 0;
+  font: inherit;
+}
+
+.file-menu {
+  inset: auto;
+  position-area: bottom span-left;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  min-width: 200px;
+  max-height: 50vh;
+  margin: 0;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+}
+
+.actions .file-menu {
+  position-area: span-bottom span-left;
+  align-self: start;
+  margin-block-start: -12px;
+}
+
+.file-menu button {
+  display: block;
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.file-menu .danger {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  color: #b3261e;
+}
+
+.drop {
+  position: fixed;
+  inset: 8px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  border: 1.5px dashed #1e6b45;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 86%);
+  color: #1e6b45;
+  font-size: 15px;
+}
+
+.drop:popover-open {
+  display: grid;
+  place-items: center;
+}
+
+.toast:not(:empty) {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: #1f1f1f;
+  color: white;
+}
