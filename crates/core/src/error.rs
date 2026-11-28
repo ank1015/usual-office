@@ -43,6 +43,8 @@ pub enum Error {
     InvalidLink(&'static str),
     /// A comment's author, text or time is not valid: why is said.
     InvalidComment(&'static str),
+    /// A note is empty or too long.
+    InvalidNote(&'static str),
     /// A filter, its criteria or a sort is not valid: why is said.
     InvalidFilter(&'static str),
     /// The sheet has no filter.
@@ -79,6 +81,7 @@ impl Error {
             Self::UnknownObject { .. } => "unknown_object",
             Self::InvalidLink(_) => "invalid_link",
             Self::InvalidComment(_) => "invalid_comment",
+            Self::InvalidNote(_) => "invalid_note",
             Self::InvalidFilter(_) => "invalid_filter",
             Self::NoFilter => "no_filter",
             Self::InvalidTable(_) => "invalid_table",
@@ -105,6 +108,7 @@ impl fmt::Display for Error {
             Self::InvalidFormat(why)
             | Self::Bounds(why)
             | Self::InvalidLink(why)
+            | Self::InvalidNote(why)
             | Self::InvalidComment(why)
             | Self::InvalidFilter(why)
             | Self::InvalidTable(why)

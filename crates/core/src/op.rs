@@ -3,8 +3,9 @@
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
-    BorderPatch, ChartAnchor, ChartSpec, ColumnType, Error, FilterCriteria, FormatPatch, Range,
-    SortKey, TableStyle,
+    Border, BorderPatch, BorderPreset, CellRef, CellStyle, ChartAnchor, ChartSpec, ClearMode,
+    ClipboardRange, ColumnType, ConditionalRule, Error, FilterCriteria, FormatPatch, PasteMode,
+    Range, SortKey, TableStyle,
 };
 
 /// The shape of the merges to make in a range.
@@ -70,6 +71,109 @@ pub enum Op {
     },
     /// Undoes every merge touching the range.
     Unmerge { sheet: String, range: Range },
+    /// Clears the requested kinds of cell data in all ranges.
+    ClearSelection {
+        sheet: String,
+        ranges: Vec<Range>,
+        mode: ClearMode,
+    },
+    /// Sets a note, or removes it when text is null.
+    SetNote {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        row: u32,
+        #[serde(deserialize_with = "whole_number")]
+        col: u32,
+        #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
+        text: Option<String>,
+    },
+    /// Merges cells and centers the retained input.
+    MergeAndCenter { sheet: String, range: Range },
+    /// Applies a named arrangement of strokes using the pen's color.
+    ApplyBorderPreset {
+        sheet: String,
+        range: Range,
+        preset: BorderPreset,
+        pen: Border,
+    },
+    /// Applies a named cell style's direct format.
+    ApplyCellStyle {
+        sheet: String,
+        range: Range,
+        style: CellStyle,
+    },
+    /// Adds or replaces a sheet's conditional rule, keeping its priority if replaced.
+    SetConditionalRule {
+        sheet: String,
+        rule: ConditionalRule,
+    },
+    /// Removes a sheet's conditional rule.
+    RemoveConditionalRule { sheet: String, id: String },
+    /// Moves a sheet's conditional rule to a zero-based priority.
+    MoveConditionalRule {
+        sheet: String,
+        id: String,
+        #[serde(deserialize_with = "whole_number")]
+        to: u32,
+    },
+    /// Clears conditional rules from these ranges, or from the whole sheet when omitted.
+    ClearConditionalRules {
+        sheet: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        ranges: Option<Vec<Range>>,
+    },
+    /// Removes all criteria, keeping the sheet's filter and remembered sort.
+    ClearFilterCriteria { sheet: String },
+    /// Remembers a filter's sort without rearranging its current rows.
+    SetFilterSort {
+        sheet: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "SortKey | null"))]
+        sort: Option<SortKey>,
+    },
+    /// Reapplies the filter's most recent sort, if any.
+    ReapplyFilter { sheet: String },
+    /// Adds a table with the selected style in the same operation.
+    AddStyledTable {
+        sheet: String,
+        id: String,
+        range: Range,
+        name: String,
+        has_header: bool,
+        style: TableStyle,
+    },
+    /// Deletes a span of table data rows, specified by absolute sheet row indices.
+    DeleteTableRows {
+        table: String,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+    },
+    /// Deletes a span of table columns, specified by absolute sheet column indices.
+    DeleteTableColumns {
+        table: String,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+    },
+    /// Pastes a range snapshot at the destination.
+    PasteRange {
+        sheet: String,
+        at: CellRef,
+        source: ClipboardRange,
+        mode: PasteMode,
+    },
+    /// Inserts a copied range and pastes into the gap as one change.
+    InsertCopiedCells {
+        sheet: String,
+        at: CellRef,
+        source: ClipboardRange,
+        shift: InsertShift,
+    },
+    /// Adds a sheet from a sheet clipboard snapshot.
+    PasteSheet { id: String, snapshot: String },
     /// Sets the width of the given columns in pixels.
     SetColumnWidth {
         sheet: String,

@@ -205,7 +205,7 @@ impl Workbook {
                 range,
                 shift,
             } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
-            op => self.apply_object(op),
+            op => self.apply_home(op),
         }
     }
 
@@ -255,7 +255,7 @@ impl Workbook {
 
     /// Inserts (or deletes) the cells of a range, the others moving down or up (with `columns`,
     /// right or left).
-    fn shift_cells(
+    pub(crate) fn shift_cells(
         &mut self,
         id: &str,
         range: Range,
@@ -314,10 +314,25 @@ impl Workbook {
                 }
             }
         }
+        let rule_changes = self.rule_formulas_after_move(index, &name, change)?;
         // Each checks its own refusals before it changes anything.
         let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
         self.objects_restructured(index, objects, change);
+        for (sheet, id, input) in rule_changes {
+            if let Some(rule) = self.sheets[sheet]
+                .objects
+                .conditional_rules
+                .iter_mut()
+                .find(|rule| rule.id == id)
+                && let crate::ConditionalEffect::Condition {
+                    condition: crate::Condition::CustomFormula { formula },
+                    ..
+                } = &mut rule.effect
+            {
+                *formula = input;
+            }
+        }
         for (sheet, at, input) in changes {
             let at = if sheet == index {
                 match change.cell(at) {
@@ -460,7 +475,7 @@ impl Workbook {
         let name = self.copy_name(&self.sheets[index].name);
         let mut copy = self.sheets[index].clone();
         // Links, comments, the filter, tables and charts are copied, with derived IDs.
-        copy.objects = self.duplicated_objects(index, &id)?;
+        copy.objects = self.duplicated_objects(&self.sheets[index], &id)?;
         copy.id = id;
         copy.name = name;
         copy.hidden = false;
@@ -469,7 +484,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn copy_name(&self, source: &str) -> String {
+    pub(crate) fn copy_name(&self, source: &str) -> String {
         const PREFIX: &str = "Copy of ";
         let mut n = 1_usize;
         loop {
@@ -665,7 +680,7 @@ impl Workbook {
         Ok(self.sheet(sheet)?.layout())
     }
 
-    fn check_new_id(&self, id: &str) -> Result<(), Error> {
+    pub(crate) fn check_new_id(&self, id: &str) -> Result<(), Error> {
         check_sheet_id(id)?;
         if self.sheets.iter().any(|s| s.id == id) {
             return Err(Error::DuplicateSheetId(id.to_owned()));
@@ -719,7 +734,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn name_taken(&self, name: &str, except: Option<usize>) -> bool {
+    pub(crate) fn name_taken(&self, name: &str, except: Option<usize>) -> bool {
         let folded = name.to_lowercase();
         self.sheets
             .iter()

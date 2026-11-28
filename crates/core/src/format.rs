@@ -85,6 +85,10 @@ macro_rules! attributes {
                 $(self.$field.is_keep())&&*
             }
 
+            pub(crate) fn fill_missing(&mut self, other: &Self) {
+                $(if self.$field.is_keep() { self.$field = other.$field.clone(); })*
+            }
+
             pub(crate) fn patched(&self, old: &CellFormat) -> Option<CellFormat> {
                 let mut format = old.clone();
                 $(self.$field.apply_to(&mut format.$field);)*
@@ -108,12 +112,21 @@ attributes! {
     italic: bool,
     strikethrough: bool,
     underline: bool,
+    double_underline: bool,
+    baseline: Baseline,
+    indent: u16,
     text_color: String,
     fill_color: String,
     horizontal_align: HorizontalAlign,
     vertical_align: VerticalAlign,
     wrap: Wrap,
     rotation: Rotation,
+}
+
+impl CellFormat {
+    pub(crate) fn has_home_attributes(&self) -> bool {
+        self.double_underline.is_some() || self.baseline.is_some() || self.indent.is_some()
+    }
 }
 
 /// A cell with at least one format attribute.
@@ -146,6 +159,8 @@ macro_rules! choices {
 }
 
 choices! {
+    /// Placement of a glyph above or below its usual baseline.
+    Baseline { Superscript, Subscript }
     /// How the value is displayed.
     NumberFormatKind {
         Automatic, Number, Percent, Scientific, Accounting, Financial, Currency, CurrencyRounded,
@@ -178,6 +193,9 @@ pub enum StackedRotation {
 
 impl FormatPatch {
     pub(crate) fn normalize(&mut self) -> Result<(), Error> {
+        if matches!(self.indent, Change::Set(level) if level > 250) {
+            return Err(Error::InvalidFormat("indent must be from 0 to 250 levels"));
+        }
         if let Change::Set(size) = self.font_size
             && !(1.0..=400.0).contains(&size)
         {

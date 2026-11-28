@@ -12,6 +12,7 @@ pub mod error;
 pub mod file;
 pub mod format;
 mod formula;
+mod home;
 pub mod layout;
 pub mod numfmt;
 mod objects;
@@ -25,11 +26,12 @@ pub use border::{Border, BorderEdge, BorderLines, BorderPatch, BorderStyle};
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use error::Error;
 pub use format::{
-    CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
+    Baseline, CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::translate_formula;
 pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
+pub use home::*;
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,

@@ -145,6 +145,7 @@ fn a_table_is_renamed_restyled_resized_and_turned_back_into_a_range() {
             table: "t1".into(),
             style: TableStyle {
                 color: Some("#3366CC".into()),
+                ..TableStyle::default()
             },
         },
     );
@@ -318,6 +319,7 @@ fn columns_and_styles_that_are_not_valid_are_refused() {
                 table: "t1".into(),
                 style: TableStyle {
                     color: Some("#12345".into()),
+                    ..TableStyle::default()
                 },
             },
             "invalid_format",
@@ -539,6 +541,7 @@ fn tables_are_kept_in_the_file() {
             table: "t1".into(),
             style: TableStyle {
                 color: Some("#123456".into()),
+                ..TableStyle::default()
             },
         },
     );

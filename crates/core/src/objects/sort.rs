@@ -143,14 +143,32 @@ impl Workbook {
         column: u32,
         ascending: bool,
     ) -> Result<(), Error> {
-        let range = self
-            .sheet(sheet)?
+        let index = self.sheet_index(sheet)?;
+        let range = self.sheets[index]
             .objects
             .filter
             .as_ref()
             .ok_or(Error::NoFilter)?
             .range;
-        self.sort_range(sheet, range, &[SortKey { column, ascending }], true)
+        let key = SortKey { column, ascending };
+        self.sort_range(sheet, range, &[key], true)?;
+        if let Some(filter) = &mut self.sheets[index].objects.filter {
+            filter.sort = Some(key);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reapply_filter(&mut self, sheet: &str) -> Result<(), Error> {
+        let filter = self
+            .sheet(sheet)?
+            .objects
+            .filter
+            .as_ref()
+            .ok_or(Error::NoFilter)?;
+        if let Some(key) = filter.sort {
+            self.sort_filter(sheet, key.column, key.ascending)?;
+        }
+        Ok(())
     }
 }
 
@@ -179,6 +197,10 @@ impl Sheet {
         self.objects.links = std::mem::take(&mut self.objects.links)
             .into_iter()
             .map(|(at, url)| (moved(at), url))
+            .collect();
+        self.objects.notes = std::mem::take(&mut self.objects.notes)
+            .into_iter()
+            .map(|(at, text)| (moved(at), text))
             .collect();
         for thread in &mut self.objects.comments {
             let at = moved(CellRef {
