@@ -1,5 +1,5 @@
 import type { SheetInfo } from '@usual-office/core';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 type Props = {
   sheets: SheetInfo[];
@@ -17,6 +17,16 @@ function selectName(input: HTMLInputElement | null) {
 
 export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }: Props) {
   const [renaming, setRenaming] = useState<string>();
+  const strip = useRef<HTMLDivElement>(null);
+  const previousCount = useRef(sheets.length);
+
+  useLayoutEffect(() => {
+    // The new tab is just before Add sheet. Reveal both without scrolling on workbook load.
+    if (sheets.length > previousCount.current && strip.current !== null) {
+      strip.current.scrollLeft = strip.current.scrollWidth;
+    }
+    previousCount.current = sheets.length;
+  }, [sheets.length]);
 
   function activate(action: () => void) {
     if (renaming !== undefined) focusGrid();
@@ -25,6 +35,7 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
 
   return (
     <div
+      ref={strip}
       className="sheet-tabs"
       role="tablist"
       aria-label="Sheets"

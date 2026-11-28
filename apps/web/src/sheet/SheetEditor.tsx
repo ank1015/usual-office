@@ -8,6 +8,7 @@ import { SheetTabs } from './SheetTabs.tsx';
 
 type Loaded = { file: FileRecord; workbook: Workbook };
 type Status = 'saved' | 'saving' | 'failed';
+type Refusal = { operation: Op['type']; message: string };
 
 /** A spreadsheet: loaded from storage, changed by operations, and saved after each one. */
 export function SheetEditor({ id }: { id: string }) {
@@ -18,7 +19,7 @@ export function SheetEditor({ id }: { id: string }) {
   const [opening, setOpening] = useState(0);
   const cellInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>('saved');
-  const [error, setError] = useState<string | undefined>();
+  const [error, setError] = useState<Refusal>();
   const saves = useRef(Promise.resolve());
 
   useEffect(() => {
@@ -86,11 +87,14 @@ export function SheetEditor({ id }: { id: string }) {
   function apply(op: Op) {
     try {
       workbook.apply(op);
-      setError(undefined);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError({ operation: op.type, message: e instanceof Error ? e.message : String(e) });
       return;
     }
+    // Clicking Add sheet can submit a rename first. A successful add must not hide its refusal.
+    setError((previous) =>
+      op.type === 'addSheet' && previous?.operation === 'renameSheet' ? previous : undefined,
+    );
     if (op.type === 'setCell') {
       setCells(workbook.cells(sheet));
     } else {
@@ -124,7 +128,7 @@ export function SheetEditor({ id }: { id: string }) {
       </header>
       {error === undefined ? null : (
         <p role="alert" className="error">
-          {error}
+          {error.message}
         </p>
       )}
       <Grid

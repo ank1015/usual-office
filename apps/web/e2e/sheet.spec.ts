@@ -98,3 +98,31 @@ test('leaving a sheet name edit by clicking another tab opens that sheet', async
   await tabs.getByRole('button', { name: 'Add sheet' }).click();
   await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2', 'Sheet3']);
 });
+
+test('adding a sheet while leaving an invalid rename still shows the refusal', async ({ page }) => {
+  await newSpreadsheet(page);
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
+  await tabs.getByRole('textbox', { name: 'Sheet name' }).fill('a/b');
+  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+
+  await expect(tabs.getByRole('tab')).toHaveText(['Sheet1', 'Sheet2']);
+  await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('alert')).toContainText('"a/b" is not a sheet name: it has one of');
+});
+
+test('adding a sheet keeps its selected tab and Add sheet in view on a narrow screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await newSpreadsheet(page);
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  const add = tabs.getByRole('button', { name: 'Add sheet' });
+  for (let n = 2; n <= 4; n++) await add.click();
+  await add.scrollIntoViewIfNeeded();
+  await add.click();
+
+  const added = tabs.getByRole('tab', { name: 'Sheet5', selected: true });
+  await expect(added).toBeInViewport({ ratio: 1 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+});
