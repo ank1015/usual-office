@@ -68,6 +68,9 @@ fail), `boundaries.json`. These are the ones no tool checks, with why:
 - **A document changes only by an operation applied by the engine.** Never by editing its file
   or its state another way. Why: people, agents and tests then do the same thing; and when
   editing goes live and multiplayer, operations are what is sent and merged.
+- **In the editor, every change goes through `apply`** (`apps/web/src/sheet/editor.tsx`), as
+  operations: never `workbook.apply` from a feature. Why: `apply` makes a change one undoable,
+  saved step, and it is the one place operations can later be logged, sent and merged.
 - **The engine is pure Rust**: no browser, no clock, no randomness. IDs come from the caller.
   Why: the same operations always give the same document, so tests are exact, and the engine can
   run anywhere (on a server, for agents, later).
