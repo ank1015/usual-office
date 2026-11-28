@@ -78,12 +78,30 @@ fn clamp(change: Move, range: Range) -> Option<Range> {
 }
 
 /// Where a cell-anchored range (a filter's, a chart's data) goes: `None` when it is gone.
-fn moved_or_gone(change: Move, range: Range) -> Option<Range> {
+pub(crate) fn moved_or_gone(change: Move, range: Range) -> Option<Range> {
     match move_range(change, range) {
         Moved::Same | Moved::Split => Some(range),
         Moved::Gone => None,
         Moved::To(r) => clamp(change, r),
     }
+}
+
+fn move_rule_range(change: Move, range: Range) -> Vec<Range> {
+    if move_range(change, range) != Moved::Split {
+        return moved_or_gone(change, range).into_iter().collect();
+    }
+    let (start, end) = change.band.expect("only a band can split a range");
+    let oriented = orient(change, range);
+    let inside = Range {
+        start_col: oriented.start_col.max(start),
+        end_col: oriented.end_col.min(end),
+        ..oriented
+    };
+    oriented
+        .around(inside)
+        .map(|piece| orient(change, piece))
+        .chain(moved_or_gone(change, orient(change, inside)))
+        .collect()
 }
 
 impl Objects {
@@ -121,6 +139,12 @@ impl Objects {
             let mut filter = filter.clone();
             filter.range = range;
             if change.columns && matches!(moved, Moved::To(_)) {
+                filter.sort = filter.sort.and_then(|mut sort| {
+                    sort.column = change.shift.index(sort.column)?;
+                    (range.start_col..=range.end_col)
+                        .contains(&sort.column)
+                        .then_some(sort)
+                });
                 filter.criteria = filter
                     .criteria
                     .into_iter()
@@ -164,10 +188,38 @@ impl Objects {
         Ok(Self {
             links,
             comments,
+            notes: self
+                .notes
+                .iter()
+                .filter_map(|(&at, text)| change.cell(at).map(|at| (at, text.clone())))
+                .collect(),
+            conditional_rules: self.moved_conditional_rules(change),
             filter,
             tables,
             charts,
         })
+    }
+
+    fn moved_conditional_rules(&self, change: Move) -> Vec<crate::ConditionalRule> {
+        self.conditional_rules
+            .iter()
+            .cloned()
+            .filter_map(|mut rule| {
+                rule.ranges = rule
+                    .ranges
+                    .into_iter()
+                    .flat_map(|range| move_rule_range(change, range))
+                    .collect();
+                let first = rule.ranges.first()?;
+                rule.anchor = rule.anchor.map(|at| {
+                    change.cell(at).unwrap_or(CellRef {
+                        row: first.start_row,
+                        col: first.start_col,
+                    })
+                });
+                Some(rule)
+            })
+            .collect()
     }
 
     /// Keeps charts' anchors on a sheet of these bounds.
@@ -181,6 +233,15 @@ impl Objects {
     /// Cuts everything to a sheet that shrank to `bounds`.
     pub(crate) fn clip(&mut self, bounds: Range) {
         self.links.retain(|&at, _| bounds.has(at));
+        self.notes.retain(|&at, _| bounds.has(at));
+        self.conditional_rules.retain_mut(|rule| {
+            rule.ranges = rule
+                .ranges
+                .iter()
+                .filter_map(|range| range.intersection(bounds))
+                .collect();
+            !rule.ranges.is_empty()
+        });
         self.comments.retain(|t| {
             bounds.has(CellRef {
                 row: t.row,
@@ -191,6 +252,9 @@ impl Objects {
             match filter.range.intersection(bounds) {
                 Some(range) => {
                     filter.range = range;
+                    filter.sort = filter
+                        .sort
+                        .filter(|sort| (range.start_col..=range.end_col).contains(&sort.column));
                     filter
                         .criteria
                         .retain(|c| (range.start_col..=range.end_col).contains(&c.column));
@@ -297,8 +361,11 @@ impl Workbook {
     /// # Errors
     ///
     /// [`Error::DuplicateId`] or [`Error::InvalidId`] when a derived ID is taken or too long.
-    pub(crate) fn duplicated_objects(&self, source: usize, copy: &str) -> Result<Objects, Error> {
-        let data = &self.sheets[source];
+    pub(crate) fn duplicated_objects(
+        &self,
+        data: &crate::sheet::Sheet,
+        copy: &str,
+    ) -> Result<Objects, Error> {
         let from = data.id.as_str();
         let mut objects = data.objects.clone();
         let mut ids = BTreeSet::new();
@@ -320,26 +387,17 @@ impl Workbook {
             }
             thread.id = thread.messages[0].id.clone();
         }
-        let mut names: Vec<String> = Vec::new();
         // Each name taken rules out at most one candidate, so one of these is free.
         let tables: usize = self.sheets.iter().map(|s| s.objects.tables.len()).sum();
+        let mut names = BTreeSet::new();
         for table in &mut objects.tables {
             table.id = derive_id(from, copy, &table.id);
             self.check_new_table_id(&table.id)?;
             unique("table", &table.id)?;
-            table.name = (2..=tables + names.len() + 2)
-                .map(|n| {
-                    let suffix = format!("_{n}");
-                    let keep = 255 - suffix.len();
-                    let base: String = table.name.chars().take(keep).collect();
-                    format!("{base}{suffix}")
-                })
-                .find(|name| {
-                    !self.table_name_taken(name, None)
-                        && !names.iter().any(|n| n.eq_ignore_ascii_case(name))
-                })
-                .expect("a free table name");
-            names.push(table.name.clone());
+            if self.table_name_taken(&table.name, None) {
+                table.name = copy_table_name(self, data, &table.name, &names, tables);
+            }
+            names.insert(table.name.to_ascii_lowercase());
         }
         for chart in &mut objects.charts {
             chart.id = derive_id(from, copy, &chart.id);
@@ -349,6 +407,32 @@ impl Workbook {
         }
         Ok(objects)
     }
+}
+
+fn copy_table_name(
+    workbook: &Workbook,
+    source: &crate::sheet::Sheet,
+    original: &str,
+    names: &BTreeSet<String>,
+    count: usize,
+) -> String {
+    (2..=count + names.len() + source.objects.tables.len() + 2)
+        .map(|n| {
+            let suffix = format!("_{n}");
+            let keep = 255 - suffix.len();
+            let base: String = original.chars().take(keep).collect();
+            format!("{base}{suffix}")
+        })
+        .find(|name| {
+            !workbook.table_name_taken(name, None)
+                && !source
+                    .objects
+                    .tables
+                    .iter()
+                    .any(|table| table.name.eq_ignore_ascii_case(name))
+                && !names.contains(&name.to_ascii_lowercase())
+        })
+        .expect("a free table name")
 }
 
 fn redirect(chart: &mut Chart, from: &str, to: &str) {

@@ -104,6 +104,18 @@ pub struct DropdownOption {
     pub color: Option<String>,
 }
 
+impl TableStyle {
+    pub(crate) fn normalize(&mut self) -> Result<(), Error> {
+        if let Some(color) = &mut self.color {
+            normalize_color(color)?;
+        }
+        if let Some(preset) = self.preset {
+            preset.check()?;
+        }
+        Ok(())
+    }
+}
+
 /// How a table looks.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -114,6 +126,9 @@ pub struct TableStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub preset: Option<crate::TableStylePreset>,
 }
 
 /// Excel's limit for a table's name, so that every table can be saved as one.
@@ -436,9 +451,7 @@ impl Workbook {
 
     pub(super) fn set_table_style(&mut self, id: &str, mut style: TableStyle) -> Result<(), Error> {
         let found = self.find_table(id)?;
-        if let Some(color) = &mut style.color {
-            normalize_color(color)?;
-        }
+        style.normalize()?;
         self.table_mut(found).style = style;
         Ok(())
     }

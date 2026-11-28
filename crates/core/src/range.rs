@@ -73,7 +73,7 @@ impl Range {
     }
 
     /// Parts of this range outside `inside`, which must be its intersection with another range.
-    fn around(self, inside: Self) -> impl Iterator<Item = Self> {
+    pub(crate) fn around(self, inside: Self) -> impl Iterator<Item = Self> {
         [
             (self.start_row < inside.start_row).then(|| Self {
                 end_row: inside.start_row - 1,

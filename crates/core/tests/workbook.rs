@@ -120,10 +120,66 @@ fn a_refused_operation_changes_nothing() {
             shift: usual_core::DeleteShift::Up,
         },
     ];
-    for op in refused {
+    for op in refused.into_iter().chain(refused_home_operations(&sheet)) {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
     }
+}
+
+fn refused_home_operations(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::ClearSelection {
+            sheet: sheet.to_owned(),
+            ranges: vec![region(0, 0, 0, 0), region(1, 1, 0, 1)],
+            mode: usual_core::ClearMode::All,
+        },
+        Op::SetNote {
+            sheet: sheet.to_owned(),
+            row: 0,
+            col: 0,
+            text: Some(" ".into()),
+        },
+        Op::SetFormat {
+            sheet: sheet.to_owned(),
+            range: region(0, 0, 0, 0),
+            format: FormatPatch {
+                indent: Change::Set(251),
+                ..FormatPatch::default()
+            },
+        },
+        Op::SetConditionalRule {
+            sheet: sheet.to_owned(),
+            rule: usual_core::ConditionalRule {
+                id: "invalid".into(),
+                ranges: vec![region(0, 0, 0, 0)],
+                anchor: None,
+                effect: usual_core::ConditionalEffect::DataBar {
+                    color: "not a color".into(),
+                },
+            },
+        },
+        Op::AddStyledTable {
+            sheet: sheet.to_owned(),
+            id: "t1".into(),
+            range: region(0, 0, 1, 1),
+            name: "Sales".into(),
+            has_header: false,
+            style: usual_core::TableStyle {
+                preset: Some(usual_core::TableStylePreset {
+                    family: usual_core::TableStyleFamily::Dark,
+                    index: 12,
+                }),
+                color: None,
+            },
+        },
+        Op::ClearFilterCriteria {
+            sheet: sheet.to_owned(),
+        },
+        Op::PasteSheet {
+            id: "pasted".into(),
+            snapshot: "not a workbook".into(),
+        },
+    ]
 }
 
 #[test]

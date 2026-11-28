@@ -10,8 +10,8 @@ use crate::objects::Table;
 use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
-    Border, CellFormat, CellLink, Chart, CommentThread, Error, Filter, Op, Range, SheetLayout,
-    Workbook,
+    Border, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule, Error, Filter,
+    Op, Range, SheetLayout, Workbook,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -39,6 +39,11 @@ struct SheetV3 {
     links: Vec<CellLink>,
     /// In the order they were added.
     comments: Vec<CommentThread>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<CellNote>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "conditionalRules")]
+    conditional_rules: Vec<ConditionalRule>,
     filter: Option<Filter>,
     /// In the order they were added.
     tables: Vec<Table>,
@@ -50,6 +55,8 @@ struct SheetV3 {
 struct ObjectsV3 {
     links: Vec<CellLink>,
     comments: Vec<CommentThread>,
+    notes: Vec<CellNote>,
+    conditional_rules: Vec<ConditionalRule>,
     filter: Option<Filter>,
     tables: Vec<Table>,
     charts: Vec<Chart>,
@@ -90,6 +97,16 @@ impl From<&Sheet> for SheetV3 {
                 })
                 .collect(),
             comments: objects.comments.clone(),
+            notes: objects
+                .notes
+                .iter()
+                .map(|(at, text)| CellNote {
+                    row: at.row,
+                    col: at.col,
+                    text: text.clone(),
+                })
+                .collect(),
+            conditional_rules: objects.conditional_rules.clone(),
             filter: objects.filter.clone(),
             tables: objects.tables.clone(),
             charts: objects.charts.clone(),
@@ -98,6 +115,20 @@ impl From<&Sheet> for SheetV3 {
 }
 
 impl SheetV3 {
+    fn has_home_state(&self) -> bool {
+        !self.notes.is_empty()
+            || !self.conditional_rules.is_empty()
+            || self
+                .formats
+                .iter()
+                .any(|format| format.value.has_home_attributes())
+            || self.tables.iter().any(|table| table.style.preset.is_some())
+            || self
+                .filter
+                .as_ref()
+                .is_some_and(|filter| filter.sort.is_some())
+    }
+
     fn split(self) -> (SheetV2, ObjectsV3) {
         (
             SheetV2 {
@@ -115,6 +146,8 @@ impl SheetV3 {
             ObjectsV3 {
                 links: self.links,
                 comments: self.comments,
+                notes: self.notes,
+                conditional_rules: self.conditional_rules,
                 filter: self.filter,
                 tables: self.tables,
                 charts: self.charts,
@@ -143,6 +176,12 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
     for sheet in file.sheets {
+        if file.version < 6 && sheet.has_home_state() {
+            return Err(invalid(format!(
+                "a version {} file cannot hold Home formatting",
+                file.version
+            )));
+        }
         let (sheet, extra) = sheet.split();
         let id = sheet.id.clone();
         v2::read_sheet(&mut workbook, sheet, &mut hidden)?;
@@ -178,11 +217,41 @@ fn read_objects(
     for thread in objects.comments {
         read_thread(&mut ops, id, thread)?;
     }
+    let mut notes = std::collections::BTreeSet::new();
+    for note in objects.notes {
+        if !notes.insert((note.row, note.col)) {
+            return Err(invalid("there is more than one note in a cell"));
+        }
+        ops.push(Op::SetNote {
+            sheet: sheet(),
+            row: note.row,
+            col: note.col,
+            text: Some(note.text),
+        });
+    }
+    let mut rule_ids = std::collections::BTreeSet::new();
+    for rule in objects.conditional_rules {
+        if !rule_ids.insert(rule.id.clone()) {
+            return Err(invalid(
+                "there is more than one conditional rule with the same ID",
+            ));
+        }
+        ops.push(Op::SetConditionalRule {
+            sheet: sheet(),
+            rule,
+        });
+    }
     if let Some(filter) = objects.filter {
         ops.push(Op::SetFilter {
             sheet: sheet(),
             range: Some(filter.range),
         });
+        if filter.sort.is_some() {
+            ops.push(Op::SetFilterSort {
+                sheet: sheet(),
+                sort: filter.sort,
+            });
+        }
         for column in filter.criteria {
             ops.push(Op::SetFilterCriteria {
                 sheet: sheet(),

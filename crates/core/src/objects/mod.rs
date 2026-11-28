@@ -8,7 +8,7 @@
 mod apply;
 mod chart;
 mod comment;
-mod filter;
+pub(crate) mod filter;
 mod link;
 mod moves;
 mod sort;
@@ -16,7 +16,7 @@ mod table;
 
 use std::collections::BTreeMap;
 
-use crate::{CellRef, Error, Value};
+use crate::{CellRef, ConditionalRule, Error, Value};
 
 pub use chart::{
     AxisOptions, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, DataLabels,
@@ -40,6 +40,8 @@ pub(crate) struct Objects {
     pub(crate) links: BTreeMap<CellRef, String>,
     /// In the order they were added.
     pub(crate) comments: Vec<CommentThread>,
+    pub(crate) notes: BTreeMap<CellRef, String>,
+    pub(crate) conditional_rules: Vec<ConditionalRule>,
     pub(crate) filter: Option<Filter>,
     /// In the order they were added.
     pub(crate) tables: Vec<Table>,

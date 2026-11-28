@@ -519,9 +519,13 @@ impl Formulas {
     }
 
     pub(crate) fn sheets_changed(&mut self, sheets: &[Sheet]) {
-        if self.cells.is_empty() {
-            return;
+        if !self.cells.is_empty() {
+            self.rebuild(sheets);
         }
+    }
+
+    /// Rebuilds even from an empty formula index, as when pasting a sheet with formulas.
+    pub(crate) fn rebuild(&mut self, sheets: &[Sheet]) {
         let names: BTreeMap<_, _> = sheets
             .iter()
             .enumerate()

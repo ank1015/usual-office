@@ -66,6 +66,13 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     // Add all sheets visibly first; a hidden first sheet is valid if a later sheet is shown.
     let mut hidden = Vec::new();
     for sheet in file.sheets {
+        if sheet
+            .formats
+            .iter()
+            .any(|format| format.value.has_home_attributes())
+        {
+            return Err(invalid("a version 2 file cannot hold Home formatting"));
+        }
         read_sheet(&mut workbook, sheet, &mut hidden)?;
     }
     for sheet in hidden {

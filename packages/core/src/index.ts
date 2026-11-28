@@ -3,14 +3,18 @@
 // file only loads the module and wraps its calls.
 
 import init, {
+  cellStyleCatalog as wasmCellStyleCatalog,
   changeDecimals as wasmChangeDecimals,
   fileVersion,
   formatNumber as wasmFormatNumber,
   fromA1 as wasmFromA1,
   functionCatalog as wasmFunctionCatalog,
+  homeNumberFormat as wasmHomeNumberFormat,
   initSync,
   isValidNumberFormat as wasmIsValidNumberFormat,
   numberFormatPattern as wasmNumberFormatPattern,
+  tableStyleCatalog as wasmTableStyleCatalog,
+  themeColors as wasmThemeColors,
   toA1 as wasmToA1,
   translateFormula as wasmTranslateFormula,
   Workbook as WasmWorkbook,
@@ -19,6 +23,11 @@ import type {
   BorderLines,
   CellFormat,
   CellLink,
+  CellNote,
+  CellStyle,
+  ClipboardRange,
+  ConditionalFormat,
+  ConditionalRule,
   CellRef,
   CellView,
   Clock,
@@ -28,25 +37,37 @@ import type {
   Filter,
   FormattedCell,
   FunctionInfo,
+  HomeNumberFormat,
   NumberFormat,
   Op,
   Range,
   SheetInfo,
   SheetLayout,
   Shown,
+  TableStylePreset,
   TableView,
+  ThemeColor,
   Value,
 } from '../wasm/usual_wasm.js';
 
 export type {
   AxisOptions,
+  Baseline,
   Border,
   BorderEdge,
   BorderLines,
   BorderPatch,
+  BorderPreset,
   BorderStyle,
   CellFormat,
   CellLink,
+  CellNote,
+  CellStyle,
+  ClearMode,
+  ClipboardBorder,
+  ClipboardCell,
+  ClipboardFormat,
+  ClipboardRange,
   CellRef,
   CellView,
   Change,
@@ -59,12 +80,17 @@ export type {
   ChartSpec,
   ColorFilter,
   ColorTarget,
+  ColorStop,
   ColumnFilter,
   ColumnLayout,
   ColumnType,
   Comment,
   CommentThread,
   Condition,
+  ConditionalEffect,
+  ConditionalFormat,
+  ConditionalRule,
+  DataBar,
   DataLabels,
   DataRange,
   DeleteShift,
@@ -77,7 +103,9 @@ export type {
   FunctionCategory,
   FunctionInfo,
   Gridlines,
+  HomeNumberFormat,
   HorizontalAlign,
+  IconSet,
   InsertShift,
   LabelPosition,
   LegendPosition,
@@ -85,12 +113,14 @@ export type {
   NumberFormat,
   NumberFormatKind,
   Op,
+  PasteMode,
   PieLabel,
   PointShape,
   Range,
   RelativeDate,
   Rotation,
   RowLayout,
+  RuleIcon,
   SeriesData,
   SeriesKind,
   SheetInfo,
@@ -101,7 +131,10 @@ export type {
   StackedRotation,
   TableColumnView,
   TableStyle,
+  TableStyleFamily,
+  TableStylePreset,
   TableView,
+  ThemeColor,
   Trendline,
   TrendlineKind,
   Value,
@@ -242,6 +275,36 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.layout(sheet));
   }
 
+  /** Notes, separate from comment threads, in row and column order. */
+  notes(sheet: string): CellNote[] {
+    return call(() => this.#inner.notes(sheet));
+  }
+
+  /** Conditional rules in priority order. */
+  conditionalRules(sheet: string): ConditionalRule[] {
+    return call(() => this.#inner.conditionalRules(sheet));
+  }
+
+  /** Conditional effects that apply to cells in an area of the sheet. */
+  conditionalFormats(sheet: string, area: Range): ConditionalFormat[] {
+    return call(() => this.#inner.conditionalFormats(sheet, area));
+  }
+
+  /** A snapshot of the source cells for a paste command. */
+  copyRange(sheet: string, area: Range): ClipboardRange {
+    return call(() => this.#inner.copyRange(sheet, area));
+  }
+
+  /** A snapshot of a sheet suitable for Paste Sheet in another workbook. */
+  copySheet(sheet: string): string {
+    return call(() => this.#inner.copySheet(sheet));
+  }
+
+  /** The numeric run above or to the left of a cell. */
+  autoSumRange(sheet: string, at: CellRef): Range | null {
+    return call(() => this.#inner.autoSumRange(sheet, at));
+  }
+
   /** The linked cells (`setLink`), in row and then column order. */
   links(sheet: string): CellLink[] {
     return call(() => this.#inner.links(sheet));
@@ -357,4 +420,24 @@ export function changeDecimals(
 /** The version of the workbook file this build writes. */
 export function workbookFileVersion(): number {
   return fileVersion();
+}
+
+/** The ordinary workbook number format used by a Home preset. */
+export function homeNumberFormat(preset: HomeNumberFormat): NumberFormat {
+  return call(() => wasmHomeNumberFormat(preset));
+}
+
+/** Named cell styles for the Home gallery. */
+export function cellStyleCatalog(): CellStyle[] {
+  return call(wasmCellStyleCatalog);
+}
+
+/** Named table styles for the Home gallery. */
+export function tableStyleCatalog(): TableStylePreset[] {
+  return call(wasmTableStyleCatalog);
+}
+
+/** Colors and shades from the default workbook theme. */
+export function themeColors(): ThemeColor[] {
+  return call(wasmThemeColors);
 }

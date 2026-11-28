@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::format::normalize_color;
 use crate::formula::{Place, evaluate};
 use crate::numfmt::{display, months_after};
-use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook, translate_formula};
+use crate::{CellRef, Error, MAX_INPUT_LEN, Range, SortKey, Value, Workbook, translate_formula};
 
 /// A sheet's filter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,6 +19,10 @@ pub struct Filter {
     pub range: Range,
     /// The columns with criteria, in column order.
     pub criteria: Vec<ColumnFilter>,
+    /// The last sort of this filter's data, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub sort: Option<SortKey>,
 }
 
 /// One column's criteria in a filter.
@@ -209,7 +213,7 @@ fn check_text(text: &str) -> Result<(), Error> {
 }
 
 impl Condition {
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         let finite = |n: f64| {
             if n.is_finite() {
                 Ok(())
@@ -254,7 +258,7 @@ impl Condition {
 
     /// Whether a value, which its cell shows as `text`, meets the condition, `today` being the
     /// day it is. A custom formula is decided by the caller.
-    fn holds(&self, value: &Value, text: &str, today: f64) -> bool {
+    pub(crate) fn holds(&self, value: &Value, text: &str, today: f64) -> bool {
         let empty =
             matches!(value, Value::Empty) || matches!(value, Value::Text(t) if t.is_empty());
         let number = match value {
@@ -324,14 +328,17 @@ impl Workbook {
             return Err(Error::Bounds("a filter's range must be on the sheet"));
         }
         // A new range keeps the criteria of the columns still in it, as in Sheets.
-        let mut criteria = data
-            .objects
-            .filter
-            .take()
-            .map(|f| f.criteria)
-            .unwrap_or_default();
+        let (mut criteria, sort) = data.objects.filter.take().map_or_else(
+            || (Vec::new(), None),
+            |filter| (filter.criteria, filter.sort),
+        );
+        let sort = sort.filter(|key| (range.start_col..=range.end_col).contains(&key.column));
         criteria.retain(|c| (range.start_col..=range.end_col).contains(&c.column));
-        data.objects.filter = Some(Filter { range, criteria });
+        data.objects.filter = Some(Filter {
+            range,
+            criteria,
+            sort,
+        });
         Ok(())
     }
 

@@ -265,9 +265,12 @@ fn the_v5_fixture_keeps_its_date_conditions_counted_from_today() {
         })
     );
     let written = file::to_json(&workbook);
+    let mut upgraded: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(upgraded["version"], VERSION);
+    upgraded["version"] = 5.into();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&written).unwrap(),
-        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+        upgraded,
+        serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
     assert_eq!(file::from_json(&written).unwrap(), workbook);
 }
@@ -438,4 +441,43 @@ fn v2_refuses_impossible_workbook_states() {
             "{path}"
         );
     }
+}
+
+#[test]
+fn the_v6_fixture_keeps_home_formats_notes_rules_table_style_and_filter_sort() {
+    let fixture = include_str!("fixtures/v6.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let sheet = &workbook.sheets()[0].id;
+    assert_eq!(workbook.notes(sheet).unwrap()[0].text, "Carry over");
+    let formatting = workbook.format(sheet, 0, 0).unwrap();
+    assert_eq!(formatting.indent, Some(2));
+    assert_eq!(formatting.double_underline, Some(true));
+    assert_eq!(formatting.baseline, Some(usual_core::Baseline::Superscript));
+    assert_eq!(workbook.conditional_rules(sheet).unwrap()[0].id, "positive");
+    assert_eq!(
+        workbook.tables(sheet).unwrap()[0]
+            .style
+            .preset
+            .unwrap()
+            .index,
+        12
+    );
+    assert!(
+        !workbook
+            .filter(sheet)
+            .unwrap()
+            .unwrap()
+            .sort
+            .unwrap()
+            .ascending
+    );
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut file: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    file["version"] = 5.into();
+    assert!(matches!(
+        file::from_json(&file.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
 }

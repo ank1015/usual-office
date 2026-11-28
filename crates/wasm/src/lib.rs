@@ -4,7 +4,7 @@
 //! Values cross as plain JavaScript objects (by serde), and their TypeScript types are generated
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
-use usual_core::{CellRef, Clock, NumberFormat, Op, Value, numfmt};
+use usual_core::{CellRef, Clock, HomeNumberFormat, NumberFormat, Op, Range, Value, numfmt};
 use wasm_bindgen::prelude::*;
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
@@ -229,6 +229,85 @@ impl Workbook {
         to_js(&self.inner.tables(sheet).map_err(error)?)
     }
 
+    /// The notes on this sheet.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet is unknown.
+    #[wasm_bindgen(unchecked_return_type = "CellNote[]")]
+    pub fn notes(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.notes(sheet).map_err(error)?)
+    }
+
+    /// The sheet's conditional rules in priority order.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet is unknown.
+    #[wasm_bindgen(js_name = conditionalRules, unchecked_return_type = "ConditionalRule[]")]
+    pub fn conditional_rules(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.conditional_rules(sheet).map_err(error)?)
+    }
+
+    /// Conditional effects in the supplied area.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or area is invalid.
+    #[wasm_bindgen(js_name = conditionalFormats, unchecked_return_type = "ConditionalFormat[]")]
+    pub fn conditional_formats(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] area: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let area: Range = serde_wasm_bindgen::from_value(area)?;
+        Ok(to_js(
+            &self.inner.conditional_formats(sheet, area).map_err(error)?,
+        )?)
+    }
+
+    /// Captures the source range for a clipboard command.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or source is invalid.
+    #[wasm_bindgen(js_name = copyRange, unchecked_return_type = "ClipboardRange")]
+    pub fn copy_range(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] area: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let area: Range = serde_wasm_bindgen::from_value(area)?;
+        Ok(to_js(&self.inner.copy_range(sheet, area).map_err(error)?)?)
+    }
+
+    /// Captures one sheet as a clipboard file.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet is unknown.
+    #[wasm_bindgen(js_name = copySheet)]
+    pub fn copy_sheet(&self, sheet: &str) -> Result<String, JsError> {
+        self.inner.copy_sheet(sheet).map_err(error)
+    }
+
+    /// The nearby range proposed by the `AutoSum` command, when there is one.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or address is invalid.
+    #[wasm_bindgen(js_name = autoSumRange, unchecked_return_type = "Range | null")]
+    pub fn auto_sum_range(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "CellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at: CellRef = serde_wasm_bindgen::from_value(at)?;
+        Ok(to_js(
+            &self.inner.auto_sum_range(sheet, at).map_err(error)?,
+        )?)
+    }
+
     /// The charts, bottom to top.
     ///
     /// # Errors
@@ -338,6 +417,49 @@ pub fn change_decimals(
         Some(changed) => Ok(to_js(&changed)?),
         None => Ok(JsValue::UNDEFINED),
     }
+}
+
+/// A Home number format preset.
+///
+/// # Errors
+///
+/// When the preset name is unknown.
+#[wasm_bindgen(js_name = homeNumberFormat, unchecked_return_type = "NumberFormat")]
+pub fn home_number_format(
+    #[wasm_bindgen(unchecked_param_type = "HomeNumberFormat")] preset: JsValue,
+) -> Result<JsValue, JsValue> {
+    let preset: HomeNumberFormat = serde_wasm_bindgen::from_value(preset)?;
+    Ok(to_js(&usual_core::home_number_format(preset))?)
+}
+
+/// Named cell styles for the Home gallery.
+///
+/// # Errors
+///
+/// Only if the JavaScript value cannot be made.
+#[wasm_bindgen(js_name = cellStyleCatalog, unchecked_return_type = "CellStyle[]")]
+pub fn cell_style_catalog() -> Result<JsValue, JsError> {
+    to_js(&usual_core::cell_style_catalog())
+}
+
+/// Named table styles for the Home gallery.
+///
+/// # Errors
+///
+/// Only if the JavaScript value cannot be made.
+#[wasm_bindgen(js_name = tableStyleCatalog, unchecked_return_type = "TableStylePreset[]")]
+pub fn table_style_catalog() -> Result<JsValue, JsError> {
+    to_js(&usual_core::table_style_catalog())
+}
+
+/// Colors for the default workbook theme's color picker.
+///
+/// # Errors
+///
+/// Only if the JavaScript value cannot be made.
+#[wasm_bindgen(js_name = themeColors, unchecked_return_type = "ThemeColor[]")]
+pub fn theme_colors() -> Result<JsValue, JsError> {
+    to_js(&usual_core::theme_colors())
 }
 
 /// The version of the workbook file this build writes.
