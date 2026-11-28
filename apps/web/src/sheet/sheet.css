@@ -716,6 +716,8 @@
 
 .fill-color-tool::after {
   box-shadow: inset 0 0 0 1px var(--line);
+}
+
 /* The cells copied or cut: a dashed border that moves, as in Sheets. */
 .copy-mark {
   position: absolute;
