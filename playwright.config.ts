@@ -27,7 +27,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm --filter @usual-office/web preview --port ${port} --strictPort`,
+    command: `pnpm --filter @usual-office/web preview --port ${port} --strictPort --bypass-lock`,
     url: `http://localhost:${port}`,
     reuseExistingServer: !process.env['CI'],
   },
