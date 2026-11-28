@@ -51,6 +51,7 @@ import type {
   ThemeColor,
   Value,
   ChartPreset,
+  Component,
   Drawing,
   InsertChartData,
   PivotData,
@@ -169,6 +170,11 @@ export type {
   ChartLine,
   ChartOptions,
   ChartPreset,
+  Component,
+  ComponentBinding,
+  ComponentFallback,
+  ComponentImage,
+  ComponentPlacement,
   Drawing,
   DrawingContent,
   DrawingPlacement,
@@ -399,6 +405,11 @@ export class Workbook implements Disposable {
   /** The sheet's drawings in stacking order. */
   drawings(sheet: string): Drawing[] {
     return call(() => this.#inner.drawings(sheet));
+  }
+
+  /** The sheet's HTML/JS components in stacking order. */
+  components(sheet: string): Component[] {
+    return call(() => this.#inner.components(sheet));
   }
 
   /** The sheet's pivot table definitions. */
