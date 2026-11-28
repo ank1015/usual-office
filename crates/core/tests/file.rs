@@ -685,3 +685,35 @@ fn a_picture_written_as_a_list_of_bytes_still_opens_and_is_written_as_base64() {
     ));
     assert!(file::to_json(&workbook).contains("\"bytes\":\"iVBORw0KGgoAAQI=\""));
 }
+
+#[test]
+fn the_v11_fixture_keeps_print_titles_headers_footers_and_page_order() {
+    use usual_core::{LineSpan, PageOrder};
+
+    let fixture = include_str!("fixtures/v11.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let layout = workbook.page_layout("sheet-1").unwrap();
+    assert_eq!(
+        layout.print_titles.columns,
+        Some(LineSpan { start: 0, end: 1 })
+    );
+    assert_eq!(layout.header_footer.footer.center, "Page &P of &N");
+    assert!(layout.header_footer.different_first);
+    assert_eq!(layout.setup.page_order, PageOrder::OverThenDown);
+    // A choice stored before Excel's defaults keeps its value.
+    assert!(layout.setup.gridlines);
+    assert_eq!(
+        file::from_json(&file::to_json(&workbook)).unwrap(),
+        workbook
+    );
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(10);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+    // Without a layout of its own, a sheet of an earlier file prints as Excel's do.
+    let previous = file::from_json(include_str!("fixtures/v10.json")).unwrap();
+    assert!(!previous.page_layout("sheet-2").unwrap().setup.gridlines);
+}

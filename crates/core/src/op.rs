@@ -5,8 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use crate::{
     Border, BorderPatch, BorderPreset, CalculationMode, CellRef, CellStyle, ChartAnchor, ChartSpec,
     ClearMode, ClipboardRange, ColumnType, ConditionalRule, DefinedName, Drawing, Error,
-    FilterCriteria, FormatPatch, PageSetup, PasteMode, PivotTable, Range, Slicer, SortKey,
-    TableStyle,
+    FilterCriteria, FormatPatch, HeaderFooter, LineSpan, PageSetup, PasteMode, PivotTable, Range,
+    Slicer, SortKey, TableStyle,
 };
 
 /// The shape of the merges to make in a range.
@@ -231,6 +231,22 @@ pub enum Op {
     },
     /// Removes all manually set page breaks from the sheet.
     ResetPageBreaks { sheet: String },
+    /// Sets Excel's Print Titles: the rows repeated at the top of each printed page and the
+    /// columns at its left; `None` repeats none.
+    SetPrintTitles {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        rows: Option<LineSpan>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        columns: Option<LineSpan>,
+    },
+    /// Sets the sheet's printed header and footer.
+    SetHeaderFooter {
+        sheet: String,
+        header_footer: HeaderFooter,
+    },
     /// Creates or updates a workbook name identified by a stable ID.
     SetDefinedName { definition: DefinedName },
     /// Removes a defined name.
