@@ -20,6 +20,8 @@ function files(page: Page) {
 
 /** The first cell of each row of the files table, header row left out: names, and group rows. */
 async function rows(page: Page): Promise<string[]> {
+  // Read once the list is there: allInnerTexts does not wait.
+  await expect(files(page).getByRole('row').nth(1)).toBeVisible();
   const texts = await files(page).getByRole('row').allInnerTexts();
   return texts.slice(1).map((text) => (text.split(/[\t\n]/)[0] ?? '').trim());
 }
@@ -334,10 +336,9 @@ test('[WORKSPACE-HOME-013] a file the app kept before this change is listed and 
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-11-28T10:00:00Z') });
-  await page.goto('/');
-  // The app has made its database, and listed it empty.
-  await expect(page.getByText('No files yet')).toBeVisible();
-  // A file as the app kept it before this change: no "last opened" of its own.
+  // The browser holds the database as the app before this change left it, before the app has
+  // run: made on a page of the app's origin that is not the app (its web manifest), at version 1.
+  await page.goto('/manifest.webmanifest');
   await page.evaluate(async () => {
     const changed = Date.UTC(2025, 9, 28, 9, 0);
     const content = JSON.stringify({
@@ -346,7 +347,10 @@ test('[WORKSPACE-HOME-013] a file the app kept before this change is listed and 
       sheets: [{ id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'kept' }] }],
     });
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('usual-office');
+      const request = indexedDB.open('usual-office', 1);
+      request.addEventListener('upgradeneeded', () =>
+        request.result.createObjectStore('files', { keyPath: 'id' }),
+      );
       request.addEventListener('success', () => resolve(request.result));
       request.addEventListener('error', () => reject(request.error));
     });
@@ -366,7 +370,8 @@ test('[WORKSPACE-HOME-013] a file the app kept before this change is listed and 
     db.close();
   });
 
-  await page.reload();
+  // The app opens it, and upgrades it.
+  await page.goto('/');
   expect(await rows(page)).toEqual(['Earlier', 'From before']);
   await expect(files(page).getByRole('row').filter({ hasText: 'From before' })).toContainText(
     'Oct 28, 2025',

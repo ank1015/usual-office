@@ -60,7 +60,10 @@ A button named "Sort: last opened" opens a menu named "Sort" with "Last opened" 
 ### WORKSPACE-HOME-006: Searching
 
 Typing in "Search files" lists only the files whose names contain what was typed, ignoring case,
-as it is typed. When no file's name does, the page says "No files match". Emptying the box lists
+as it is typed. "Ignoring case" means exactly this: the name and what was typed are each
+lowercased as the browser lowercases text in the page's language (`toLocaleLowerCase()`), and
+the one is looked for in the other. What that leaves out (a Greek final sigma, say) is not
+asked for. When no file's name does, the page says "No files match". Emptying the box lists
 every file again.
 
 ### WORKSPACE-HOME-007: List and grid
@@ -74,7 +77,9 @@ last opened, and its "More actions for <name>" button. The pressed one says whic
 
 "More actions for <name>" opens a menu named "Actions for <name>" with "Open", "Rename",
 "Make a copy" and "Delete", in that order (`spec/workspace/files.md` adds "Download" before
-"Delete"). Escape, or clicking anywhere else, closes it.
+"Delete"). It opens below its button, right-aligned with it, over whatever is under it (the mock
+draws it a little higher; where exactly is not asked for, so long as it is by its button and
+not cut off). Escape, or clicking anywhere else, closes it.
 
 ### WORKSPACE-HOME-009: Renaming
 
