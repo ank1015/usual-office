@@ -12,6 +12,10 @@ export type FileInfo = {
   updatedAt: number;
   /** "All changes saved", "Saving…" or "Not saved". */
   status: string;
+  /** Renames the file, as typing a name in the top bar does. */
+  rename: (name: string) => void;
+  /** The workbook's file as it is now (not as of the render that gave this). */
+  current: () => string;
 };
 
 export const FileInfoContext = createContext<FileInfo | undefined>(undefined);

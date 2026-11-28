@@ -1,7 +1,7 @@
 // The File menu: Excel's opens a menu, not a tab (see spec/reference/excel/23-file-menu.jpg).
 // At its top, where the file is saved; then New ›, Open ›, Share ›, Create a Copy ›, Export ›,
-// Print | Rename, Move File, Version History, Info ›, Options ›. What needs accounts or a cloud
-// copy (Share, Move File, Version History) is there, greyed, as Excel shows what you cannot do.
+// Print | Rename, Move File, Version History, Info ›, Options ›. What needs accounts (Share,
+// Move File) is there, greyed, as Excel shows what you cannot do.
 
 import { Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -12,8 +12,13 @@ import { addFiles, type FileRecord, keepStorage, lastOpened, listFiles } from '.
 import { type Editor, useEditor } from '../editor.tsx';
 import { type FileInfo, useFileInfo } from '../fileInfo.ts';
 import { openPanel } from '../panels.ts';
+import { openVersionHistory } from '../versions/VersionHistory.tsx';
+import { RibbonDialog, RibbonField } from './controls.tsx';
+import { fileName, saveBlob, saveWorkbook } from './download.ts';
+import { openDialog } from './hosts.tsx';
 import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
+import { TEMPLATES, templateFile } from './templates.ts';
 import './file-menu.css';
 
 /** How many recent files Open lists, as Excel's. */
@@ -51,28 +56,13 @@ export function useFileMenu(open: boolean): () => MenuEntry[] {
 }
 
 /** Shows what went wrong with the file where the editor shows a refused change. */
-function reportTo(editor: Editor, cause: unknown) {
+export function reportTo(editor: Pick<Editor, 'setError'>, cause: unknown) {
   // No operation was refused: `setCell` is what the editor names when it cannot say which.
   editor.setError({ operation: 'setCell', message: errorText(cause) });
 }
 
 function errorText(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-/** A file's name, made safe to save: what a file system refuses becomes `_`. */
-function fileName(name: string, extension: string) {
-  const safe = name.replaceAll(/[\\/:*?"<>|]/g, '_').trim() || 'Untitled spreadsheet';
-  return `${safe}.${extension}`;
 }
 
 /** A CSV field, quoted when it must be. */
@@ -141,21 +131,33 @@ function openFromDevice(report: (cause: unknown) => void) {
   input.click();
 }
 
-function focusFileName() {
-  const box = document.querySelector<HTMLInputElement>('input[aria-label="File name"]');
-  box?.focus();
-  box?.select();
-}
+const workspace = () => navigate({ page: 'workspace' });
 
 function when(ms: number) {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function InfoCard({ file, sheets }: { file: FileInfo | undefined; sheets: number }) {
+/** When a file was last opened, as Open lists it: the time today, else the date. */
+function openedNote(ms: number, now = Date.now()) {
+  const date = new Date(ms);
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** A size as Excel's Info shows it: bytes, KB or MB. */
+export function sizeText(bytes: number) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KB`;
+  return `${Math.round(bytes / 104_857.6) / 10} MB`;
+}
+
+function InfoCard({ file, editor }: { file: FileInfo | undefined; editor: Editor }) {
   const rows: [string, string][] = [
     ['Name', file?.name ?? ''],
     ['Location', 'This device'],
-    ['Sheets', String(sheets)],
+    ['Size', sizeText(new Blob([editor.workbook.toJson()]).size)],
+    ['Sheets', String(editor.sheets.length)],
     ...(file === undefined
       ? []
       : ([
@@ -172,6 +174,61 @@ function InfoCard({ file, sheets }: { file: FileInfo | undefined; sheets: number
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Excel's Rename: the File name box with the name selected, OK and Cancel. */
+function RenameDialog({
+  name,
+  rename,
+  close,
+}: {
+  name: string;
+  rename: (name: string) => void;
+  close: () => void;
+}) {
+  const [draft, setDraft] = useState(name);
+  const box = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => box.current?.select(), []);
+  const typed = draft.trim();
+  return (
+    <RibbonDialog
+      title="Rename"
+      className="x-rename-dialog"
+      close={close}
+      action="OK"
+      disabled={typed === ''}
+      submit={() => {
+        if (typed !== name) rename(typed);
+        close();
+      }}
+    >
+      <RibbonField label="File name">
+        <input ref={box} value={draft} onChange={(e) => setDraft(e.currentTarget.value)} />
+      </RibbonField>
+    </RibbonDialog>
+  );
+}
+
+/** Options › Regional Format Settings: the locale numbers and dates are shown in. */
+function RegionalDialog({ close }: { close: () => void }) {
+  return (
+    <RibbonDialog
+      title="Regional Format Settings"
+      className="x-regional-dialog"
+      close={close}
+      action="OK"
+      submit={close}
+    >
+      <RibbonField label="Locale">
+        <select defaultValue="en-US">
+          <option value="en-US">English (United States)</option>
+        </select>
+      </RibbonField>
+      <p className="x-dialog-note">
+        Numbers, dates and times are shown as in English (United States), the only locale for now.
+      </p>
+    </RibbonDialog>
   );
 }
 
@@ -194,8 +251,11 @@ export function fileMenu(
       type: 'custom',
       label: 'Saved',
       render: () => (
-        <div className="x-file-saved">
-          <Icon icon={file?.status === 'Not saved' ? 'cloud-failed' : 'layout:device-saved'} />
+        <div
+          className="x-file-saved"
+          data-state={file?.status === 'Not saved' ? 'failed' : undefined}
+        >
+          <Icon icon={file?.status === 'Not saved' ? 'file:not-saved' : 'layout:device-saved'} />
           <span>{savedLine(file?.status)}</span>
         </div>
       ),
@@ -213,6 +273,13 @@ export function fileMenu(
             void addAndOpen(newSheetRecord('Untitled spreadsheet', workbook.toJson()), report);
           },
         },
+        { type: 'heading', label: 'Templates' },
+        ...TEMPLATES.map((template): MenuEntry => ({
+          label: template.label,
+          icon: template.icon,
+          keywords: [`${template.label} template`, template.name],
+          run: () => void addAndOpen(newSheetRecord(template.name, templateFile(template)), report),
+        })),
       ],
     },
     {
@@ -225,6 +292,7 @@ export function fileMenu(
           : others.map((entry): MenuEntry => ({
               label: entry.name,
               icon: entry.kind === 'sheet' ? 'layout:recent-file' : 'layout:paper',
+              note: openedNote(lastOpened(entry)),
               run: () =>
                 navigate({ page: entry.kind === 'sheet' ? 'sheet' : 'file', id: entry.id }),
             }))),
@@ -234,6 +302,7 @@ export function fileMenu(
           icon: 'layout:upload',
           run: () => openFromDevice(report),
         },
+        { label: 'Browse', icon: 'file:browse', run: workspace },
       ],
     },
     { type: 'divider' },
@@ -245,11 +314,7 @@ export function fileMenu(
         {
           label: 'Download a copy',
           icon: 'layout:download',
-          run: () =>
-            saveBlob(
-              new Blob([editor.workbook.toJson()], { type: 'application/json' }),
-              fileName(name, 'usheet'),
-            ),
+          run: () => saveWorkbook(editor.workbook.toJson(), name),
         },
         {
           label: 'Create a copy in the workspace',
@@ -266,11 +331,7 @@ export function fileMenu(
         {
           label: 'Download as Workbook (.usheet)',
           icon: 'layout:download',
-          run: () =>
-            saveBlob(
-              new Blob([editor.workbook.toJson()], { type: 'application/json' }),
-              fileName(name, 'usheet'),
-            ),
+          run: () => saveWorkbook(editor.workbook.toJson(), name),
         },
         {
           label: 'Download as CSV UTF-8 (.csv)',
@@ -288,11 +349,26 @@ export function fileMenu(
         { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: () => openPanel('print') },
       ],
     },
-    { label: 'Print', icon: 'layout:print-blue', run: () => openPanel('print') },
+    { label: 'Print', icon: 'layout:print-blue', shortcut: 'mod+p', run: () => openPanel('print') },
     { type: 'divider' },
-    { label: 'Rename', icon: 'layout:rename', run: focusFileName },
+    {
+      label: 'Rename',
+      icon: 'layout:rename',
+      run: () =>
+        openDialog((close) => (
+          <RenameDialog name={name} rename={(next) => file?.rename(next)} close={close} />
+        )),
+    },
     { label: 'Move File', icon: 'layout:move-file', disabled: true },
-    { label: 'Version History', icon: 'layout:version-history', disabled: true },
+    {
+      label: 'Version History',
+      icon: 'layout:version-history',
+      disabled: file === undefined,
+      run: () => {
+        if (file !== undefined)
+          openVersionHistory({ fileId: file.id, current: file.current, report });
+      },
+    },
     {
       label: 'Info',
       icon: 'layout:info',
@@ -301,15 +377,21 @@ export function fileMenu(
         {
           type: 'custom',
           label: 'File info',
-          render: () => <InfoCard file={file} sheets={editor.sheets.length} />,
+          render: () => <InfoCard file={file} editor={editor} />,
         },
+        { type: 'divider' },
+        { label: 'Open file location', icon: 'file:folder', run: workspace },
       ],
     },
     {
       label: 'Options',
       icon: 'layout:options',
       submenu: () => [
-        { label: 'Regional format settings', icon: 'layout:regional', disabled: true },
+        {
+          label: 'Regional Format Settings…',
+          icon: 'layout:regional',
+          run: () => openDialog((close) => <RegionalDialog close={close} />),
+        },
       ],
     },
   ];
