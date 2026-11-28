@@ -16,7 +16,7 @@ pub(crate) fn evaluate(
     at: CellRef,
     input: &str,
 ) -> Value {
-    let formula = compile(input, sheet, sheets, &formulas.names);
+    let formula = compile(input, Place { sheet, at }, sheets, &formulas.names);
     formulas.evaluate_alone(sheets, Place { sheet, at }, &formula)
 }
 
@@ -28,6 +28,6 @@ pub(crate) fn evaluate_values(
     at: CellRef,
     input: &str,
 ) -> Vec<Value> {
-    let formula = compile(input, sheet, sheets, &formulas.names);
+    let formula = compile(input, Place { sheet, at }, sheets, &formulas.names);
     formulas.evaluate_alone_values(sheets, Place { sheet, at }, &formula)
 }

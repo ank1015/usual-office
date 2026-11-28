@@ -29,7 +29,7 @@ function textWidth(text: string, style: CSSProperties) {
   const weight = style.fontWeight ?? 400;
   const italic = style.fontStyle ?? 'normal';
   const size = style.fontSize ?? '10pt';
-  measure.font = `${italic} ${weight} ${size} ${style.fontFamily ?? 'Inter, system-ui, sans-serif'}`;
+  measure.font = `${italic} ${weight} ${size} ${style.fontFamily ?? "Calibri, Carlito, 'Helvetica Neue', Arial, sans-serif"}`;
   return measure.measureText(text).width + 8;
 }
 
@@ -71,11 +71,14 @@ export function PrintPage({
   plan,
   label,
   pageName,
+  sides,
 }: {
   page: Page;
   plan: Plan;
   label?: string;
   pageName?: string;
+  /** The left and right margins, in inches: the header and footer are drawn between them. */
+  sides: [number, number];
 }) {
   const { sheet, rows, scale } = page;
   const cols = plan.rightToLeft ? page.cols.toReversed() : page.cols;
@@ -261,6 +264,24 @@ export function PrintPage({
           </div>
         ) : null}
       </div>
+      {(
+        [
+          ['header', plan.header, { top: plan.headerMargin }],
+          ['footer', plan.footer, { bottom: plan.footerMargin }],
+        ] as const
+      ).map(([band, text, place]) =>
+        text.left === '' && text.center === '' && text.right === '' ? null : (
+          <div
+            key={band}
+            className={`print-band print-${band}`}
+            style={{ ...place, left: sides[0] * 96, right: sides[1] * 96 }}
+          >
+            <span>{text.left}</span>
+            <span>{text.center}</span>
+            <span>{text.right}</span>
+          </div>
+        ),
+      )}
     </div>
   );
 }

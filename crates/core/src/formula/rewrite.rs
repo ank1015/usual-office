@@ -447,12 +447,27 @@ fn moved(reference: Reference, change: Move) -> Rewrite {
 /// move by as much, its `$` coordinates stay, and a reference moved off the sheet becomes
 /// `#REF!`. Any other input comes back as it is.
 pub fn translate_formula(input: &str, rows: i64, cols: i64) -> String {
+    translated(input, rows, cols, false)
+}
+
+/// As [`translate_formula`], but a reference moved past the sheet's edge comes in from the
+/// other one, as Excel reads a relative name's references from another cell.
+pub(crate) fn translate_wrapping(input: &str, rows: i64, cols: i64) -> String {
+    translated(input, rows, cols, true)
+}
+
+fn translated(input: &str, rows: i64, cols: i64, wrap: bool) -> String {
     let shift = |coord: Option<Coord>, by: i64, limit: u32| -> Result<Option<Coord>, ()> {
         let Some(coord) = coord else { return Ok(None) };
         if coord.fixed {
             return Ok(Some(coord));
         }
         let index = i64::from(coord.index) + by;
+        let index = if wrap {
+            index.rem_euclid(i64::from(limit))
+        } else {
+            index
+        };
         if (0..i64::from(limit)).contains(&index) {
             Ok(Some(Coord {
                 index: u32::try_from(index).map_err(|_| ())?,

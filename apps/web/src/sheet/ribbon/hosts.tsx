@@ -19,6 +19,8 @@ export type Pane = {
   render: Render;
   /** The ⋯ menu at the pane's top right; without it, no ⋯. */
   menu?: (() => MenuEntry[]) | undefined;
+  /** `dialog` for a pane that is a non-modal dialog (Name Manager); else complementary. */
+  role?: 'dialog' | undefined;
 };
 
 type State = { dialog: { render: Render; key: number } | undefined; pane: Pane | undefined };
@@ -95,6 +97,7 @@ export function TaskPaneHost() {
       key={pane.id}
       title={pane.title}
       menu={pane.menu}
+      role={pane.role}
       still={pane.id === first}
       close={close}
     >
@@ -110,12 +113,14 @@ export function TaskPaneHost() {
 export function TaskPane({
   title,
   menu,
+  role,
   close,
   still,
   children,
 }: {
   title: string;
   menu?: (() => MenuEntry[]) | undefined;
+  role?: 'dialog' | undefined;
   close: () => void;
   still?: boolean | undefined;
   children: ReactNode;
@@ -125,6 +130,7 @@ export function TaskPane({
   return (
     <aside
       className="x-pane"
+      role={role}
       aria-label={title}
       data-still={still || undefined}
       onKeyDown={(e) => {

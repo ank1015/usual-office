@@ -664,6 +664,24 @@ fn the_v10_fixture_keeps_excel_rules_scoped_names_and_page_fitting() {
 }
 
 #[test]
+fn the_v11_fixture_keeps_relative_names_and_names_with_a_backslash() {
+    let workbook = file::from_json(include_str!("fixtures/v11.json")).unwrap();
+    let value = |row, col| workbook.cell("sheet-1", row, col).unwrap().unwrap().value;
+    // Prior, defined at B2 as =A2, is the cell to the left of the one using it.
+    assert_eq!(value(1, 1), Value::Number(10.0));
+    assert_eq!(value(2, 1), Value::Number(12.0));
+    assert_eq!(value(0, 2), Value::Number(0.2));
+    let names = workbook.defined_names();
+    assert_eq!(names[0].name, r"\Tax");
+    assert_eq!(
+        names[1].anchor,
+        Some(usual_core::CellRef { row: 1, col: 1 })
+    );
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+}
+
+#[test]
 fn a_picture_written_as_a_list_of_bytes_still_opens_and_is_written_as_base64() {
     let mut old: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/v7.json")).unwrap();
@@ -684,4 +702,36 @@ fn a_picture_written_as_a_list_of_bytes_still_opens_and_is_written_as_base64() {
         usual_core::DrawingContent::Picture { bytes, .. } if bytes[..] == png
     ));
     assert!(file::to_json(&workbook).contains("\"bytes\":\"iVBORw0KGgoAAQI=\""));
+}
+
+#[test]
+fn the_v12_fixture_keeps_print_titles_headers_footers_and_page_order() {
+    use usual_core::{LineSpan, PageOrder};
+
+    let fixture = include_str!("fixtures/v12.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let layout = workbook.page_layout("sheet-1").unwrap();
+    assert_eq!(
+        layout.print_titles.columns,
+        Some(LineSpan { start: 0, end: 1 })
+    );
+    assert_eq!(layout.header_footer.footer.center, "Page &P of &N");
+    assert!(layout.header_footer.different_first);
+    assert_eq!(layout.setup.page_order, PageOrder::OverThenDown);
+    // A choice stored before Excel's defaults keeps its value.
+    assert!(layout.setup.gridlines);
+    assert_eq!(
+        file::from_json(&file::to_json(&workbook)).unwrap(),
+        workbook
+    );
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(11);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+    // Without a layout of its own, a sheet of an earlier file prints as Excel's do.
+    let previous = file::from_json(include_str!("fixtures/v10.json")).unwrap();
+    assert!(!previous.page_layout("sheet-2").unwrap().setup.gridlines);
 }

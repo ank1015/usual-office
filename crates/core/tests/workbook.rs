@@ -1,9 +1,9 @@
 //! A workbook, changed by operations.
 
 use usual_core::{
-    Border, BorderPatch, BorderStyle, CalculationMode, Change, DefinedName, Error, FormatPatch,
-    FormulaError, MAX_COLS, MAX_ROWS, MergeHow, Op, PageScale, PageSetup, PrintPlanRequest,
-    PrintScope, Range, Value, Workbook, file,
+    Border, BorderPatch, BorderStyle, CalculationMode, CellRef, Change, DefinedName, Error,
+    FormatPatch, FormulaError, MAX_COLS, MAX_ROWS, MergeHow, Op, PageScale, PageSetup,
+    PrintPlanRequest, PrintScope, Range, Value, Workbook, file,
 };
 
 fn set(sheet: &str, row: u32, col: u32, input: &str) -> Op {
@@ -133,6 +133,8 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_data_operations(&sheet))
         .chain(refused_outline_and_split_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
+        .chain(refused_print_titles_headers_and_footers(&sheet))
+        .chain(refused_name_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
@@ -685,7 +687,56 @@ fn named(sheet: &str, id: &str, name: &str, refers_to: &str) -> DefinedName {
         refers_to: refers_to.into(),
         comment: None,
         scope: None,
+        anchor: None,
     }
+}
+
+fn refused_name_operations(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::SetDefinedName {
+            definition: DefinedName {
+                anchor: Some(CellRef {
+                    row: 1_048_576,
+                    col: 0,
+                }),
+                ..named(sheet, "bad-anchor", "OtherValue", "=A1")
+            },
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bad-backslash", "\\a-b", "=1"),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bare-backslash", "\\", "=1"),
+        },
+    ]
+}
+
+fn refused_print_titles_headers_and_footers(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::SetPrintTitles {
+            sheet: sheet.into(),
+            rows: Some(usual_core::LineSpan { start: 2, end: 1 }),
+            columns: None,
+        },
+        Op::SetPrintTitles {
+            sheet: sheet.into(),
+            rows: None,
+            columns: Some(usual_core::LineSpan {
+                start: 0,
+                end: usual_core::MAX_COLS,
+            }),
+        },
+        Op::SetHeaderFooter {
+            sheet: sheet.into(),
+            header_footer: usual_core::HeaderFooter {
+                first_header: usual_core::HeaderFooterText {
+                    left: "x".repeat(256),
+                    ..usual_core::HeaderFooterText::default()
+                },
+                ..usual_core::HeaderFooter::default()
+            },
+        },
+    ]
 }
 
 fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {
@@ -835,6 +886,7 @@ fn print_areas_union_follow_rows_and_exclude_hidden_lines() {
         selection: None,
         ignore_print_area: None,
         setup: None,
+        fields: None,
     };
     let pages = workbook.print_plan(&request).unwrap();
     let mut output = std::collections::BTreeSet::new();
@@ -1054,6 +1106,7 @@ fn fitting_a_print_area_uses_one_page_and_preserves_its_saved_breaks() {
             selection: None,
             ignore_print_area: None,
             setup: None,
+            fields: None,
         })
         .unwrap();
     assert_eq!(pages.len(), 1);

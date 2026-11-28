@@ -109,6 +109,8 @@ type Overflow = {
   hidden: ReadonlySet<string>;
   slots: ReadonlyMap<string, HTMLElement>;
   openOverflow: () => void;
+  /** Closes the overflow menu: what choosing one of its items does. */
+  closeOverflow: () => void;
 };
 const OverflowContext = createContext<Overflow | null>(null);
 
@@ -549,7 +551,9 @@ export function ComboBox({
         readOnly={onCommit === undefined}
         value={draft ?? value}
         onFocus={(e) => e.currentTarget.select()}
-        onPointerDown={() => {
+        // On the click, not the press: a popover shown while the pointer is down is dismissed
+        // by its release, outside it.
+        onClick={() => {
           if (box.current && !state.open) state.show(box.current, false);
         }}
         onChange={(e) => setDraft(e.currentTarget.value)}
@@ -614,14 +618,17 @@ export function Group({
       </div>
       {hasMore ? <PlaceContext value="stash">{more}</PlaceContext> : null}
       {slot !== undefined && (hidden || hasMore)
-        ? createPortal(
-            <PlaceContext value="menu">
-              <div className="x-menu-heading" role="presentation">
-                {name}
-              </div>
-              {hidden ? children : null}
-              {more}
-            </PlaceContext>,
+        ? // Drawn outside the overflow's dropdown, so its items are given the menu's close.
+          createPortal(
+            <MenuCloseContextValue value={overflow?.closeOverflow ?? (() => {})}>
+              <PlaceContext value="menu">
+                <div className="x-menu-heading" role="presentation">
+                  {name}
+                </div>
+                {hidden ? children : null}
+                {more}
+              </PlaceContext>
+            </MenuCloseContextValue>,
             slot,
           )
         : null}
@@ -763,6 +770,7 @@ export function RibbonTab({
     register: fit.register,
     hidden: layout.hidden,
     slots,
+    closeOverflow: () => more.close(),
     openOverflow: () => {
       if (moreButton.current) more.show(moreButton.current);
     },

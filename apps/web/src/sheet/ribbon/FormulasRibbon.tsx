@@ -1,290 +1,175 @@
+// Formulas, as Excel for the web's simplified ribbon has it (spec/reference/excel, 13, 14, 51,
+// 52, 63, 64): Insert Function · AutoSum · Financial · Logical · Text · Date & Time · Lookup &
+// Reference · Math & Trig · More Functions | Name Manager | Show Formulas | Calculation Options
+// [Automatic] · Calculate Workbook · Calculate Sheet. Each category lists its functions A–Z;
+// choosing one opens its Function Arguments.
+
+import type { CalculationMode, FunctionCategory } from '@usual-office/core';
+
+import { type Editor, useEditor } from '../editor.tsx';
 import {
-  functionCatalog,
-  type CalculationMode,
-  type DefinedName,
-  type FunctionCategory,
-  toA1,
-} from '@usual-office/core';
-import { useMemo, useState } from 'react';
+  Button,
+  ComboBox,
+  Group,
+  type MenuEntry,
+  MenuButton,
+  RibbonTab,
+  SplitButton,
+} from './controls.tsx';
+import { autoSum } from './home/menus.tsx';
+import { Icon } from './Icon.tsx';
+import { functionsIn, MORE_CATEGORIES, RIBBON_CATEGORIES } from './formulas/functions.ts';
+import {
+  InsertFunctionDialog,
+  openFunctionArguments,
+  openInsertFunction,
+} from './formulas/InsertFunction.tsx';
+import { openNameManager } from './formulas/NameManager.tsx';
+import './formulas/formulas.css';
 
-import { useEditor } from '../editor.tsx';
-import { insertFunction } from '../formula/FunctionsMenu.tsx';
-import { openPanel } from '../panels.ts';
-import { MenuItem, PopupTool, Tool } from '../toolbar/tools.tsx';
-import { RibbonDialog, RibbonField, RibbonGroup, RibbonTab } from './controls.tsx';
+/** Shown by the editor's panels: the formula bar's fx and More Functions open it. */
+export const FunctionPicker = InsertFunctionDialog;
 
-const categories: [FunctionCategory, string][] = [
-  ['Financial', 'Financial'],
-  ['Logical', 'Logical'],
-  ['Text', 'Text'],
-  ['Date', 'Date & time'],
-  ['Lookup', 'Lookup & reference'],
-  ['Math', 'Math & trig'],
-  ['Statistical', 'Statistical'],
-  ['Engineering', 'Engineering'],
-  ['Info', 'Information'],
-  ['Array', 'Array'],
-];
-
-const common = ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'];
-const modes: [CalculationMode, string][] = [
+const MODES: [CalculationMode, string][] = [
   ['automatic', 'Automatic'],
-  ['automaticExceptForDataTables', 'Automatic except for Data Tables'],
+  ['automaticExceptForDataTables', 'Automatic Except for Data Tables'],
   ['manual', 'Manual'],
 ];
 
-export function FunctionPicker({ close }: { close: () => void }) {
-  const editor = useEditor();
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string>();
-  const entries = useMemo(() => functionCatalog(), []);
-  const words = query.trim().toLowerCase();
-  const matches = entries.filter((entry) =>
-    `${entry.name} ${entry.description}`.toLowerCase().includes(words),
-  );
-  const chosen = matches.find((entry) => entry.name === selected) ?? matches[0];
-  return (
-    <RibbonDialog
-      title="Insert Function"
-      close={close}
-      action="Insert"
-      disabled={!chosen}
-      submit={() => {
-        if (chosen) {
-          insertFunction(editor, chosen.name);
-          close();
-          editor.focusGrid();
-        }
-      }}
-    >
-      <RibbonField label="Search functions">
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
-      </RibbonField>
-      <div className="ribbon-list" role="group" aria-label="Functions">
-        {matches.map((entry) => (
-          <button
-            type="button"
-            key={entry.name}
-            aria-pressed={chosen?.name === entry.name}
-            onClick={() => setSelected(entry.name)}
-          >
-            {entry.name}
-          </button>
-        ))}
-      </div>
-      {chosen ? (
-        <div>
-          <strong>{chosen.syntax}</strong>
-          <p className="ribbon-info">{chosen.description}</p>
-        </div>
-      ) : (
-        <p className="ribbon-info">No matching functions.</p>
-      )}
-    </RibbonDialog>
-  );
+/** A category's functions, A–Z, each opening its Function Arguments. */
+function categoryEntries(category: FunctionCategory): MenuEntry[] {
+  return [
+    ...functionsIn(category).map((f) => ({
+      label: f.name,
+      run: () => openFunctionArguments(f.name),
+    })),
+    { type: 'divider' },
+    { label: 'Insert Function...', icon: 'formulas:insert-function', run: openInsertFunction },
+  ];
+}
+
+function autoSumMenu(editor: Editor): MenuEntry[] {
+  const item = (label: string, name: string, shortcut?: string): MenuEntry => ({
+    label,
+    ...(name === 'SUM' ? { icon: 'autosum' } : {}),
+    ...(shortcut === undefined ? {} : { shortcut }),
+    run: () => autoSum(editor, name),
+  });
+  return [
+    item('Sum', 'SUM', 'alt+='),
+    item('Average', 'AVERAGE'),
+    item('Count Numbers', 'COUNT'),
+    item('Max', 'MAX'),
+    item('Min', 'MIN'),
+    { type: 'divider' },
+    { label: 'More Functions...', icon: 'formulas:insert-function', run: openInsertFunction },
+  ];
 }
 
 export function FormulasRibbon() {
   const editor = useEditor();
-  const entries = useMemo(() => functionCatalog(), []);
-  const [names, setNames] = useState(false);
   const mode = editor.workbook.calculationMode();
-  function choose(name: string, close: () => void) {
-    close();
-    insertFunction(editor, name);
-  }
+  const modeName = MODES.find(([m]) => m === mode)?.[1] ?? 'Automatic';
+  const setMode = (next: CalculationMode) => {
+    if (next !== mode) editor.apply({ type: 'setCalculationMode', mode: next });
+    editor.focusGrid();
+  };
   return (
     <RibbonTab>
-      <RibbonGroup label="Function library">
-        <Tool
+      <Group name="Function Library">
+        <Button
           label="Insert Function"
-          icon="sigma"
-          className="ribbon-label"
-          onClick={() => openPanel('function')}
-        >
-          Insert Function
-        </Tool>
-        <PopupTool label="AutoSum" content="AutoSum">
-          {({ close }) =>
-            common.map((name) => (
-              <MenuItem key={name} onSelect={() => choose(name, close)}>
-                {name}
-              </MenuItem>
-            ))
-          }
-        </PopupTool>
-        {categories.slice(0, 6).map(([category, label]) => (
-          <PopupTool
-            key={category}
-            label={label}
-            content={label}
-            popupClassName="ribbon-function-menu"
-          >
-            {({ close }) =>
-              entries
-                .filter((entry) => entry.category === category)
-                .map((entry) => (
-                  <MenuItem key={entry.name} onSelect={() => choose(entry.name, close)}>
-                    {entry.name}
-                  </MenuItem>
-                ))
-            }
-          </PopupTool>
+          icon="formulas:insert-function"
+          text
+          shortcut="shift+f3"
+          onClick={openInsertFunction}
+        />
+        <SplitButton
+          label="AutoSum"
+          icon="autosum"
+          shortcut="alt+="
+          onClick={() => autoSum(editor, 'SUM')}
+          menu={() => autoSumMenu(editor)}
+        />
+        {RIBBON_CATEGORIES.map((category) => (
+          <MenuButton
+            key={category.id}
+            label={category.name}
+            icon={category.icon}
+            menuClassName="x-functions-menu"
+            menu={() => categoryEntries(category.id)}
+          />
         ))}
-        <PopupTool
-          label="More functions"
-          content="More functions"
-          popupClassName="ribbon-function-menu"
-        >
-          {({ close }) =>
-            categories.slice(6).map(([category, label]) => (
-              <div key={category}>
-                <div className="ribbon-menu-heading">{label}</div>
-                {entries
-                  .filter((entry) => entry.category === category)
-                  .map((entry) => (
-                    <MenuItem key={entry.name} onSelect={() => choose(entry.name, close)}>
-                      {entry.name}
-                    </MenuItem>
-                  ))}
-              </div>
-            ))
+        <MenuButton
+          label="More Functions"
+          icon="formulas:more-functions"
+          menu={() =>
+            MORE_CATEGORIES.filter((c) => functionsIn(c.id).length > 0).map((category) => ({
+              label: category.name,
+              icon: category.icon,
+              submenu: () => categoryEntries(category.id),
+            }))
           }
-        </PopupTool>
-      </RibbonGroup>
-      <RibbonGroup label="Defined names">
-        <Tool label="Name Manager" className="ribbon-label" onClick={() => setNames(true)}>
-          Name Manager
-        </Tool>
-      </RibbonGroup>
-      <RibbonGroup label="Calculation">
-        <Tool
+        />
+      </Group>
+      <Group name="Defined Names">
+        <Button
+          label="Name Manager"
+          icon="formulas:name-manager"
+          text
+          shortcut="mod+f3"
+          onClick={() => openNameManager()}
+        />
+      </Group>
+      <Group name="Formula Auditing">
+        <Button
           label="Show Formulas"
-          className="ribbon-label"
+          icon="formulas:show-formulas"
+          text
+          shortcut="mod+`"
           pressed={editor.showFormulas}
           onClick={() => editor.setShowFormulas(!editor.showFormulas)}
-        >
-          Show Formulas
-        </Tool>
-        <PopupTool label="Calculation Options" content="Calculation Options">
-          {({ close }) =>
-            modes.map(([value, label]) => (
-              <MenuItem
-                key={value}
-                checked={mode === value}
-                onSelect={() => {
-                  editor.apply({ type: 'setCalculationMode', mode: value });
-                  close();
-                }}
-              >
-                {label}
-              </MenuItem>
-            ))
+        />
+      </Group>
+      <Group name="Calculation">
+        <span className="x-calculation-label" aria-hidden="true">
+          <Icon icon="formulas:calculation-options" />
+          Calculation Options
+        </span>
+        <ComboBox
+          label="Calculation Options"
+          value={modeName}
+          width={127}
+          menuClassName="x-calculation-menu"
+          menu={() =>
+            MODES.map(([value, label]) => ({
+              label,
+              checked: value === mode,
+              run: () => setMode(value),
+            }))
           }
-        </PopupTool>
-        <Tool
+        />
+        <Button
           label="Calculate Workbook"
-          className="ribbon-label"
-          onClick={() => editor.apply({ type: 'calculateWorkbook' })}
-        >
-          Calculate Workbook
-        </Tool>
-        <Tool
+          icon="formulas:calculate-workbook"
+          text
+          shortcut="f9"
+          onClick={() => {
+            editor.apply({ type: 'calculateWorkbook' });
+            editor.focusGrid();
+          }}
+        />
+        <Button
           label="Calculate Sheet"
-          className="ribbon-label"
-          onClick={() => editor.apply({ type: 'calculateSheet', sheet: editor.sheet })}
-        >
-          Calculate Sheet
-        </Tool>
-      </RibbonGroup>
-      {names ? <NameManager close={() => setNames(false)} /> : null}
+          icon="formulas:calculate-sheet"
+          text
+          shortcut="shift+f9"
+          onClick={() => {
+            editor.apply({ type: 'calculateSheet', sheet: editor.sheet });
+            editor.focusGrid();
+          }}
+        />
+      </Group>
     </RibbonTab>
-  );
-}
-
-function NameManager({ close }: { close: () => void }) {
-  const editor = useEditor();
-  const names = editor.workbook.definedNames();
-  const fresh = (): DefinedName => ({
-    id: crypto.randomUUID(),
-    name: '',
-    sheet: editor.sheet,
-    refersTo: `=${toA1(editor.selection.active.row, editor.selection.active.col)}`,
-  });
-  const [draft, setDraft] = useState(fresh);
-  const exists = names.some((entry) => entry.id === draft.id);
-
-  function save() {
-    if (editor.apply({ type: 'setDefinedName', definition: draft })) close();
-  }
-
-  return (
-    <RibbonDialog
-      title="Name Manager"
-      close={close}
-      submit={save}
-      action="Save name"
-      disabled={draft.name.trim() === '' || !draft.refersTo.startsWith('=')}
-    >
-      <div className="ribbon-list" role="group" aria-label="Workbook names">
-        {names.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            aria-pressed={draft.id === entry.id}
-            onClick={() => setDraft(entry)}
-          >
-            {entry.name} · {entry.refersTo}
-          </button>
-        ))}
-      </div>
-      <div className="ribbon-checks">
-        <button type="button" onClick={() => setDraft(fresh())}>
-          New name
-        </button>
-        {exists ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (editor.apply({ type: 'removeDefinedName', id: draft.id })) setDraft(fresh());
-            }}
-          >
-            Remove name
-          </button>
-        ) : null}
-      </div>
-      <RibbonField label="Name">
-        <input
-          value={draft.name}
-          maxLength={255}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-        />
-      </RibbonField>
-      <RibbonField label="Refers to">
-        <input
-          value={draft.refersTo}
-          onChange={(event) => setDraft({ ...draft, refersTo: event.target.value })}
-        />
-      </RibbonField>
-      <RibbonField label="Sheet context">
-        <select
-          value={draft.sheet}
-          onChange={(event) => setDraft({ ...draft, sheet: event.target.value })}
-        >
-          {editor.sheets.map((sheet) => (
-            <option key={sheet.id} value={sheet.id}>
-              {sheet.name}
-            </option>
-          ))}
-        </select>
-      </RibbonField>
-      <RibbonField label="Comment">
-        <textarea
-          maxLength={255}
-          value={draft.comment ?? ''}
-          onChange={(event) => setDraft({ ...draft, comment: event.target.value })}
-        />
-      </RibbonField>
-    </RibbonDialog>
   );
 }

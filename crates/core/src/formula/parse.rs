@@ -136,6 +136,11 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
     if first == '[' {
         return Some((K::Structured, super::structured::bracket_len(text)?));
     }
+    // `\\Name`: a defined name may start with a backslash, as Excel's may.
+    if first == '\\' && text[1..].starts_with(name_char) {
+        let end = 1 + text[1..].find(|c| !word_char(c)).unwrap_or(text.len() - 1);
+        return Some((K::Word, end));
+    }
     if word_char(first) {
         let end = text.find(|c| !word_char(c)).unwrap_or(text.len());
         if text[end..].starts_with('[') {

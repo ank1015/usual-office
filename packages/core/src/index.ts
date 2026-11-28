@@ -199,6 +199,12 @@ export type {
   PrintPlanRequest,
   PrintScope,
   PrintColor,
+  PageOrder,
+  LineSpan,
+  PrintTitles,
+  HeaderFooter,
+  HeaderFooterText,
+  PrintFields,
   DataAxis,
   DataSortKey,
   DataSortOptions,
@@ -415,6 +421,11 @@ export class Workbook implements Disposable {
   /** The workbook's defined names. */
   definedNames(): DefinedName[] {
     return call(() => this.#inner.definedNames());
+  }
+
+  /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
+  evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
+    return call(() => this.#inner.evaluateFormula(sheet, at, input));
   }
 
   /** When the workbook recalculates formulas. */
