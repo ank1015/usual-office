@@ -104,6 +104,7 @@ test('Insert has Excel’s controls, in its order', async ({ page }) => {
     'Link',
     'New Comment',
     'Text Box',
+    'Component',
   ]);
   // Forms need Microsoft's service; Slicer needs a PivotTable or a table.
   await expect(insert(page).getByRole('button', { name: 'Forms' })).toBeDisabled();

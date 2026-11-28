@@ -5,6 +5,7 @@ import type {
   BorderLines,
   CellFormat,
   CellView,
+  Component,
   Range,
   SheetLayout,
   Workbook,
@@ -57,6 +58,7 @@ export type SheetData = {
   formats: Map<string, CellFormat>;
   borders: BorderLines;
   merges: Range[];
+  components: Component[];
   /** The rows the sheet's filter hides: not printed, as the rows hidden by hand. */
   filtered: Set<number>;
 };
@@ -79,6 +81,7 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
     formats: new Map(workbook.formats(id).map((f) => [placeKey(f.row, f.col), f.format])),
     borders: workbook.borders(id),
     merges: workbook.merges(id),
+    components: workbook.components(id),
     filtered: new Set(workbook.filteredRows(id)),
   };
 }
@@ -112,6 +115,9 @@ export function usedRange(sheet: SheetData): Range | undefined {
   for (const e of sheet.borders.horizontal) take(Math.max(0, e.row - 1), e.col);
   for (const e of sheet.borders.vertical) take(e.row, Math.max(0, e.col - 1));
   for (const m of sheet.merges) take(m.endRow, m.endCol);
+  for (const comp of sheet.components) {
+    take(comp.placement.range.endRow, comp.placement.range.endCol);
+  }
   if (endRow < 0) return;
   const { rowCount, columnCount } = sheet.layout;
   return {

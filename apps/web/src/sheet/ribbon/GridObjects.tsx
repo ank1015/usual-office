@@ -7,6 +7,7 @@
 import { type Drawing, type Workbook } from '@usual-office/core';
 import { useEffect, useMemo, useRef } from 'react';
 
+import { ComponentFrame } from '../component/ComponentFrame.tsx';
 import { useEditor } from '../editor.tsx';
 import { COLUMN_HEADER, ROW_HEADER, type GridAxis } from '../gridGeometry.ts';
 import type { useGridViewport } from '../useGridViewport.ts';
@@ -28,6 +29,7 @@ function readObjects(workbook: Workbook, sheet: string, _version: number) {
     drawings: workbook.drawings(sheet),
     pivots: workbook.pivotTables(sheet),
     slicers: workbook.slicers(sheet),
+    components: workbook.components(sheet),
   };
 }
 
@@ -48,11 +50,11 @@ export function GridObjects({
 }) {
   const editor = useEditor();
   const { sheet, workbook, version, zoom } = editor;
-  const { drawings, pivots, slicers } = useMemo(
+  const { drawings, pivots, slicers, components } = useMemo(
     () => readObjects(workbook, sheet, version),
     [workbook, sheet, version],
   );
-  const { draw, drawing: selected, pivot } = useObjects();
+  const { draw, drawing: selected, pivot, component: selectedComponent } = useObjects();
   const paneId = usePaneId();
   const layer = useRef<HTMLDivElement>(null);
   const { x, y } = viewport.view;
@@ -60,7 +62,7 @@ export function GridObjects({
   // Pressing the cells, their headers or anything but an object, a menu, a pane or a dialog
   // leaves the selected object.
   useEffect(() => {
-    if (selected === undefined && pivot === undefined) return;
+    if (selected === undefined && pivot === undefined && selectedComponent === undefined) return;
     const onPress = (e: PointerEvent) => {
       if (!(e.target instanceof Element)) return;
       if (e.target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area`)) return;
@@ -69,7 +71,7 @@ export function GridObjects({
     };
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
-  }, [selected, pivot, paneId]);
+  }, [selected, pivot, selectedComponent, paneId]);
 
   /** Where the sheet's top-left is, for an object anchored at this cell. */
   function origin(at: { row: number; col: number }): Point {
@@ -93,6 +95,12 @@ export function GridObjects({
   };
 
   const shown = drawings.filter(floating);
+  const viewportRect = {
+    left: x.native,
+    top: y.native,
+    width: x.size + ROW_HEADER,
+    height: y.size + COLUMN_HEADER,
+  };
   return (
     <div ref={layer} className="sheet-object-layer">
       {pivots.map((entry) => (
@@ -102,6 +110,19 @@ export function GridObjects({
           rows={rows}
           cols={cols}
           origin={origin(entry.anchor)}
+        />
+      ))}
+      {components.map((entry) => (
+        <ComponentFrame
+          key={entry.id}
+          component={entry}
+          rows={rows}
+          cols={cols}
+          origin={origin({
+            row: entry.placement.range.startRow,
+            col: entry.placement.range.startCol,
+          })}
+          viewportRect={viewportRect}
         />
       ))}
       {shown.map((drawing) => (

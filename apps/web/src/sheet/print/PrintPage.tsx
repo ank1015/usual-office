@@ -10,6 +10,7 @@ import {
 import type { CSSProperties, ReactNode } from 'react';
 
 import { cellLook } from '../cellStyle.ts';
+import { dataUrlForImage } from '../component/bridge.ts';
 import { columnWidth, mergeAt, type Page, placeKey, rowHeight } from './pages.ts';
 
 const STROKES: Record<Border['style'], { width: number; style: string }> = {
@@ -82,7 +83,7 @@ export function PrintPage({
 }) {
   const { sheet, rows, scale } = page;
   const cols = plan.rightToLeft ? page.cols.toReversed() : page.cols;
-  const { layout, cells, formats, merges, borders } = sheet;
+  const { layout, cells, formats, merges, borders, components } = sheet;
   const y = offsets(rows, (r) => rowHeight(layout, r));
   const x = offsets(cols, (c) => columnWidth(layout, c));
   const onPage = (m: Range) => {
@@ -204,6 +205,28 @@ export function PrintPage({
       : edgeAt(x, col);
     if (top === undefined || left === undefined) continue;
     line(`v ${row}:${col}`, border, { left, top: top.start, height: top.size }, false);
+  }
+
+  for (const comp of components) {
+    const part = onPage(comp.placement.range);
+    if (part === undefined) continue;
+    const first = { row: part.pageRows[0] ?? 0, col: part.pageCols[0] ?? 0 };
+    const last = { row: part.pageRows.at(-1) ?? 0, col: part.pageCols.at(-1) ?? 0 };
+    const top = y.at.get(first.row)?.start ?? 0;
+    const left = x.at.get(first.col)?.start ?? 0;
+    const bottom = (y.at.get(last.row)?.start ?? 0) + rowHeight(layout, last.row);
+    const right = (x.at.get(last.col)?.start ?? 0) + columnWidth(layout, last.col);
+    const alt = comp.fallback?.altText || comp.title;
+    const image = comp.fallback?.image;
+    drawn.push(
+      <div
+        key={`component ${comp.id}`}
+        className="print-component"
+        style={{ left, top, width: right - left, height: bottom - top }}
+      >
+        {image !== undefined ? <img src={dataUrlForImage(image)} alt={alt} /> : <span>{alt}</span>}
+      </div>,
+    );
   }
 
   const headWidth = plan.setup.headings ? 36 : 0;
