@@ -2,11 +2,13 @@ import {
   type BorderLines,
   type CellFormat,
   type CellView,
+  type DrawingContent,
+  type Workbook,
   type Range,
   toA1,
   type Value,
 } from '@usual-office/core';
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useMemo, useState } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
 import { CellFill } from './CellFill.tsx';
@@ -37,7 +39,27 @@ import { useTableLook } from './table/TableCells.tsx';
 import { TableTabs } from './table/TableTabs.tsx';
 import { useGridResize } from './useGridResize.ts';
 import { useLinks } from './links/links.ts';
+import {
+  ConditionMarks,
+  effectiveCellFormat,
+  useConditionalWindow,
+} from './ribbon/CellDecorations.tsx';
+import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
 import type { useGridViewport } from './useGridViewport.ts';
+
+function readPictures(workbook: Workbook, sheet: string, _version: number) {
+  const result = new Map<string, Extract<DrawingContent, { type: 'picture' }>>();
+  for (const drawing of workbook.drawings(sheet)) {
+    if (drawing.placement.type === 'inCell' && drawing.content.type === 'picture') {
+      result.set(cellKey(drawing.placement.cell.row, drawing.placement.cell.col), drawing.content);
+    }
+  }
+  return result;
+}
+
+function readNotes(workbook: Workbook, sheet: string, _version: number) {
+  return new Map(workbook.notes(sheet).map((note) => [cellKey(note.row, note.col), note.text]));
+}
 
 const MAX_ROWS = 1_048_576;
 const MAX_ROWS_TO_ADD = 100_000;
@@ -56,6 +78,7 @@ export type PaneColumn = {
 type Props = {
   rows: GridAxis;
   cols: GridAxis;
+  rtl: boolean;
   viewport: ReturnType<typeof useGridViewport>;
   selection: Selection;
   cellAt: (row: number, col: number) => CellView | undefined;
@@ -116,6 +139,7 @@ function selectionStyle(ranges: Range[], row: number, col: number, rows: GridAxi
 export function GridWindow({
   rows,
   cols,
+  rtl,
   viewport,
   selection,
   cellAt,
@@ -135,10 +159,16 @@ export function GridWindow({
   fill,
 }: Props) {
   const [addCount, setAddCount] = useState('1000');
+  const { workbook, sheet, version } = useEditor();
+  const pictures = useMemo(
+    () => readPictures(workbook, sheet, version),
+    [workbook, sheet, version],
+  );
+  const notes = useMemo(() => readNotes(workbook, sheet, version), [workbook, sheet, version]);
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
-  const resize = useGridResize(onResize, viewport.zoom);
+  const resize = useGridResize(onResize, viewport.zoom, rtl);
   const frozen = frozenArea(rows, cols, frozenRows, frozenColumns, {
     width: x.size,
     height: y.size,
@@ -186,6 +216,8 @@ export function GridWindow({
   const pane = {
     rows,
     cols,
+    pictures,
+    notes,
     ranges,
     active,
     cellAt,
@@ -225,6 +257,7 @@ export function GridWindow({
         grid={viewport.ref}
         resizing={resize.resizing}
         zoom={viewport.zoom}
+        rtl={rtl}
         onFreeze={onFreeze}
       />
       <ChartLayers part="frozen" {...charts} />
@@ -308,6 +341,13 @@ export function GridWindow({
         colItems={scrollingColumns}
       />
       <ChartLayers part="scrolling" {...charts} />
+      <GridObjects
+        rows={rows}
+        cols={cols}
+        viewport={viewport}
+        frozenRows={frozen.rows}
+        frozenColumns={frozen.columns}
+      />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
@@ -352,6 +392,8 @@ type PaneProps = {
   colItems: PaneColumn[];
   rows: GridAxis;
   cols: GridAxis;
+  pictures: Map<string, Extract<DrawingContent, { type: 'picture' }>>;
+  notes: Map<string, string>;
   ranges: Range[];
   active: { row: number; col: number };
   cellAt: (row: number, col: number) => CellView | undefined;
@@ -396,6 +438,8 @@ function GridPane({
   colItems: renderedCols,
   rows,
   cols,
+  pictures,
+  notes,
   ranges,
   active,
   cellAt,
@@ -408,7 +452,9 @@ function GridPane({
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
-  const { showFormulas } = useEditor();
+  const editor = useEditor();
+  const { showFormulas } = editor;
+  const conditions = useConditionalWindow(placement?.window);
   const links = useLinks();
   const tableLook = useTableLook();
 
@@ -454,7 +500,12 @@ function GridPane({
                 : asFormula
                   ? input
                   : display(cell);
-            const look = cellLook(formatAt(row, col), value, text);
+            const key = cellKey(row, col);
+            const condition = conditions.get(key);
+            const format = effectiveCellFormat(formatAt(row, col), condition);
+            const look = cellLook(format, value, text);
+            const picture = pictures.get(key);
+            const note = notes.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
@@ -475,6 +526,7 @@ function GridPane({
                 className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''} ${table?.className ?? ''}`}
                 style={{ ...table?.style, ...look.box, left, width }}
               >
+                <ConditionMarks condition={condition} />
                 {shown ? (
                   <CellEditor
                     text={editing}
@@ -483,21 +535,48 @@ function GridPane({
                     height={height}
                     room={viewRight - left}
                   />
+                ) : picture ? (
+                  <Picture content={picture} />
+                ) : format?.checkbox && !asFormula && value?.type === 'bool' ? (
+                  <button
+                    type="button"
+                    className="grid-standalone-checkbox"
+                    role="checkbox"
+                    aria-label={`Checkbox ${label}${row + 1}`}
+                    aria-checked={value.value}
+                    onPointerDown={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                    onClick={() => {
+                      editor.apply({
+                        type: 'toggleCheckboxes',
+                        sheet: editor.sheet,
+                        ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }],
+                      });
+                      editor.focusGrid();
+                    }}
+                  >
+                    {value.value ? '✓' : ''}
+                  </button>
                 ) : table?.content !== undefined ? (
                   table.content
                 ) : text ? (
                   <span
                     className={maxWidth === undefined ? undefined : 'grid-label'}
                     style={{
+                      paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
                       ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
                       maxWidth,
-                      paddingInline: Math.min(4, (width - 1) / 2),
                     }}
                   >
                     {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
                   </span>
+                ) : null}
+                {note ? (
+                  <span className="cell-note-mark" title={note} aria-label={`Note: ${note}`} />
                 ) : null}
                 {table?.extra}
                 <FillHandleMark fill={fill} row={row} col={col} />
@@ -518,7 +597,9 @@ function GridPane({
             own={own}
             fill={fill}
             cellAt={cellAt}
-            formatAt={formatAt}
+            formatAt={(row, col) =>
+              effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
+            }
             display={display}
           />
           <GridBorders {...placement} borders={borders} merges={shownMerges} />

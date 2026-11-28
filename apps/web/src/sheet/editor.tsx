@@ -189,8 +189,25 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
       openSheet(added.id);
     } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {
       openSheet(firstShown(now));
-    } else if (onSheet !== sheet) {
-      setSheet(onSheet);
+    } else {
+      const { rowCount, columnCount } =
+        onSheet !== sheet ||
+        ops.length === 0 ||
+        ops.some(
+          ({ type }) =>
+            type === 'setSheetSize' || type === 'deleteRows' || type === 'deleteColumns',
+        )
+          ? workbook.layout(onSheet)
+          : view.layout;
+      if (
+        [...selection.prior, selection.last].some(
+          ({ endRow, endCol }) => endRow >= rowCount || endCol >= columnCount,
+        )
+      ) {
+        openSheet(onSheet);
+      } else if (onSheet !== sheet) {
+        setSheet(onSheet);
+      }
     }
   }
 

@@ -132,16 +132,32 @@ export function useCellEditing(
   }
 
   /** Puts what is typed into the cell where the edit began. */
+  const [warning, setWarning] = useState<{ title?: string; text?: string; proceed: () => void }>();
+
   function commit() {
     const s = store.get();
     if (s === undefined) return;
     store.set(undefined);
     const text = closeParentheses(s.text);
-    if (text !== s.initial) {
-      editor.apply(
-        withTypedLink({ type: 'setCell', sheet: s.origin.sheet, ...cellOf(s), input: text }),
-      );
+    if (text === s.initial) return;
+    const sheet = s.origin.sheet,
+      at = cellOf(s);
+    const proceed = () =>
+      editor.apply(withTypedLink({ type: 'setCell', sheet, ...at, input: text }));
+    if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert?.style === 'warning') {
+      try {
+        const result = editor.workbook.validateCellInput(sheet, at, text);
+        if (!result.valid && result.alert?.style === 'warning') {
+          setWarning({ ...result.alert.message, proceed });
+          return;
+        }
+      } catch {
+        // The editor reports a refused input through its normal operation path.
+        proceed();
+        return;
+      }
     }
+    proceed();
   }
 
   /** Back to the cell the edit went into, from another sheet or cell, then that way. */
@@ -353,6 +369,8 @@ export function useCellEditing(
     cellEditing: here ? editing : undefined,
     setEditing,
     commit,
+    warning,
+    setWarning,
     onKey,
     onChange,
     onSelect,

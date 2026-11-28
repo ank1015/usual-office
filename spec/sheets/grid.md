@@ -111,7 +111,9 @@ brought into view instead.
 
 The name box can now be typed into. Enter selects the cell or range typed (`C5`, `c5`, `B2:D4`,
 `D4:B2`, which is the same range, `B:B` for the whole column, `3:3` for the whole row), makes its
-top-left cell active, scrolls it into view, and gives the keyboard back to the cells. What is not
-the address of a cell or range of the sheet (`ZZZ0`, `hello`, a row past the last) selects nothing:
-the selection stays, the name box holds it again, and the keyboard goes back to the cells. Escape
+top-left cell active, scrolls it into view, and gives the keyboard back to the cells. An address
+beyond the current grid grows the required axes in one undoable step, up to row 1,048,576 and
+column XFD. A whole row or column expands only the axis it names. Invalid input (such as
+`ZZZ0`, `hello`, or a coordinate past those limits) keeps the existing selection and gives the
+keyboard back to the cells. Escape
 leaves the name box as it was and gives the keyboard back to the cells.

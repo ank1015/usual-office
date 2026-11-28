@@ -1,7 +1,14 @@
 // The open sheet's charts with their data and the number formats of their data, read once per
 // change of the workbook: every pane of the grid and the chart editor share the reading.
 
-import type { Chart, ChartData, DataRange, NumberFormat, Workbook } from '@usual-office/core';
+import type {
+  Chart,
+  ChartData,
+  DataRange,
+  InsertChartData,
+  NumberFormat,
+  Workbook,
+} from '@usual-office/core';
 
 import { useMemo } from 'react';
 
@@ -12,6 +19,7 @@ export type ChartView = {
   chart: Chart;
   data: ChartData | { error: string };
   formats: ChartFormats;
+  insert?: InsertChartData;
 };
 
 /** The number format of a range's first value (after its header). */
@@ -36,9 +44,22 @@ function formatOf(
 /** `_version` is only for memoizing: the same workbook reads differently after a change. */
 export function readCharts(workbook: Workbook, sheet: string, _version = 0): ChartView[] {
   return workbook.charts(sheet).map((chart) => {
+    const expanded = [
+      'bubble',
+      'histogram',
+      'pareto',
+      'boxAndWhisker',
+      'treemap',
+      'sunburst',
+      'waterfall',
+      'radar',
+      'funnel',
+    ].includes(chart.spec.kind);
+    let insert: InsertChartData | undefined;
     let data: ChartView['data'];
     try {
       data = workbook.chartData(sheet, chart.id);
+      if (expanded) insert = workbook.insertChartData(sheet, chart.id);
     } catch (e) {
       data = { error: e instanceof Error ? e.message : String(e) };
     }
@@ -46,6 +67,7 @@ export function readCharts(workbook: Workbook, sheet: string, _version = 0): Cha
     return {
       chart,
       data,
+      ...(insert ? { insert } : {}),
       formats: {
         series: chart.spec.series.map((s) => formatOf(workbook, s.range, header)),
         labels: formatOf(workbook, chart.spec.labels, header),

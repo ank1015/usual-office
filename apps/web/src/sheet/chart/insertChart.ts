@@ -1,7 +1,7 @@
 // Insert chart: a chart of the selected data, as Sheets guesses it, placed beside the data, then
 // selected with the chart editor open.
 
-import type { ChartSpec } from '@usual-office/core';
+import type { ChartPreset, ChartSpec } from '@usual-office/core';
 
 import type { Editor } from '../editor.tsx';
 import { editChart, revealChart } from './chartStore.ts';
@@ -21,11 +21,28 @@ export function sheetCells(editor: Editor): SheetCells {
   };
 }
 
-export function insertChart(editor: Editor) {
+export function insertChart(editor: Editor, preset?: ChartPreset) {
   const data = sheetCells(editor);
   const range = dataRange(editor.selection.last, data);
-  const spec: ChartSpec =
+  const base: ChartSpec =
     range === undefined ? { kind: 'column', series: [] } : newChartSpec(range, data);
+  const spec: ChartSpec =
+    preset === undefined
+      ? base
+      : {
+          ...base,
+          kind: preset.kind,
+          stacking: preset.stacking,
+          insertOptions: preset.options,
+          series: base.series.map((series, index) => {
+            const kind = preset.seriesKinds[index];
+            return {
+              ...series,
+              ...(kind === undefined ? {} : { kind }),
+              ...(preset.secondaryAxis && index > 0 ? { axis: 'right' as const } : {}),
+            };
+          }),
+        };
   const at = range ?? editor.selection.last;
   const id = crypto.randomUUID();
   // Beside the data's top right, but not in frozen rows or columns: a chart there would stay

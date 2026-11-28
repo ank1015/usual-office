@@ -11,8 +11,9 @@ import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
-import { Toolbar, ToolbarToggle } from './toolbar/Toolbar.tsx';
+import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import './sheet.css';
+import './ribbon/ribbon.css';
 
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
@@ -20,7 +21,6 @@ type SaveField = 'name' | 'content';
 /** A spreadsheet: loaded from storage, changed by operations, and saved after each one. */
 export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Workbook }) {
   const requestedName = useRef(file.name);
-  const [toolbarShown, setToolbarShown] = useState(true);
   const [fields, setFields] = useState<Record<SaveField, Status>>({
     name: 'saved',
     content: 'saved',
@@ -55,11 +55,6 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
 
   const editor = useEditorState(workbook, (content) => save({ content }));
 
-  function toggleToolbar() {
-    setToolbarShown((shown) => !shown);
-    editor.focusGrid();
-  }
-
   return (
     <EditorContext value={editor}>
       <div className="editor">
@@ -85,9 +80,8 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           <span role="status" className="sheet-status">
             {message}
           </span>
-          {toolbarShown ? null : <ToolbarToggle show onClick={toggleToolbar} />}
         </header>
-        {toolbarShown ? <Toolbar onHide={toggleToolbar} /> : null}
+        <WorkbookRibbon />
         <Grid key={`${editor.sheet}:${editor.opening}`} />
         <BottomBar />
         <GridMenu />

@@ -24,6 +24,7 @@ import {
   useSelectedChart,
 } from './chartStore.ts';
 import { ChartSvg, type Hover } from './ChartSvg.tsx';
+import { InsertChartSvg } from './InsertChartSvg.tsx';
 import { type ChartView, useCharts } from './useCharts.ts';
 import './chart.css';
 
@@ -255,11 +256,17 @@ function ChartFrame({
     const g = gesture.current;
     if (g === undefined) return undefined;
     const scrolled = grid();
-    const dx = (clientX - g.startX + (scrolled?.scrollLeft ?? 0) - g.scrollX) / editor.zoom;
+    const direction = scrolled?.dataset['direction'] === 'rtl' ? -1 : 1;
+    const dx =
+      (direction * (clientX - g.startX) + (scrolled?.scrollLeft ?? 0) - g.scrollX) / editor.zoom;
     const dy = (clientY - g.startY + (scrolled?.scrollTop ?? 0) - g.scrollY) / editor.zoom;
     if (!g.moved && Math.hypot(dx, dy) < DRAG_START) return undefined;
     g.moved = true;
-    return moved(placed, g.edge, dx, dy);
+    const edge =
+      direction < 0 && g.edge !== 'move'
+        ? (g.edge.replace(/[ew]/, (side) => (side === 'e' ? 'w' : 'e')) as Edge)
+        : g.edge;
+    return moved(placed, edge, dx, dy);
   }
 
   function onMove(e: PointerEvent<HTMLDivElement>) {
@@ -341,13 +348,20 @@ function ChartFrame({
       }}
       onKeyDown={onKey}
     >
-      <ChartSvg
-        chart={{ ...chart, width: box.width, height: box.height }}
-        data={view.data}
-        formats={view.formats}
-        hover={preview === undefined ? hover : undefined}
-        onHover={setHover}
-      />
+      {view.insert ? (
+        <InsertChartSvg
+          chart={{ ...chart, width: box.width, height: box.height }}
+          data={view.insert}
+        />
+      ) : (
+        <ChartSvg
+          chart={{ ...chart, width: box.width, height: box.height }}
+          data={view.data}
+          formats={view.formats}
+          hover={preview === undefined ? hover : undefined}
+          onHover={setHover}
+        />
+      )}
       {selected ? (
         <>
           {EDGES.map((edge) => (

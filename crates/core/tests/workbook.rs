@@ -789,6 +789,7 @@ fn print_areas_union_follow_rows_and_exclude_hidden_lines() {
         scope: PrintScope::Workbook,
         selection: None,
         ignore_print_area: None,
+        setup: None,
     };
     let pages = workbook.print_plan(&request).unwrap();
     let mut output = std::collections::BTreeSet::new();
@@ -1007,6 +1008,7 @@ fn fitting_a_print_area_uses_one_page_and_preserves_its_saved_breaks() {
             scope: PrintScope::Sheet,
             selection: None,
             ignore_print_area: None,
+            setup: None,
         })
         .unwrap();
     assert_eq!(pages.len(), 1);

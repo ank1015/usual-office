@@ -1026,7 +1026,7 @@ test.describe('[SHEETS-GRID-006] the name box', () => {
   }) => {
     await newSpreadsheet(page);
     await select(page, 'B2');
-    for (const wrong of ['hello', 'ZZZ0', 'A1001', 'AA1', 'Y999:AA1001']) {
+    for (const wrong of ['hello', 'ZZZ0', 'A1048577', 'XFE1', 'Y999:XFE1001']) {
       await goTo(page, wrong);
       await expect(nameBox(page), wrong).toHaveValue('B2');
       await page.keyboard.press('ArrowRight');
