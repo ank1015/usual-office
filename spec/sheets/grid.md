@@ -85,12 +85,17 @@ When the cell is not being edited:
   edge it stays.
 - Ctrl+Shift+arrow moves the far edge as Ctrl+arrow would move from the cell where that edge
   meets the active cell's column (for Up and Down) or row (for Left and Right).
+- The selection always holds the active cell: when a moved edge ends on the other side of the
+  active cell's row (or column), the other edge becomes the active cell's row (or column). So
+  with B3 active in A1:Z1000 (after Ctrl+A), Ctrl+Shift+Up on an empty sheet gives A1:Z3.
 - Home moves to column A of the active cell's row; Ctrl+Home to A1; Ctrl+End to the cell in the
   last row holding something and the last column holding something (A1 when nothing does).
-- Page Down and Page Up move the active cell down or up by the number of rows wholly in view,
-  and scroll the grid by as many rows, so that the active cell keeps its place in the view (an
-  exception to scrolling as little as it can, below); at the first and last rows they stop, and
-  the grid scrolls as far as it can.
+- Page Down and Page Up: let N be the number of rows wholly in view before the key. The active
+  cell moves down (or up) by N rows, stopping at the last (or first) row, and the grid scrolls so
+  that the first row wholly in view is N rows further down (or up), as far as it can. Then, as
+  after every move, the active cell is brought into view as the paragraph below says; where the
+  two differ (rows of different heights, a tall last row), bringing the active cell into view
+  wins.
 - Ctrl+A selects every cell of the sheet; the active cell stays where it is.
 - Shift+Space selects the whole rows of the last range, and Ctrl+Space its whole columns; the
   active cell stays.
