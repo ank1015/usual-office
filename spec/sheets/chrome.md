@@ -64,8 +64,8 @@ cell. Whether the toolbar is hidden is not kept: a spreadsheet opens with its to
 Below the toolbar (under the header, when the toolbar is hidden), from the left: a text box named
 "Name box" holding the selected cell's address (as `A1`), the text `fx`, and the text box "Cell
 input", which holds what the selected cell was given (as before), and takes the rest of the row.
-When the selected cell changes, the name box holds the new one's address. The name box cannot be
-typed into here.
+When the selected cell changes, the name box holds the new one's address. What typing in the name box does is
+`spec/sheets/grid.md`'s, not this change's.
 
 ### SHEETS-CHROME-006: The bottom bar
 

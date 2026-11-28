@@ -266,11 +266,6 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
   await page.keyboard.press('ArrowUp');
   await expect(nameBox(page)).toHaveValue('B2');
   await expect(cellInput(page)).toHaveValue('12');
-
-  // The name box cannot be typed into here.
-  await nameBox(page).click({ force: true });
-  await page.keyboard.type('C5');
-  await expect(nameBox(page)).toHaveValue('B2');
 });
 
 test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs', async ({
