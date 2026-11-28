@@ -15,8 +15,9 @@ Stored data: none.
 
 The editor is, from the top of the browser's window down: the header, the toolbar, the formula bar,
 the grid and the bottom bar. They fill the window: the header's top is the window's top, the bottom
-bar's bottom is the window's bottom, and the grid takes the height left. The page itself never
-scrolls, in either direction, at any window size from 800 × 600 up: only the grid scrolls.
+bar's bottom is the window's bottom, and the grid takes the height left. The page itself never scrolls, in either direction, at any window size from 800 × 600 up. Only
+two things scroll inside it: the grid, and the tab list "Sheets", sideways, when its tabs are wider
+than the room the bottom bar leaves it (as it does now: a new tab is scrolled into view).
 
 ### SHEETS-CHROME-002: The header
 
