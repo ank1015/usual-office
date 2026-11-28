@@ -32,12 +32,8 @@ export function Picture({ content }: { content: Extract<DrawingContent, { type: 
   useEffect(() => {
     const image = picture.current;
     if (!image) return;
-    const bytes = new Uint8Array(content.bytes);
-    const source = URL.createObjectURL(
-      new Blob([bytes], { type: `image/${mime[content.format]}` }),
-    );
-    image.src = source;
-    return () => URL.revokeObjectURL(source);
+    // The engine keeps a picture's bytes as base64.
+    image.src = `data:image/${mime[content.format]};base64,${content.bytes}`;
   }, [content]);
   return (
     <img

@@ -98,9 +98,9 @@ test('conditional visuals use full-range statistics and resolve priority per att
       effect: {
         type: 'colorScale',
         stops: [
-          { percent: 0, color: '#000000' },
-          { percent: 50, color: '#000000' },
-          { percent: 100, color: '#ffffff' },
+          { at: { type: 'min' }, color: '#000000' },
+          { at: { type: 'percent', value: 50 }, color: '#000000' },
+          { at: { type: 'max' }, color: '#ffffff' },
         ],
       },
     },
@@ -111,7 +111,15 @@ test('conditional visuals use full-range statistics and resolve priority per att
     rule: {
       id: 'icons',
       ranges: [range],
-      effect: { type: 'icons', set: 'threeFlags', thresholds: [25, 80], reverse: true },
+      effect: {
+        type: 'icons',
+        set: 'threeFlags',
+        thresholds: [
+          { type: 'percent', value: 25 },
+          { type: 'percent', value: 80 },
+        ],
+        reverse: true,
+      },
     },
   });
   expect(book.conditionalFormats(sheet, area(2, 0, 4, 0))).toEqual([

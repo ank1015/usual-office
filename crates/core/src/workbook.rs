@@ -340,20 +340,7 @@ impl Workbook {
         self.move_pivot_sources(id, change, &source_tables);
         self.update_name_references(names);
         self.restore_moved_validations(validation);
-        for (sheet, id, input) in rule_changes {
-            if let Some(rule) = self.sheets[sheet]
-                .objects
-                .conditional_rules
-                .iter_mut()
-                .find(|rule| rule.id == id)
-                && let crate::ConditionalEffect::Condition {
-                    condition: crate::Condition::CustomFormula { formula },
-                    ..
-                } = &mut rule.effect
-            {
-                *formula = input;
-            }
-        }
+        self.set_rule_formulas(rule_changes);
         for (sheet, at, input) in changes {
             let at = if sheet == index {
                 match change.cell(at) {
@@ -448,9 +435,17 @@ impl Workbook {
                     .renamed_inputs(&self.sheets, &self.sheets[index].name, &name)?;
             let names = self.names_after_sheet_rename(&self.sheets[index].name, &name)?;
             let validation = self.validations_after_rename(&self.sheets[index].name, &name)?;
+            let old = &self.sheets[index].name;
+            let rename = |formula: &str| {
+                crate::formula::renamed_qualifiers(formula, &self.sheets, old, &name)
+            };
+            let rules = self.rule_formulas_rewritten(|_, formula| rename(formula))?;
+            let filters = self.filter_formulas_rewritten(|_, formula| rename(formula))?;
             for (place, input) in changes {
                 self.sheets[place.sheet].cells.insert(place.at, input);
             }
+            self.set_rule_formulas(rules);
+            self.set_filter_formulas(filters);
             self.sheets[index].name = name;
             self.update_name_references(names);
             self.restore_moved_validations(validation);
@@ -514,12 +509,19 @@ impl Workbook {
         let mut copy = self.sheets[index].clone();
         // Links, comments, the filter, tables and charts are copied, with derived IDs.
         copy.objects = self.duplicated_objects(&self.sheets[index], &id)?;
+        let names = self.duplicated_names(source, &id)?;
         copy.rebind_validation_source(source, &id);
         copy.id = id;
         copy.name = name;
         copy.hidden = false;
         self.sheets.insert(index + 1, copy);
-        self.formulas.sheets_changed(&self.sheets);
+        let copies_names = !names.is_empty();
+        self.add_duplicated_names(names);
+        if copies_names {
+            self.formulas.rebuild(&self.sheets);
+        } else {
+            self.formulas.sheets_changed(&self.sheets);
+        }
         Ok(())
     }
 

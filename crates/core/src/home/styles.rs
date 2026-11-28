@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Change, Error, FormatPatch, NumberFormat, NumberFormatKind, numfmt};
+use crate::{
+    Border, BorderPatch, BorderStyle, Change, Error, FormatPatch, NumberFormat, NumberFormatKind,
+    numfmt,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -144,19 +147,13 @@ const THEME: [(&str, &str, [i32; 5]); 10] = [
 pub fn theme_colors() -> Vec<ThemeColor> {
     THEME
         .into_iter()
-        .map(|(name, color, shades)| {
-            let base = rgb(color);
-            ThemeColor {
-                name: name.into(),
-                color: color.into(),
-                shades: shades
-                    .into_iter()
-                    .map(|shade| {
-                        let to = if shade < 0 { [0; 3] } else { [255; 3] };
-                        mix_color(base, to, f64::from(shade.abs()) / 100.0)
-                    })
-                    .collect(),
-            }
+        .map(|(name, color, shades)| ThemeColor {
+            name: name.into(),
+            color: color.into(),
+            shades: shades
+                .into_iter()
+                .map(|shade| tint(color, f64::from(shade) / 100.0))
+                .collect(),
         })
         .collect()
 }
@@ -171,6 +168,52 @@ pub(super) fn mix_color(from: [u8; 3], to: [u8; 3], amount: f64) -> String {
         u8::try_from(channel as i32).expect("an interpolation between two RGB channels")
     });
     format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// A theme color made lighter (`amount` above 0) or darker (below 0), as Office does: its
+/// luminance moved that fraction of the way to white or black, its hue and saturation kept.
+pub(super) fn tint(color: &str, amount: f64) -> String {
+    let [red, green, blue] = rgb(color).map(|c| f64::from(c) / 255.0);
+    let (max, min) = (red.max(green).max(blue), red.min(green).min(blue));
+    let light = f64::midpoint(max, min);
+    let delta = max - min;
+    // Grays have no hue; the channel that is largest picks the hue's sixth of the circle.
+    let (saturation, hue) = if delta <= f64::EPSILON {
+        (0.0, 0.0)
+    } else {
+        let hue = if red >= green && red >= blue {
+            ((green - blue) / delta).rem_euclid(6.0)
+        } else if green >= blue {
+            (blue - red) / delta + 2.0
+        } else {
+            (red - green) / delta + 4.0
+        };
+        (delta / (1.0 - (2.0 * light - 1.0).abs()), hue)
+    };
+    let light = if amount >= 0.0 {
+        light * (1.0 - amount) + amount
+    } else {
+        light * (1.0 + amount)
+    };
+    let chroma = (1.0 - (2.0 * light - 1.0).abs()) * saturation;
+    let second = chroma * (1.0 - (hue.rem_euclid(2.0) - 1.0).abs());
+    let sixth = [
+        [chroma, second, 0.0],
+        [second, chroma, 0.0],
+        [0.0, chroma, second],
+        [0.0, second, chroma],
+        [second, 0.0, chroma],
+        [chroma, 0.0, second],
+    ];
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let channels = sixth[(hue as usize).min(5)];
+    let lowest = light - chroma / 2.0;
+    let [red, green, blue] = channels.map(|channel| {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let channel = ((channel + lowest) * 255.0).round().clamp(0.0, 255.0) as u8;
+        channel
+    });
+    format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,77 +282,182 @@ pub fn cell_style_catalog() -> Vec<CellStyle> {
     styles
 }
 
+/// The fill and text of a themed cell style: "20% - Accent1" is the accent 80% lighter; 60%
+/// and the accent itself take white text.
+fn accent_colors(accent: u8, strength: u8) -> Result<(Change<String>, Change<String>), Error> {
+    if !(1..=6).contains(&accent) || ![20, 40, 60, 100].contains(&strength) {
+        return Err(Error::InvalidFormat(
+            "an accent needs a theme color and tint from the catalog",
+        ));
+    }
+    let base = THEME[usize::from(accent) + 3].1;
+    let text = if strength >= 60 { "#ffffff" } else { "#000000" };
+    Ok((
+        Change::Set(tint(base, 1.0 - f64::from(strength) / 100.0)),
+        Change::Set(text.to_owned()),
+    ))
+}
+
+/// Which of a cell's edges a style draws: in a range, every cell's.
+enum Edges {
+    All(BorderStyle, &'static str),
+    Bottom(BorderStyle, String),
+    /// A thin top and a double bottom, as Total has.
+    TopAndDoubleBottom(&'static str),
+}
+
+impl Edges {
+    fn patch(self) -> BorderPatch {
+        let line = |style, color: &str| {
+            Change::Set(Border {
+                style,
+                color: color.to_owned(),
+            })
+        };
+        match self {
+            Self::All(style, color) => BorderPatch {
+                top: line(style, color),
+                bottom: line(style, color),
+                left: line(style, color),
+                right: line(style, color),
+                inner_horizontal: line(style, color),
+                inner_vertical: line(style, color),
+            },
+            Self::Bottom(style, color) => BorderPatch {
+                bottom: line(style, &color),
+                inner_horizontal: line(style, &color),
+                ..BorderPatch::default()
+            },
+            Self::TopAndDoubleBottom(color) => BorderPatch {
+                top: line(BorderStyle::Solid, color),
+                bottom: line(BorderStyle::Double, color),
+                inner_horizontal: line(BorderStyle::Double, color),
+                ..BorderPatch::default()
+            },
+        }
+    }
+}
+
 impl CellStyle {
-    pub(super) fn patch(self) -> Result<FormatPatch, Error> {
+    /// The style's direct format and borders, as Excel's built-in styles of the Office theme
+    /// have them. Attributes a style does not include are left as they are.
+    pub(super) fn patch(self) -> Result<(FormatPatch, BorderPatch), Error> {
         use CellStyle as S;
         let mut patch = FormatPatch::default();
-        let pair =
-            |fill: &str, text: &str| (Change::Set(fill.to_owned()), Change::Set(text.to_owned()));
-        match self {
-            S::Normal => {}
-            S::Bad => (patch.fill_color, patch.text_color) = pair("#ffc7ce", "#9c0006"),
-            S::Good => (patch.fill_color, patch.text_color) = pair("#c6efce", "#006100"),
-            S::Neutral => (patch.fill_color, patch.text_color) = pair("#ffeb9c", "#9c6500"),
-            S::Calculation => (patch.fill_color, patch.text_color) = pair("#f2f2f2", "#fa7d00"),
-            S::CheckCell => (patch.fill_color, patch.text_color) = pair("#a5a5a5", "#ffffff"),
-            S::Input => (patch.fill_color, patch.text_color) = pair("#ffcc99", "#3f3f76"),
-            S::Note => (patch.fill_color, patch.text_color) = pair("#ffffcc", "#000000"),
-            S::Output => (patch.fill_color, patch.text_color) = pair("#f2f2f2", "#3f3f3f"),
-            S::WarningText => patch.text_color = Change::Set("#ff0000".into()),
+        let set = |color: &str| Change::Set(color.to_owned());
+        let accent1 = THEME[4].1;
+        let edges = match self {
+            S::Normal => None,
+            S::Bad | S::Good | S::Neutral => {
+                let (fill, text) = match self {
+                    S::Bad => ("#ffc7ce", "#9c0006"),
+                    S::Good => ("#c6efce", "#006100"),
+                    _ => ("#ffeb9c", "#9c5700"),
+                };
+                patch.fill_color = set(fill);
+                patch.text_color = set(text);
+                None
+            }
+            S::Calculation => {
+                patch.bold = Change::Set(true);
+                patch.fill_color = set("#f2f2f2");
+                patch.text_color = set("#fa7d00");
+                Some(Edges::All(BorderStyle::Solid, "#7f7f7f"))
+            }
+            S::CheckCell => {
+                patch.bold = Change::Set(true);
+                patch.fill_color = set("#a5a5a5");
+                patch.text_color = set("#ffffff");
+                Some(Edges::All(BorderStyle::Double, "#3f3f3f"))
+            }
+            S::Input => {
+                patch.fill_color = set("#ffcc99");
+                patch.text_color = set("#3f3f76");
+                Some(Edges::All(BorderStyle::Solid, "#7f7f7f"))
+            }
+            S::Note => {
+                patch.fill_color = set("#ffffcc");
+                Some(Edges::All(BorderStyle::Solid, "#b2b2b2"))
+            }
+            S::Output => {
+                patch.bold = Change::Set(true);
+                patch.fill_color = set("#f2f2f2");
+                patch.text_color = set("#3f3f3f");
+                Some(Edges::All(BorderStyle::Solid, "#3f3f3f"))
+            }
+            S::WarningText => {
+                patch.text_color = set("#ff0000");
+                None
+            }
             S::ExplanatoryText => {
-                patch.text_color = Change::Set("#7f7f7f".into());
+                patch.text_color = set("#7f7f7f");
                 patch.italic = Change::Set(true);
+                None
             }
             S::LinkedCell => {
-                patch.text_color = Change::Set("#fa7d00".into());
-                patch.underline = Change::Set(true);
+                patch.text_color = set("#fa7d00");
+                Some(Edges::Bottom(BorderStyle::Double, "#ff8001".into()))
             }
-            S::Heading1 | S::Heading2 | S::Heading3 | S::Heading4 | S::Title | S::Total => {
-                let size = match self {
-                    S::Title => 18.0,
+            S::Title => {
+                patch.font_family = set("Calibri Light");
+                patch.font_size = Change::Set(18.0);
+                patch.text_color = set(THEME[3].1);
+                None
+            }
+            S::Heading1 | S::Heading2 | S::Heading3 | S::Heading4 => {
+                patch.bold = Change::Set(true);
+                patch.font_size = Change::Set(match self {
                     S::Heading1 => 15.0,
                     S::Heading2 => 13.0,
                     _ => 11.0,
-                };
-                patch.bold = Change::Set(true);
-                patch.font_size = Change::Set(size);
-                patch.text_color = Change::Set("#44546a".into());
-            }
-            S::Accent { accent, tint } => {
-                if !(1..=6).contains(&accent) || ![20, 40, 60, 100].contains(&tint) {
-                    return Err(Error::InvalidFormat(
-                        "an accent needs a theme color and tint from the catalog",
-                    ));
+                });
+                patch.text_color = set(THEME[3].1);
+                match self {
+                    S::Heading1 => Some(Edges::Bottom(BorderStyle::SolidThick, accent1.into())),
+                    S::Heading2 => Some(Edges::Bottom(BorderStyle::SolidThick, tint(accent1, 0.5))),
+                    S::Heading3 => {
+                        Some(Edges::Bottom(BorderStyle::SolidMedium, tint(accent1, 0.4)))
+                    }
+                    _ => None,
                 }
-                let base = rgb(THEME[usize::from(accent) + 3].1);
-                let fill = mix_color([255; 3], base, f64::from(tint) / 100.0);
-                (patch.fill_color, patch.text_color) =
-                    pair(&fill, if tint == 100 { "#ffffff" } else { "#000000" });
+            }
+            S::Total => {
+                patch.bold = Change::Set(true);
+                patch.text_color = set("#000000");
+                Some(Edges::TopAndDoubleBottom(accent1))
+            }
+            S::Accent {
+                accent,
+                tint: strength,
+            } => {
+                (patch.fill_color, patch.text_color) = accent_colors(accent, strength)?;
+                None
             }
             S::Comma | S::CommaZero | S::Currency | S::CurrencyZero | S::Percent => {
-                use NumberFormatKind as K;
-                let format = match self {
-                    S::Comma => home_number_format(HomeNumberFormat::Comma),
-                    S::CommaZero => NumberFormat {
-                        kind: K::Custom,
-                        pattern: Some("#,##0".into()),
-                    },
-                    S::Currency => NumberFormat {
-                        kind: K::Currency,
-                        pattern: None,
-                    },
-                    S::CurrencyZero => NumberFormat {
-                        kind: K::CurrencyRounded,
-                        pattern: None,
-                    },
-                    _ => NumberFormat {
-                        kind: K::Percent,
-                        pattern: None,
-                    },
-                };
-                patch.number_format = Change::Set(format);
+                patch.number_format = Change::Set(self.number_format());
+                None
             }
+        };
+        Ok((patch, edges.map_or_else(BorderPatch::default, Edges::patch)))
+    }
+
+    /// The number format of a style of the Number Format group.
+    fn number_format(self) -> NumberFormat {
+        use CellStyle as S;
+        let pattern = match self {
+            S::Comma => r#"_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)"#,
+            S::CommaZero => r#"_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)"#,
+            S::Currency => r#"_("$"* #,##0.00_);_("$"* \(#,##0.00\);_("$"* "-"??_);_(@_)"#,
+            S::CurrencyZero => r#"_("$"* #,##0_);_("$"* \(#,##0\);_("$"* "-"_);_(@_)"#,
+            _ => "0%",
+        };
+        NumberFormat {
+            kind: if self == S::Percent {
+                NumberFormatKind::Percent
+            } else {
+                NumberFormatKind::Custom
+            },
+            pattern: Some(pattern.into()),
         }
-        Ok(patch)
     }
 }

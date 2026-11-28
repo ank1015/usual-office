@@ -18,7 +18,7 @@ export const paperNames: [PaperSize, string][] = [
   ['b5', 'B5'],
   ['tabloid', 'Tabloid'],
 ];
-const scales: [PageScale['type'], string][] = [
+const scales: [Exclude<PageScale['type'], 'fitTo'>, string][] = [
   ['actual', 'No scaling'],
   ['fitPage', 'Fit sheet on one page'],
   ['fitColumns', 'Fit all columns'],
@@ -184,8 +184,10 @@ function PageSetupDialog({ initial, close }: { initial: PageSetup; close: () => 
         </RibbonField>
         <RibbonField label="Margins">
           <select
-            value={setup.margins}
-            onChange={(e) => change({ margins: e.target.value as PageSetup['margins'] })}
+            value={typeof setup.margins === 'string' ? setup.margins : 'normal'}
+            onChange={(e) =>
+              change({ margins: e.target.value as Extract<PageSetup['margins'], string> })
+            }
           >
             <option value="normal">Normal</option>
             <option value="wide">Wide</option>
@@ -196,7 +198,7 @@ function PageSetupDialog({ initial, close }: { initial: PageSetup; close: () => 
           <select
             value={setup.scale.type}
             onChange={(e) => {
-              const type = e.target.value as PageScale['type'];
+              const type = e.target.value as Exclude<PageScale['type'], 'fitTo'>;
               change({ scale: type === 'custom' ? { type, percent: 100 } : { type } });
             }}
           >

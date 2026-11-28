@@ -165,8 +165,13 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
                 id: "invalid".into(),
                 ranges: vec![region(0, 0, 0, 0)],
                 anchor: None,
+                stop_if_true: false,
                 effect: usual_core::ConditionalEffect::DataBar {
                     color: "not a color".into(),
+                    negative_color: None,
+                    min: None,
+                    max: None,
+                    bar_only: false,
                 },
             },
         },
@@ -252,6 +257,16 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
                 width: 100,
                 height: 100,
             },
+        },
+        Op::MoveDrawing {
+            sheet: sheet.to_owned(),
+            id: "no drawing".into(),
+            placement: DrawingPlacement::InCell { cell },
+        },
+        Op::ReorderDrawing {
+            sheet: sheet.to_owned(),
+            id: "no drawing".into(),
+            to: 0,
         },
     ]
 }
@@ -668,6 +683,7 @@ fn named(sheet: &str, id: &str, name: &str, refers_to: &str) -> DefinedName {
         sheet: sheet.into(),
         refers_to: refers_to.into(),
         comment: None,
+        scope: None,
     }
 }
 
@@ -726,6 +742,34 @@ fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {
             definition: DefinedName {
                 comment: Some("x".repeat(256)),
                 ..named(sheet, "bad-comment", "OtherValue", "=1")
+            },
+        },
+        Op::SetDefinedName {
+            definition: DefinedName {
+                scope: Some("unknown".into()),
+                ..named(sheet, "bad-scope", "OtherValue", "=1")
+            },
+        },
+        Op::SetPageSetup {
+            sheet: sheet.into(),
+            setup: PageSetup {
+                scale: PageScale::FitTo {
+                    width: 0,
+                    height: 0,
+                },
+                ..PageSetup::default()
+            },
+        },
+        Op::SetPageSetup {
+            sheet: sheet.into(),
+            setup: PageSetup {
+                margins: usual_core::PageMargins::Custom {
+                    top: 1.0,
+                    bottom: 1.0,
+                    left: 4.5,
+                    right: 4.0,
+                },
+                ..PageSetup::default()
             },
         },
         Op::RemoveDefinedName {
@@ -1165,6 +1209,7 @@ fn refused_data_operations(sheet: &str) -> Vec<Op> {
                     formula: "invalid".into(),
                 },
                 ignore_blank: true,
+                in_cell_dropdown: true,
                 input_message: None,
                 error_alert: None,
             }),
@@ -1265,6 +1310,7 @@ fn validation_references_move_and_keep_their_relative_origin_after_a_partial_cle
                     formula: "=B1>A1".into(),
                 },
                 ignore_blank: true,
+                in_cell_dropdown: true,
                 input_message: None,
                 error_alert: Some(ValidationAlert {
                     style: ValidationAlertStyle::Blocking,
@@ -1322,6 +1368,7 @@ fn structural_validation_changes_rewrite_qualified_references() {
                     formula: "=B1>Limits!$A$1".into(),
                 },
                 ignore_blank: false,
+                in_cell_dropdown: true,
                 input_message: None,
                 error_alert: None,
             }),

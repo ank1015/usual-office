@@ -14,8 +14,12 @@ use super::ValidationRangeSource;
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum ValidationAlertStyle {
+    /// Excel's Stop: a failing input is refused.
     Blocking,
+    /// Excel's Warning: the person decides whether to keep a failing input (default No).
     Warning,
+    /// Excel's Information: the person is told, and keeps the input unless they cancel.
+    Information,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +83,11 @@ pub enum ValidationList {
     Range {
         source: ValidationRangeSource,
     },
+    /// Excel's Source written as a formula (`=Fruits`, `=$A$1:$A$9`, `=INDIRECT(B1)`),
+    /// for the rule's first cell: its values, row by row, are the choices.
+    Formula {
+        formula: String,
+    },
     /// A list source removed by a structural edit.
     Unavailable,
 }
@@ -87,13 +96,29 @@ pub enum ValidationList {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ValidationCriteria {
-    WholeNumber { comparison: ValidationComparison },
-    Decimal { comparison: ValidationComparison },
-    Date { comparison: ValidationComparison },
-    Time { comparison: ValidationComparison },
-    TextLength { comparison: ValidationComparison },
-    List { source: ValidationList },
-    Custom { formula: String },
+    /// Excel's Any value: only the input message is shown.
+    Any,
+    WholeNumber {
+        comparison: ValidationComparison,
+    },
+    Decimal {
+        comparison: ValidationComparison,
+    },
+    Date {
+        comparison: ValidationComparison,
+    },
+    Time {
+        comparison: ValidationComparison,
+    },
+    TextLength {
+        comparison: ValidationComparison,
+    },
+    List {
+        source: ValidationList,
+    },
+    Custom {
+        formula: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +127,10 @@ pub enum ValidationCriteria {
 pub struct DataValidation {
     pub criteria: ValidationCriteria,
     pub ignore_blank: bool,
+    /// Excel's In-cell dropdown, for a list: whether the cell offers its choices.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub in_cell_dropdown: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_message: Option<ValidationMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,6 +144,15 @@ pub struct ValidationResult {
     pub valid: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alert: Option<ValidationAlert>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 pub(crate) type ValidationRegions = Regions<DataValidation>;
@@ -214,6 +252,22 @@ impl ValidationMessage {
 }
 
 impl DataValidation {
+    /// Whether the rule has what only version 10 of the file holds.
+    pub(crate) fn is_v10(&self) -> bool {
+        !self.in_cell_dropdown
+            || matches!(
+                self.criteria,
+                ValidationCriteria::Any
+                    | ValidationCriteria::List {
+                        source: ValidationList::Formula { .. }
+                    }
+            )
+            || self
+                .error_alert
+                .as_ref()
+                .is_some_and(|alert| alert.style == ValidationAlertStyle::Information)
+    }
+
     fn check(&self) -> Result<(), Error> {
         if let Some(message) = &self.input_message {
             message.check()?;
@@ -232,6 +286,7 @@ impl DataValidation {
             | ValidationCriteria::Time { comparison }
             | ValidationCriteria::TextLength { comparison } => comparison.check(),
             ValidationCriteria::Custom { formula } => check_formula(formula),
+            ValidationCriteria::Any => Ok(()),
             ValidationCriteria::List { source } => match source {
                 ValidationList::Values { values } => {
                     if values.is_empty()
@@ -258,8 +313,30 @@ impl DataValidation {
                     }
                     Ok(())
                 }
+                ValidationList::Formula { formula } => check_formula(formula),
                 ValidationList::Unavailable => Ok(()),
             },
+        }
+    }
+
+    /// Whether checking a value may read cells: a formula, or a list that includes this cell.
+    fn reads_cells(&self, sheet: &str, at: CellRef) -> bool {
+        match &self.criteria {
+            ValidationCriteria::WholeNumber { comparison }
+            | ValidationCriteria::Decimal { comparison }
+            | ValidationCriteria::Date { comparison }
+            | ValidationCriteria::Time { comparison }
+            | ValidationCriteria::TextLength { comparison } => std::iter::once(&comparison.first)
+                .chain(&comparison.second)
+                .any(|bound| matches!(bound, ValidationBound::Formula { .. })),
+            ValidationCriteria::Custom { .. }
+            | ValidationCriteria::List {
+                source: ValidationList::Formula { .. },
+            } => true,
+            ValidationCriteria::List {
+                source: ValidationList::Range { source },
+            } => source.sheet == sheet && source.range.has(at),
+            ValidationCriteria::List { .. } | ValidationCriteria::Any => false,
         }
     }
 
@@ -283,8 +360,11 @@ impl DataValidation {
                     }
                 }
             }
-            ValidationCriteria::Custom { formula } => change(formula)?,
-            ValidationCriteria::List { .. } => {}
+            ValidationCriteria::Custom { formula }
+            | ValidationCriteria::List {
+                source: ValidationList::Formula { formula },
+            } => change(formula)?,
+            ValidationCriteria::List { .. } | ValidationCriteria::Any => {}
         }
         Ok(())
     }
@@ -347,6 +427,36 @@ impl Workbook {
             });
         };
         let index = self.sheet_index(sheet)?;
+        let blank = |value: &Value| {
+            *value == Value::Empty || matches!(value, Value::Text(text) if text.is_empty())
+        };
+        // Most rules read only the proposed value: work it out as typing would, without a
+        // copy of the workbook. A formula, or a rule whose formulas or list may read the cell
+        // itself, is checked on a copy with the input in place.
+        if !input.starts_with('=') && !rule.reads_cells(sheet, at) {
+            CellRef::new(at.row, at.col)?;
+            let len = input.chars().count();
+            if len > MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
+            let current = self.sheets[index]
+                .formats
+                .get(at)
+                .and_then(|f| f.number_format.as_ref());
+            let (entry, _) =
+                crate::numfmt::entry(input.to_owned(), current, self.formulas.this_year());
+            let value = if entry.trim().is_empty() {
+                Value::Empty
+            } else {
+                Value::parse(&entry).unwrap_or(Value::Empty)
+            };
+            let valid = (rule.ignore_blank && blank(&value))
+                || self.meets_validation(index, at, &rule.criteria, &value);
+            return Ok(ValidationResult {
+                valid,
+                alert: if valid { None } else { rule.error_alert },
+            });
+        }
         let mut candidate = self.clone();
         candidate.set_cell(sheet, at.row, at.col, input.to_owned())?;
         if input.starts_with('=') && candidate.calculation_mode() == crate::CalculationMode::Manual
@@ -354,13 +464,8 @@ impl Workbook {
             candidate.formulas.calculate(&candidate.sheets, Some(index));
         }
         let value = candidate.value_at(index, at);
-        let valid = if rule.ignore_blank
-            && (value == Value::Empty || matches!(&value, Value::Text(text) if text.is_empty()))
-        {
-            true
-        } else {
-            candidate.meets_validation(index, at, &rule.criteria, &value)
-        };
+        let valid = (rule.ignore_blank && blank(&value))
+            || candidate.meets_validation(index, at, &rule.criteria, &value);
         Ok(ValidationResult {
             valid,
             alert: if valid { None } else { rule.error_alert },
@@ -396,35 +501,84 @@ impl Workbook {
                 Value::Number(n) => n != 0.0,
                 _ => false,
             },
-            ValidationCriteria::List { source } => self.validation_list_contains(source, value),
+            ValidationCriteria::List { source } => {
+                self.validation_list_contains(sheet, at, source, value)
+            }
+            ValidationCriteria::Any => true,
         }
     }
 
-    fn validation_list_contains(&self, list: &ValidationList, value: &Value) -> bool {
+    fn validation_list_contains(
+        &self,
+        sheet: usize,
+        at: CellRef,
+        list: &ValidationList,
+        value: &Value,
+    ) -> bool {
         if matches!(value, Value::Error(_)) {
             return false;
         }
         let proposed = crate::objects::value_text(value).to_lowercase();
+        self.list_choices(sheet, at, list)
+            .iter()
+            .any(|choice| choice.to_lowercase() == proposed)
+    }
+
+    /// A list's choices for a cell, in order, errors and empty cells left out.
+    fn list_choices(&self, sheet: usize, at: CellRef, list: &ValidationList) -> Vec<String> {
+        let texts = |values: Vec<Value>| {
+            values
+                .into_iter()
+                .filter(|value| !matches!(value, Value::Error(_) | Value::Empty))
+                .map(|value| crate::objects::value_text(&value))
+                .filter(|text| !text.is_empty())
+                .collect()
+        };
         match list {
-            ValidationList::Values { values } => values
-                .iter()
-                .any(|choice| choice.to_lowercase() == proposed),
+            ValidationList::Values { values } => values.clone(),
             ValidationList::Range { source } => {
-                self.sheet_index(&source.sheet).ok().is_some_and(|index| {
-                    let Some(range) = source.range.intersection(self.sheets[index].bounds()) else {
-                        return false;
-                    };
-                    (range.start_row..=range.end_row).any(|row| {
-                        (range.start_col..=range.end_col).any(|col| {
-                            let choice = self.value_at(index, CellRef { row, col });
-                            !matches!(choice, Value::Error(_))
-                                && crate::objects::value_text(&choice).to_lowercase() == proposed
+                let Ok(index) = self.sheet_index(&source.sheet) else {
+                    return Vec::new();
+                };
+                let Some(range) = source.range.intersection(self.sheets[index].bounds()) else {
+                    return Vec::new();
+                };
+                texts(
+                    (range.start_row..=range.end_row)
+                        .flat_map(|row| {
+                            (range.start_col..=range.end_col).map(move |col| CellRef { row, col })
                         })
-                    })
-                })
+                        .map(|at| self.data_value(index, at))
+                        .collect(),
+                )
             }
-            ValidationList::Unavailable => false,
+            ValidationList::Formula { formula } => texts(crate::formula::evaluate_values(
+                &self.formulas,
+                &self.sheets,
+                sheet,
+                at,
+                formula,
+            )),
+            ValidationList::Unavailable => Vec::new(),
         }
+    }
+
+    /// The choices a list rule offers in a cell's dropdown, as Excel lists them; empty when
+    /// the cell has no list rule or the rule hides its dropdown.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown sheet or invalid address.
+    pub fn validation_choices(&self, sheet: &str, at: CellRef) -> Result<Vec<String>, Error> {
+        let Some(rule) = self.data_validation(sheet, at)? else {
+            return Ok(Vec::new());
+        };
+        let index = self.sheet_index(sheet)?;
+        Ok(match &rule.criteria {
+            ValidationCriteria::List { source } if rule.in_cell_dropdown => {
+                self.list_choices(index, at, source)
+            }
+            _ => Vec::new(),
+        })
     }
 
     pub(crate) fn edit_with_validation(
@@ -539,21 +693,22 @@ impl Workbook {
         old: &str,
         new: &str,
     ) -> Result<Vec<ValidationRegions>, Error> {
-        self.validations_after_reference_rewrite(|input| {
+        self.validations_after_reference_rewrite(|_, input| {
             renamed_qualifiers(input, &self.sheets, old, new)
         })
     }
 
     pub(crate) fn validations_after_reference_rewrite(
         &self,
-        edit: impl Fn(&str) -> Option<String>,
+        edit: impl Fn(usize, &str) -> Option<String>,
     ) -> Result<Vec<ValidationRegions>, Error> {
         self.sheets
             .iter()
-            .map(|sheet| {
+            .enumerate()
+            .map(|(index, sheet)| {
                 let mut rules = sheet.validation.clone();
                 for entry in &mut rules.0 {
-                    entry.value.rewrite(&edit)?;
+                    entry.value.rewrite(|input| edit(index, input))?;
                 }
                 Ok(rules)
             })

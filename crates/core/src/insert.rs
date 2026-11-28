@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::formula::Place;
 use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Value, Workbook};
 
 pub use chart::{
@@ -75,6 +76,12 @@ impl Workbook {
             Op::ToggleCheckboxes { sheet, ranges } => self.toggle_checkboxes(&sheet, &ranges),
             Op::SetDrawing { sheet, drawing } => self.set_drawing(&sheet, drawing),
             Op::RemoveDrawing { sheet, id } => self.remove_drawing(&sheet, &id),
+            Op::MoveDrawing {
+                sheet,
+                id,
+                placement,
+            } => self.move_drawing(&sheet, &id, placement),
+            Op::ReorderDrawing { sheet, id, to } => self.reorder_drawing(&sheet, &id, to),
             Op::SetPivotTable { sheet, pivot } => self.set_pivot(&sheet, pivot),
             Op::RemovePivotTable { sheet, id } => self.remove_pivot(&sheet, &id),
             Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, slicer),
@@ -86,33 +93,46 @@ impl Workbook {
     fn set_checkboxes(&mut self, id: &str, ranges: &[Range], enabled: bool) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         let cells = checked_cells(ranges)?;
-        let mut next = self.clone();
-        if enabled {
-            for cell in cells {
-                if next.cell(id, cell.row, cell.col)?.is_none() {
-                    next.apply(Op::SetCell {
-                        sheet: id.to_owned(),
-                        row: cell.row,
-                        col: cell.col,
-                        input: "FALSE".into(),
-                    })?;
-                }
-            }
-        }
+        let data = &self.sheets[index];
+        // An empty cell becomes FALSE; one inside a merge but not its first is left out, as
+        // Excel puts a merge's checkbox in its first cell.
+        let empty: Vec<CellRef> = if enabled {
+            cells
+                .into_iter()
+                .filter(|at| {
+                    !data.cells.contains_key(at)
+                        && self
+                            .formulas
+                            .spilled(Place {
+                                sheet: index,
+                                at: *at,
+                            })
+                            .is_none()
+                        && !data
+                            .merges
+                            .iter()
+                            .any(|m| m.has(*at) && (at.row, at.col) != (m.start_row, m.start_col))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let patch = FormatPatch {
+            checkbox: if enabled {
+                Change::Set(true)
+            } else {
+                Change::Clear
+            },
+            ..FormatPatch::default()
+        };
+        let data = &mut self.sheets[index];
         for &range in ranges {
-            next.sheets[index].set_format(
-                range,
-                FormatPatch {
-                    checkbox: if enabled {
-                        Change::Set(true)
-                    } else {
-                        Change::Clear
-                    },
-                    ..FormatPatch::default()
-                },
-            )?;
+            data.set_format(range, patch.clone())?;
         }
-        *self = next;
+        for at in empty {
+            data.set_cell(at, "FALSE".into())?;
+        }
+        self.formulas.values_set(&self.sheets, index, ranges);
         Ok(())
     }
 
@@ -151,16 +171,12 @@ impl Workbook {
         } else {
             "TRUE"
         };
-        let mut next = self.clone();
+        // Every cell is an explicit boolean on the sheet, so writing cannot be refused.
+        let data = &mut self.sheets[sheet];
         for (at, _) in cells {
-            next.apply(Op::SetCell {
-                sheet: id.to_owned(),
-                row: at.row,
-                col: at.col,
-                input: input.into(),
-            })?;
+            data.set_cell(at, input.into())?;
         }
-        *self = next;
+        self.formulas.values_set(&self.sheets, sheet, ranges);
         Ok(())
     }
 }

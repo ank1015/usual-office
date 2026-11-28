@@ -45,10 +45,8 @@ test('checkbox formatting retains inputs and a refused toggle is atomic', () => 
 test('pictures are kept offline, follow their row and are taken out by Clear Contents', () => {
   using book = Workbook.create();
   write(book, [['10'], ['1']]);
-  // A one-pixel GIF.
-  const bytes = Array.from(
-    Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
-  );
+  // A one-pixel GIF, as base64.
+  const bytes = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   book.apply({
     type: 'setDrawing',
     sheet,
@@ -180,9 +178,11 @@ test('gallery options produce bubble sizes, waterfalls, hierarchies and whiskers
     type: 'boxAndWhisker',
     boxes: [
       {
-        firstQuartile: 2,
+        // Excel's exclusive median: the medians of the lower and upper halves.
+        mean: 4.5,
+        firstQuartile: 1,
         median: 5,
-        thirdQuartile: 7.5,
+        thirdQuartile: 8,
         lowerWhisker: -1,
         upperWhisker: 9,
         outliers: [],
@@ -195,5 +195,52 @@ test('gallery options produce bubble sizes, waterfalls, hierarchies and whiskers
       { label: 'B', count: 16 },
       { label: 'A', count: 3, cumulative: 1 },
     ],
+  });
+});
+
+test('histograms bin as Excel does and boxes take quartiles by exclusive median', () => {
+  using book = Workbook.create();
+  write(
+    book,
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '100'].map((value) => [value]),
+  );
+  const chart = (id: string, kind: ChartKind, endRow: number) =>
+    book.apply({
+      type: 'addChart',
+      sheet,
+      id,
+      spec: {
+        kind,
+        series: [{ range: { sheet, range: range(0, 0, endRow, 0) }, rightAxis: false }],
+      },
+      anchor,
+      width: 300,
+      height: 200,
+    });
+  chart('bins', 'histogram', 9);
+  chart('box', 'boxAndWhisker', 9);
+  chart('odd', 'boxAndWhisker', 8);
+  // Scott's rule gives 3 bins over 1 to 100; each holds its end.
+  const bins = book.insertChartData(sheet, 'bins');
+  expect(bins.type === 'histogram' && bins.bins.map(({ count }) => count)).toEqual([9, 0, 1]);
+  expect(book.insertChartData(sheet, 'box')).toEqual({
+    type: 'boxAndWhisker',
+    boxes: [
+      {
+        mean: 14.5,
+        firstQuartile: 3,
+        median: 5.5,
+        thirdQuartile: 8,
+        lowerWhisker: 1,
+        upperWhisker: 9,
+        outliers: [100],
+      },
+    ],
+  });
+  const odd = book.insertChartData(sheet, 'odd');
+  expect(odd.type === 'boxAndWhisker' && odd.boxes[0]).toMatchObject({
+    firstQuartile: 2.5,
+    median: 5,
+    thirdQuartile: 7.5,
   });
 });

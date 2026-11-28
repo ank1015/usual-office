@@ -14,7 +14,8 @@ use crate::{
 
 pub use clipboard::{ClipboardBorder, ClipboardCell, ClipboardFormat, ClipboardRange, PasteMode};
 pub use conditional::{
-    ColorStop, ConditionalEffect, ConditionalFormat, ConditionalRule, DataBar, IconSet, RuleIcon,
+    ColorStop, ConditionalEffect, ConditionalFormat, ConditionalRule, DataBar, DatePeriod, IconSet,
+    RuleIcon, Threshold,
 };
 pub use styles::{
     CellStyle, HomeNumberFormat, TableStyleFamily, TableStylePreset, ThemeColor,
@@ -160,7 +161,11 @@ impl Workbook {
                 if style == CellStyle::Normal {
                     self.clear_selection(&sheet, &[range], ClearMode::Formats)
                 } else {
-                    self.sheet_mut(&sheet)?.set_format(range, style.patch()?)
+                    let (format, borders) = style.patch()?;
+                    range.check()?;
+                    let data = self.sheet_mut(&sheet)?;
+                    data.set_format(range, format)?;
+                    data.set_borders(range, borders)
                 }
             }
             Op::SetConditionalRule { sheet, rule } => self.set_conditional_rule(&sheet, rule),

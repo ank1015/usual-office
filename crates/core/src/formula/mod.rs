@@ -14,7 +14,16 @@ use std::ops::Range;
 
 use crate::{CellRef, Value};
 
-pub(crate) use detached::evaluate;
+pub(crate) use detached::{evaluate, evaluate_values};
+
+/// Two values in Excel's order (numbers, then text without case, then booleans; empty as 0,
+/// empty text or FALSE), `None` when either is an error.
+pub(crate) fn compare_values(
+    left: &crate::Value,
+    right: &crate::Value,
+) -> Option<std::cmp::Ordering> {
+    eval::compare(left, right).ok()
+}
 pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;

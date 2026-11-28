@@ -530,10 +530,10 @@ impl Formulas {
             .filter(|s| s.starts_with('='))
         {
             self.insert(place, input, sheets);
-            if self.mode == CalculationMode::Manual
-                && let Some(old) = old
-            {
-                self.keep_cached_value(place, old);
+            if self.mode == CalculationMode::Manual {
+                // As in Excel, the formula just entered is worked out; what depends on it
+                // waits for Calculate Now.
+                self.pass(sheets, BTreeSet::from([place]));
             }
         }
         if self.mode == CalculationMode::Manual {
@@ -551,6 +551,34 @@ impl Formulas {
         }
         let mut seeds: Vec<Place> = self.volatile.iter().copied().collect();
         seeds.push(place);
+        let dirty = self.affected(&seeds, &areas);
+        self.recalculate(sheets, dirty);
+    }
+
+    /// After many cells that hold no formula, before or after, got new inputs: what depends
+    /// on them is worked out once.
+    pub(crate) fn values_set(&mut self, sheets: &[Sheet], sheet: usize, ranges: &[crate::Range]) {
+        if self.mode == CalculationMode::Manual || ranges.is_empty() {
+            return;
+        }
+        let areas: Vec<Area> = ranges
+            .iter()
+            .map(|range| Area {
+                sheet,
+                first: CellRef {
+                    row: range.start_row,
+                    col: range.start_col,
+                },
+                last: CellRef {
+                    row: range.end_row,
+                    col: range.end_col,
+                },
+            })
+            .collect();
+        if !self.volatile.is_empty() {
+            self.generation += 1;
+        }
+        let seeds: Vec<Place> = self.volatile.iter().copied().collect();
         let dirty = self.affected(&seeds, &areas);
         self.recalculate(sheets, dirty);
     }
@@ -891,6 +919,32 @@ impl Formulas {
         place: Place,
         formula: &Formula,
     ) -> Value {
+        match self.answer_alone(sheets, place, formula, false) {
+            Answer::Value(value) => value,
+            Answer::Array(array) => array.values[0].clone(),
+        }
+    }
+
+    /// Every value a formula gives, row by row: one, or an array's (a range's) all.
+    pub(super) fn evaluate_alone_values(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+    ) -> Vec<Value> {
+        match self.answer_alone(sheets, place, formula, true) {
+            Answer::Value(value) => vec![value],
+            Answer::Array(array) => array.values.clone(),
+        }
+    }
+
+    fn answer_alone(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+        values: bool,
+    ) -> Answer {
         let (pending, open, reads) = (BTreeSet::new(), BTreeMap::new(), Reads::default());
         let book = Book {
             sheets,
@@ -902,12 +956,15 @@ impl Formulas {
             now: self.now(),
         };
         super::eval::set_this_year(self.this_year());
-        let mut evaluation = Evaluation::new(formula, place, self.seed());
+        let mut evaluation = if values {
+            Evaluation::of_values(formula, place, self.seed())
+        } else {
+            Evaluation::new(formula, place, self.seed())
+        };
         loop {
             match evaluation.run(formula, &book) {
                 Step::Read(source) => evaluation.cycle(source),
-                Step::Done(Answer::Value(value)) => return value,
-                Step::Done(Answer::Array(array)) => return array.values[0].clone(),
+                Step::Done(answer) => return answer,
             }
         }
     }

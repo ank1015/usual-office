@@ -305,7 +305,9 @@ impl Workbook {
 
     /// Whether a table other than `except` has the name, without case.
     pub(crate) fn table_name_taken(&self, name: &str, except: Option<&str>) -> bool {
-        self.formulas.names.contains_key(&name.to_lowercase())
+        let folded = name.to_lowercase();
+        // A table's name is the workbook's: no defined name of any scope may share it.
+        self.formulas.names.keys().any(|(name, _)| *name == folded)
             || self.sheets.iter().any(|s| {
                 s.objects
                     .tables

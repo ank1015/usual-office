@@ -590,3 +590,98 @@ fn the_v9_fixture_keeps_validation_and_outline_visibility_separate() {
         Err(Error::InvalidFile(_))
     ));
 }
+
+#[test]
+fn the_v10_fixture_keeps_excel_rules_scoped_names_and_page_fitting() {
+    use usual_core::{
+        CellRef, ConditionalEffect, DrawingContent, PageMargins, PageScale, ValidationAlertStyle,
+        ValidationCriteria,
+    };
+
+    let fixture = include_str!("fixtures/v10.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let rules = workbook.conditional_rules("sheet-1").unwrap();
+    assert!(rules[0].stop_if_true);
+    assert!(matches!(
+        rules[0].effect,
+        ConditionalEffect::CellValue { .. }
+    ));
+    assert!(matches!(
+        rules[6].effect,
+        ConditionalEffect::Icons {
+            icon_only: true,
+            ..
+        }
+    ));
+    // The sheet's own Target (B2, 120) comes before the workbook's (50).
+    assert_eq!(
+        workbook.cell("sheet-1", 3, 1).unwrap().unwrap().value,
+        Value::Number(240.0)
+    );
+    assert_eq!(
+        workbook.cell("sheet-1", 4, 1).unwrap().unwrap().value,
+        Value::Number(121.0)
+    );
+    let names = workbook.defined_names();
+    assert_eq!(names[1].scope.as_deref(), Some("sheet-1"));
+    let region = workbook
+        .data_validation("sheet-1", CellRef { row: 1, col: 0 })
+        .unwrap()
+        .unwrap();
+    assert!(!region.in_cell_dropdown);
+    assert_eq!(
+        region.error_alert.unwrap().style,
+        ValidationAlertStyle::Information
+    );
+    let notes = workbook
+        .data_validation("sheet-1", CellRef { row: 1, col: 2 })
+        .unwrap()
+        .unwrap();
+    assert_eq!(notes.criteria, ValidationCriteria::Any);
+    let DrawingContent::Picture { bytes, .. } = &workbook.drawings("sheet-1").unwrap()[0].content
+    else {
+        panic!("a picture");
+    };
+    assert!(bytes.starts_with(b"\x89PNG"));
+    let setup = workbook.page_layout("sheet-1").unwrap().setup;
+    assert!(matches!(setup.margins, PageMargins::Custom { .. }));
+    assert_eq!(
+        setup.scale,
+        PageScale::FitTo {
+            width: 1,
+            height: 0
+        }
+    );
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(9);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}
+
+#[test]
+fn a_picture_written_as_a_list_of_bytes_still_opens_and_is_written_as_base64() {
+    let mut old: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v7.json")).unwrap();
+    let png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2];
+    old["sheets"][0]["insert"]["drawings"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "photo",
+            "placement": { "type": "inCell", "cell": { "row": 9, "col": 0 } },
+            "content": { "type": "picture", "format": "png", "bytes": png },
+        }));
+    let workbook = file::from_json(&old.to_string()).unwrap();
+    let sheet = &workbook.sheets()[0].id;
+    let drawing = &workbook.drawings(sheet).unwrap()[1];
+    assert!(matches!(
+        &drawing.content,
+        usual_core::DrawingContent::Picture { bytes, .. } if bytes[..] == png
+    ));
+    assert!(file::to_json(&workbook).contains("\"bytes\":\"iVBORw0KGgoAAQI=\""));
+}

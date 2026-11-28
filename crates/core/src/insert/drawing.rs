@@ -45,6 +45,10 @@ pub enum DrawingPlacement {
 pub enum DrawingContent {
     Picture {
         format: ImageFormat,
+        /// The image file, written as base64 (files of version 7 to 9 wrote a list of bytes,
+        /// which still reads): a browser can show it as a `data:` URL.
+        #[serde(with = "base64")]
+        #[cfg_attr(feature = "tsify", tsify(type = "string"))]
         bytes: Vec<u8>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -485,6 +489,42 @@ pub(super) fn clamp_anchor(anchor: &mut ChartAnchor, bounds: Range) {
 }
 
 impl Workbook {
+    pub(super) fn move_drawing(
+        &mut self,
+        sheet: &str,
+        id: &str,
+        placement: DrawingPlacement,
+    ) -> Result<(), Error> {
+        let index = self.sheet_index(sheet)?;
+        let mut drawing = self.sheets[index]
+            .objects
+            .insert
+            .drawings
+            .iter()
+            .find(|item| item.id == id)
+            .ok_or_else(|| unknown("drawing", id))?
+            .clone();
+        drawing.placement = placement;
+        self.set_drawing(sheet, drawing)
+    }
+
+    pub(super) fn reorder_drawing(&mut self, sheet: &str, id: &str, to: u32) -> Result<(), Error> {
+        let items = &mut self.sheet_mut(sheet)?.objects.insert.drawings;
+        let from = items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or_else(|| unknown("drawing", id))?;
+        let to = to as usize;
+        if to >= items.len() {
+            return Err(Error::Bounds(
+                "a drawing's place in the stacking order is past the last",
+            ));
+        }
+        let drawing = items.remove(from);
+        items.insert(to, drawing);
+        Ok(())
+    }
+
     pub(super) fn set_drawing(&mut self, id: &str, mut drawing: Drawing) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         arm_id(
@@ -541,5 +581,111 @@ pub(super) fn drawn_cell(drawing: &Drawing) -> Option<CellRef> {
     match drawing.placement {
         DrawingPlacement::InCell { cell } => Some(cell),
         DrawingPlacement::OverCells { .. } => None,
+    }
+}
+
+/// Bytes as standard base64 with padding, read back from it or from a list of numbers.
+mod base64 {
+    use serde::de::{self, SeqAccess, Visitor};
+    use serde::{Deserializer, Serializer};
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    #[allow(clippy::ptr_arg)]
+    pub(super) fn serialize<S: Serializer>(
+        bytes: &Vec<u8>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&encode(bytes))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<u8>, D::Error> {
+        deserializer.deserialize_any(BytesVisitor)
+    }
+
+    pub(super) fn encode(bytes: &[u8]) -> String {
+        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let n = (u32::from(chunk[0]) << 16)
+                | (u32::from(chunk.get(1).copied().unwrap_or(0)) << 8)
+                | u32::from(chunk.get(2).copied().unwrap_or(0));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(ALPHABET[(n >> (18 - 6 * i)) as usize & 63]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn decode(text: &str) -> Option<Vec<u8>> {
+        let text = text.as_bytes();
+        if !text.len().is_multiple_of(4) {
+            return None;
+        }
+        let chunks = text.len() / 4;
+        let mut out = Vec::with_capacity(chunks * 3);
+        for (index, chunk) in text.chunks(4).enumerate() {
+            let padding = chunk.iter().rev().take_while(|&&c| c == b'=').count();
+            if padding > 2 || (padding > 0 && index + 1 != chunks) {
+                return None;
+            }
+            let mut n = 0_u32;
+            for &c in &chunk[..4 - padding] {
+                let value = ALPHABET.iter().position(|&a| a == c)?;
+                n = (n << 6) | u32::try_from(value).ok()?;
+            }
+            n <<= 6 * padding;
+            let bytes = n.to_be_bytes();
+            out.extend_from_slice(&bytes[1..4 - padding]);
+        }
+        Some(out)
+    }
+
+    struct BytesVisitor;
+
+    impl<'de> Visitor<'de> for BytesVisitor {
+        type Value = Vec<u8>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("base64 text or a list of bytes")
+        }
+
+        fn visit_str<E: de::Error>(self, text: &str) -> Result<Vec<u8>, E> {
+            decode(text).ok_or_else(|| E::custom("the image is not base64"))
+        }
+
+        fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Vec<u8>, E> {
+            Ok(bytes.to_vec())
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<u8>, A::Error> {
+            let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(1 << 22));
+            while let Some(byte) = seq.next_element::<u8>()? {
+                bytes.push(byte);
+            }
+            Ok(bytes)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn base64_round_trips_every_length() {
+            for len in 0..20_u8 {
+                let bytes: Vec<u8> = (0..len).map(|i| i.wrapping_mul(37)).collect();
+                assert_eq!(super::decode(&super::encode(&bytes)), Some(bytes));
+            }
+            assert_eq!(super::encode(b"Man"), "TWFu");
+            assert_eq!(super::encode(b"Ma"), "TWE=");
+            assert_eq!(super::decode("TQ=="), Some(b"M".to_vec()));
+            assert_eq!(super::decode("TQ="), None);
+            assert_eq!(super::decode("T!=="), None);
+            assert_eq!(super::decode("TQ==TWFu"), None);
+        }
     }
 }

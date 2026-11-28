@@ -406,6 +406,22 @@ impl Workbook {
         )?)
     }
 
+    /// The choices a list rule offers in the cell's dropdown.
+    ///
+    /// # Errors
+    /// When the worksheet or address is invalid.
+    #[wasm_bindgen(js_name = validationChoices, unchecked_return_type = "string[]")]
+    pub fn validation_choices(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "CellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at: CellRef = serde_wasm_bindgen::from_value(at)?;
+        Ok(to_js(
+            &self.inner.validation_choices(sheet, at).map_err(error)?,
+        )?)
+    }
+
     /// Checks a prospective input against the cell's validation rule.
     ///
     /// # Errors
