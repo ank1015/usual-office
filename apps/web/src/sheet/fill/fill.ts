@@ -14,6 +14,7 @@ import {
 import { isSpilled, valueInput } from '../clipboard.ts';
 import { cellKey, type Editor, type SheetView } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
+import { linksOf } from '../links/links.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { fillLine, type FillMode, type LineCell } from './series.ts';
 
@@ -85,6 +86,8 @@ export function fillOps(
   source: Range,
   target: Range,
   mode: FillMode,
+  /** The sheet's links, by `row:col`: a cell filled gets the link of the cell it continues. */
+  links: ReadonlyMap<string, string> = new Map(),
 ): Op[] {
   if (same(source, target)) return [];
   if (
@@ -138,6 +141,50 @@ export function fillOps(
     });
   }
 
+  // The links of the cells continued, as Sheets copies them with the cells.
+  const setLinks: Op[] = [];
+  for (let row = area.startRow; row <= area.endRow; row++) {
+    for (let col = area.startCol; col <= area.endCol; col++) {
+      const s = from(row, col);
+      const url = links.get(cellKey(s.row, s.col));
+      if (url !== undefined) setLinks.push({ type: 'setLink', sheet, row, col, url });
+    }
+  }
+
+  // The source's merged cells are merged again in each copy of it that fits in the cells filled;
+  // those filled over are unmerged first.
+  const merges: Op[] = [];
+  const along = vertical ? height : width;
+  const copies = Math.ceil(
+    (vertical ? area.endRow - area.startRow + 1 : area.endCol - area.startCol + 1) / along,
+  );
+  const forward = direction === 'down' || direction === 'right';
+  for (const merge of view.merges) {
+    if (!contains(source, merge.startRow, merge.startCol)) continue;
+    if (!contains(source, merge.endRow, merge.endCol)) continue;
+    for (let k = 1; k <= copies; k++) {
+      const shift = (forward ? k : -k) * along;
+      const copy = vertical
+        ? { ...merge, startRow: merge.startRow + shift, endRow: merge.endRow + shift }
+        : { ...merge, startCol: merge.startCol + shift, endCol: merge.endCol + shift };
+      if (
+        contains(area, copy.startRow, copy.startCol) &&
+        contains(area, copy.endRow, copy.endCol)
+      ) {
+        merges.push({ type: 'merge', sheet, range: copy, how: 'all' });
+      }
+    }
+  }
+  const unmerge: Op[] = view.merges.some(
+    (m) =>
+      m.startRow <= area.endRow &&
+      area.startRow <= m.endRow &&
+      m.startCol <= area.endCol &&
+      area.startCol <= m.endCol,
+  )
+    ? [{ type: 'unmerge', sheet, range: area }]
+    : [];
+
   // Formats and borders of the cells continued, as each cell's own.
   const above = new Map(view.borders.horizontal.map((e) => [cellKey(e.row, e.col), e.border]));
   const before = new Map(view.borders.vertical.map((e) => [cellKey(e.row, e.col), e.border]));
@@ -175,10 +222,13 @@ export function fillOps(
   delete clearLines[near[direction]];
 
   return [
+    ...unmerge,
     { type: 'clearCells', sheet, ranges: [area] },
     { type: 'clearFormat', sheet, range: area },
     { type: 'setBorders', sheet, range: area, borders: clearLines },
+    ...merges,
     ...setCells,
+    ...setLinks,
     ...formats,
     ...borders,
   ];
@@ -188,7 +238,7 @@ export function fillOps(
 export function fillTo(editor: Editor, target: Range, mode: FillMode) {
   const { selection, sheet, view } = editor;
   if (selection.prior.length > 0 || same(selection.last, target)) return;
-  const ops = fillOps(sheet, view, selection.last, target, mode);
+  const ops = fillOps(sheet, view, selection.last, target, mode, linksOf(editor));
   if (ops.length > 0 && !editor.apply(ops)) return;
   const active = contains(target, selection.active.row, selection.active.col)
     ? selection.active
@@ -237,7 +287,7 @@ export function fillCopy(editor: Editor, down: boolean) {
       ? { ...range, startRow: line, endRow: line }
       : { ...range, startCol: line, endCol: line };
     const target = down ? { ...range, startRow: line } : { ...range, startCol: line };
-    return fillOps(sheet, view, source, target, { series: false });
+    return fillOps(sheet, view, source, target, { series: false }, linksOf(editor));
   });
   if (ops.length > 0) editor.apply(ops);
 }

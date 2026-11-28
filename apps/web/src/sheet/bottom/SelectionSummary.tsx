@@ -1,10 +1,16 @@
 // The selection's summary at the bottom bar's right end, as Sheets has it: the sum of the
 // selected numbers by default, or another statistic chosen from its menu.
 
-import type { CellView, Range } from '@usual-office/core';
+import {
+  type CellFormat,
+  type CellView,
+  formatNumber as engineFormatNumber,
+  type NumberFormat,
+  type Range,
+} from '@usual-office/core';
 import { useMemo } from 'react';
 
-import { useEditor } from '../editor.tsx';
+import { cellKey, useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import { MenuItem, PopupTool } from '../toolbar/tools.tsx';
 
@@ -21,15 +27,35 @@ const NAMES: Record<Statistic, string> = {
 
 const ORDER: Statistic[] = ['sum', 'average', 'min', 'max', 'count', 'countNumbers'];
 
-type Totals = { count: number; numbers: number; sum: number; min: number; max: number };
+type Totals = {
+  count: number;
+  numbers: number;
+  sum: number;
+  min: number;
+  max: number;
+  /** The number format of the first number selected: the statistics are shown in it. */
+  format: NumberFormat | undefined;
+};
 
 /** What the selection holds; each cell counted once, however many ranges cover it. */
-export function summarize(cells: CellView[], ranges: Range[]): Totals {
-  const totals = { count: 0, numbers: 0, sum: 0, min: Infinity, max: -Infinity };
+export function summarize(
+  cells: CellView[],
+  ranges: Range[],
+  formats: ReadonlyMap<string, CellFormat> = new Map(),
+): Totals {
+  const totals: Totals = {
+    count: 0,
+    numbers: 0,
+    sum: 0,
+    min: Infinity,
+    max: -Infinity,
+    format: undefined,
+  };
   for (const { row, col, value } of cells) {
     if (value.type === 'empty' || !ranges.some((range) => contains(range, row, col))) continue;
     totals.count++;
     if (value.type !== 'number') continue;
+    if (totals.numbers === 0) totals.format = formats.get(cellKey(row, col))?.numberFormat;
     totals.numbers++;
     totals.sum += value.value;
     totals.min = Math.min(totals.min, value.value);
@@ -79,8 +105,8 @@ export function SelectionSummary({
 }) {
   const { view, selection, ranges } = useEditor();
   const totals = useMemo(
-    () => summarize(view.cells, [...selection.prior, selection.last]),
-    [view.cells, selection],
+    () => summarize(view.cells, [...selection.prior, selection.last], view.formats),
+    [view.cells, view.formats, selection],
   );
   // As Sheets: nothing for one cell, or for cells with nothing in them.
   if (totals.count === 0 || !isMoreThanOneCell(ranges)) return null;
@@ -88,7 +114,20 @@ export function SelectionSummary({
   // Without numbers, only the counts mean anything.
   const offered = totals.numbers === 0 ? ORDER.filter((s) => s.startsWith('count')) : ORDER;
   const shown = offered.includes(chosen) ? chosen : 'count';
-  const text = (s: Statistic) => `${NAMES[s]}: ${formatNumber(valueOf(s, totals))}`;
+  // As Sheets: in the first number's format. The counts are counts; with the automatic or the
+  // text format, a number is shown as the automatic format shows it.
+  const shownValue = (s: Statistic) => {
+    const value = valueOf(s, totals);
+    const { format } = totals;
+    const plain =
+      s === 'count' ||
+      s === 'countNumbers' ||
+      format === undefined ||
+      format.kind === 'automatic' ||
+      format.kind === 'text';
+    return plain ? formatNumber(value) : engineFormatNumber(value, format).text;
+  };
+  const text = (s: Statistic) => `${NAMES[s]}: ${shownValue(s)}`;
 
   return (
     <PopupTool

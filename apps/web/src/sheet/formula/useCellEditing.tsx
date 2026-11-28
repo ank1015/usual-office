@@ -298,7 +298,7 @@ export function useCellEditing(
     return true;
   }
 
-  function pointerMove(e: PointerEvent<HTMLDivElement>): boolean {
+  function pointerMove(e: { pointerId: number; clientX: number; clientY: number }): boolean {
     const d = drag.current;
     if (d?.pointer !== e.pointerId) return false;
     const target = grid.hit(e.clientX, e.clientY);
@@ -309,7 +309,7 @@ export function useCellEditing(
     return true;
   }
 
-  function pointerUp(e: PointerEvent<HTMLDivElement>): boolean {
+  function pointerUp(e: { pointerId: number }): boolean {
     if (drag.current?.pointer !== e.pointerId) return false;
     drag.current = undefined;
     return true;

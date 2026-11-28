@@ -1,7 +1,15 @@
 // What a person does to tables from the editor: Convert to table, toggling checkboxes, and
 // the table growing as it is typed next to. Every change goes through `editor.apply`.
 
-import type { CellView, Op, Range, TableView, Workbook } from '@usual-office/core';
+import {
+  type CellRef,
+  type CellView,
+  type Op,
+  type Range,
+  type TableView,
+  toA1,
+  type Workbook,
+} from '@usual-office/core';
 import { useMemo } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
@@ -16,6 +24,7 @@ import {
   tableAt,
   withGrowth,
 } from './tableModel.ts';
+import { anchorOf, openTablePopup } from './tableStore.ts';
 
 /** The open sheet's tables, as of the last change. */
 export function useSheetTables(): TableView[] {
@@ -83,8 +92,16 @@ function rangeToConvert(editor: Editor): Range {
   return fits ? empty : region;
 }
 
+/** Whether Convert to table can be used: not with the active cell already in a table, as in
+ * Sheets. */
+export function canConvertToTable(editor: Editor) {
+  const { row, col } = editor.selection.active;
+  return tableAt(sheetTables(editor), row, col) === undefined;
+}
+
 /** Format → Convert to table (Ctrl/⌘+Alt+T). */
 export function convertToTable(editor: Editor) {
+  if (!canConvertToTable(editor)) return;
   const { sheet, view } = editor;
   const range = rangeToConvert(editor);
   const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
@@ -127,6 +144,36 @@ function isActiveCheckbox(editor: Editor) {
   return table.columns[col - table.range.startCol]?.columnType.type === 'checkbox';
 }
 
+/** The table of a data cell of a dropdown column, if the cell is one. */
+function dropdownTable(editor: Editor, at: CellRef) {
+  const table = tableAt(sheetTables(editor), at.row, at.col);
+  if (table === undefined || at.row < dataStart(table)) return undefined;
+  return table.columns[at.col - table.range.startCol]?.columnType.type === 'dropdown'
+    ? table
+    : undefined;
+}
+
+/**
+ * Opens the picker of a dropdown cell, as Enter or a double-click on it does in Sheets, under
+ * the cell as drawn. Says whether it did: a cell of another kind is edited instead.
+ */
+export function openPickerAt(editor: Editor, at: CellRef): boolean {
+  const table = dropdownTable(editor, at);
+  if (table === undefined) return false;
+  const shown = document.querySelector(
+    `.grid [role="gridcell"][aria-label="${toA1(at.row, at.col)}"]`,
+  );
+  if (shown === null) return false;
+  openTablePopup({
+    kind: 'picker',
+    table: table.id,
+    row: at.row,
+    col: at.col,
+    at: anchorOf(shown),
+  });
+  return true;
+}
+
 /** Checks the given checkboxes, or unchecks them when all are checked, as Sheets does. */
 export function toggleCheckboxes(editor: Editor, cells: { row: number; col: number }[]) {
   if (cells.length === 0) return;
@@ -142,6 +189,11 @@ export function toggleCheckboxes(editor: Editor, cells: { row: number; col: numb
 export const tableShortcuts: Shortcut[] = [
   // On a Mac, Option+T types †.
   { keys: ['mod+alt+t', 'mod+alt+†'], run: convertToTable },
+  {
+    keys: 'enter',
+    when: (editor) => dropdownTable(editor, editor.selection.active) !== undefined,
+    run: (editor) => openPickerAt(editor, editor.selection.active),
+  },
   {
     keys: ' ',
     when: isActiveCheckbox,

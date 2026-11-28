@@ -3,9 +3,12 @@
 
 import { type CellFormat, type CellRef, type CellView, type Range, toA1 } from '@usual-office/core';
 
+import { CellEditor } from './CellEditor.tsx';
+import { FillHandleMark } from './fill/FillMarks.tsx';
+import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
-import { mergesIn } from './gridSelection.ts';
+import { contains, mergesIn } from './gridSelection.ts';
 import { useLinks } from './links/links.ts';
 import './cellFormat.css';
 
@@ -38,6 +41,12 @@ type Props = GridPlacement & {
   ranges: Range[];
   active: CellRef;
   editing: string | undefined;
+  /** Where the view ends on the right: the cell editor grows up to it. */
+  viewRight: number;
+  /** The cells of this pane: a merged cell whose top-left is in another is that pane's, and is
+   * only drawn here, as the part of it this pane shows. */
+  own: Range;
+  fill: FillHandle;
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
   display: (cell: CellView) => string;
@@ -48,6 +57,9 @@ export function GridMerges({
   ranges,
   active,
   editing,
+  viewRight,
+  own,
+  fill,
   cellAt,
   formatAt,
   display,
@@ -75,6 +87,27 @@ export function GridMerges({
       if (merge.endCol === range.endCol) edges += ' edge-right';
     }
     const box = rangeBox(at, merge);
+    const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
+    if (!contains(own, row, col)) {
+      // Crossing the frozen rows or columns: the part in this pane, drawn, not a cell again.
+      return (
+        <div
+          key={`${row}:${col}`}
+          aria-hidden="true"
+          aria-selected={selected}
+          className={`${className} grid-merge-part`}
+          style={{ ...look.box, ...box }}
+        >
+          {text && !shown ? (
+            <span
+              style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
+            >
+              {text}
+            </span>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div key={`${row}:${col}`} role="row" aria-rowindex={row + 2} className="grid-merge-row">
         <div
@@ -84,16 +117,25 @@ export function GridMerges({
           aria-selected={selected}
           aria-rowspan={merge.endRow - row + 1}
           aria-colspan={merge.endCol - col + 1}
-          className={`grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`}
+          className={className}
           style={{ ...look.box, ...box }}
         >
-          {text ? (
+          {shown ? (
+            <CellEditor
+              text={editing}
+              look={look}
+              width={box.width}
+              height={box.height}
+              room={viewRight - box.left}
+            />
+          ) : text ? (
             <span
               style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
             >
               {text}
             </span>
           ) : null}
+          <FillHandleMark fill={fill} row={merge.endRow} col={merge.endCol} />
         </div>
       </div>
     );

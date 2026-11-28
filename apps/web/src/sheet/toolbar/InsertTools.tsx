@@ -8,7 +8,7 @@ import { formulaShortcuts, FunctionsMenu } from '../formula/FunctionsMenu.tsx';
 import { CommentTool } from '../comments/CommentTool.tsx';
 import { openLinkBox } from '../links/links.ts';
 import type { Shortcut } from '../shortcuts.ts';
-import { convertToTable } from '../table/tableActions.ts';
+import { canConvertToTable, convertToTable } from '../table/tableActions.ts';
 import { Tool } from './tools.tsx';
 
 export const insertShortcuts: Shortcut[] = [...formulaShortcuts, ...filterShortcuts];
@@ -21,7 +21,12 @@ export function InsertTools() {
       <CommentTool />
       <Tool label="Insert chart" icon="chart" onClick={() => insertChart(editor)} />
       <FilterTool />
-      <Tool label="Convert to table" icon="table" onClick={() => convertToTable(editor)} />
+      <Tool
+        label="Convert to table"
+        icon="table"
+        disabled={!canConvertToTable(editor)}
+        onClick={() => convertToTable(editor)}
+      />
       <FunctionsMenu />
     </>
   );

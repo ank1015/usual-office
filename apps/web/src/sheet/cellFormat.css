@@ -9,6 +9,11 @@
   z-index: 1;
 }
 
+/* The part of a merged cell in a pane other than its own (across the frozen rows or columns). */
+.grid-merge-part {
+  pointer-events: none;
+}
+
 .grid-borders {
   position: absolute;
   inset: 0;

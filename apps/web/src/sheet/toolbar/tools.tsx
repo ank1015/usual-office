@@ -92,6 +92,16 @@ function moveFocus(e: KeyboardEvent<HTMLElement>, close: () => void) {
 
 export type PopupControl = { close: () => void };
 
+/** Focuses a popup's chosen item, as Sheets opens a menu on it; else its first one. */
+function focusFirst(el: HTMLElement) {
+  const first =
+    el.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ??
+    el.querySelector<HTMLElement>(
+      '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
+    );
+  first?.focus();
+}
+
 /**
  * A toolbar button that opens a popup under it: a `menu` (items from `MenuItem`) or a `dialog`
  * (a picker), named `popupLabel` (the button's label by default). `children` of the popup are
@@ -141,7 +151,11 @@ export function PopupTool({
           const el = popup.current;
           if (el === null) return;
           if (el.matches(':popover-open')) el.hidePopover();
-          else el.showPopover({ source: e.currentTarget });
+          else {
+            el.showPopover({ source: e.currentTarget });
+            // At once, not on the toggle that follows: a key pressed next (Escape) is the menu's.
+            focusFirst(el);
+          }
         }}
       >
         {icon === undefined ? null : <SheetIcon name={icon} />}
@@ -158,14 +172,7 @@ export function PopupTool({
           popover="auto"
           onToggle={(e) => {
             if (e.newState === 'open') {
-              // The chosen item first, as Sheets opens a menu on it; else the first one.
-              const el = e.currentTarget;
-              const first =
-                el.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ??
-                el.querySelector<HTMLElement>(
-                  '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
-                );
-              first?.focus();
+              if (!e.currentTarget.contains(document.activeElement)) focusFirst(e.currentTarget);
             } else if (!document.activeElement || document.activeElement === document.body) {
               focusGrid();
             }

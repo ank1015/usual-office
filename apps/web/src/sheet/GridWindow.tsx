@@ -8,6 +8,7 @@ import {
 } from '@usual-office/core';
 import { type CSSProperties, useState } from 'react';
 
+import { CellEditor } from './CellEditor.tsx';
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
@@ -18,7 +19,6 @@ import { FilterMarks } from './filter/FilterMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
-import { FormulaText } from './formula/FormulaText.tsx';
 import { isFormula } from './formula/tokens.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
@@ -203,6 +203,13 @@ export function GridWindow({
     frozenRows: frozen.rows,
     frozenColumns: frozen.columns,
   };
+  // Where the view ends on the right, in each pane: the cell editor grows up to it.
+  const viewRight = x.native + x.size;
+  // The cells each pane has: the frozen rows and columns, or the rest.
+  const frozenRowsOwn = { startRow: 0, endRow: frozen.rows - 1 };
+  const scrollingRowsOwn = { startRow: frozen.rows, endRow: rows.count - 1 };
+  const frozenColumnsOwn = { startCol: 0, endCol: frozen.columns - 1 };
+  const scrollingColumnsOwn = { startCol: frozen.columns, endCol: cols.count - 1 };
 
   return (
     <div
@@ -252,6 +259,8 @@ export function GridWindow({
           <GridPane
             {...pane}
             className="grid-pane-top"
+            own={{ ...frozenRowsOwn, ...scrollingColumnsOwn }}
+            viewRight={viewRight}
             rowItems={frozenRowsShown}
             colItems={scrollingColumns}
           />
@@ -266,7 +275,9 @@ export function GridWindow({
             <GridPane
               {...pane}
               className="grid-pane-corner"
+              own={{ ...frozenRowsOwn, ...frozenColumnsOwn }}
               style={{ width: frozen.width }}
+              viewRight={frozen.width}
               rowItems={frozenRowsShown}
               colItems={frozenColumnsShown}
             />
@@ -279,7 +290,9 @@ export function GridWindow({
           <GridPane
             {...pane}
             className="grid-pane-left"
+            own={{ ...scrollingRowsOwn, ...frozenColumnsOwn }}
             style={{ width: frozen.width }}
+            viewRight={frozen.width}
             rowItems={sideRows}
             colItems={frozenColumnsShown}
           />
@@ -288,6 +301,8 @@ export function GridWindow({
       <GridPane
         {...pane}
         className="grid-pane-main"
+        own={{ ...scrollingRowsOwn, ...scrollingColumnsOwn }}
+        viewRight={viewRight}
         rowItems={scrollingRows}
         colItems={scrollingColumns}
       />
@@ -326,6 +341,11 @@ export function GridWindow({
 type PaneProps = {
   className: string;
   style?: CSSProperties;
+  /** Where the view ends on the right, in this pane's place. */
+  viewRight: number;
+  /** The cells this pane has (the frozen ones, or the rest): a merged cell across panes is the
+   * one whose top-left it has, and only drawn in the others. */
+  own: Range;
   /** The rows and columns to draw, placed in this pane. */
   rowItems: PaneRow[];
   colItems: PaneColumn[];
@@ -369,6 +389,8 @@ function placementOf(rows: GridAxis, cols: GridAxis, rowItems: PaneRow[], colIte
 function GridPane({
   className,
   style: paneStyle,
+  viewRight,
+  own,
   rowItems: renderedRows,
   colItems: renderedCols,
   rows,
@@ -452,7 +474,15 @@ function GridPane({
                 className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''} ${table?.className ?? ''}`}
                 style={{ ...table?.style, ...look.box, left, width }}
               >
-                {table?.content !== undefined && !shown ? (
+                {shown ? (
+                  <CellEditor
+                    text={editing}
+                    look={look}
+                    width={width}
+                    height={height}
+                    room={viewRight - left}
+                  />
+                ) : table?.content !== undefined ? (
                   table.content
                 ) : text ? (
                   <span
@@ -465,7 +495,7 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                     }}
                   >
-                    {shown && isFormula(text) ? <FormulaText text={text} /> : text}
+                    {text}
                   </span>
                 ) : null}
                 {table?.extra}
@@ -483,6 +513,9 @@ function GridPane({
             ranges={ranges}
             active={active}
             editing={editing}
+            viewRight={viewRight}
+            own={own}
+            fill={fill}
             cellAt={cellAt}
             formatAt={formatAt}
             display={display}

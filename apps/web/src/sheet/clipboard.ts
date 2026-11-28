@@ -19,6 +19,7 @@ import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { Editor } from './editor.tsx';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
+import { sheetFilter } from './filter/sheetFilter.ts';
 import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
 
@@ -38,6 +39,9 @@ export type Copied = {
   origin: object;
   sheet: string;
   range: Range;
+  /** The rows of the range copied, when a filter hides some of it: those it hides are left
+   * out, as in Sheets. A copied row's index is its place in this list. */
+  sourceRows?: number[];
   rows: number;
   cols: number;
   cells: { row: number; col: number; input: string; value: Value }[];
@@ -328,29 +332,38 @@ let counter = 0;
 /** A copy of a range of the editor's open sheet. */
 export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
   const { workbook, sheet, view } = editor;
-  const rows = range.endRow - range.startRow + 1;
+  // The rows a filter hides are not copied (nor cut), as in Sheets: the others close up.
+  const hidden = sheetFilter(editor).filtered.filter(
+    (r) => r >= range.startRow && r <= range.endRow,
+  );
+  const sourceRows =
+    hidden.length === 0
+      ? undefined
+      : Array.from(
+          { length: range.endRow - range.startRow + 1 },
+          (_, i) => range.startRow + i,
+        ).filter((r) => !hidden.includes(r));
+  const rowIndex = new Map(sourceRows?.map((r, i) => [r, i]));
+  const rows = sourceRows?.length ?? range.endRow - range.startRow + 1;
   const cols = range.endCol - range.startCol + 1;
-  const at = <T extends { row: number; col: number }>(item: T) => ({
-    ...item,
-    row: item.row - range.startRow,
-    col: item.col - range.startCol,
-  });
-  const cells = view.cells.filter((c) => inside(range, c.row, c.col)).map(at);
-  const formats = workbook
-    .formats(sheet)
-    .filter((f) => inside(range, f.row, f.col))
-    .map(at);
-  const links = workbook
-    .links(sheet)
-    .filter((l) => inside(range, l.row, l.col))
-    .map(at);
+  /** Where a row of the sheet is in the copy (the line under the last row is `rows`). */
+  const rowOf = (row: number) =>
+    sourceRows === undefined
+      ? row - range.startRow
+      : row === range.endRow + 1
+        ? rows
+        : rowIndex.get(row);
+  const copied = <T extends { row: number; col: number }>(items: T[], area: Range) =>
+    items.flatMap((item) => {
+      const row = inside(area, item.row, item.col) ? rowOf(item.row) : undefined;
+      return row === undefined ? [] : [{ ...item, row, col: item.col - range.startCol }];
+    });
+  const cells = copied(view.cells, range);
+  const formats = copied(workbook.formats(sheet), range);
+  const links = copied(workbook.links(sheet), range);
   const lines = { ...range, endRow: range.endRow + 1, endCol: range.endCol + 1 };
-  const horizontal = view.borders.horizontal
-    .filter((e) => inside({ ...lines, endCol: range.endCol }, e.row, e.col))
-    .map(at);
-  const vertical = view.borders.vertical
-    .filter((e) => inside({ ...lines, endRow: range.endRow }, e.row, e.col))
-    .map(at);
+  const horizontal = copied(view.borders.horizontal, { ...lines, endCol: range.endCol });
+  const vertical = copied(view.borders.vertical, { ...lines, endRow: range.endRow });
   const widths = Array.from({ length: cols }, (_, i) => {
     const col = view.layout.columns.find((c) => c.col === range.startCol + i);
     return col?.width ?? DEFAULT_COLUMN_WIDTH;
@@ -366,6 +379,7 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     origin: editor.cellInput,
     sheet,
     range,
+    ...(sourceRows === undefined ? {} : { sourceRows }),
     rows,
     cols,
     cells,
@@ -457,7 +471,7 @@ function tileOps(
       } else if (cell.input.startsWith('=') && !move && mode !== 'typed') {
         input = translateInput(
           cell.input,
-          to.row - (c.range.startRow + cell.row),
+          to.row - (c.sourceRows?.[cell.row] ?? c.range.startRow + cell.row),
           to.col - (c.range.startCol + cell.col),
         );
       } else {
@@ -507,6 +521,18 @@ function tileOps(
   return ops;
 }
 
+/** The ranges of the sheet copied: the range, less the rows a filter hid. */
+function copiedRanges(c: Copied): Range[] {
+  if (c.sourceRows === undefined) return [c.range];
+  const ranges: Range[] = [];
+  for (const row of c.sourceRows) {
+    const last = ranges.at(-1);
+    if (last?.endRow === row - 1) last.endRow = row;
+    else ranges.push({ ...c.range, startRow: row, endRow: row });
+  }
+  return ranges;
+}
+
 /** Ops to paste a copy into every selected range, and the area each one filled. */
 function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
   const { sheet } = editor;
@@ -516,12 +542,13 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
   const ops: Op[] = [];
   const areas: Range[] = [];
   if (move) {
-    const source = c.range;
-    ops.push(
-      { type: 'clearCells', sheet: c.sheet, ranges: [source] },
-      { type: 'clearFormat', sheet: c.sheet, range: source },
-      { type: 'setBorders', sheet: c.sheet, range: source, borders: NO_BORDERS },
-    );
+    for (const source of copiedRanges(c)) {
+      ops.push(
+        { type: 'clearCells', sheet: c.sheet, ranges: [source] },
+        { type: 'clearFormat', sheet: c.sheet, range: source },
+        { type: 'setBorders', sheet: c.sheet, range: source, borders: NO_BORDERS },
+      );
+    }
   }
   let needRows = editor.view.layout.rowCount;
   let needCols = editor.view.layout.columnCount;
