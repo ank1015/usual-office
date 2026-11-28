@@ -28,6 +28,7 @@ export type CellLook = {
   text: CSSProperties;
   /** The horizontal alignment used, given or by the value's kind. */
   align: 'left' | 'center' | 'right';
+  /** How the text fits the cell. Rotated text never overflows into the next cells. */
   wrap: 'overflow' | 'wrap' | 'clip';
 };
 
@@ -39,45 +40,104 @@ function naturalAlign(value: Value | undefined): CellLook['align'] {
   return 'left';
 }
 
-export function cellLook(format: CellFormat | undefined, value: Value | undefined): CellLook {
+/** The text's padding on each side, in pixels. */
+export const TEXT_PADDING = 4;
+
+/** The font size in pixels. */
+export function fontPixels(format: CellFormat) {
+  return ((format.fontSize ?? DEFAULT_FONT_SIZE) * 4) / 3;
+}
+
+/** The height of a line of wrapped or rotated text, in pixels. */
+export function lineHeight(format: CellFormat) {
+  return Math.round(fontPixels(format) * 1.25);
+}
+
+let measure: CanvasRenderingContext2D | null | undefined;
+
+/** How wide the text is drawn in the format's font, in pixels. */
+export function textWidth(text: string, format: CellFormat) {
+  measure ??= document.createElement('canvas').getContext('2d');
+  if (!measure) return text.length * fontPixels(format) * 0.6;
+  measure.font = `${format.italic === true ? 'italic ' : ''}${format.bold === true ? 600 : 400} ${fontPixels(format)}px ${fontStack(format.fontFamily ?? DEFAULT_FONT)}`;
+  return measure.measureText(text).width;
+}
+
+/** The box rotated text takes up: its own size, and the size of its bounding box turned. */
+export function rotatedBox(text: string, format: CellFormat, degrees: number) {
+  const width = Math.ceil(textWidth(text, format)) + 2 * TEXT_PADDING;
+  const height = lineHeight(format);
+  const turn = (Math.abs(degrees) * Math.PI) / 180;
+  return {
+    width,
+    height,
+    outerWidth: width * Math.cos(turn) + height * Math.sin(turn),
+    outerHeight: width * Math.sin(turn) + height * Math.cos(turn),
+  };
+}
+
+const FLEX = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
+
+/** `text` is what the cell shows: rotated text is measured to lay out its turned box. */
+export function cellLook(
+  format: CellFormat | undefined,
+  value: Value | undefined,
+  text?: string,
+): CellLook {
   const f = format ?? {};
   const align = f.horizontalAlign ?? naturalAlign(value);
-  const wrap = f.wrap ?? 'overflow';
+  let wrap = f.wrap ?? 'overflow';
   const box: CSSProperties = {};
-  const text: CSSProperties = {};
+  const style: CSSProperties = {};
   if (f.fillColor !== undefined) box.background = f.fillColor;
-  if (f.textColor !== undefined) text.color = f.textColor;
-  if (f.fontFamily !== undefined) text.fontFamily = fontStack(f.fontFamily);
-  if (f.fontSize !== undefined) text.fontSize = `${f.fontSize}pt`;
-  if (f.bold === true) text.fontWeight = 600;
-  if (f.italic === true) text.fontStyle = 'italic';
+  if (f.textColor !== undefined) style.color = f.textColor;
+  if (f.fontFamily !== undefined) style.fontFamily = fontStack(f.fontFamily);
+  if (f.fontSize !== undefined) style.fontSize = `${f.fontSize}pt`;
+  if (f.bold === true) style.fontWeight = 600;
+  if (f.italic === true) style.fontStyle = 'italic';
   const lines = [
     f.underline === true ? 'underline' : '',
     f.strikethrough === true ? 'line-through' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  if (lines !== '') text.textDecorationLine = lines;
-  text.textAlign = align;
+  if (lines !== '') style.textDecorationLine = lines;
+  style.textAlign = align;
   // Vertical alignment: the box is a column; bottom is the default, as in Sheets.
   box.justifyContent =
     f.verticalAlign === 'top' ? 'flex-start' : f.verticalAlign === 'middle' ? 'center' : 'flex-end';
-  if (wrap === 'wrap') {
-    text.whiteSpace = 'normal';
-    text.overflowWrap = 'anywhere';
-    text.height = 'auto';
-    text.maxHeight = '100%';
-    text.lineHeight = 1.25;
+  if (wrap === 'clip') style.textOverflow = 'clip';
+  const rotation = f.rotation ?? 0;
+  if (rotation === 'vertical') {
+    wrap = 'clip';
+    box.alignItems = FLEX[align];
+    style.writingMode = 'vertical-rl';
+    style.textOrientation = 'upright';
+    style.letterSpacing = '-0.1em';
+    style.lineHeight = `${lineHeight(f)}px`;
+    style.paddingBlock = TEXT_PADDING;
+  } else if (rotation !== 0) {
+    // The text is laid out flat, then turned. Its margins make the box it is laid out in the
+    // size of its turned bounding box, so that the cell aligns what is seen.
+    wrap = 'clip';
+    const turned = rotatedBox(text ?? '', f, rotation);
+    box.alignItems = FLEX[align];
+    style.width = turned.width;
+    style.maxWidth = 'none';
+    style.height = turned.height;
+    style.lineHeight = `${turned.height}px`;
+    style.overflow = 'visible';
+    style.textOverflow = 'clip';
+    style.marginInline = (turned.outerWidth - turned.width) / 2;
+    style.marginBlock = (turned.outerHeight - turned.height) / 2;
+    style.transform = `rotate(${-rotation}deg)`;
+    style.transformOrigin = 'center';
+  } else if (wrap === 'wrap') {
+    style.whiteSpace = 'normal';
+    style.overflowWrap = 'anywhere';
+    style.height = 'auto';
+    style.maxHeight = '100%';
+    style.lineHeight = `${lineHeight(f)}px`;
   }
-  if (f.rotation !== undefined) {
-    if (f.rotation === 'vertical') {
-      text.writingMode = 'vertical-rl';
-      text.textOrientation = 'upright';
-      text.letterSpacing = '-0.1em';
-    } else if (f.rotation !== 0) {
-      text.transform = `rotate(${-f.rotation}deg)`;
-      text.transformOrigin = 'center';
-    }
-  }
-  return { box, text, align, wrap };
+  return { box, text: style, align, wrap };
 }

@@ -20,16 +20,22 @@ import {
 import {
   across,
   between,
+  cellArea,
   contains,
   type Dimension,
   extend,
+  growToMerges,
   indexCells,
   parseSelection,
+  sameRange,
+  type Selection,
   type SelectionKind,
-  single,
+  selectCell,
+  topLeft,
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
+import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
 
@@ -43,9 +49,14 @@ const MOVES: Record<string, [Dimension, number]> = {
 
 type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
 
-function address(range: Range) {
+function address(range: Range, merges: Range[]) {
   const first = toA1(range.startRow, range.startCol);
-  if (range.startRow === range.endRow && range.startCol === range.endCol) return first;
+  // A merged cell is named by its top-left, as Sheets names it.
+  if (
+    (range.startRow === range.endRow && range.startCol === range.endCol) ||
+    merges.some((merge) => sameRange(merge, range))
+  )
+    return first;
   return `${first}:${toA1(range.endRow, range.endCol)}`;
 }
 
@@ -55,21 +66,17 @@ export function Grid() {
   const editor = useEditor();
   const { sheet, selection, setSelection } = editor;
   const input = editor.cellInput;
-  const { layout, cells, formats } = editor.view;
+  const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
   const onSet = (row: number, col: number, text: string) =>
     editor.apply({ type: 'setCell', sheet, row, col, input: text });
   const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
   const onAppendRows = (rows: number) =>
     editor.apply({ type: 'setSheetSize', sheet, rows, columns: columnCount });
+  const data = useMemo(() => indexCells(cells), [cells]);
   const rows = useMemo(
-    () =>
-      new GridAxis(
-        rowCount,
-        DEFAULT_ROW_HEIGHT,
-        layout.rows.map(({ row, height }) => [row, height]),
-      ),
-    [rowCount, layout.rows],
+    () => new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowSizes(layout, formats, data.get, merges)),
+    [rowCount, layout, formats, data, merges],
   );
   const cols = useMemo(
     () =>
@@ -86,7 +93,6 @@ export function Grid() {
   const drag = useRef<Drag>(undefined);
   const { active, last, prior } = selection;
   const ranges = [...prior, last];
-  const data = useMemo(() => indexCells(cells), [cells]);
   const current = data.get(active.row, active.col);
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
@@ -111,8 +117,35 @@ export function Grid() {
   }
 
   function go(at: CellRef, top?: number) {
-    setSelection(single(at));
-    reveal(at, top);
+    const next = selectCell(merges, at);
+    setSelection(next);
+    reveal(next.active, top);
+  }
+
+  /** The next cell along an axis from the active cell, past the merged cell it may be. */
+  function leave(from: CellRef, axis: Dimension, delta: number): CellRef {
+    const area = cellArea(merges, from);
+    const edge =
+      axis === 'row'
+        ? delta > 0
+          ? area.endRow
+          : area.startRow
+        : delta > 0
+          ? area.endCol
+          : area.startCol;
+    return step({ ...from, [axis]: edge }, axis, delta);
+  }
+
+  /** Extends the selection, grown over merged cells; shrinking skips a merged cell whole. */
+  function extendOver(axis: Dimension, advance: (from: CellRef) => CellRef): Selection {
+    const anchor = cellArea(merges, active);
+    let from = selection;
+    for (;;) {
+      const stepped = extend(from, axis, advance, anchor);
+      const widened = { ...stepped, last: growToMerges(stepped.last, merges) };
+      if (!sameRange(widened.last, last) || sameRange(stepped.last, from.last)) return widened;
+      from = stepped;
+    }
   }
 
   function step(from: CellRef, axis: Dimension, delta: number): CellRef {
@@ -138,12 +171,12 @@ export function Grid() {
       e.preventDefault();
       if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
       commit();
-      return go(step(active, 'row', e.shiftKey ? -1 : 1));
+      return go(leave(active, 'row', e.shiftKey ? -1 : 1));
     }
     if (e.key === 'Tab') {
       e.preventDefault();
       commit();
-      return go(step(active, 'col', e.shiftKey ? -1 : 1));
+      return go(leave(active, 'col', e.shiftKey ? -1 : 1));
     }
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -156,14 +189,12 @@ export function Grid() {
     if (move !== undefined) {
       e.preventDefault();
       const [axis, delta] = move;
-      const advance = (from: CellRef) =>
-        ctrl
-          ? data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount)
-          : step(from, axis, delta);
+      const jump = (from: CellRef) =>
+        data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount);
       if (e.shiftKey) {
-        setSelection(extend(selection, axis, advance));
+        setSelection(extendOver(axis, ctrl ? jump : (from) => step(from, axis, delta)));
         reveal(active);
-      } else go(advance(active));
+      } else go(ctrl ? jump(active) : leave(active, axis, delta));
     } else if (e.key === 'Home') {
       e.preventDefault();
       go(ctrl ? ORIGIN : { row: active.row, col: 0 });
@@ -201,8 +232,9 @@ export function Grid() {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
     if (e.key === 'Enter') {
-      const range = parseSelection(e.currentTarget.value, rowCount, columnCount);
-      if (range) {
+      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
+      if (parsed) {
+        const range = growToMerges(parsed, merges);
         commit();
         const at = { row: range.startRow, col: range.startCol };
         setSelection({ active: at, prior: [], last: range });
@@ -231,6 +263,11 @@ export function Grid() {
     return { at: { row, col }, kind };
   }
 
+  /** A dragged range of cells takes in the merged cells it touches; rows and columns do not. */
+  function grown(range: Range, kind: SelectionKind) {
+    return kind === 'cell' ? growToMerges(range, merges) : range;
+  }
+
   function startDrag(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return;
     const target = hit(e.clientX, e.clientY);
@@ -242,7 +279,7 @@ export function Grid() {
       kind: target.kind,
       clickToReveal: target.kind === 'cell' && !e.shiftKey ? target.at : undefined,
     };
-    const at = e.shiftKey ? active : target.at;
+    const at = e.shiftKey ? active : topLeft(merges, target.at);
     const add = target.kind === 'cell' && (e.ctrlKey || e.metaKey);
     if (
       target.kind !== 'cell' ||
@@ -255,7 +292,7 @@ export function Grid() {
     setSelection({
       active: at,
       prior: add ? ranges : [],
-      last: across(between(at, target.at), target.kind, rowCount, columnCount),
+      last: grown(across(between(at, target.at), target.kind, rowCount, columnCount), target.kind),
     });
     focusCells();
   }
@@ -272,7 +309,10 @@ export function Grid() {
       gesture.clickToReveal = undefined;
     }
     if (target?.kind !== gesture.kind) return;
-    const next = across(between(active, target.at), target.kind, rowCount, columnCount);
+    const next = grown(
+      across(between(active, target.at), target.kind, rowCount, columnCount),
+      target.kind,
+    );
     if (
       next.startRow === last.startRow &&
       next.startCol === last.startCol &&
@@ -301,7 +341,7 @@ export function Grid() {
         <div className="name-box">
           <input
             aria-label="Name box"
-            value={nameDraft ?? address(last)}
+            value={nameDraft ?? address(last, merges)}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setNameDraft(e.currentTarget.value)}
             onBlur={() => setNameDraft(undefined)}
@@ -341,14 +381,16 @@ export function Grid() {
           // Right-clicking outside the selection selects the cell first, as Sheets does.
           if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
             commit();
-            setSelection(single(target.at));
+            setSelection(selectCell(merges, target.at));
           }
           editor.setContextMenu({ x: e.clientX, y: e.clientY });
         }}
         onDoubleClick={(e) => {
           const target = hit(e.clientX, e.clientY);
-          if (target?.kind === 'cell')
-            setEditing(data.get(target.at.row, target.at.col)?.input ?? '');
+          if (target?.kind !== 'cell') return;
+          // A merged cell is edited in its top-left.
+          const at = topLeft(merges, target.at);
+          setEditing(data.get(at.row, at.col)?.input ?? '');
         }}
       >
         <GridWindow
@@ -360,6 +402,8 @@ export function Grid() {
           formatAt={(row, col) => formats.get(cellKey(row, col))}
           nextInputColumn={data.nextInputColumn}
           editing={editing}
+          merges={merges}
+          borders={editor.view.borders}
           onSelectAll={() => {
             commit();
             setSelection({ active: ORIGIN, prior: [], last: all });

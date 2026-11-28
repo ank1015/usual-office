@@ -109,7 +109,7 @@ export function PopupTool({
   popupClassName,
   disabled,
   children,
-}: Omit<ToolProps, 'onClick' | 'pressed'> & {
+}: Omit<ToolProps, 'onClick' | 'pressed' | 'children'> & {
   content?: ReactNode;
   role?: 'menu' | 'dialog';
   popupLabel?: string;
@@ -158,9 +158,14 @@ export function PopupTool({
           popover="auto"
           onToggle={(e) => {
             if (e.newState === 'open') {
-              const first = e.currentTarget.querySelector<HTMLElement>(
-                '[aria-checked="true"], [role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
-              );
+              // The checked item first; else the first item. (A selector list would give
+              // whichever comes first in the popup.)
+              const opened = e.currentTarget;
+              const first =
+                opened.querySelector<HTMLElement>('[aria-checked="true"]') ??
+                opened.querySelector<HTMLElement>(
+                  '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
+                );
               first?.focus();
             } else if (!document.activeElement || document.activeElement === document.body) {
               focusGrid();
