@@ -28,10 +28,12 @@ type Props = {
   frozen: FrozenArea;
   grid: RefObject<HTMLDivElement | null>;
   resizing: Resizing | undefined;
+  /** The scale the grid is drawn at: the pointer moves in window pixels. */
+  zoom: number;
   onFreeze: (axis: Dimension, count: number) => void;
 };
 
-export function GridGuides({ rows, cols, view, frozen, grid, resizing, onFreeze }: Props) {
+export function GridGuides({ rows, cols, view, frozen, grid, resizing, zoom, onFreeze }: Props) {
   // Where a divider being dragged is, along its axis, in view pixels.
   const [moving, setMoving] = useState<{ axis: Dimension; at: number }>();
   const { x, y } = view;
@@ -48,9 +50,9 @@ export function GridGuides({ rows, cols, view, frozen, grid, resizing, onFreeze 
     const place = (ev: { clientX: number; clientY: number }) => {
       const rect = element.getBoundingClientRect();
       const at =
-        axis === 'col'
+        (axis === 'col'
           ? ev.clientX - rect.left - element.clientLeft
-          : ev.clientY - rect.top - element.clientTop;
+          : ev.clientY - rect.top - element.clientTop) / zoom;
       // Not past the view: what is frozen must fit in it.
       return clamp(at, header, Math.max(header, size - 1));
     };

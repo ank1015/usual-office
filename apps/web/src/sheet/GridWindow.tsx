@@ -10,6 +10,8 @@ import { type CSSProperties, useState } from 'react';
 import { cellLook } from './cellStyle.ts';
 import { CopyMark } from './CopyMark.tsx';
 import { GridBorders } from './GridBorders.tsx';
+import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
+import type { FillHandle } from './fill/useFillHandle.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -62,6 +64,7 @@ type Props = {
   onShow: (axis: Dimension, run: HiddenRun) => void;
   /** Freezes that many rows or columns, from dragging the frozen divider. */
   onFreeze: (axis: Dimension, count: number) => void;
+  fill: FillHandle;
 };
 
 const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
@@ -117,12 +120,13 @@ export function GridWindow({
   onFit,
   onShow,
   onFreeze,
+  fill,
 }: Props) {
   const [addCount, setAddCount] = useState('1000');
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
-  const resize = useGridResize(onResize);
+  const resize = useGridResize(onResize, viewport.zoom);
   const frozen = frozenArea(rows, cols, frozenRows, frozenColumns, {
     width: x.size,
     height: y.size,
@@ -178,13 +182,14 @@ export function GridWindow({
     editing,
     merges,
     borders,
+    fill,
   };
   const headers = { ranges, resize, onFit, onShow };
 
   return (
     <div
       className="grid-stage"
-      style={{ width: viewport.stageWidth, height: viewport.stageHeight }}
+      style={{ width: viewport.stageWidth, height: viewport.stageHeight, zoom: viewport.zoom }}
     >
       <GridGuides
         rows={rows}
@@ -193,6 +198,7 @@ export function GridWindow({
         frozen={frozen}
         grid={viewport.ref}
         resizing={resize.resizing}
+        zoom={viewport.zoom}
         onFreeze={onFreeze}
       />
       <div
@@ -311,6 +317,7 @@ type PaneProps = {
   editing: string | undefined;
   merges: Range[];
   borders: BorderLines;
+  fill: FillHandle;
 };
 
 /** Where the pane's rows and columns are, for what is drawn over them. */
@@ -352,6 +359,7 @@ function GridPane({
   editing,
   merges,
   borders,
+  fill,
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
@@ -422,6 +430,7 @@ function GridPane({
                     {text}
                   </span>
                 ) : null}
+                <FillHandleMark fill={fill} row={row} col={col} />
               </div>
             );
           })}
@@ -442,6 +451,7 @@ function GridPane({
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
         </>
       ) : null}
+      <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
     </div>
   );
 }

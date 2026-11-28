@@ -396,7 +396,7 @@ test('Enter after Tabs goes to the next row of the column the Tabs began in', as
     ['12', 'Enter'],
     ['Food', 'Tab'],
     ['450', 'Enter'],
-  ]) {
+  ] as const) {
     await page.keyboard.type(text);
     await page.keyboard.press(key);
   }

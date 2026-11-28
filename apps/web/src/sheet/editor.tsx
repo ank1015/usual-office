@@ -69,6 +69,9 @@ export type Editor = {
   openSheet: (sheet: string) => void;
   /** Gives the keyboard back to the cells. */
   focusGrid: () => void;
+  /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
+  zoom: number;
+  setZoom: (zoom: number) => void;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLInputElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -130,6 +133,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
   const [selection, setSelection] = useState(() => single({ row: 0, col: 0 }));
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
+  const [zoom, setZoom] = useState(1);
 
   // A workbook made by undo or redo is this editor's to free; the first is its page's.
   useEffect(
@@ -238,6 +242,8 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     canRedo: history.redos.length > 0,
     openSheet,
     focusGrid,
+    zoom,
+    setZoom,
     cellInput,
     goToCell,
     opening,
