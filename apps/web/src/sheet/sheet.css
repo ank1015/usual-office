@@ -590,3 +590,42 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* The cells copied or cut: a dashed border that moves, as in Sheets. */
+.copy-mark {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, var(--accent) 50%, transparent 50%) repeat-x,
+    linear-gradient(90deg, var(--accent) 50%, transparent 50%) repeat-x,
+    linear-gradient(0deg, var(--accent) 50%, transparent 50%) repeat-y,
+    linear-gradient(0deg, var(--accent) 50%, transparent 50%) repeat-y;
+  background-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0;
+  background-size:
+    8px 2px,
+    8px 2px,
+    2px 8px,
+    2px 8px;
+  animation: copy-march 0.6s linear infinite;
+}
+
+@keyframes copy-march {
+  to {
+    background-position:
+      8px 0,
+      -8px 100%,
+      0 -8px,
+      100% 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-mark {
+    animation: none;
+  }
+}

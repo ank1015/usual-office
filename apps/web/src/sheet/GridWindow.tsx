@@ -2,6 +2,7 @@ import { type CellFormat, type CellView, type Range, toA1, type Value } from '@u
 import { useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
+import { CopyMark } from './CopyMark.tsx';
 import { ADD_ROWS_HEIGHT, COLUMN_HEADER, type GridAxis, ROW_HEADER } from './gridGeometry.ts';
 import { contains, type Selection } from './gridSelection.ts';
 import type { useGridViewport } from './useGridViewport.ts';
@@ -181,6 +182,7 @@ export function GridWindow({
           })}
         </div>
       ))}
+      <CopyMark rows={rows} cols={cols} view={viewport.view} />
       {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
         <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
           <form

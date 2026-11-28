@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 
+import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import {
   clamp,
@@ -317,6 +318,7 @@ export function Grid() {
           value={editing ?? current?.input ?? ''}
           onChange={(e) => setEditing(e.currentTarget.value)}
           onKeyDown={onKey}
+          {...clipboardEvents(editor, editing !== undefined)}
         />
       </div>
       <div
