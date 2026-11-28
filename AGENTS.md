@@ -10,14 +10,15 @@ When this file and a folder's disagree, the folder's is the more specific, and w
 
 ## Where things are
 
-| Folder           | What it is                                                                    |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `crates/core`    | The engine, in Rust: documents, the operations that change them, their files. |
-| `crates/wasm`    | The engine for the browser: `crates/core` behind wasm-bindgen. Nothing else.  |
-| `packages/core`  | The engine in TypeScript: loads the wasm, typed, with readable errors.        |
-| `apps/web`       | The app, in React: the workspace and the editors. Stores files in IndexedDB.  |
-| `scripts`        | Setup, the checks, the wasm build.                                            |
-| `docs/decisions` | Why things are as they are. Read before changing something that looks odd.    |
+| Folder           | What it is                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `crates/core`    | The engine, in Rust: documents, the operations that change them, their files.        |
+| `crates/wasm`    | The engine for the browser: `crates/core` behind wasm-bindgen. Nothing else.         |
+| `packages/core`  | The engine in TypeScript: loads the wasm, typed, with readable errors.               |
+| `apps/web`       | The app, in React: the workspace and the editors. Stores files in IndexedDB.         |
+| `spec`           | What the product does: requirements, mocks, acceptance tests. Read `spec/README.md`. |
+| `scripts`        | Setup, the checks, the wasm build.                                                   |
+| `docs/decisions` | Why things are as they are. Read before changing something that looks odd.           |
 
 How a change flows: the app turns what a person does into an operation (`Op`), the engine
 applies it (`Workbook.apply`), and the app saves the engine's file (`toJson`) to IndexedDB.
@@ -51,6 +52,13 @@ Narrower, while working: `cargo test -p usual-core <name>`, `pnpm vitest run <fi
 5. **One concern per pull request.** Something else you noticed is a separate one.
 6. **The repository is the memory.** If you learned something the next person would need, put it
    in the right `AGENTS.md` or a decision, in the same pull request.
+
+## The spec
+
+`spec/` says what the product does; the code makes it so. Work is a spec change: requirements,
+a mock and acceptance tests that fail, on a branch. Implementing it means making those tests
+pass, the UI look like the mock, and nothing beyond what the requirements ask. **The
+implementation never changes `spec/`.** `spec/README.md` says how the spec is written.
 
 ## Rules
 

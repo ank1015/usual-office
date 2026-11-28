@@ -28,6 +28,9 @@
 /crates/core/tests/fixtures/ @ank1015
 /apps/web/src/storage.ts @ank1015
 
+# The spec: changed only by a spec change, never by its implementation.
+/spec/ @ank1015
+
 # Decisions, the environment, deployment.
 /docs/decisions/ @ank1015
 /.devcontainer/ @ank1015
