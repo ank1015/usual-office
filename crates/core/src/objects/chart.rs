@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{check_id, value_text};
 use crate::format::normalize_color;
-use crate::{CellRef, Error, Range, Value, Workbook};
+use crate::{CellRef, Error, NumberFormat, NumberFormatKind, Range, Value, Workbook};
 
 /// A chart on a sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,6 +88,280 @@ pub struct ChartSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub background: Option<String>,
+    /// The font of all the chart's text; the app's when absent. (Since file version 4, as are
+    /// the fields below.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub font: Option<String>,
+    /// The colour of the chart's border, `#rrggbb`; none when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub border: Option<String>,
+    /// The axis along the bottom: the labels' (a bar chart's values, a scatter chart's x).
+    #[serde(default, skip_serializing_if = "AxisOptions::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub horizontal_axis: AxisOptions,
+    /// The axis on the left: the values' (a bar chart's labels).
+    #[serde(default, skip_serializing_if = "AxisOptions::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub vertical_axis: AxisOptions,
+    /// The axis on the right, of the series drawn against it.
+    #[serde(default, skip_serializing_if = "AxisOptions::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub right_vertical_axis: AxisOptions,
+    /// What a pie's slices are labelled with.
+    #[serde(default, skip_serializing_if = "PieLabel::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub pie_label: PieLabel,
+    /// The hole of a pie, as a percentage of its radius: 0 for none. Absent, a doughnut's is
+    /// 50 and a pie's 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hole: Option<u32>,
+}
+
+/// The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical
+/// axis and for their gridlines and ticks. The defaults draw it as Sheets does.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AxisOptions {
+    /// For an axis of values: where it starts, instead of a round number below the data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub min: Option<f64>,
+    /// For an axis of values: where it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub max: Option<f64>,
+    /// For an axis of values: powers of ten apart instead of evenly.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub log_scale: bool,
+    /// How its labels show their numbers; the data's format when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub format: Option<NumberFormat>,
+    /// Drawn the other way: values from the top (or the right), labels from the last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub reverse: bool,
+    /// Without its labels.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hide_labels: bool,
+    /// Its gridlines and ticks.
+    #[serde(default, skip_serializing_if = "Gridlines::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub gridlines: Gridlines,
+}
+
+/// An axis's gridlines and tick marks, as Sheets' "Gridlines and ticks".
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Gridlines {
+    /// The major gridlines: absent, an axis of values has them and an axis of labels not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub major: Option<bool>,
+    /// `#rrggbb`; a light grey when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub major_color: Option<String>,
+    /// Minor gridlines, between the major ones.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor: bool,
+    /// `#rrggbb`; a lighter grey when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor_color: Option<String>,
+    /// How many minor gridlines between two major ones, 1 to 10; 1 when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor_count: Option<u32>,
+    /// Tick marks at the major gridlines, outside the plot.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub major_ticks: bool,
+    /// Tick marks at the minor gridlines.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor_ticks: bool,
+}
+
+impl Gridlines {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalize(&mut self) -> Result<(), Error> {
+        if self.minor_count.is_some_and(|n| !(1..=10).contains(&n)) {
+            return Err(Error::InvalidChart(
+                "an axis has 1 to 10 minor gridlines between two major ones",
+            ));
+        }
+        for color in [&mut self.major_color, &mut self.minor_color]
+            .into_iter()
+            .flatten()
+        {
+            normalize_color(color)?;
+        }
+        Ok(())
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl AxisOptions {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalize(&mut self) -> Result<(), Error> {
+        if [self.min, self.max]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::InvalidChart("an axis's ends are numbers"));
+        }
+        if let (Some(min), Some(max)) = (self.min, self.max)
+            && min >= max
+        {
+            return Err(Error::InvalidChart(
+                "an axis's minimum is below its maximum",
+            ));
+        }
+        if self.log_scale && [self.min, self.max].into_iter().flatten().any(|v| v <= 0.0) {
+            return Err(Error::InvalidChart("a log scale's ends are above zero"));
+        }
+        if let Some(format) = &self.format {
+            check_number_format(format)?;
+        }
+        self.gridlines.normalize()
+    }
+}
+
+fn check_number_format(format: &NumberFormat) -> Result<(), Error> {
+    if format.kind == NumberFormatKind::Custom && format.pattern.is_none() {
+        return Err(Error::InvalidChart(
+            "a custom number format needs a pattern",
+        ));
+    }
+    Ok(())
+}
+
+/// What a pie's slices are labelled with, as Sheets' "Slice label".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PieLabel {
+    None,
+    /// Its share of the whole, as Sheets labels a new pie.
+    #[default]
+    Percent,
+    /// Its value.
+    Value,
+    /// Its label.
+    Label,
+}
+
+impl PieLabel {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The shape of a series' points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PointShape {
+    Circle,
+    Triangle,
+    Square,
+    Diamond,
+    Star,
+    Polygon,
+}
+
+/// A series' data labels: each value written by its mark.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DataLabels {
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub position: LabelPosition,
+    /// How the values are written; the data's format when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub format: Option<NumberFormat>,
+    /// `#rrggbb`; the chart's text colour when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+}
+
+/// Where a data label is, by its mark: the first five for columns and bars, Auto, Center and
+/// the last four for points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum LabelPosition {
+    #[default]
+    Auto,
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
+/// The curve a trendline fits to a series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum TrendlineKind {
+    Linear,
+    Exponential,
+    Polynomial,
+    Logarithmic,
+    Power,
+    MovingAverage,
+}
+
+/// A series' trendline, fitted to its points as Sheets fits it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Trendline {
+    pub kind: TrendlineKind,
+    /// For a polynomial: its degree, 2 to 10; 2 when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub degree: Option<u32>,
+    /// For a moving average: how many points it averages, 2 to 10; 2 when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub period: Option<u32>,
+    /// `#rrggbb`; the series' when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+    /// In pixels, 1 to 32; 2 when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub width: Option<u32>,
 }
 
 /// Sheets' common chart types.
@@ -172,6 +446,74 @@ pub struct ChartSeries {
     #[serde(default)]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub right_axis: bool,
+    /// A line's (or an area's outline) thickness in pixels, 0 to 32; 2 when absent. (Since
+    /// file version 4, as are the fields below.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub line_width: Option<u32>,
+    /// The size of its points in pixels, 0 to 64; absent, a scatter chart's are 7 and a
+    /// line's are not drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub point_size: Option<u32>,
+    /// Circles when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub point_shape: Option<PointShape>,
+    /// Its values written by its marks; none when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub data_labels: Option<DataLabels>,
+    /// None when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub trendline: Option<Trendline>,
+}
+
+impl ChartSeries {
+    fn normalize(&mut self) -> Result<(), Error> {
+        if let Some(color) = &mut self.color {
+            normalize_color(color)?;
+        }
+        if self.line_width.is_some_and(|w| w > 32) {
+            return Err(Error::InvalidChart("a line is 0 to 32 pixels thick"));
+        }
+        if self.point_size.is_some_and(|w| w > 64) {
+            return Err(Error::InvalidChart("a point is 0 to 64 pixels across"));
+        }
+        if let Some(labels) = &mut self.data_labels {
+            if let Some(format) = &labels.format {
+                check_number_format(format)?;
+            }
+            if let Some(color) = &mut labels.color {
+                normalize_color(color)?;
+            }
+        }
+        if let Some(trend) = &mut self.trendline {
+            if trend.degree.is_some_and(|d| !(2..=10).contains(&d)) {
+                return Err(Error::InvalidChart("a polynomial's degree is 2 to 10"));
+            }
+            if trend.period.is_some_and(|p| !(2..=10).contains(&p)) {
+                return Err(Error::InvalidChart("a moving average is of 2 to 10 points"));
+            }
+            if trend.width.is_some_and(|w| !(1..=32).contains(&w)) {
+                return Err(Error::InvalidChart("a trendline is 1 to 32 pixels thick"));
+            }
+            if let Some(color) = &mut trend.color {
+                normalize_color(color)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether it has only what version 3 of the file could hold.
+    fn is_v3(&self) -> bool {
+        self.line_width.is_none()
+            && self.point_size.is_none()
+            && self.point_shape.is_none()
+            && self.data_labels.is_none()
+            && self.trendline.is_none()
+    }
 }
 
 /// A chart's data, read from the workbook: what the app draws.
@@ -213,6 +555,8 @@ const MAX_CHART_SIZE: u32 = 10_000;
 const MAX_SERIES: usize = 256;
 /// The longest title a chart keeps.
 const MAX_TITLE_LEN: usize = 1000;
+/// The longest name of a chart's font.
+const MAX_FONT_LEN: usize = 100;
 
 impl ChartSpec {
     pub(crate) fn normalize(&mut self, workbook: &Workbook) -> Result<(), Error> {
@@ -239,14 +583,44 @@ impl ChartSpec {
         }
         for series in &mut self.series {
             check_data_range(workbook, &series.range)?;
-            if let Some(color) = &mut series.color {
-                normalize_color(color)?;
-            }
+            series.normalize()?;
         }
-        if let Some(color) = &mut self.background {
+        for color in [&mut self.background, &mut self.border]
+            .into_iter()
+            .flatten()
+        {
             normalize_color(color)?;
         }
+        if let Some(font) = &self.font
+            && (font.trim().is_empty() || font.chars().count() > MAX_FONT_LEN)
+        {
+            return Err(Error::InvalidChart(
+                "a chart's font is named, in at most 100 characters",
+            ));
+        }
+        for axis in [
+            &mut self.horizontal_axis,
+            &mut self.vertical_axis,
+            &mut self.right_vertical_axis,
+        ] {
+            axis.normalize()?;
+        }
+        if self.hole.is_some_and(|h| h > 90) {
+            return Err(Error::InvalidChart("a pie's hole is 0 to 90% of it"));
+        }
         Ok(())
+    }
+
+    /// Whether it has only what version 3 of the file could hold.
+    pub(crate) fn is_v3(&self) -> bool {
+        self.font.is_none()
+            && self.border.is_none()
+            && self.horizontal_axis.is_default()
+            && self.vertical_axis.is_default()
+            && self.right_vertical_axis.is_default()
+            && self.pie_label.is_default()
+            && self.hole.is_none()
+            && self.series.iter().all(ChartSeries::is_v3)
     }
 }
 

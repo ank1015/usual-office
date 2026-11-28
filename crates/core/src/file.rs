@@ -18,11 +18,12 @@ use crate::{Error, Op, Workbook};
 
 mod v2;
 mod v3;
+mod v4;
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
 /// The version of the file this app writes.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,7 +57,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v3::FileV3::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v4::FileV4::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -80,6 +81,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         1 => read_v1(header),
         2 => v2::read(header),
         3 => v3::read(header),
+        4 => v4::read(header),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }

@@ -252,8 +252,8 @@ describe('charts', () => {
 });
 
 describe('the file', () => {
-  test('keeps every object, at version 3', () => {
-    expect(workbookFileVersion()).toBe(3);
+  test('keeps every object, at version 4', () => {
+    expect(workbookFileVersion()).toBe(4);
     using workbook = filled([['a', '1']]);
     workbook.apply({ type: 'setLink', sheet, row: 0, col: 0, url: 'example.com' });
     workbook.apply({

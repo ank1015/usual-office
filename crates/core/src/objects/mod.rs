@@ -19,8 +19,9 @@ use std::collections::BTreeMap;
 use crate::{CellRef, Error, Value};
 
 pub use chart::{
-    Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, DataRange, LegendPosition,
-    SeriesData, SeriesKind, Stacking,
+    AxisOptions, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, DataLabels,
+    DataRange, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, SeriesData,
+    SeriesKind, Stacking, Trendline, TrendlineKind,
 };
 pub use comment::{Comment, CommentThread};
 pub use filter::{ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria};

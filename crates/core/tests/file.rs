@@ -197,11 +197,101 @@ fn the_v3_fixture_keeps_links_comments_the_filter_tables_and_charts() {
     let pie = workbook.chart_data(id, "ch2").unwrap();
     assert_eq!(pie.series[0].values, [Some(5.0), Some(6.0)]);
     let written = file::to_json(&workbook);
+    // Written at the current version, it is the version 3 file: what version 4 adds to a
+    // chart is left out when it is as version 3 had it.
+    let mut current: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(current["version"], VERSION);
+    current["version"] = 3.into();
+    assert_eq!(
+        current,
+        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+    );
+    assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn the_v4_fixture_keeps_the_customized_look_of_its_charts() {
+    use usual_core::{LabelPosition, PieLabel, PointShape, TrendlineKind};
+    let json = include_str!("fixtures/v4.json");
+    let workbook = file::from_json(json).unwrap();
+    let id = &workbook.sheets()[0].id;
+    let charts = workbook.charts(id).unwrap();
+    let combo = &charts[0].spec;
+    assert_eq!(combo.font.as_deref(), Some("Georgia"));
+    assert_eq!(combo.border.as_deref(), Some("#dadce0"));
+    assert!(combo.horizontal_axis.reverse && combo.horizontal_axis.gridlines.major_ticks);
+    assert_eq!(
+        (combo.vertical_axis.min, combo.vertical_axis.max),
+        (Some(2.5), Some(40.5))
+    );
+    assert_eq!(combo.vertical_axis.gridlines.minor_count, Some(4));
+    assert!(combo.right_vertical_axis.log_scale);
+    assert_eq!(combo.right_vertical_axis.gridlines.major, Some(false));
+    let labels = combo.series[0].data_labels.as_ref().unwrap();
+    assert_eq!(labels.position, LabelPosition::OutsideEnd);
+    assert_eq!(
+        combo.series[0].trendline.as_ref().unwrap().kind,
+        TrendlineKind::Linear
+    );
+    assert_eq!(combo.series[1].point_shape, Some(PointShape::Diamond));
+    assert_eq!(combo.series[1].line_width, Some(4));
+    let pie = &charts[1].spec;
+    assert_eq!((pie.pie_label, pie.hole), (PieLabel::Value, Some(40)));
+    let written = file::to_json(&workbook);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&written).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap(),
     );
     assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn v4_refuses_a_look_that_operations_could_not_make() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v4.json")).unwrap();
+    let combo = "/sheets/0/charts/0/spec";
+    for (path, bad) in [
+        ("font", serde_json::json!("")),
+        ("border", serde_json::json!("grey")),
+        ("verticalAxis/min", serde_json::json!(50)),
+        ("verticalAxis/gridlines/minorCount", serde_json::json!(0)),
+        ("verticalAxis/extra", serde_json::json!(1)),
+        ("rightVerticalAxis/min", serde_json::json!(-1)),
+        ("series/0/dataLabels/position", serde_json::json!("nowhere")),
+        ("series/0/trendline/kind", serde_json::json!("cubic")),
+        ("series/1/trendline/period", serde_json::json!(1)),
+        ("series/1/pointShape", serde_json::json!("heart")),
+        ("series/1/lineWidth", serde_json::json!(40)),
+        ("hole", serde_json::json!(95)),
+        ("pieLabel", serde_json::json!("name")),
+    ] {
+        let mut file = fixture.clone();
+        let (parent, key) = path.rsplit_once('/').unwrap_or(("", path));
+        let at = if parent.is_empty() {
+            combo.to_owned()
+        } else {
+            format!("{combo}/{parent}")
+        };
+        file.pointer_mut(&at)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert(key.into(), bad);
+        assert!(
+            matches!(
+                file::from_json(&file.to_string()),
+                Err(Error::InvalidFile(_))
+            ),
+            "{path}"
+        );
+    }
+    // A version 3 file holds none of these.
+    let mut v3 = fixture.clone();
+    v3["version"] = 3.into();
+    assert!(matches!(
+        file::from_json(&v3.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
 }
 
 #[test]
