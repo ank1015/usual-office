@@ -136,7 +136,7 @@ impl<T: Clone> Regions<T> {
     }
 
     pub(crate) fn set(&mut self, range: Range, value: Option<T>) {
-        self.edit(range, |_| None, &mut |_, _| {});
+        self.edit(range, |_| None, |_| {});
         if let Some(value) = value {
             let index = self.0.partition_point(|r| r.range < range);
             self.0.insert(index, Region { range, value });
@@ -145,14 +145,16 @@ impl<T: Clone> Regions<T> {
 
     pub(crate) fn patch(&mut self, range: Range, patch: impl Fn(&T) -> Option<T>, fill: Option<T>) {
         let mut uncovered = if fill.is_some() { vec![range] } else { vec![] };
-        self.edit(range, patch, &mut |inside, _| {
-            uncovered = std::mem::take(&mut uncovered)
-                .into_iter()
-                .flat_map(|r| match r.intersection(inside) {
-                    Some(overlap) => r.around(overlap).collect(),
-                    None => vec![r],
-                })
-                .collect();
+        let mut remainder = Vec::new();
+        self.edit(range, patch, |inside| {
+            for region in uncovered.drain(..) {
+                if let Some(overlap) = region.intersection(inside) {
+                    remainder.extend(region.around(overlap));
+                } else {
+                    remainder.push(region);
+                }
+            }
+            std::mem::swap(&mut uncovered, &mut remainder);
         });
         if let Some(value) = fill {
             self.0.extend(uncovered.into_iter().map(|range| Region {
@@ -163,36 +165,27 @@ impl<T: Clone> Regions<T> {
         }
     }
 
-    fn edit(
-        &mut self,
-        range: Range,
-        patch: impl Fn(&T) -> Option<T>,
-        hit: &mut impl FnMut(Range, &T),
-    ) {
-        self.0 = std::mem::take(&mut self.0)
-            .into_iter()
-            .flat_map(|r| {
-                let Some(inside) = r.range.intersection(range) else {
-                    return vec![r];
-                };
-                hit(inside, &r.value);
-                let mut pieces: Vec<_> = r
-                    .range
-                    .around(inside)
-                    .map(|range| Region {
-                        range,
-                        value: r.value.clone(),
-                    })
-                    .collect();
-                if let Some(value) = patch(&r.value) {
-                    pieces.push(Region {
-                        range: inside,
-                        value,
-                    });
-                }
-                pieces
-            })
-            .collect();
+    fn edit(&mut self, range: Range, patch: impl Fn(&T) -> Option<T>, mut hit: impl FnMut(Range)) {
+        let old = std::mem::take(&mut self.0);
+        self.0.reserve(old.len());
+        for region in old {
+            let Some(inside) = region.range.intersection(range) else {
+                self.0.push(region);
+                continue;
+            };
+            hit(inside);
+            self.0
+                .extend(region.range.around(inside).map(|range| Region {
+                    range,
+                    value: region.value.clone(),
+                }));
+            if let Some(value) = patch(&region.value) {
+                self.0.push(Region {
+                    range: inside,
+                    value,
+                });
+            }
+        }
         self.0.sort_unstable_by_key(|r| r.range);
     }
 

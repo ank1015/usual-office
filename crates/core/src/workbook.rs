@@ -133,18 +133,8 @@ impl Workbook {
                 rows,
                 columns,
             } => self.sheet_mut(&sheet)?.resize(rows, columns),
-            Op::AddSheet { id, name } => {
-                self.check_new_id(&id)?;
-                self.check_sheet_name(&name, None)?;
-                self.sheets.push(Sheet::new(id, name));
-                Ok(())
-            }
-            Op::RenameSheet { sheet, name } => {
-                let index = self.sheet_index(&sheet)?;
-                self.check_sheet_name(&name, Some(index))?;
-                self.sheets[index].name = name;
-                Ok(())
-            }
+            Op::AddSheet { id, name } => self.add_sheet(id, name),
+            Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
                 self.check_visible_remains(index)?;
@@ -171,6 +161,20 @@ impl Workbook {
             Op::MoveSheet { sheet, to } => self.move_sheet(&sheet, to as usize),
             Op::DuplicateSheet { sheet, id } => self.duplicate_sheet(&sheet, id),
         }
+    }
+
+    fn add_sheet(&mut self, id: String, name: String) -> Result<(), Error> {
+        self.check_new_id(&id)?;
+        self.check_sheet_name(&name, None)?;
+        self.sheets.push(Sheet::new(id, name));
+        Ok(())
+    }
+
+    fn rename_sheet(&mut self, id: &str, name: String) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
+        self.check_sheet_name(&name, Some(index))?;
+        self.sheets[index].name = name;
+        Ok(())
     }
 
     fn check_visible_remains(&self, index: usize) -> Result<(), Error> {

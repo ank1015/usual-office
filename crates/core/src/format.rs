@@ -209,7 +209,7 @@ impl FormatPatch {
     }
 }
 
-pub(crate) fn normalize_color(color: &mut String) -> Result<(), Error> {
+pub(crate) fn normalize_color(color: &mut str) -> Result<(), Error> {
     if !color
         .strip_prefix('#')
         .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))

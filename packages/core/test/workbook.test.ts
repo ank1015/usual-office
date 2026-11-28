@@ -76,3 +76,22 @@ describe('a workbook through the wasm engine', () => {
     expect(() => fromA1('10AB')).toThrow(CoreError);
   });
 });
+
+test('the sheet model reads use the same CoreError boundary', () => {
+  using workbook = Workbook.create();
+  for (const read of [
+    () => workbook.format('missing', 0, 0),
+    () => workbook.formats('missing'),
+    () => workbook.borders('missing'),
+    () => workbook.merges('missing'),
+    () => workbook.layout('missing'),
+  ]) {
+    expect(refused(read)).toMatchObject({ name: 'CoreError', code: 'unknown_sheet' });
+  }
+  for (const col of [-1, 1.5, 2 ** 32]) {
+    expect(refused(() => workbook.format('sheet-1', 0, col))).toMatchObject({
+      name: 'CoreError',
+      code: 'out_of_bounds',
+    });
+  }
+});

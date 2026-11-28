@@ -61,6 +61,7 @@ struct Dimension {
     hidden: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum AxisEdit {
     Resize(u32),
     Hide,

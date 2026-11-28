@@ -48,10 +48,10 @@ impl Workbook {
     pub fn apply(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Op")] op: JsValue,
-    ) -> Result<(), JsError> {
-        let op: Op =
-            serde_wasm_bindgen::from_value(op).map_err(|e| JsError::new(&e.to_string()))?;
-        self.inner.apply(op).map_err(error)
+    ) -> Result<(), JsValue> {
+        let op: Op = serde_wasm_bindgen::from_value(op)?;
+        self.inner.apply(op).map_err(error)?;
+        Ok(())
     }
 
     /// The sheets, in order.

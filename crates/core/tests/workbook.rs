@@ -1,6 +1,9 @@
 //! A workbook, changed by operations.
 
-use usual_core::{Error, Op, Value, Workbook};
+use usual_core::{
+    Border, BorderPatch, BorderStyle, Change, Error, FormatPatch, MAX_COLS, MAX_ROWS, MergeHow, Op,
+    Range, Value, Workbook, file,
+};
 
 fn set(sheet: &str, row: u32, col: u32, input: &str) -> Op {
     Op::SetCell {
@@ -79,6 +82,270 @@ fn a_refused_operation_changes_nothing() {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
     }
+}
+
+fn region(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> Range {
+    Range {
+        start_row,
+        start_col,
+        end_row,
+        end_col,
+    }
+}
+
+fn cell_style_and_merge_refusals(sheet: &str) -> [(Op, &'static str); 6] {
+    let backwards = region(5, 5, 4, 4);
+    let far = region(MAX_ROWS - 1, MAX_COLS - 1, MAX_ROWS - 1, MAX_COLS - 1);
+    [
+        (
+            Op::SetFormat {
+                sheet: sheet.into(),
+                range: far,
+                format: FormatPatch {
+                    font_size: Change::Set(0.0),
+                    ..FormatPatch::default()
+                },
+            },
+            "invalid_format",
+        ),
+        (
+            Op::ClearFormat {
+                sheet: sheet.into(),
+                range: backwards,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::SetBorders {
+                sheet: sheet.into(),
+                range: far,
+                borders: BorderPatch {
+                    top: Change::Set(Border {
+                        style: BorderStyle::Solid,
+                        color: "#gg0000".into(),
+                    }),
+                    ..BorderPatch::default()
+                },
+            },
+            "invalid_format",
+        ),
+        (
+            Op::Merge {
+                sheet: sheet.into(),
+                range: region(0, 1, 0, 2),
+                how: MergeHow::All,
+            },
+            "invalid_merge",
+        ),
+        (
+            Op::Unmerge {
+                sheet: sheet.into(),
+                range: backwards,
+            },
+            "out_of_bounds",
+        ),
+        (set(sheet, 0, 1, ""), "invalid_merge"),
+    ]
+}
+
+fn layout_refusals(sheet: &str) -> [(Op, &'static str); 8] {
+    [
+        (
+            Op::SetColumnWidth {
+                sheet: sheet.into(),
+                start: 0,
+                end: 1,
+                width: 1,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::SetRowHeight {
+                sheet: sheet.into(),
+                start: 0,
+                end: 1,
+                height: 2001,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::HideRows {
+                sheet: sheet.into(),
+                start: 0,
+                end: MAX_ROWS,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::HideColumns {
+                sheet: sheet.into(),
+                start: 1,
+                end: 0,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::ShowRows {
+                sheet: sheet.into(),
+                start: 1,
+                end: 0,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::ShowColumns {
+                sheet: sheet.into(),
+                start: 0,
+                end: MAX_COLS,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::Freeze {
+                sheet: sheet.into(),
+                rows: 2,
+                columns: 27,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::SetSheetSize {
+                sheet: sheet.into(),
+                rows: 1,
+                columns: 0,
+            },
+            "out_of_bounds",
+        ),
+    ]
+}
+
+fn sheet_refusals(sheet: &str) -> [(Op, &'static str); 6] {
+    [
+        (
+            Op::SetSheetColor {
+                sheet: sheet.into(),
+                color: Some("red".into()),
+            },
+            "invalid_format",
+        ),
+        (
+            Op::ShowSheet {
+                sheet: "missing".into(),
+            },
+            "unknown_sheet",
+        ),
+        (
+            Op::HideSheet {
+                sheet: sheet.into(),
+            },
+            "last_visible_sheet",
+        ),
+        (
+            Op::MoveSheet {
+                sheet: sheet.into(),
+                to: 1,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::DuplicateSheet {
+                sheet: sheet.into(),
+                id: sheet.into(),
+            },
+            "duplicate_sheet_id",
+        ),
+        (
+            Op::DuplicateSheet {
+                sheet: sheet.into(),
+                id: String::new(),
+            },
+            "invalid_sheet_id",
+        ),
+    ]
+}
+
+#[test]
+fn refused_sheet_model_operations_leave_the_whole_workbook_unchanged() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    workbook.apply(set(&sheet, 0, 0, "kept")).unwrap();
+    workbook
+        .apply(Op::Merge {
+            sheet: sheet.clone(),
+            range: region(0, 0, 0, 1),
+            how: MergeHow::All,
+        })
+        .unwrap();
+    let before = workbook.clone();
+    for (op, code) in cell_style_and_merge_refusals(&sheet)
+        .into_iter()
+        .chain(layout_refusals(&sheet))
+        .chain(sheet_refusals(&sheet))
+    {
+        assert_eq!(
+            workbook.apply(op.clone()).unwrap_err().code(),
+            code,
+            "{op:?}"
+        );
+        assert_eq!(workbook, before, "{op:?}");
+    }
+}
+
+#[test]
+fn full_sheet_edits_keep_formats_and_borders_compact_until_listed() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    let full = region(0, 0, MAX_ROWS - 1, MAX_COLS - 1);
+    let border = Border {
+        style: BorderStyle::Double,
+        color: "#01ab23".into(),
+    };
+    workbook
+        .apply(Op::SetFormat {
+            sheet: sheet.clone(),
+            range: full,
+            format: FormatPatch {
+                bold: Change::Set(true),
+                ..FormatPatch::default()
+            },
+        })
+        .unwrap();
+    workbook
+        .apply(Op::SetBorders {
+            sheet: sheet.clone(),
+            range: full,
+            borders: BorderPatch {
+                inner_horizontal: Change::Set(border.clone()),
+                ..BorderPatch::default()
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        workbook
+            .format(&sheet, MAX_ROWS - 1, MAX_COLS - 1)
+            .unwrap()
+            .bold,
+        Some(true)
+    );
+
+    let json = file::to_json(&workbook);
+    assert!(json.len() < 1000);
+    let mut opened = file::from_json(&json).unwrap();
+    assert_eq!(opened, workbook);
+    opened
+        .apply(Op::SetSheetSize {
+            sheet: sheet.clone(),
+            rows: 1,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(opened.formats(&sheet).unwrap().len(), 1);
+    let edges = opened.borders(&sheet).unwrap().horizontal;
+    assert_eq!(edges.len(), 1);
+    assert_eq!(
+        (edges[0].row, edges[0].col, &edges[0].border),
+        (1, 0, &border)
+    );
 }
 
 #[test]

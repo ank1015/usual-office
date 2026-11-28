@@ -109,3 +109,74 @@ fn what_is_not_a_workbook_is_refused() {
         );
     }
 }
+
+#[test]
+fn the_v2_fixture_keeps_sheet_state_and_the_new_outer_edges_after_shrink() {
+    let json = include_str!("fixtures/v2.json");
+    let workbook = file::from_json(json).unwrap();
+    let sheets = workbook.sheets();
+    assert_eq!(sheets[0].name, "Budget");
+    assert!(sheets[0].hidden);
+    assert_eq!(sheets[0].color.as_deref(), Some("#11a65d"));
+    assert_eq!(sheets[1].name, "Notes");
+    assert!(!sheets[1].hidden);
+    let id = &sheets[0].id;
+    let layout = workbook.layout(id).unwrap();
+    assert_eq!((layout.row_count, layout.column_count), (5, 4));
+    assert_eq!((layout.frozen_rows, layout.frozen_columns), (2, 1));
+    assert_eq!(layout.rows[0].height, Some(48));
+    assert_eq!(layout.rows[0].hidden, Some(true));
+    assert_eq!(layout.columns[0].width, Some(150));
+    assert_eq!(layout.columns[0].hidden, Some(true));
+    assert_eq!(workbook.cell(id, 0, 1).unwrap().unwrap().input, "1200");
+    assert_eq!(workbook.formats(id).unwrap().len(), 6);
+    assert_eq!(workbook.merges(id).unwrap().len(), 1);
+    let edges = workbook.borders(id).unwrap();
+    assert_eq!(edges.horizontal.len(), 20);
+    assert_eq!(edges.vertical.len(), 20);
+    let outer = edges.horizontal.last().unwrap();
+    assert_eq!((outer.row, outer.col), (5, 3));
+    let outer = edges.vertical.last().unwrap();
+    assert_eq!((outer.row, outer.col), (4, 4));
+    let written = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+    );
+    assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn v2_refuses_impossible_workbook_states() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v2.json")).unwrap();
+    for (path, bad) in [
+        ("/sheets/1/hidden", serde_json::json!(true)),
+        ("/sheets/0/layout/frozenColumns", serde_json::json!(5)),
+        ("/sheets/0/cells/0/row", serde_json::json!(5)),
+        (
+            "/sheets/0/cells/0",
+            serde_json::json!({"row": 1, "col": 3, "input": "covered"}),
+        ),
+        ("/sheets/0/horizontal/0/range/endRow", serde_json::json!(6)),
+        ("/sheets/0/formats/0/value/fontSize", serde_json::json!(0)),
+    ] {
+        let mut file = fixture.clone();
+        // `fontSize` is optional so its slot need not exist in the fixture.
+        if let Some((parent, key)) = path.rsplit_once('/') {
+            let parent = file.pointer_mut(parent).unwrap();
+            if let Some(map) = parent.as_object_mut() {
+                map.insert(key.into(), bad);
+            } else {
+                parent[key.parse::<usize>().unwrap()] = bad;
+            }
+        }
+        assert!(
+            matches!(
+                file::from_json(&file.to_string()),
+                Err(Error::InvalidFile(_))
+            ),
+            "{path}"
+        );
+    }
+}

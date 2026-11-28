@@ -106,6 +106,7 @@ impl BorderPatch {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct LineEdit<'a> {
     pub(crate) edges: Range,
     // Last cell addressed by the line (not an edge coordinate).
