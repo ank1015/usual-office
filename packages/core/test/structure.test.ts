@@ -11,8 +11,8 @@ describe('structural operations through the wasm engine', () => {
 
     workbook.apply({ type: 'insertRows', sheet, at: 0, count: 2 });
     expect(workbook.cells(sheet)).toEqual([
-      { row: 2, col: 1, input: '=A4*10', value: { type: 'number', value: 20 } },
-      { row: 3, col: 0, input: '2', value: { type: 'number', value: 2 } },
+      { row: 2, col: 1, input: '=A4*10', value: { type: 'number', value: 20 }, display: '20' },
+      { row: 3, col: 0, input: '2', value: { type: 'number', value: 2 }, display: '2' },
     ]);
     expect(workbook.layout(sheet).rowCount).toBe(1002);
 
@@ -34,7 +34,13 @@ describe('structural operations through the wasm engine', () => {
       shift: 'left',
     });
     expect(workbook.cells(sheet)).toEqual([
-      { row: 2, col: 2, input: '=#REF!*10', value: { type: 'error', value: '#REF!' } },
+      {
+        row: 2,
+        col: 2,
+        input: '=#REF!*10',
+        value: { type: 'error', value: '#REF!' },
+        display: '#REF!',
+      },
     ]);
 
     workbook.apply({ type: 'deleteColumns', sheet, start: 0, end: 1 });
