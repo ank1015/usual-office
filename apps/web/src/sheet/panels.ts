@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { Shortcut } from './shortcuts.ts';
 
-export type Panel = 'find' | 'replace' | 'print';
+export type Panel = 'find' | 'replace' | 'print' | 'chart';
 
 /** `opened` counts openings: opening what is already open brings the keyboard back to it. */
 type State = { panel: Panel | undefined; opened: number };

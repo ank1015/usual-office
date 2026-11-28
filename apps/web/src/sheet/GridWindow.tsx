@@ -9,6 +9,7 @@ import {
 import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
+import { ChartLayer } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
@@ -469,6 +470,12 @@ function GridPane({
         </>
       ) : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
+      <ChartLayer
+        pane={className}
+        {...{ rows, cols }}
+        rowItems={renderedRows}
+        colItems={renderedCols}
+      />
     </div>
   );
 }
