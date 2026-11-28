@@ -3,17 +3,19 @@
 use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
+use crate::formula::{Formulas, Place};
 use crate::layout::AxisEdit;
 use crate::sheet::Sheet;
 use crate::{
-    BorderLines, CellFormat, CellRef, Error, FormattedCell, MAX_COLS, MAX_ROWS, Op, Range,
-    SheetLayout, Value,
+    BorderLines, CellFormat, CellRef, Error, FormattedCell, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Op,
+    Range, SheetLayout, Value,
 };
 
 /// A workbook. It always has at least one visible sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
+    formulas: Formulas,
 }
 
 /// A sheet, as it is listed.
@@ -27,7 +29,7 @@ pub struct SheetInfo {
     pub hidden: bool,
 }
 
-/// A cell that is not empty: what was typed, and what it stands for.
+/// A cell with an input: what was typed, and what it stands for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CellView {
@@ -55,6 +57,14 @@ impl Workbook {
     pub fn new() -> Self {
         Self {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
+            formulas: Formulas::default(),
+        }
+    }
+
+    pub(crate) fn without_sheets() -> Self {
+        Self {
+            sheets: Vec::new(),
+            formulas: Formulas::default(),
         }
     }
 
@@ -70,7 +80,7 @@ impl Workbook {
                 row,
                 col,
                 input,
-            } => self.sheet_mut(&sheet)?.set_cell(row, col, input),
+            } => self.set_cell(&sheet, row, col, input),
             Op::SetFormat {
                 sheet,
                 range,
@@ -82,7 +92,7 @@ impl Workbook {
                 range,
                 borders,
             } => self.sheet_mut(&sheet)?.set_borders(range, borders),
-            Op::Merge { sheet, range, how } => self.sheet_mut(&sheet)?.merge(range, how),
+            Op::Merge { sheet, range, how } => self.prune_cells(&sheet, |s| s.merge(range, how)),
             Op::Unmerge { sheet, range } => self.sheet_mut(&sheet)?.unmerge(range),
             Op::SetColumnWidth {
                 sheet,
@@ -132,13 +142,14 @@ impl Workbook {
                 sheet,
                 rows,
                 columns,
-            } => self.sheet_mut(&sheet)?.resize(rows, columns),
+            } => self.prune_cells(&sheet, |s| s.resize(rows, columns)),
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
                 self.check_visible_remains(index)?;
                 self.sheets.remove(index);
+                self.formulas.sheets_changed(&self.sheets);
                 Ok(())
             }
             Op::SetSheetColor { sheet, mut color } => {
@@ -163,17 +174,54 @@ impl Workbook {
         }
     }
 
+    fn set_cell(&mut self, id: &str, row: u32, col: u32, input: String) -> Result<(), Error> {
+        let at = CellRef::new(row, col)?;
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
+        }
+        let sheet = self.sheet_index(id)?;
+        self.sheets[sheet].set_cell(at, input)?;
+        self.formulas.edit(&self.sheets, Place { sheet, at });
+        Ok(())
+    }
+
+    /// A merge or shrink can erase a batch of inputs, invalidating cross-sheet references too.
+    fn prune_cells(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut Sheet) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let sheet = self.sheet_mut(id)?;
+        let before = sheet.cells.len();
+        edit(sheet)?;
+        if before != sheet.cells.len() {
+            self.formulas.sheets_changed(&self.sheets);
+        }
+        Ok(())
+    }
+
     fn add_sheet(&mut self, id: String, name: String) -> Result<(), Error> {
         self.check_new_id(&id)?;
         self.check_sheet_name(&name, None)?;
         self.sheets.push(Sheet::new(id, name));
+        self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
 
     fn rename_sheet(&mut self, id: &str, name: String) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         self.check_sheet_name(&name, Some(index))?;
-        self.sheets[index].name = name;
+        if self.sheets[index].name != name {
+            let changes =
+                self.formulas
+                    .renamed_inputs(&self.sheets, &self.sheets[index].name, &name)?;
+            for (place, input) in changes {
+                self.sheets[place.sheet].cells.insert(place.at, input);
+            }
+            self.sheets[index].name = name;
+            self.formulas.sheets_changed(&self.sheets);
+        }
         Ok(())
     }
 
@@ -199,6 +247,7 @@ impl Workbook {
         }
         let sheet = self.sheets.remove(index);
         self.sheets.insert(to, sheet);
+        self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
 
@@ -211,6 +260,7 @@ impl Workbook {
         copy.name = name;
         copy.hidden = false;
         self.sheets.insert(index + 1, copy);
+        self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
 
@@ -246,17 +296,17 @@ impl Workbook {
             .collect()
     }
 
-    /// The cells of a sheet that are not empty, in row and then column order.
+    /// The cells of a sheet that have an input, in row and then column order.
     ///
     /// # Errors
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn cells(&self, sheet: &str) -> Result<Vec<CellView>, Error> {
-        Ok(self
-            .sheet(sheet)?
+        let sheet = self.sheet_index(sheet)?;
+        Ok(self.sheets[sheet]
             .cells
             .iter()
-            .map(|(at, input)| view(*at, input))
+            .map(|(&at, input)| self.view(Place { sheet, at }, input))
             .collect())
     }
 
@@ -265,14 +315,23 @@ impl Workbook {
     /// # Errors
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID, [`Error::OutOfBounds`] when the cell is
-    /// outside the sheet.
+    /// outside the engine limits.
     pub fn cell(&self, sheet: &str, row: u32, col: u32) -> Result<Option<CellView>, Error> {
         let at = CellRef::new(row, col)?;
-        Ok(self
-            .sheet(sheet)?
+        let sheet = self.sheet_index(sheet)?;
+        Ok(self.sheets[sheet]
             .cells
             .get(&at)
-            .map(|input| view(at, input)))
+            .map(|input| self.view(Place { sheet, at }, input)))
+    }
+
+    fn view(&self, place: Place, input: &str) -> CellView {
+        CellView {
+            row: place.at.row,
+            col: place.at.col,
+            input: input.to_owned(),
+            value: self.formulas.value(place, input),
+        }
     }
 
     /// A cell's format, empty when the cell has no attributes set.
@@ -395,14 +454,4 @@ fn check_sheet_id(id: &str) -> Result<(), Error> {
         return Err(Error::InvalidSheetId(id.to_owned()));
     }
     Ok(())
-}
-
-fn view(at: CellRef, input: &str) -> CellView {
-    CellView {
-        row: at.row,
-        col: at.col,
-        input: input.to_owned(),
-        // A stored input is never empty: an empty one removes the cell.
-        value: Value::parse(input).unwrap_or(Value::Text(String::new())),
-    }
 }

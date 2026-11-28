@@ -64,7 +64,7 @@ impl Workbook {
         to_js(&self.inner.sheets())
     }
 
-    /// The cells of a sheet that are not empty, in row and then column order.
+    /// The cells of a sheet that have an input, in row and then column order.
     ///
     /// # Errors
     ///

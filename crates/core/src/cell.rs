@@ -87,14 +87,39 @@ pub enum Value {
     Number(f64),
     Text(String),
     Bool(bool),
+    Empty,
+    Error(FormulaError),
+}
+
+/// The error a formula evaluates to (not a refusal to apply an operation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum FormulaError {
+    #[serde(rename = "#ERROR!")]
+    Parse,
+    #[serde(rename = "#DIV/0!")]
+    DivideByZero,
+    #[serde(rename = "#VALUE!")]
+    Value,
+    #[serde(rename = "#REF!")]
+    Reference,
+    #[serde(rename = "#NAME?")]
+    Name,
+    #[serde(rename = "#N/A")]
+    NotAvailable,
+    #[serde(rename = "#NUM!")]
+    Number,
 }
 
 impl Value {
-    /// The value of an input as a person typed it. `None` for an empty one, which is no cell.
+    /// The value of a literal input. Formulas are evaluated by the workbook. `None` for an empty one, which is no cell.
     ///
     /// A number is written in decimal, with an optional sign, point and exponent: `inf` and
     /// `NaN` are text, as they are to people.
     pub fn parse(input: &str) -> Option<Self> {
+        if let Some(text) = input.strip_prefix('\'') {
+            return Some(Self::Text(text.to_owned()));
+        }
         let trimmed = input.trim();
         if trimmed.is_empty() {
             return None;
@@ -115,7 +140,7 @@ impl Value {
     }
 }
 
-fn is_decimal(s: &str) -> bool {
+pub(crate) fn is_decimal(s: &str) -> bool {
     let body = s.strip_prefix(['+', '-']).unwrap_or(s);
     let (mantissa, exponent) = match body.find(['e', 'E']) {
         Some(i) => (&body[..i], Some(&body[i + 1..])),

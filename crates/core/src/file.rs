@@ -105,7 +105,7 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
     }
     // Built from nothing by the same operations a person's edits are, so that it is checked
     // as they are.
-    Ok(Workbook { sheets: Vec::new() })
+    Ok(Workbook::without_sheets())
 }
 
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<CellV1>) -> Result<(), Error> {

@@ -12,7 +12,8 @@ tsify = ["dep:tsify", "dep:wasm-bindgen"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Fractional font sizes and rotations must reopen as the exact values the writer kept.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
 # Only for tsify's generated code, under the same feature.
 wasm-bindgen = { version = "=0.2.130", optional = true }

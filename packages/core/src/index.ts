@@ -126,7 +126,7 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.sheets());
   }
 
-  /** The cells of a sheet that are not empty, in row and then column order. */
+  /** The cells of a sheet that have an input, in row and then column order. */
   cells(sheet: string): CellView[] {
     return call(() => this.#inner.cells(sheet));
   }

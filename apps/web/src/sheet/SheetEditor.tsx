@@ -76,11 +76,12 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
     setError((previous) =>
       op.type === 'addSheet' && previous?.operation === 'renameSheet' ? previous : undefined,
     );
-    if (op.type === 'setCell') {
+    if (op.type !== 'setCell') setSheets(workbook.sheets());
+    if (op.type === 'addSheet') {
+      openSheet(op.id);
+    } else if (op.type === 'setCell' || op.type === 'renameSheet') {
+      // A rename can rewrite inputs and resolve references on the open sheet.
       setCells(workbook.cells(sheet));
-    } else {
-      setSheets(workbook.sheets());
-      if (op.type === 'addSheet') openSheet(op.id);
     }
     save({ content: workbook.toJson() });
   }

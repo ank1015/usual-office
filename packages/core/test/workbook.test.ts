@@ -95,3 +95,72 @@ test('the sheet model reads use the same CoreError boundary', () => {
     });
   }
 });
+
+test('reopening a workbook keeps the exact fractional format values', () => {
+  using workbook = Workbook.create();
+  const range = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+  const format = { fontSize: 12.1 + 0.2, rotation: -(12.1 + 0.2) };
+  workbook.apply({ type: 'setFormat', sheet: 'sheet-1', range, format });
+  using opened = Workbook.fromJson(workbook.toJson());
+  expect(opened.format('sheet-1', 0, 0)).toEqual(format);
+});
+
+function singleCellRange(row: number, col: number) {
+  return { startRow: row, endRow: row, startCol: col, endCol: col };
+}
+
+test('clearing outer borders from the adjacent cells does not grow the sheet', () => {
+  using workbook = Workbook.create();
+  const sheet = 'sheet-1';
+  const border = { style: 'solid', color: '#000000' } as const;
+  workbook.apply({ type: 'setSheetSize', sheet, rows: 1, columns: 1 });
+  workbook.apply({
+    type: 'setBorders',
+    sheet,
+    range: singleCellRange(0, 0),
+    borders: { bottom: border, right: border },
+  });
+  workbook.apply({
+    type: 'setBorders',
+    sheet,
+    range: singleCellRange(1, 0),
+    borders: { top: null },
+  });
+  workbook.apply({
+    type: 'setBorders',
+    sheet,
+    range: singleCellRange(0, 1),
+    borders: { left: null },
+  });
+  expect(workbook.borders(sheet)).toEqual({ horizontal: [], vertical: [] });
+  expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1, columnCount: 1 });
+});
+
+test('formulas in a v1 file are evaluated, and recalculate on edit and v2 reopen', () => {
+  const sheet = 'sheet-1';
+  using workbook = Workbook.fromJson(
+    JSON.stringify({
+      format: 'usual-office/workbook',
+      version: 1,
+      sheets: [
+        {
+          id: sheet,
+          name: 'Sheet1',
+          cells: [
+            { row: 0, col: 0, input: '1' },
+            { row: 0, col: 1, input: '=A1+2' },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(workbook.cells(sheet)[1]).toMatchObject({
+    input: '=A1+2',
+    value: { type: 'number', value: 3 },
+  });
+  workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '5' });
+  const updated = workbook.cells(sheet);
+  expect(updated[1]?.value).toEqual({ type: 'number', value: 7 });
+  using opened = Workbook.fromJson(workbook.toJson());
+  expect(opened.cells(sheet)).toEqual(updated);
+});

@@ -7,7 +7,7 @@ use crate::layout::{Axis, DEFAULT_COLS, DEFAULT_ROWS, MAX_FROZEN};
 use crate::range::Regions;
 use crate::{
     Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
-    FormattedCell, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, MergeHow, Range, SheetLayout,
+    FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, Range, SheetLayout,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,23 +42,18 @@ impl Sheet {
         }
     }
 
-    pub(crate) fn set_cell(&mut self, row: u32, col: u32, input: String) -> Result<(), Error> {
-        let at = CellRef::new(row, col)?;
-        let len = input.chars().count();
-        if len > MAX_INPUT_LEN {
-            return Err(Error::InputTooLong { len });
-        }
+    pub(crate) fn set_cell(&mut self, at: CellRef, input: String) -> Result<(), Error> {
         if self
             .merges
             .iter()
-            .any(|m| m.has(at) && (row, col) != (m.start_row, m.start_col))
+            .any(|m| m.has(at) && (at.row, at.col) != (m.start_row, m.start_col))
         {
             return Err(Error::InvalidMerge);
         }
         if input.trim().is_empty() {
             self.cells.remove(&at);
         } else {
-            self.grow_to(row, col);
+            self.grow_to(at.row, at.col);
             self.cells.insert(at, input);
         }
         Ok(())
@@ -99,10 +94,8 @@ impl Sheet {
                 self.grow_to(edit.last_row, edit.last_col);
             }
         }
-        // No addressed cells exist: don't clear an adjacent cell's edge from outside the sheet.
-        if range.intersection(self.bounds()).is_none() {
-            return Ok(());
-        }
+        // Clip line coordinates, not cell coordinates: a line on the outer edge is shared
+        // with the cell just outside the sheet and can be cleared from either side.
         let horizontal = self.horizontal_bounds();
         let vertical = self.vertical_bounds();
         for edit in patch.horizontal(range) {

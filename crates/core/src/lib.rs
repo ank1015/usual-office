@@ -11,6 +11,7 @@ pub mod cell;
 pub mod error;
 pub mod file;
 pub mod format;
+mod formula;
 pub mod layout;
 pub mod op;
 pub mod range;
@@ -18,7 +19,7 @@ mod sheet;
 pub mod workbook;
 
 pub use border::{Border, BorderEdge, BorderLines, BorderPatch, BorderStyle};
-pub use cell::{CellRef, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
+pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use error::Error;
 pub use format::{
     CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
