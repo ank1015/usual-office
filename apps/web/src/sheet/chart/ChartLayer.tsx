@@ -192,9 +192,35 @@ function ChartFrame({
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [selected, panel]);
 
-  // A chart just inserted is scrolled into view.
+  // A chart just inserted is scrolled into view, only as far as it is out of the cells' view:
+  // the browser's scrollIntoView also nudges the grid under its sticky headers and frozen panes
+  // when the chart is already in view.
   useEffect(() => {
-    if (revealed(chart.id)) frame.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const el = frame.current;
+    const sheetView = el?.closest<HTMLElement>('[role="grid"]');
+    if (!revealed(chart.id) || !el || !sheetView) return;
+    const seen = sheetView.getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    const band = sheetView.querySelector('.grid-band')?.getBoundingClientRect().height ?? 0;
+    const side = sheetView.querySelector('.grid-pane-left')?.getBoundingClientRect().width ?? 0;
+    const zoom = at.width / Math.max(1, el.offsetWidth);
+    const left = seen.left + (ROW_HEADER * zoom + side);
+    const top = seen.top + (COLUMN_HEADER * zoom + band);
+    const right = seen.left + sheetView.clientWidth;
+    const bottom = seen.top + sheetView.clientHeight;
+    const dx =
+      at.left < left
+        ? at.left - left
+        : at.right > right
+          ? Math.min(at.right - right, at.left - left)
+          : 0;
+    const dy =
+      at.top < top
+        ? at.top - top
+        : at.bottom > bottom
+          ? Math.min(at.bottom - bottom, at.top - top)
+          : 0;
+    if (dx !== 0 || dy !== 0) sheetView.scrollBy({ left: dx, top: dy });
   }, [chart.id]);
 
   // A chart selected (by a click, or by Insert chart) takes the keyboard, for Delete.
