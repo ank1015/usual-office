@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { hrefOf } from '../route.ts';
 import { type SheetFile, updateFile } from '../storage.ts';
 import { BottomBar } from './bottom/BottomBar.tsx';
+import { CommentCard } from './comments/CommentCard.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { Grid } from './Grid.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
@@ -89,6 +90,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         <BottomBar />
         <GridMenu />
         <SheetPanels />
+        <CommentCard />
       </div>
     </EditorContext>
   );

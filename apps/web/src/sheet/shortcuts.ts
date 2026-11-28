@@ -4,6 +4,7 @@
 
 import type { KeyboardEvent } from 'react';
 
+import { commentShortcuts } from './comments/threads.ts';
 import type { Editor } from './editor.tsx';
 import { fillShortcuts } from './fill/fill.ts';
 import { gridMenuShortcuts } from './menu/GridMenu.tsx';
@@ -38,6 +39,7 @@ const all: Shortcut[] = [
   ...bottomShortcuts,
   ...panelShortcuts,
   ...fillShortcuts,
+  ...commentShortcuts,
 ];
 
 function keysOf(e: KeyboardEvent) {
