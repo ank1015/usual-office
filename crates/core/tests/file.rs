@@ -139,11 +139,139 @@ fn the_v2_fixture_keeps_sheet_state_and_the_new_outer_edges_after_shrink() {
     let outer = edges.vertical.last().unwrap();
     assert_eq!((outer.row, outer.col), (4, 4));
     let written = file::to_json(&workbook);
+    // Written at the current version, it is the version 2 file with what later versions add,
+    // empty.
+    let mut current: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(current["version"], VERSION);
+    current["version"] = 2.into();
+    for sheet in current["sheets"].as_array_mut().unwrap() {
+        let sheet = sheet.as_object_mut().unwrap();
+        for added in ["links", "comments", "tables", "charts"] {
+            assert_eq!(sheet.remove(added), Some(serde_json::json!([])), "{added}");
+        }
+        assert_eq!(sheet.remove("filter"), Some(serde_json::Value::Null));
+    }
+    assert_eq!(
+        current,
+        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+    );
+    assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn the_v3_fixture_keeps_links_comments_the_filter_tables_and_charts() {
+    let json = include_str!("fixtures/v3.json");
+    let workbook = file::from_json(json).unwrap();
+    let sheets = workbook.sheets();
+    assert_eq!(sheets[0].name, "Sales");
+    assert!(sheets[1].hidden);
+    let id = &sheets[0].id;
+    let links = workbook.links(id).unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].url, "https://example.com/jan");
+    assert_eq!(
+        workbook.cell(id, 1, 3).unwrap().unwrap().input,
+        "Jan report"
+    );
+    let comments = workbook.comments(id).unwrap();
+    assert_eq!(comments.len(), 2);
+    assert_eq!(comments[0].id, "c3");
+    assert!(!comments[0].resolved);
+    assert!(comments[1].resolved);
+    assert_eq!(comments[1].messages[1].edited_at, Some(1_764_000_120_000.0));
+    let filter = workbook.filter(id).unwrap().unwrap();
+    assert_eq!(filter.criteria.len(), 2);
+    // Row 3 is "n/a"; rows 2 and 3 have no fill.
+    assert_eq!(workbook.filtered_rows(id).unwrap(), [2, 3]);
+    let tables = workbook.tables(id).unwrap();
+    let names: Vec<_> = tables[0].columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Region", "Target"]);
+    assert_eq!(tables[0].style.color.as_deref(), Some("#0b8043"));
+    let names: Vec<_> = tables[1].columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Column 1", "Amount"]);
+    let charts = workbook.charts(id).unwrap();
+    assert_eq!(charts.len(), 2);
+    let data = workbook.chart_data(id, "ch1").unwrap();
+    assert_eq!(data.labels, ["Jan"], "the filter's rows are left out");
+    assert_eq!(data.series[1].name.as_deref(), Some("South"));
+    let pie = workbook.chart_data(id, "ch2").unwrap();
+    assert_eq!(pie.series[0].values, [Some(5.0), Some(6.0)]);
+    let written = file::to_json(&workbook);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&written).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap(),
     );
     assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn v3_refuses_objects_that_operations_could_not_make() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v3.json")).unwrap();
+    let sales = "/sheets/0";
+    for (path, bad) in [
+        ("links/0/url", serde_json::json!("javascript:alert(1)")),
+        ("links/0/row", serde_json::json!(20)),
+        ("comments/0/id", serde_json::json!("other")),
+        ("comments/0/messages", serde_json::json!([])),
+        ("comments/1/id", serde_json::json!("c1")),
+        ("comments/1/messages/0/id", serde_json::json!("c1")),
+        ("comments/0/messages/0/at", serde_json::json!(-5)),
+        ("comments/0/messages/1/editedAt", serde_json::json!(-5)),
+        ("comments/0/row", serde_json::json!(25)),
+        ("filter/range/endRow", serde_json::json!(20)),
+        ("filter/criteria/0/column", serde_json::json!(4)),
+        (
+            "filter/criteria/0/criteria/condition",
+            serde_json::json!({"type": "customFormula", "formula": "no"}),
+        ),
+        (
+            "filter/criteria/0/criteria/color/color",
+            serde_json::json!("x"),
+        ),
+        ("tables/1/name", serde_json::json!("targets")),
+        ("tables/1/id", serde_json::json!("t1")),
+        ("tables/1/range/endRow", serde_json::json!(2)),
+        ("tables/1/range/endCol", serde_json::json!(2)),
+        ("tables/0/columns/0/name", serde_json::json!("Named")),
+        ("tables/0/name", serde_json::json!("A1")),
+        ("charts/1/id", serde_json::json!("ch1")),
+        ("charts/0/width", serde_json::json!(0)),
+        ("charts/0/anchor/row", serde_json::json!(20)),
+        (
+            "charts/0/spec/series/0/range/sheet",
+            serde_json::json!("gone"),
+        ),
+        (
+            "charts/0/spec/series/0/range/range/endCol",
+            serde_json::json!(2),
+        ),
+        ("charts/0/spec/kind", serde_json::json!("radar")),
+        ("charts/0/spec/extra", serde_json::json!(1)),
+    ] {
+        let mut file = fixture.clone();
+        let (parent, key) = path.rsplit_once('/').unwrap();
+        let parent = file.pointer_mut(&format!("{sales}/{parent}")).unwrap();
+        if let Some(map) = parent.as_object_mut() {
+            map.insert(key.into(), bad);
+        } else {
+            parent[key.parse::<usize>().unwrap()] = bad;
+        }
+        assert!(
+            matches!(
+                file::from_json(&file.to_string()),
+                Err(Error::InvalidFile(_))
+            ),
+            "{path}"
+        );
+    }
+    // A version 2 file holds none of these.
+    let mut v2 = fixture.clone();
+    v2["version"] = 2.into();
+    assert!(matches!(
+        file::from_json(&v2.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
 }
 
 #[test]

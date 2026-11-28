@@ -14,6 +14,7 @@ pub mod format;
 mod formula;
 pub mod layout;
 pub mod numfmt;
+mod objects;
 pub mod op;
 pub mod range;
 mod sheet;
@@ -29,6 +30,12 @@ pub use format::{
 };
 pub use formula::translate_formula;
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
+pub use objects::{
+    CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, ColorFilter,
+    ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition, DataRange,
+    DropdownOption, Filter, FilterCriteria, LegendPosition, SeriesData, SeriesKind, SortKey,
+    Stacking, TableColumnView, TableStyle, TableView,
+};
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use range::Range;
 pub use workbook::{CellView, SheetInfo, Workbook};

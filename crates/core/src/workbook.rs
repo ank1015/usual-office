@@ -16,7 +16,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
-    formulas: Formulas,
+    pub(crate) formulas: Formulas,
 }
 
 /// A sheet, as it is listed.
@@ -104,7 +104,7 @@ impl Workbook {
                 range,
                 borders,
             } => self.sheet_mut(&sheet)?.set_borders(range, borders),
-            Op::Merge { sheet, range, how } => self.prune_cells(&sheet, |s| s.merge(range, how)),
+            Op::Merge { sheet, range, how } => self.merge_cells(&sheet, range, how),
             Op::Unmerge { sheet, range } => self.sheet_mut(&sheet)?.unmerge(range),
             Op::SetColumnWidth {
                 sheet,
@@ -181,7 +181,7 @@ impl Workbook {
         }
     }
 
-    /// Inserting and deleting rows, columns and cells.
+    /// Inserting and deleting rows, columns and cells; then the operations on objects.
     fn apply_structural(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::InsertRows { sheet, at, count } => self.insert_lines(&sheet, false, at, count),
@@ -198,7 +198,7 @@ impl Workbook {
                 range,
                 shift,
             } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
-            _ => unreachable!("only structural operations come here"),
+            op => self.apply_object(op),
         }
     }
 
@@ -307,8 +307,10 @@ impl Workbook {
                 }
             }
         }
-        // Checks its own refusals before it changes anything.
+        // Each checks its own refusals before it changes anything.
+        let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
+        self.objects_restructured(index, objects, change);
         for (sheet, at, input) in changes {
             let at = if sheet == index {
                 match change.cell(at) {
@@ -324,7 +326,13 @@ impl Workbook {
         Ok(())
     }
 
-    fn set_cell(&mut self, id: &str, row: u32, col: u32, input: String) -> Result<(), Error> {
+    pub(crate) fn set_cell(
+        &mut self,
+        id: &str,
+        row: u32,
+        col: u32,
+        input: String,
+    ) -> Result<(), Error> {
         let at = CellRef::new(row, col)?;
         let len = input.chars().count();
         if len > MAX_INPUT_LEN {
@@ -358,7 +366,7 @@ impl Workbook {
     }
 
     /// Removing a batch of inputs invalidates cross-sheet references too.
-    fn prune_cells(
+    pub(crate) fn prune_cells(
         &mut self,
         id: &str,
         edit: impl FnOnce(&mut Sheet) -> Result<(), Error>,
@@ -400,6 +408,7 @@ impl Workbook {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
         self.sheets.remove(index);
+        self.forget_chart_ranges(id);
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
@@ -435,6 +444,8 @@ impl Workbook {
         self.check_new_id(&id)?;
         let name = self.copy_name(&self.sheets[index].name);
         let mut copy = self.sheets[index].clone();
+        // Links, comments, the filter, tables and charts are copied, with derived IDs.
+        copy.objects = self.duplicated_objects(index, &id)?;
         copy.id = id;
         copy.name = name;
         copy.hidden = false;
@@ -588,14 +599,14 @@ impl Workbook {
             .ok_or_else(|| Error::UnknownSheet(id.to_owned()))
     }
 
-    fn sheet_mut(&mut self, id: &str) -> Result<&mut Sheet, Error> {
+    pub(crate) fn sheet_mut(&mut self, id: &str) -> Result<&mut Sheet, Error> {
         self.sheets
             .iter_mut()
             .find(|s| s.id == id)
             .ok_or_else(|| Error::UnknownSheet(id.to_owned()))
     }
 
-    fn sheet_index(&self, id: &str) -> Result<usize, Error> {
+    pub(crate) fn sheet_index(&self, id: &str) -> Result<usize, Error> {
         self.sheets
             .iter()
             .position(|s| s.id == id)
