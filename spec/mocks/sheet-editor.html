@@ -263,6 +263,57 @@
         overflow: hidden;
         font-size: 10pt;
       }
+      /* Frame 1 shows a small window of the sheet and, after scrolling, its end. */
+      .range-grid {
+        overflow: auto;
+        min-height: 0;
+      }
+      .range-grid table {
+        width: 1346px; /* 46px row header + 13 sample columns of 100px */
+      }
+      .range-grid th,
+      .range-grid td {
+        height: 21px;
+      }
+      .range-grid thead th,
+      .range-grid tbody th {
+        position: sticky;
+        z-index: 1;
+      }
+      .range-grid thead th {
+        top: 0;
+        z-index: 2;
+      }
+      .range-grid tbody th,
+      .range-grid .corner {
+        left: 0;
+      }
+      .range-grid .corner {
+        z-index: 3;
+      }
+      .range-grid .corner button {
+        display: block;
+        width: 100%;
+        height: 18px;
+      }
+      .range-grid .sheet-end td {
+        height: 220px;
+        color: var(--muted);
+      }
+      .range-grid .append-rows {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0 8px 46px;
+      }
+      .append-rows button {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .append-rows input {
+        width: 80px;
+        font: inherit;
+      }
       .num {
         text-align: right;
         font-variant-numeric: tabular-nums;
@@ -300,6 +351,10 @@
       .grid td[aria-selected='true'] {
         outline: 2px solid var(--accent);
         outline-offset: -2px;
+      }
+
+      .range-grid td[aria-selected='true']:not(.active-cell) {
+        outline: none;
       }
 
       /* Bottom bar */
@@ -1052,221 +1107,481 @@
             <use href="#i-caret" /></svg
         ></label>
         <span class="fx">fx</span>
-        <input class="input" aria-label="Cell input" value="1200" />
+        <input class="input" aria-label="Cell input" value="450" />
       </div>
 
-      <div class="grid" role="grid" aria-label="Sheet">
+      <div class="grid range-grid" role="grid" aria-label="Sheet">
         <table>
           <thead>
             <tr>
-              <th class="corner"></th>
-              <th>A</th>
-              <th class="on">B</th>
-              <th class="on">C</th>
-              <th>D</th>
-              <th>E</th>
-              <th>F</th>
-              <th>G</th>
-              <th>H</th>
-              <th>I</th>
-              <th>J</th>
-              <th>K</th>
-              <th>L</th>
-              <th>M</th>
+              <th class="corner" role="presentation"><button aria-label="Select all"></button></th>
+              <th scope="col">A</th>
+              <th scope="col" class="on">B</th>
+              <th scope="col" class="on">C</th>
+              <th scope="col">D</th>
+              <th scope="col">E</th>
+              <th scope="col">F</th>
+              <th scope="col">G</th>
+              <th scope="col">H</th>
+              <th scope="col">I</th>
+              <th scope="col">J</th>
+              <th scope="col">K</th>
+              <th scope="col">L</th>
+              <th scope="col">M</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th class="row">1</th>
-              <td colspan="4" role="gridcell" aria-label="A1">Monthly budget</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row">1</th>
+              <td role="gridcell" aria-label="A1" aria-selected="false">Monthly budget</td>
+              <td role="gridcell" aria-label="B1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M1" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">2</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">2</th>
+              <td role="gridcell" aria-label="A2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M2" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">3</th>
-              <td class="hdr">Item</td>
-              <td class="hdr num">Planned</td>
-              <td class="hdr num">Actual</td>
-              <td class="hdr num">Difference</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row">3</th>
+              <td role="gridcell" aria-label="A3" aria-selected="false" class="hdr">Item</td>
+              <td role="gridcell" aria-label="B3" aria-selected="false" class="hdr num">Planned</td>
+              <td role="gridcell" aria-label="C3" aria-selected="false" class="hdr num">Actual</td>
+              <td role="gridcell" aria-label="D3" aria-selected="false" class="hdr num">
+                Difference
+              </td>
+              <td role="gridcell" aria-label="E3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M3" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">4</th>
-              <td>Rent</td>
-              <td class="num">$1,200.00</td>
-              <td class="num">$1,200.00</td>
-              <td class="num">$0.00</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row">4</th>
+              <td role="gridcell" aria-label="A4" aria-selected="false">Rent</td>
+              <td role="gridcell" aria-label="B4" aria-selected="false" class="num">$1,200.00</td>
+              <td role="gridcell" aria-label="C4" aria-selected="false" class="num">$1,200.00</td>
+              <td role="gridcell" aria-label="D4" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M4" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row on">5</th>
-              <td>Food</td>
-              <td class="num in-range r-left r-top">$450.00</td>
-              <td class="num in-range r-right r-top">$512.40</td>
-              <td class="num neg">-$62.40</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row on">5</th>
+              <td role="gridcell" aria-label="A5" aria-selected="false">Food</td>
+              <td
+                role="gridcell"
+                aria-label="B5"
+                aria-selected="true"
+                class="num in-range r-left r-top active-cell"
+              >
+                $450.00
+              </td>
+              <td
+                role="gridcell"
+                aria-label="C5"
+                aria-selected="true"
+                class="num in-range r-right r-top"
+              >
+                $512.40
+              </td>
+              <td role="gridcell" aria-label="D5" aria-selected="false" class="num neg">-$62.40</td>
+              <td role="gridcell" aria-label="E5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M5" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row on">6</th>
-              <td>Transport</td>
-              <td class="num in-range r-left">$120.00</td>
-              <td class="num in-range r-right">$98.00</td>
-              <td class="num">$22.00</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row on">6</th>
+              <td role="gridcell" aria-label="A6" aria-selected="false">Transport</td>
+              <td role="gridcell" aria-label="B6" aria-selected="true" class="num in-range r-left">
+                $120.00
+              </td>
+              <td role="gridcell" aria-label="C6" aria-selected="true" class="num in-range r-right">
+                $98.00
+              </td>
+              <td role="gridcell" aria-label="D6" aria-selected="false" class="num">$22.00</td>
+              <td role="gridcell" aria-label="E6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M6" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row on">7</th>
-              <td>Internet</td>
-              <td class="num in-range r-left">$60.00</td>
-              <td class="num in-range r-right">$60.00</td>
-              <td class="num">$0.00</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row on">7</th>
+              <td role="gridcell" aria-label="A7" aria-selected="false">Internet</td>
+              <td role="gridcell" aria-label="B7" aria-selected="true" class="num in-range r-left">
+                $60.00
+              </td>
+              <td role="gridcell" aria-label="C7" aria-selected="true" class="num in-range r-right">
+                $60.00
+              </td>
+              <td role="gridcell" aria-label="D7" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M7" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row on">8</th>
-              <td>Savings</td>
-              <td class="num in-range r-left r-bottom">$400.00</td>
-              <td class="num in-range r-right r-bottom">$400.00</td>
-              <td class="num">$0.00</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row on">8</th>
+              <td role="gridcell" aria-label="A8" aria-selected="false">Savings</td>
+              <td
+                role="gridcell"
+                aria-label="B8"
+                aria-selected="true"
+                class="num in-range r-left r-bottom"
+              >
+                $400.00
+              </td>
+              <td
+                role="gridcell"
+                aria-label="C8"
+                aria-selected="true"
+                class="num in-range r-right r-bottom"
+              >
+                $400.00
+              </td>
+              <td role="gridcell" aria-label="D8" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M8" aria-selected="false"></td>
             </tr>
             <tr class="total">
-              <th class="row">9</th>
-              <td>Total</td>
-              <td class="num">$2,230.00</td>
-              <td class="num">$2,270.40</td>
-              <td class="num neg">-$40.40</td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td></td>
+              <th scope="row" class="row">9</th>
+              <td role="gridcell" aria-label="A9" aria-selected="false">Total</td>
+              <td role="gridcell" aria-label="B9" aria-selected="false" class="num">$2,230.00</td>
+              <td role="gridcell" aria-label="C9" aria-selected="false" class="num">$2,270.40</td>
+              <td role="gridcell" aria-label="D9" aria-selected="false" class="num neg">-$40.40</td>
+              <td role="gridcell" aria-label="E9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M9" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">10</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">10</th>
+              <td role="gridcell" aria-label="A10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M10" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">11</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">11</th>
+              <td role="gridcell" aria-label="A11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M11" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">12</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">12</th>
+              <td role="gridcell" aria-label="A12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M12" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">13</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">13</th>
+              <td role="gridcell" aria-label="A13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M13" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">14</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">14</th>
+              <td role="gridcell" aria-label="A14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M14" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">15</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">15</th>
+              <td role="gridcell" aria-label="A15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M15" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">16</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">16</th>
+              <td role="gridcell" aria-label="A16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M16" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">17</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">17</th>
+              <td role="gridcell" aria-label="A17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M17" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">18</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">18</th>
+              <td role="gridcell" aria-label="A18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M18" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">19</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">19</th>
+              <td role="gridcell" aria-label="A19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M19" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">20</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">20</th>
+              <td role="gridcell" aria-label="A20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M20" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">21</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">21</th>
+              <td role="gridcell" aria-label="A21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M21" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">22</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">22</th>
+              <td role="gridcell" aria-label="A22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M22" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">23</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">23</th>
+              <td role="gridcell" aria-label="A23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M23" aria-selected="false"></td>
             </tr>
             <tr>
-              <th class="row">24</th>
-              <td colspan="13"></td>
+              <th scope="row" class="row">24</th>
+              <td role="gridcell" aria-label="A24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M24" aria-selected="false"></td>
+            </tr>
+          </tbody>
+          <tbody>
+            <!-- Continuation marks the rows omitted from this static mock. -->
+            <tr class="sheet-end" aria-hidden="true">
+              <td colspan="14">…</td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">1000</th>
+              <td role="gridcell" aria-label="A1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M1000" aria-selected="false"></td>
             </tr>
           </tbody>
         </table>
+        <div class="append-rows">
+          <button>Add</button>
+          <input aria-label="Rows to add" value="1000" />
+          <span>more rows at the bottom</span>
+        </div>
       </div>
 
       <div class="bottom">
