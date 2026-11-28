@@ -1,33 +1,95 @@
-# Sheets workbook ribbon
+# Sheets workbook editor: Excel for the web
 
-The workbook editor has a compact command ribbon and a distinct Usual Office visual design.
-The mock is `spec/mocks/workbook-ribbon.html`.
+The workbook editor looks and works like Excel for the web with its default simplified
+(single-line) ribbon. The reference is `spec/reference/excel/` (its README and screenshots):
+same sizes, same look, same theme, same motion. Where this file and the reference differ, the
+reference wins; this file says what is kept and what is left out.
 
 ### SHEETS-RIBBON-001: Ribbon and editor chrome
 
-The top row holds the Usual Office workspace link, file name, and saving status on the left.
-The right of that row is empty. Below it, the command tabs are Home, Insert, Page Layout,
-Formulas, and Data, in order. Home opens first. Selecting a tab shows that tab's command
-groups while preserving the active cell. Arrow keys move among the command tabs. A
-collapse button hides the command groups but keeps the command tabs available. Choosing a
-tab when collapsed opens its commands again. Horizontal ribbon overflow can be scrolled.
+Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pixels):
 
-The formula bar is below the ribbon, with the Name box, edit actions, and the focused cell
-input. The grid takes the remaining space. Its headers, independent scrolling, frozen
-panes, zoom, resizing, menus, and keyboard interactions continue to work. The Name box can
-grow the grid to reach any supported address without rendering the intervening cells. The sheet strip
-has previous and next sheet navigation, Add sheet, All sheets, and the sheet tabs. Below
-it, the status bar has selection information and zoom controls. The page itself does not
-scroll. Style uses the Usual Office logo, Inter, an indigo accent, and warm neutral surfaces.
-Controls include clear focus and pressed states. Motion honors reduced-motion preferences.
+- **Top bar** (0–48): the app launcher (waffle) going back to the workspace; the Usual Office
+  logo; the file name, editable; the saved status as Excel's cloud icon, its text in a tooltip
+  and to screen readers ("All changes saved", "Saving…", "Not saved"); centred, the search box
+  (531–981 × 8–40), "Search for tools, help, and more (Option + Q)" (Alt + Q elsewhere). Option+Q
+  or Alt+Q puts the keyboard in it. It finds every tab's commands, and the items of their menus,
+  by name, and runs the one chosen on its tab. The right side of Excel's top bar is left out.
+- **Tab row** (48–80): File, then the tabs Home, Insert, Page Layout, Formulas, Data, in order;
+  the chosen one semibold, with Excel's green underline the width of its text, which slides to
+  a newly chosen tab. Home opens first. Arrow keys move among the tabs. File opens a menu, not a
+  tab. Share, Review, View, Help and Draw are left out.
+- **Ribbon** (a white rounded card, 8–1504 × 84–124): the tab's controls, 32px tall, in one row,
+  in groups split by thin dividers. As the window narrows, whole groups move from the right into
+  the ⋯ overflow menu, under their group's name; some controls are always there (Home's Delete
+  and Clear). The ⌄ at the card's right end has Always Show and Collapse; collapsed, the tabs
+  stay, and choosing one shows the ribbon again. Classic ribbon is left out.
+- **Formula bar** (128–152): the Name box (8–131) with a ⌄ listing the named ranges, then ✕ ✓
+  (enabled while editing) and fx (Insert Function), then the formula input to 1504 with a ⌄ that
+  makes the bar taller. The Name box goes to any address, growing the grid without rendering
+  the cells between.
+- **Grid** (from 166): column headers 20px tall, row headers 42px wide, columns 64px, rows 20px;
+  cells in Calibri 11 (its open lookalike Carlito where Calibri is not installed). Excel's
+  colours: grey headers, light gridlines; the selection a 2px green border with a square handle;
+  selected headers light green with green text and a green line on their inner edge; the corner
+  triangle selects all. Scrolling, frozen panes, zoom, resizing, menus and keys work as before.
+- **Sheet bar** (752–784): previous and next sheet, ☰ all sheets, the tabs (the open one bold
+  with a green underline), + add a sheet.
+- **Status bar** (784–806): Workbook Statistics on the left (a dialog: for the sheet, its end and
+  how many cells with data, tables, PivotTables, formulas, charts, images, comments and notes;
+  for the workbook, those and its sheets). On the right, for a selection of more than one cell
+  with something in it, Average, Count and Sum (Customize Status Bar chooses which, among them
+  Numerical Count, Minimum and Maximum); then zoom − 100% ⌄ + and Full Screen.
+
+The page itself does not scroll. Fonts: the chrome in Segoe UI (Selawik where it is not
+installed), 14px; cells in Calibri 11, shown as "Calibri (Body)" in the Font box. Number format
+Automatic is called General.
+
+Menus and dropdowns are Excel's: a bold heading naming the menu where Excel has one; 32px items
+with a 20px colour icon, the shortcut right-aligned in grey (⌘ on a Mac, Ctrl elsewhere), `›`
+for a submenu (opened after a 250ms hover, by → or a click); disabled items grey; separators; a
+white surface with a soft shadow. Tooltips show a control's name and shortcut after half a
+second. Dialogs are centred cards over a dimmed page, the title green and semibold, ✕ and
+Escape cancel, the primary button green. Task panes open on the right, 320px wide, between the
+formula bar and the sheet bar, the grid narrowing beside them.
+
+Motion is Fluent's: menus fade in over 167ms and slide 10px over 367ms; dialogs fade and scale
+from 0.96 over 267ms with the overlay fading; panes slide 40px from the right over 367ms;
+tooltips fade in; the tab underline slides over 200ms; hover backgrounds change at once; focus
+shows only for the keyboard. With reduced motion, only fades.
 
 ### SHEETS-RIBBON-002: Home
 
-Home keeps history, clipboard, number, font, alignment, formatting, and editing commands.
-The selection can use cell styles, conditional formatting, numeric formats, format clearing,
-and common insert, delete, filter, find, and sort actions. Operations from Home use the
-editor's existing undo and save path. Existing quick access to charts, links, comments,
-tables, and functions stays available.
+Home's controls, left to right, are Excel's, with Excel's menus and items
+(`spec/reference/excel/README.md`, screenshots 01–03, 20, 21, 30–44, 50):
+
+Undo ⌄ (Undo, Redo) · Paste ⌄ (Cut, Copy, Paste; Paste Special: Values only, Formulas only,
+Formatting only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Format
+Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
+Border Style ›, More Border Styles) · Fill Color ⌄ · Font Color ⌄ (Theme Colors, Standard
+Colors, No Fill or Automatic, More Colors…) · More Font Options (Grow Font, Shrink Font, Italic,
+Underline, Strikethrough, Double Underline, Superscript, Subscript, More Font Styles) |
+Alignment ⌄ (left, centre, right, top, middle, bottom; Increase and Decrease Indent; Diagonal
+Up, Diagonal Down, Vertical by Letter, Rotate Up, Rotate Down; More Alignment Styles) · Wrap
+Text · Merge & Center ⌄ (Merge & Center, Merge Across, Merge Cells, Unmerge Cells) | Number
+Format box (General, Number, Currency, Accounting, Short Date, Long Date, Time, Comma,
+Percentage, Fraction, Scientific, Text; More Number Formats…) · Accounting Number Format ⌄
+(dollar, pound, euro, yuan, franc) · Decrease Decimal · Increase Decimal | Conditional
+Formatting ⌄ (Highlight Cell Rules ›, Top/Bottom Rules ›, Data Bars ›, Color Scales ›, Icon
+Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Cell Styles (a gallery, each style
+drawn in itself) · Format As Table (a gallery of Light, Medium and Dark styles) | Insert ⌄
+(Insert Copied Cells…, rows, columns, table rows and columns, cells shifting right or down,
+Insert Sheet) · Format ⌄ (Row Height…, Auto Fit Row Height, Column Width…, Auto Fit Column
+Width; Hide & Unhide ›; Rename Sheet…, Reorder Sheet…, Copy Sheet, Paste Sheet, Tab Color ›;
+Format Cells) | AutoSum ⌄ (Sum, Average, Count Numbers, Max, Min, Add, Minus, Multiply, Divide;
+More Functions…) · Sort & Filter ⌄ (Sort Ascending, Sort Descending, Custom Sort; Filter, Clear,
+Reapply) · Find & Select ⌄ (Find, Replace, Go to) | ⋯ (Cells: Delete ›; Editing: Clear › — Clear
+All, Formats, Contents, Comments and Notes, Hyperlinks).
+
+Format Cells is a task pane of cards (Number, Alignment, Font, Border), each opening a page whose
+changes apply at once to the selection. Every change goes through the editor's undo and save
+path. Every shortcut kept from before still works; Excel's AutoSum (Alt+=, Option+=) and Go To
+(Ctrl+G, ⌘G) are added. Add-ins is left out.
 
 ### SHEETS-RIBBON-003: Insert
 

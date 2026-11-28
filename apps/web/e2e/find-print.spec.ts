@@ -1,5 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 
+// Excel's reference window, where Home shows all its groups (spec/reference/excel).
+test.use({ viewport: { width: 1512, height: 806 } });
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
@@ -59,8 +62,12 @@ test('the find box selects each cell that shows the text, and Escape gives the k
   await page.keyboard.type('pear\n');
   await expect(cell(page, 'A4')).toHaveText('pear');
 
-  // The toolbar's Search opens it again, with what was searched for.
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  // Home's Find & Select › Find opens it again, with what was searched for.
+  await page.getByRole('button', { name: 'Find & Select' }).click();
+  await page
+    .getByRole('menu', { name: 'Find & Select' })
+    .getByRole('menuitem', { name: 'Find' })
+    .click();
   await expect(find).toBeFocused();
   await expect(find).toHaveValue('nothing like it');
 });
@@ -114,7 +121,10 @@ test('replace all is one change, undone as one', async ({ page }) => {
   // The find box's more options open the dialog, with what it was finding.
   await page.keyboard.press('ControlOrMeta+f');
   await page.keyboard.type('cat');
-  await page.getByRole('button', { name: 'More options' }).click();
+  await page
+    .getByRole('search', { name: 'Find' })
+    .getByRole('button', { name: 'More options' })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Find and replace' });
   const findText = dialog.getByRole('textbox', { name: 'Find', exact: true });
   await expect(findText).toHaveValue('cat');
@@ -234,9 +244,9 @@ test('print settings preview the pages, and Next prints the cells as they look',
   await expect(view).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 
-  // The toolbar's Print opens it too; an empty sheet has nothing to print.
+  // Its keys open it too; an empty sheet has nothing to print.
   await page.getByRole('button', { name: 'Add sheet' }).click();
-  await page.getByRole('button', { name: 'Print', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+p');
   await expect(view.getByText('Nothing to print')).toBeVisible();
   await expect(view.getByRole('button', { name: 'Next' })).toBeDisabled();
   await page.keyboard.press('Escape');

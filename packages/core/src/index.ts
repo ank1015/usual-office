@@ -101,6 +101,8 @@ export type {
   ColorFilter,
   ColorTarget,
   ColorStop,
+  DatePeriod,
+  Threshold,
   ColumnFilter,
   ColumnLayout,
   ColumnType,

@@ -161,41 +161,41 @@ test.describe('resizing', () => {
     await page.mouse.down();
     await page.mouse.move(x + w / 2 + 60, y + h / 2, { steps: 4 });
     // While dragging, only the guide line moves: the column keeps its width until released.
-    expect(await width(page, 'B')).toBeCloseTo(100, 0);
+    expect(await width(page, 'B')).toBeCloseTo(64, 0);
     await page.mouse.up();
 
-    await expect.poll(() => width(page, 'B')).toBeCloseTo(160, 0);
-    expect((await box(cell(page, 'B2'))).width).toBeCloseTo(160, 0);
+    await expect.poll(() => width(page, 'B')).toBeCloseTo(124, 0);
+    expect((await box(cell(page, 'B2'))).width).toBeCloseTo(124, 0);
     // Columns to its right move along.
     expect((await box(columnHeader(page, 'C'))).x).toBeCloseTo(
-      (await box(columnHeader(page, 'B'))).x + 160,
+      (await box(columnHeader(page, 'B'))).x + 124,
       0,
     );
     // The selection did not change.
     await expect(nameBox(page)).toHaveValue('A1');
 
     await undo(page);
-    await expect.poll(() => width(page, 'B')).toBeCloseTo(100, 0);
+    await expect.poll(() => width(page, 'B')).toBeCloseTo(64, 0);
     await page.keyboard.press('ControlOrMeta+y');
-    await expect.poll(() => width(page, 'B')).toBeCloseTo(160, 0);
+    await expect.poll(() => width(page, 'B')).toBeCloseTo(124, 0);
     await reload(page);
-    expect(await width(page, 'B')).toBeCloseTo(160, 0);
+    expect(await width(page, 'B')).toBeCloseTo(124, 0);
   });
 
   test('dragging a row header’s edge resizes it; undo and reload', async ({ page }) => {
     await newSpreadsheet(page);
     await dragBy(page, separator(page, 'Resize row 2'), 0, 30);
-    await expect.poll(() => height(page, '2')).toBeCloseTo(51, 0);
-    expect((await box(cell(page, 'C2'))).height).toBeCloseTo(51, 0);
+    await expect.poll(() => height(page, '2')).toBeCloseTo(50, 0);
+    expect((await box(cell(page, 'C2'))).height).toBeCloseTo(50, 0);
     await reload(page);
-    expect(await height(page, '2')).toBeCloseTo(51, 0);
+    expect(await height(page, '2')).toBeCloseTo(50, 0);
     await undo(page);
     // Undo history does not outlive the page; the reloaded size is kept.
-    expect(await height(page, '2')).toBeCloseTo(51, 0);
+    expect(await height(page, '2')).toBeCloseTo(50, 0);
     await dragBy(page, separator(page, 'Resize row 2'), 0, -10);
-    await expect.poll(() => height(page, '2')).toBeCloseTo(41, 0);
+    await expect.poll(() => height(page, '2')).toBeCloseTo(40, 0);
     await undo(page);
-    await expect.poll(() => height(page, '2')).toBeCloseTo(51, 0);
+    await expect.poll(() => height(page, '2')).toBeCloseTo(50, 0);
   });
 
   test('a size stays between the engine’s 2 and 2000 pixels', async ({ page }) => {
@@ -215,24 +215,24 @@ test.describe('resizing', () => {
     await expect(nameBox(page)).toHaveValue('B1:D1000');
     await dragBy(page, separator(page, 'Resize column C'), -40, 0);
     for (const column of ['B', 'C', 'D']) {
-      await expect.poll(() => width(page, column)).toBeCloseTo(60, 0);
+      await expect.poll(() => width(page, column)).toBeCloseTo(24, 0);
     }
-    expect(await width(page, 'A')).toBeCloseTo(100, 0);
-    expect(await width(page, 'E')).toBeCloseTo(100, 0);
+    expect(await width(page, 'A')).toBeCloseTo(64, 0);
+    expect(await width(page, 'E')).toBeCloseTo(64, 0);
     await undo(page);
     for (const column of ['B', 'C', 'D']) {
-      await expect.poll(() => width(page, column)).toBeCloseTo(100, 0);
+      await expect.poll(() => width(page, column)).toBeCloseTo(64, 0);
     }
 
     // A column outside the selection is resized alone.
     await dragBy(page, separator(page, 'Resize column F'), 20, 0);
-    await expect.poll(() => width(page, 'F')).toBeCloseTo(120, 0);
-    expect(await width(page, 'C')).toBeCloseTo(100, 0);
+    await expect.poll(() => width(page, 'F')).toBeCloseTo(84, 0);
+    expect(await width(page, 'C')).toBeCloseTo(64, 0);
 
     // Whole rows too.
     await rowHeader(page, '2').click();
     await rowHeader(page, '3').click({ modifiers: ['Shift'] });
-    await dragBy(page, separator(page, 'Resize row 2'), 0, 9);
+    await dragBy(page, separator(page, 'Resize row 2'), 0, 10);
     await expect.poll(() => height(page, '2')).toBeCloseTo(30, 0);
     await expect.poll(() => height(page, '3')).toBeCloseTo(30, 0);
   });
@@ -274,12 +274,12 @@ test.describe('resizing', () => {
     await separator(page, 'Resize column D').dblclick();
     await expect.poll(() => width(page, 'D')).toBeLessThan(30);
     await dragBy(page, separator(page, 'Resize column E'), 50, 0);
-    await expect.poll(() => width(page, 'E')).toBeCloseTo(150, 0);
+    await expect.poll(() => width(page, 'E')).toBeCloseTo(114, 0);
     await separator(page, 'Resize column E').dblclick();
-    await expect.poll(() => width(page, 'E')).toBeCloseTo(100, 0);
+    await expect.poll(() => width(page, 'E')).toBeCloseTo(64, 0);
 
     await undo(page);
-    await expect.poll(() => width(page, 'E')).toBeCloseTo(150, 0);
+    await expect.poll(() => width(page, 'E')).toBeCloseTo(114, 0);
     await reload(page);
     expect(await width(page, 'B')).toBeCloseTo(fitted, 0);
   });
@@ -304,9 +304,9 @@ test.describe('resizing', () => {
     expect(text.scroll).toBeLessThanOrEqual(text.client);
     // Default-sized text fits the default height.
     await separator(page, 'Resize row 4').dblclick();
-    await expect.poll(() => height(page, '4')).toBeCloseTo(21, 0);
+    await expect.poll(() => height(page, '4')).toBeCloseTo(20, 0);
     await reload(page);
-    expect(await height(page, '4')).toBeCloseTo(21, 0);
+    expect(await height(page, '4')).toBeCloseTo(20, 0);
     expect(await height(page, '2')).toBeGreaterThan(36);
   });
 });
@@ -341,7 +341,7 @@ test.describe('hidden rows and columns', () => {
 
     await showB.click();
     await expect(cell(page, 'B1')).toHaveText('in B');
-    expect(await width(page, 'B')).toBeCloseTo(100, 0);
+    expect(await width(page, 'B')).toBeCloseTo(64, 0);
     await expect(showB).toHaveCount(0);
     // Showing does not select or change the selection.
     await expect(nameBox(page)).toHaveValue('A1');
@@ -435,7 +435,7 @@ test.describe('frozen rows and columns', () => {
     ]);
     const b1 = await box(cell(page, 'B1'));
     const a10 = await box(cell(page, 'A10'));
-    await scrollGrid(page, { top: 21 * 20, left: 100 * 5 });
+    await scrollGrid(page, { top: 20 * 20, left: 64 * 5 });
     // Row 1 stays at the top, scrolled across with the rest; column A stays at the left.
     await expect(cell(page, 'H1')).toBeVisible();
     expect((await box(cell(page, 'H1'))).y).toBeCloseTo(b1.y, 0);
@@ -502,7 +502,7 @@ test.describe('frozen rows and columns', () => {
 
   test('a drag from a frozen cell into the scrolled ones selects across them', async ({ page }) => {
     await openLayout(page, frozen);
-    await scrollGrid(page, { top: 21 * 10 });
+    await scrollGrid(page, { top: 20 * 10 });
     const a1 = await box(cell(page, 'A1'));
     const c14 = await box(cell(page, 'C14'));
     await page.mouse.move(a1.x + 10, a1.y + 10);
@@ -516,29 +516,31 @@ test.describe('frozen rows and columns', () => {
     page,
   }) => {
     await newSpreadsheet(page);
+    // Narrow enough for the 26 columns to scroll far past the frozen ones.
+    await page.setViewportSize({ width: 800, height: 720 });
     const row3 = await box(rowHeader(page, '3'));
     // Nothing is frozen: the dividers are short bars on the corner's edges.
     await dragTo(page, separator(page, 'Frozen rows'), {
       x: row3.x + 20,
       y: row3.y + row3.height - 3,
     });
-    await scrollGrid(page, { top: 21 * 30 });
+    await scrollGrid(page, { top: 20 * 30 });
     await expect(rowHeader(page, '3')).toBeInViewport();
     expect((await box(rowHeader(page, '3'))).y).toBeCloseTo(row3.y, 0);
     await expect(rowHeader(page, '4')).toHaveCount(0);
 
     const c = await box(columnHeader(page, 'C'));
     await dragTo(page, separator(page, 'Frozen columns'), { x: c.x + 10, y: c.y + 10 });
-    await scrollGrid(page, { left: 100 * 10 });
+    await scrollGrid(page, { left: 64 * 20 });
     // Snapped to the nearest boundary: after B.
-    expect((await box(columnHeader(page, 'B'))).x).toBeCloseTo(c.x - 100, 0);
+    expect((await box(columnHeader(page, 'B'))).x).toBeCloseTo(c.x - 64, 0);
     await expect(columnHeader(page, 'C')).toHaveCount(0);
 
     await undo(page);
-    await scrollGrid(page, { left: 100 * 10 });
+    await scrollGrid(page, { left: 64 * 10 });
     await expect(columnHeader(page, 'B')).toHaveCount(0);
     await reload(page);
-    await scrollGrid(page, { top: 21 * 30, left: 100 * 10 });
+    await scrollGrid(page, { top: 20 * 30, left: 64 * 10 });
     await expect(rowHeader(page, '3')).toBeInViewport();
     await expect(columnHeader(page, 'A')).toHaveCount(0);
 
@@ -546,10 +548,10 @@ test.describe('frozen rows and columns', () => {
     await scrollGrid(page, { top: 0 });
     const corner = await box(page.getByRole('button', { name: 'Select all', exact: true }));
     await dragTo(page, separator(page, 'Frozen rows'), { x: corner.x + 10, y: corner.y + 5 });
-    await scrollGrid(page, { top: 21 * 30 });
+    await scrollGrid(page, { top: 20 * 30 });
     await expect(rowHeader(page, '1')).toHaveCount(0);
     await reload(page);
-    await scrollGrid(page, { top: 21 * 30 });
+    await scrollGrid(page, { top: 20 * 30 });
     await expect(rowHeader(page, '1')).toHaveCount(0);
   });
 
@@ -559,7 +561,7 @@ test.describe('frozen rows and columns', () => {
     await openLayout(page, frozen);
     await scrollGrid(page, { left: 300 });
     await dragBy(page, separator(page, 'Resize column A'), 50, 0);
-    await expect.poll(() => width(page, 'A')).toBeCloseTo(150, 0);
+    await expect.poll(() => width(page, 'A')).toBeCloseTo(114, 0);
     const a = await box(columnHeader(page, 'A'));
     const divider = await box(separator(page, 'Frozen columns'));
     expect(divider.x + divider.width / 2).toBeCloseTo(a.x + a.width, 0);
@@ -569,7 +571,7 @@ test.describe('frozen rows and columns', () => {
     await openLayout(page, { frozenRows: 3, rows: [{ row: 1, hidden: true }] });
     const one = await box(rowHeader(page, '1'));
     expect((await box(rowHeader(page, '3'))).y).toBeCloseTo(one.y + one.height, 0);
-    await scrollGrid(page, { top: 21 * 40 });
+    await scrollGrid(page, { top: 20 * 40 });
     await expectUncovered(cell(page, 'B3'));
     await cell(page, 'B1').click();
     await page.keyboard.press('ArrowDown');

@@ -25,12 +25,12 @@ test('WASM presents typed print plans and forwards sheet and scale errors', () =
     sheet,
     rows: [0, 1, 2, 3],
     columns: [0, 1],
-    contentWidth: 300,
+    contentWidth: 192,
     scale: 1.5,
     paperWidth: 816,
     paperHeight: 528,
   });
-  expect(page?.offsetX).toBeCloseTo((816 - 300) / 2);
+  expect(page?.offsetX).toBeCloseTo((816 - 192) / 2);
   expect(() => book.pageLayout('unknown')).toThrow(CoreError);
   expect(() =>
     book.apply({

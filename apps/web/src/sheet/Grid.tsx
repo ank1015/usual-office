@@ -15,6 +15,9 @@ import { cellKey, useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
 import { RibbonDialog } from './ribbon/controls.tsx';
+import { NameBoxList } from './ribbon/FormulaBarParts.tsx';
+import { TaskPaneHost } from './ribbon/hosts.tsx';
+import { Icon } from './ribbon/Icon.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
   clamp,
@@ -45,7 +48,6 @@ import {
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
 import { HeaderMenu } from './menu/HeaderMenu.tsx';
-import { SheetIcon } from './SheetIcon.tsx';
 import { openPickerAt } from './table/tableActions.ts';
 import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
@@ -115,6 +117,8 @@ export function Grid() {
   const tabStart = useRef<number>(undefined);
   const pendingAddress = useRef<{ sheet: string; cell: CellRef }>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
+  // The formula bar shows more lines while expanded, as Excel's ⌄ at its end does.
+  const [barExpanded, setBarExpanded] = useState(false);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
   // The pointer of a drag over the cells (a selection, or a reference pointed at).
@@ -568,8 +572,8 @@ export function Grid() {
 
   return (
     <>
-      <div className="formula">
-        <div className="name-box">
+      <div className="formula x-formula-bar" data-expanded={barExpanded || undefined}>
+        <div className="name-box x-name-box">
           <input
             aria-label="Name box"
             value={nameDraft ?? address(last, merges)}
@@ -578,43 +582,49 @@ export function Grid() {
             onBlur={() => setNameDraft(undefined)}
             onKeyDown={onNameKey}
           />
-          <SheetIcon name="caret" size={10} />
+          <NameBoxList />
         </div>
-        <button
-          type="button"
-          className="sheet-tool formula-action"
-          aria-label="Cancel cell edit"
-          disabled={editing === undefined}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setEditing(undefined);
-            focusCells();
-          }}
-        >
-          ×
-        </button>
-        <button
-          type="button"
-          className="sheet-tool formula-action"
-          aria-label="Commit cell edit"
-          disabled={editing === undefined}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
-            commit();
-            focusCells();
-          }}
-        >
-          <SheetIcon name="check" size={15} />
-        </button>
-        <button
-          type="button"
-          className="formula-fx sheet-tool"
-          aria-label="Insert function"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => openPanel('function')}
-        >
-          fx
-        </button>
+        <div className="x-formula-actions">
+          <button
+            type="button"
+            className="formula-action"
+            aria-label="Cancel cell edit"
+            data-tip="Cancel"
+            disabled={editing === undefined}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setEditing(undefined);
+              focusCells();
+            }}
+          >
+            <Icon icon="dismiss" size={16} />
+          </button>
+          <button
+            type="button"
+            className="formula-action"
+            aria-label="Commit cell edit"
+            data-tip="Enter"
+            disabled={editing === undefined}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              commit();
+              focusCells();
+            }}
+          >
+            <Icon icon="checkmark" size={16} />
+          </button>
+          <button
+            type="button"
+            className="formula-fx"
+            aria-label="Insert function"
+            data-tip="Insert Function"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => openPanel('function')}
+          >
+            <Icon icon="fx" size={16} />
+            <Icon icon="chevron-down" size={8} />
+          </button>
+        </div>
         <FormulaBarField text={editing}>
           <input
             ref={input}
@@ -633,99 +643,113 @@ export function Grid() {
             {inputMessage.text}
           </span>
         ) : null}
+        <button
+          type="button"
+          className="x-formula-expand"
+          aria-label={barExpanded ? 'Collapse Formula Bar' : 'Expand Formula Bar'}
+          aria-expanded={barExpanded}
+          data-tip={barExpanded ? 'Collapse Formula Bar' : 'Expand Formula Bar'}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setBarExpanded(!barExpanded)}
+        >
+          <Icon icon={barExpanded ? 'chevron-up' : 'chevron-down'} size={16} />
+        </button>
       </div>
-      <div
-        ref={viewport.ref}
-        className="grid"
-        data-direction={rtl ? 'rtl' : undefined}
-        role="grid"
-        aria-label="Sheet"
-        aria-rowcount={rowCount + 1}
-        aria-colcount={columnCount + 1}
-        style={{
-          scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
-        }}
-        onScroll={viewport.sync}
-        onPointerDown={startDrag}
-        onPointerMove={onDragMove}
-        onPointerUp={endDrag}
-        onLostPointerCapture={(e) => {
-          drag.current = undefined;
-          if (dragPointer.current === e.pointerId) {
-            dragPointer.current = undefined;
-            scroller.stop();
-            formula.pointerUp(e);
-          }
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          const target = hit(e.clientX, e.clientY);
-          if (target === undefined) return;
-          if (target.kind !== 'cell') {
-            const { kind, at } = target;
-            // Right-clicking a header outside the selected columns (rows) selects it first.
-            const selected = ranges.some((r) =>
-              kind === 'row'
-                ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
-                : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
-            );
-            if (!selected) {
-              commit();
-              setSelection({
-                active: at,
-                prior: [],
-                last: across(between(at, at), kind, rowCount, columnCount),
-              });
+      <div className="x-main">
+        <div
+          ref={viewport.ref}
+          className="grid"
+          data-direction={rtl ? 'rtl' : undefined}
+          role="grid"
+          aria-label="Sheet"
+          aria-rowcount={rowCount + 1}
+          aria-colcount={columnCount + 1}
+          style={{
+            scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+          }}
+          onScroll={viewport.sync}
+          onPointerDown={startDrag}
+          onPointerMove={onDragMove}
+          onPointerUp={endDrag}
+          onLostPointerCapture={(e) => {
+            drag.current = undefined;
+            if (dragPointer.current === e.pointerId) {
+              dragPointer.current = undefined;
+              scroller.stop();
+              formula.pointerUp(e);
             }
-            setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
-            return;
-          }
-          // Right-clicking outside the selection selects the cell first, as Sheets does.
-          if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
-            commit();
-            setSelection(selectCell(merges, target.at));
-          }
-          editor.setContextMenu({ x: e.clientX, y: e.clientY });
-        }}
-        onDoubleClick={(e) => {
-          const target = hit(e.clientX, e.clientY);
-          if (target?.kind !== 'cell' || editing !== undefined) return;
-          // A merged cell is edited in its top-left; a dropdown's opens its picker.
-          const at = topLeft(merges, target.at);
-          if (openPickerAt(editor, at)) return;
-          setEditing(data.get(at.row, at.col)?.input ?? '');
-        }}
-      >
-        <GridWindow
-          rows={rows}
-          cols={cols}
-          rtl={rtl}
-          viewport={viewport}
-          selection={selection}
-          cellAt={data.get}
-          formatAt={(row, col) => formats.get(cellKey(row, col))}
-          nextInputColumn={data.nextInputColumn}
-          editing={formula.cellEditing}
-          merges={merges}
-          borders={editor.view.borders}
-          frozenRows={layout.frozenRows}
-          frozenColumns={layout.frozenColumns}
-          fill={fill}
-          onResize={onResize}
-          onFit={onFit}
-          onShow={onShow}
-          onFreeze={onFreeze}
-          onSelectAll={() => {
-            commit();
-            setSelection({ active: ORIGIN, prior: [], last: all });
-            focusCells();
           }}
-          onAppendRows={(size) => {
-            commit();
-            onAppendRows(size);
-            focusCells();
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const target = hit(e.clientX, e.clientY);
+            if (target === undefined) return;
+            if (target.kind !== 'cell') {
+              const { kind, at } = target;
+              // Right-clicking a header outside the selected columns (rows) selects it first.
+              const selected = ranges.some((r) =>
+                kind === 'row'
+                  ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                  : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+              );
+              if (!selected) {
+                commit();
+                setSelection({
+                  active: at,
+                  prior: [],
+                  last: across(between(at, at), kind, rowCount, columnCount),
+                });
+              }
+              setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+              return;
+            }
+            // Right-clicking outside the selection selects the cell first, as Sheets does.
+            if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
+              commit();
+              setSelection(selectCell(merges, target.at));
+            }
+            editor.setContextMenu({ x: e.clientX, y: e.clientY });
           }}
-        />
+          onDoubleClick={(e) => {
+            const target = hit(e.clientX, e.clientY);
+            if (target?.kind !== 'cell' || editing !== undefined) return;
+            // A merged cell is edited in its top-left; a dropdown's opens its picker.
+            const at = topLeft(merges, target.at);
+            if (openPickerAt(editor, at)) return;
+            setEditing(data.get(at.row, at.col)?.input ?? '');
+          }}
+        >
+          <GridWindow
+            rows={rows}
+            cols={cols}
+            rtl={rtl}
+            viewport={viewport}
+            selection={selection}
+            cellAt={data.get}
+            formatAt={(row, col) => formats.get(cellKey(row, col))}
+            nextInputColumn={data.nextInputColumn}
+            editing={formula.cellEditing}
+            merges={merges}
+            borders={editor.view.borders}
+            frozenRows={layout.frozenRows}
+            frozenColumns={layout.frozenColumns}
+            fill={fill}
+            onResize={onResize}
+            onFit={onFit}
+            onShow={onShow}
+            onFreeze={onFreeze}
+            onSelectAll={() => {
+              commit();
+              setSelection({ active: ORIGIN, prior: [], last: all });
+              focusCells();
+            }}
+            onAppendRows={(size) => {
+              commit();
+              onAppendRows(size);
+              focusCells();
+            }}
+          />
+        </div>
+        <TaskPaneHost />
       </div>
       {headerMenu === undefined ? null : (
         <HeaderMenu

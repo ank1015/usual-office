@@ -1,5 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { toggleFilter } from './ribbon.ts';
+
+// Excel's reference window, where Home shows all its groups (spec/reference/excel).
+test.use({ viewport: { width: 1512, height: 806 } });
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
@@ -46,7 +51,16 @@ async function column(page: Page, letter: string, rows: number) {
   return texts;
 }
 
-const filterTool = (page: Page) => page.getByRole('button', { name: 'Create a filter' });
+/** Whether Sort & Filter's Filter is on. */
+async function expectFilter(page: Page, on: boolean) {
+  await page.getByRole('button', { name: 'Sort & Filter' }).click();
+  await expect(
+    page
+      .getByRole('menu', { name: 'Sort & Filter' })
+      .getByRole('menuitemradio', { name: 'Filter' }),
+  ).toHaveAttribute('aria-checked', String(on));
+  await page.keyboard.press('Escape');
+}
 const filterButton = (page: Page, letter: string) =>
   page.getByRole('button', { name: `Filter column ${letter}`, exact: true });
 const filterMenu = (page: Page, letter: string) =>
@@ -56,19 +70,19 @@ async function withFilter(page: Page) {
   await newSpreadsheet(page);
   await typeRows(page, FRUIT);
   await cell(page, 'B3').click();
-  await filterTool(page).click();
+  await toggleFilter(page);
   await expect(filterButton(page, 'A')).toBeVisible();
 }
 
-test('Create a filter takes the data around the active cell, and pressing it again removes it', async ({
+test('Sort & Filter › Filter takes the data around the active cell, and pressing it again removes it', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await typeRows(page, FRUIT);
   await cell(page, 'B3').click();
-  await expect(filterTool(page)).toHaveAttribute('aria-pressed', 'false');
-  await filterTool(page).click();
-  await expect(filterTool(page)).toHaveAttribute('aria-pressed', 'true');
+  await expectFilter(page, false);
+  await toggleFilter(page);
+  await expectFilter(page, true);
   await expect(filterButton(page, 'A')).toBeVisible();
   await expect(filterButton(page, 'B')).toBeVisible();
   await expect(filterButton(page, 'C')).toHaveCount(0);
@@ -76,8 +90,8 @@ test('Create a filter takes the data around the active cell, and pressing it aga
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('B4');
 
-  await filterTool(page).click();
-  await expect(filterTool(page)).toHaveAttribute('aria-pressed', 'false');
+  await toggleFilter(page);
+  await expectFilter(page, false);
   await expect(filterButton(page, 'A')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(filterButton(page, 'B')).toBeVisible();
@@ -85,7 +99,7 @@ test('Create a filter takes the data around the active cell, and pressing it aga
   await saved(page);
   await page.reload();
   await expect(filterButton(page, 'B')).toBeVisible();
-  await expect(filterTool(page)).toHaveAttribute('aria-pressed', 'true');
+  await expectFilter(page, true);
 });
 
 test('a selected range becomes the filter', async ({ page }) => {
@@ -93,7 +107,7 @@ test('a selected range becomes the filter', async ({ page }) => {
   await typeRows(page, FRUIT);
   await cell(page, 'B1').click();
   await cell(page, 'B4').click({ modifiers: ['Shift'] });
-  await filterTool(page).click();
+  await toggleFilter(page);
   await expect(filterButton(page, 'B')).toBeVisible();
   await expect(filterButton(page, 'A')).toHaveCount(0);
 });
@@ -207,8 +221,11 @@ test('filtering by fill colour', async ({ page }) => {
   await withFilter(page);
   // Fill A3 red.
   await cell(page, 'A3').click();
-  await page.getByRole('button', { name: 'Fill color' }).click();
-  await page.getByRole('button', { name: '#ff0000' }).click();
+  await page.getByRole('button', { name: 'Fill Color options' }).click();
+  await page
+    .getByRole('dialog', { name: 'Fill Color' })
+    .getByRole('menuitemradio', { name: 'Red', exact: true })
+    .click();
   await filterButton(page, 'A').click();
   const menu = filterMenu(page, 'A');
   await menu.getByRole('menuitem', { name: 'Filter by colour' }).hover();
@@ -344,7 +361,7 @@ test('filtering by a date relative to today follows the date while the sheet is 
   ]);
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
-  await filterTool(page).click();
+  await toggleFilter(page);
   await filterButton(page, 'A').click();
   const menu = filterMenu(page, 'A');
   await menu.getByRole('button', { name: 'Filter by condition' }).click();

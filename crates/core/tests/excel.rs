@@ -1072,7 +1072,7 @@ fn pages_fit_to_a_number_of_pages_with_custom_margins_and_no_less_than_ten_perce
     use usual_core::{PageMargins, PageScale, PageSetup, PrintPlanRequest, PrintScope};
 
     let mut workbook = Workbook::new();
-    // 40 columns of 100 pixels and 2 rows.
+    // 40 columns of 64 pixels and 2 rows.
     set(&mut workbook, "AN2", "end");
     let plan = |workbook: &Workbook, setup: PageSetup| {
         workbook
@@ -1104,7 +1104,7 @@ fn pages_fit_to_a_number_of_pages_with_custom_margins_and_no_less_than_ten_perce
     );
     // Letter is 8.5 inches wide: 7.5 inches of room, 720 pixels; two pages hold 1,440.
     assert_eq!(pages.len(), 2);
-    assert!((pages[0].scale - 1440.0 / 4000.0).abs() < 1e-9);
+    assert!((pages[0].scale - 1440.0 / 2560.0).abs() < 1e-9);
     assert!((pages[0].offset_x - 24.0).abs() < 1e-9);
     assert!((pages[0].offset_y - 48.0).abs() < 1e-9);
     // Very wide content is not scaled below 10 percent: it takes more pages instead.

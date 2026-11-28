@@ -11,12 +11,9 @@ import { gridMenuShortcuts } from './menu/GridMenu.tsx';
 import { linkShortcuts } from './links/links.ts';
 import { panelShortcuts } from './panels.ts';
 import { bottomShortcuts } from './bottom/BottomBar.tsx';
-import { alignShortcuts } from './toolbar/AlignTools.tsx';
-import { cellShortcuts } from './toolbar/CellTools.tsx';
-import { historyShortcuts } from './toolbar/HistoryTools.tsx';
-import { insertShortcuts } from './toolbar/InsertTools.tsx';
-import { numberShortcuts } from './toolbar/NumberTools.tsx';
-import { textShortcuts } from './toolbar/TextTools.tsx';
+import { filterShortcuts } from './filter/sheetFilter.ts';
+import { formulaShortcuts } from './formula/FunctionsMenu.tsx';
+import { homeShortcuts } from './ribbon/home/shortcuts.ts';
 import { tableShortcuts } from './table/tableActions.ts';
 
 export type Shortcut = {
@@ -33,12 +30,9 @@ export type Shortcut = {
 };
 
 const all: Shortcut[] = [
-  ...historyShortcuts,
-  ...numberShortcuts,
-  ...textShortcuts,
-  ...cellShortcuts,
-  ...alignShortcuts,
-  ...insertShortcuts,
+  ...homeShortcuts,
+  ...formulaShortcuts,
+  ...filterShortcuts,
   ...gridMenuShortcuts,
   ...bottomShortcuts,
   ...panelShortcuts,

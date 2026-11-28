@@ -11,9 +11,14 @@ import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
+import { DialogHost } from './ribbon/hosts.tsx';
+import { Icon } from './ribbon/Icon.tsx';
+import { SearchBox } from './ribbon/SearchBox.tsx';
+import { Tooltips } from './ribbon/Tooltips.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import './sheet.css';
 import './ribbon/ribbon.css';
+import './excel.css';
 
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
@@ -58,10 +63,16 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
   return (
     <EditorContext value={editor}>
       <div className="editor">
-        <header className="sheet-header">
-          <a href={hrefOf({ page: 'workspace' })} aria-label="Back to the workspace">
-            <img src="/icon.svg" width="26" height="26" alt="" />
+        <header className="sheet-header x-top-bar">
+          <a
+            className="x-waffle"
+            href={hrefOf({ page: 'workspace' })}
+            aria-label="Back to the workspace"
+            data-tip="Back to the workspace"
+          >
+            <Icon icon="waffle" />
           </a>
+          <img className="x-logo" src="/icon.svg" width="24" height="24" alt="Usual Office" />
           <input
             className="sheet-title"
             aria-label="File name"
@@ -77,9 +88,30 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
           />
-          <span role="status" className="sheet-status">
-            {message}
+          <span
+            role="status"
+            className="sheet-status x-saved"
+            data-state={
+              statuses.includes('failed')
+                ? 'failed'
+                : statuses.includes('saving')
+                  ? 'saving'
+                  : 'saved'
+            }
+            data-tip={message}
+          >
+            <Icon
+              icon={
+                statuses.includes('failed')
+                  ? 'cloud-failed'
+                  : statuses.includes('saving')
+                    ? 'cloud-saving'
+                    : 'cloud-saved'
+              }
+            />
+            <span className="hidden">{message}</span>
           </span>
+          <SearchBox />
         </header>
         <WorkbookRibbon />
         <Grid key={`${editor.sheet}:${editor.opening}`} />
@@ -89,6 +121,8 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         <CommentCard />
         <LinkLayer />
         <TablePopups />
+        <DialogHost />
+        <Tooltips />
       </div>
     </EditorContext>
   );

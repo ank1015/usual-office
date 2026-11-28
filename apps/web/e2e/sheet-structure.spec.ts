@@ -166,7 +166,7 @@ test('Resize column sets a width in pixels, or fits the data', async ({ page }) 
     .click();
   const dialog = page.getByRole('dialog', { name: 'Resize column' });
   const width = dialog.getByRole('textbox', { name: 'Column width in pixels' });
-  await expect(width).toHaveValue('100');
+  await expect(width).toHaveValue('64');
   await width.fill('180');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toBeHidden();
@@ -177,7 +177,7 @@ test('Resize column sets a width in pixels, or fits the data', async ({ page }) 
   await columnHeader(page, 'C').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Resize column' }).click();
   await page.getByRole('radio', { name: 'Fit to data' }).check();
-  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await expect
     .poll(async () => (await columnHeader(page, 'C').boundingBox())?.width ?? 0)
     .toBeGreaterThan(150);
@@ -203,7 +203,7 @@ test('Resize rows sets the height of every selected row', async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await rowHeader(page, '2').boundingBox())?.height).toBe(42);
   expect((await rowHeader(page, '3').boundingBox())?.height).toBe(42);
-  expect((await rowHeader(page, '4').boundingBox())?.height).toBe(21);
+  expect((await rowHeader(page, '4').boundingBox())?.height).toBe(20);
 });
 
 test('the keyboard inserts and deletes whole selected rows and columns', async ({ page }) => {

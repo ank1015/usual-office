@@ -190,8 +190,9 @@ function ResizeDialog({ axis, onClose }: { axis: Axis; onClose: () => void }) {
       for (const c of inLines) {
         points = Math.max(points, formats.get(cellKey(c.row, c.col))?.fontSize ?? 0);
       }
-      // A line of text is 1.25 times its size, in pixels at 4/3 a point, with room above.
-      return Math.max(DEFAULT_ROW_HEIGHT, Math.ceil((points * 4 * 1.25) / 3 + 4));
+      // A line of text is 1.22 times its size, in pixels at 4/3 a point, with room above: 20
+      // at 11pt, as Excel's rows.
+      return Math.max(DEFAULT_ROW_HEIGHT, Math.ceil((points * 4 * 1.22) / 3 + 2));
     }
     const context = document.createElement('canvas').getContext('2d');
     if (context === null || inLines.length === 0) return DEFAULT_COLUMN_WIDTH;

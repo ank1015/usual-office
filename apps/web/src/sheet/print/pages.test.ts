@@ -32,28 +32,28 @@ test('the used range runs from A1 to the last input, fill, border or merge', () 
 
 test('pages go down, then over; frozen rows repeat; fitting scales down', () => {
   const data = sheetWith((wb, sheet) => {
-    wb.apply({ type: 'setCell', sheet, row: 99, col: 9, input: 'end' });
+    wb.apply({ type: 'setCell', sheet, row: 99, col: 15, input: 'end' });
     wb.apply({ type: 'freeze', sheet, rows: 1, columns: 0 });
   });
   const area = usedRange(data);
   if (area === undefined) throw new Error('Nothing to print');
-  // Letter, normal margins: 7.1 x 9.5 inches, 681 x 912 pixels: 6 columns, 43 rows a page.
+  // Letter, normal margins: 7.1 x 9.5 inches, 681 x 912 pixels: 10 columns, 45 rows a page.
   const pages = paginate(data, area, DEFAULT_SETTINGS);
   expect(pages.map((p) => [p.cols[0], p.rows[0], p.rows[1], p.rows.length])).toEqual([
-    [0, 0, 1, 43],
-    [0, 0, 43, 43],
-    [0, 0, 85, 16],
-    [6, 0, 1, 43],
-    [6, 0, 43, 43],
-    [6, 0, 85, 16],
+    [0, 0, 1, 45],
+    [0, 0, 45, 45],
+    [0, 0, 89, 12],
+    [10, 0, 1, 45],
+    [10, 0, 45, 45],
+    [10, 0, 89, 12],
   ]);
   const plain = paginate(data, area, { ...DEFAULT_SETTINGS, repeatFrozenRows: false });
-  expect(plain.map((p) => p.rows[0])).toEqual([0, 43, 86, 0, 43, 86]);
+  expect(plain.map((p) => p.rows[0])).toEqual([0, 45, 90, 0, 45, 90]);
   const fitted = paginate(data, area, { ...DEFAULT_SETTINGS, scale: 'page' });
   expect(fitted).toHaveLength(1);
-  expect(fitted[0]?.scale).toBeCloseTo(912 / 2100);
+  expect(fitted[0]?.scale).toBeCloseTo(912 / 2000);
   const wide = paginate(data, area, { ...DEFAULT_SETTINGS, scale: 'width' });
-  expect(wide.map((p) => p.cols.length)).toEqual([10, 10]);
+  expect(wide.map((p) => p.cols.length)).toEqual([16, 16]);
 });
 
 test('rows and columns hidden by hand or by a filter are not printed', () => {

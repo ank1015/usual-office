@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useEditor } from '../editor.tsx';
 import { openPanel } from '../panels.ts';
 import { MenuItem, PopupTool, Tool } from '../toolbar/tools.tsx';
-import { RibbonDialog, RibbonField, RibbonGroup } from './controls.tsx';
+import { RibbonDialog, RibbonField, RibbonGroup, RibbonTab } from './controls.tsx';
 
 export const paperNames: [PaperSize, string][] = [
   ['letter', 'Letter'],
@@ -41,7 +41,7 @@ export function LayoutRibbon() {
     ...(col === 0 ? {} : { column: col }),
   });
   return (
-    <>
+    <RibbonTab>
       <RibbonGroup label="Print setup">
         <Tool
           label="Page Setup"
@@ -134,7 +134,7 @@ export function LayoutRibbon() {
       {settings ? (
         <PageSetupDialog initial={layout.setup} close={() => setSettings(false)} />
       ) : null}
-    </>
+    </RibbonTab>
   );
 }
 

@@ -82,8 +82,8 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 - `{ type: 'setColumnWidth', sheet, start, end, width }` and
   `{ type: 'setRowHeight', sheet, start, end, height }` set columns `start` to `end`'s width, and
-  rows' height, in whole pixels, from 2 to 2000 (others refused with `out_of_bounds`). Without one, a column is 100 pixels wide and a row 21
-  high, as in Google Sheets.
+  rows' height, in whole pixels, from 2 to 2000 (others refused with `out_of_bounds`). Without one, a column is 64 pixels wide and a row 20
+  high, as in Excel.
 - `{ type: 'hideColumns' | 'showColumns' | 'hideRows' | 'showRows', sheet, start, end }` hide and
   show them.
 - `{ type: 'freeze', sheet, rows, columns }` freezes the first `rows` rows and `columns` columns

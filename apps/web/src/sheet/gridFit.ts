@@ -13,9 +13,9 @@ import { MAX_SIZE, MIN_SIZE } from './useGridResize.ts';
 const TEXT_INSET = 9;
 /** Room for the rounding between measuring text and laying it out. */
 const SLACK = 2;
-/** A row's height is its text's line height and 4 pixels: 21 at the default 10pt. */
-const LINE_HEIGHT = 1.25;
-const ROW_INSET = 4;
+/** A row's height is its text's line height and 2 pixels: 20 at the default 11pt, as Excel. */
+const LINE_HEIGHT = 1.22;
+const ROW_INSET = 2;
 
 /**
  * The rows or columns a resize of `index` applies to: every whole row or column selected, when

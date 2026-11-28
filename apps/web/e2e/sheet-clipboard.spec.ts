@@ -347,7 +347,7 @@ test('Paste special: transposed, column widths only, all except borders', async 
   await menu(page, 'G1', 'Paste special', 'Column widths only');
   await expect(cell(page, 'G1')).toHaveText('');
   await expect.poll(async () => (await cell(page, 'G1').boundingBox())?.width).toBe(160);
-  expect((await cell(page, 'H1').boundingBox())?.width).toBe(100);
+  expect((await cell(page, 'H1').boundingBox())?.width).toBe(64);
 
   await menu(page, 'A10', 'Paste special', 'All except borders');
   await expect(cell(page, 'A10')).toHaveText('Item');
@@ -386,7 +386,7 @@ test('paint format gives the next selection the format, once', async ({ page }) 
     { type: 'setCell', sheet, row: 5, col: 0, input: 'three' },
     { type: 'setCell', sheet, row: 6, col: 0, input: 'four' },
   ]);
-  const paint = page.getByRole('button', { name: 'Paint format' });
+  const paint = page.getByRole('button', { name: 'Format Painter' });
   await select(page, 'A1');
   await paint.click();
   await expect(paint).toHaveAttribute('aria-pressed', 'true');

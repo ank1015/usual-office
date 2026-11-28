@@ -1,0 +1,195 @@
+// The editor's shell, as Excel for the web's (spec/reference/excel/README.md): where its parts
+// are at 1512 × 806, the search box, the ribbon's overflow, its collapse, the status bar.
+
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+async function newSpreadsheet(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+}
+
+function cell(page: Page, address: string) {
+  return page.getByRole('gridcell', { name: address, exact: true });
+}
+
+/** Expects a part's box to be the README's, within 3 pixels each way. */
+async function at(
+  locator: Locator,
+  expected: { x?: number; y?: number; width?: number; height?: number },
+) {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  for (const [key, value] of Object.entries(expected)) {
+    const actual = box?.[key as keyof typeof expected] ?? NaN;
+    expect(Math.abs(actual - value), `${key} is ${actual}, not ${value}`).toBeLessThanOrEqual(3);
+  }
+}
+
+test.describe('at 1512 × 806', () => {
+  test.use({ viewport: { width: 1512, height: 806 } });
+
+  test('the parts are where Excel has them', async ({ page }) => {
+    await newSpreadsheet(page);
+    await at(page.getByRole('link', { name: 'Back to the workspace' }), { x: 0, y: 0, height: 48 });
+    await at(page.getByRole('search', { name: 'Search' }), {
+      x: 531,
+      y: 8,
+      width: 450,
+      height: 32,
+    });
+    const tabs = page.getByRole('tablist', { name: 'Workbook commands' });
+    await at(tabs.getByRole('tab', { name: 'Home' }), { y: 48, height: 32 });
+    await at(page.getByRole('button', { name: 'File', exact: true }), { y: 48, height: 32 });
+    await at(page.getByRole('toolbar', { name: 'Formatting' }), { y: 84, height: 40 });
+    await at(page.getByRole('button', { name: 'Bold', exact: true }), { y: 88, height: 32 });
+    await at(page.getByRole('textbox', { name: 'Name box' }).locator('..'), {
+      x: 8,
+      y: 128,
+      width: 124,
+      height: 24,
+    });
+    await at(page.getByRole('button', { name: 'Select all' }), {
+      x: 0,
+      y: 166,
+      width: 42,
+      height: 20,
+    });
+    await at(cell(page, 'A1'), { x: 42, y: 186, width: 64, height: 20 });
+    await at(cell(page, 'G10'), { x: 426, y: 366, width: 64, height: 20 });
+    await at(page.getByRole('tab', { name: 'Sheet1' }), { y: 752, height: 32 });
+    await at(page.getByRole('group', { name: 'Workbook status' }), { y: 784, height: 22 });
+    await at(page.getByRole('button', { name: 'Workbook Statistics' }), { x: 10 });
+  });
+
+  test('cells are Calibri 11, and the Font box says so', async ({ page }) => {
+    await newSpreadsheet(page);
+    await expect(page.getByRole('combobox', { name: 'Font', exact: true })).toHaveValue(
+      'Calibri (Body)',
+    );
+    await expect(page.getByRole('combobox', { name: 'Font Size' })).toHaveValue('11');
+    await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('General');
+    await expect(cell(page, 'A1')).toHaveCSS('font-size', /^14\.6/);
+    await expect(cell(page, 'A1')).toHaveCSS('font-family', /^Calibri/);
+  });
+
+  test('every Home group fits, with only Delete and Clear in the overflow', async ({ page }) => {
+    await newSpreadsheet(page);
+    const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
+    for (const group of ['Clipboard', 'Font', 'Alignment', 'Number', 'Styles', 'Cells', 'Editing'])
+      await expect(toolbar.getByRole('group', { name: group })).toBeVisible();
+    await toolbar.getByRole('button', { name: 'More options' }).click();
+    const more = page.getByRole('menu', { name: 'More options' });
+    await expect(more.getByRole('menuitem')).toHaveText(['Delete', 'Clear']);
+  });
+});
+
+test('the search box runs a command by its name', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.press('Alt+KeyQ');
+  const search = page.getByRole('combobox', { name: 'Search for tools, help, and more' });
+  await expect(search).toBeFocused();
+  await search.fill('wrap');
+  await expect(page.getByRole('option', { name: 'Wrap Text' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Wrap Text' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // The keyboard is back on the cells.
+  await page.keyboard.type('typed');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText('typed');
+});
+
+test('the search box finds the items of menus, on any tab', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.getByRole('tab', { name: 'Data' }).click();
+  const search = page.getByRole('combobox', { name: 'Search for tools, help, and more' });
+  await search.fill('insert sheet');
+  await page.getByRole('option', { name: 'Insert Sheet' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('narrowing the window moves groups into the overflow menu, from the right', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await newSpreadsheet(page);
+  await page.keyboard.type('gone\n');
+  await cell(page, 'A1').click();
+  const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
+  await expect(toolbar.getByRole('group', { name: 'Clipboard' })).toBeVisible();
+  await expect(toolbar.getByRole('group', { name: 'Editing' })).toBeHidden();
+  await expect(toolbar.getByRole('group', { name: 'Styles' })).toBeHidden();
+  await toolbar.getByRole('button', { name: 'More options' }).click();
+  const more = page.getByRole('menu', { name: 'More options' });
+  await expect(more.getByRole('menuitem', { name: 'Conditional Formatting' })).toBeVisible();
+  await expect(more.getByRole('menuitem', { name: 'AutoSum', exact: true })).toBeVisible();
+  // An item that has a menu opens it as a submenu.
+  await more.getByRole('menuitem', { name: 'Clear', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Clear' })
+    .getByRole('menuitem', { name: 'Clear Contents' })
+    .click();
+  await expect(cell(page, 'A1')).toHaveText('');
+
+  // Wider again, the groups come back.
+  await page.setViewportSize({ width: 1512, height: 700 });
+  await expect(toolbar.getByRole('group', { name: 'Editing' })).toBeVisible();
+});
+
+test('the ribbon collapses and shows again', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeHidden();
+  await page.getByRole('tab', { name: 'Insert' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Insert tools' })).toBeVisible();
+});
+
+test('File opens a menu, not a tab', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'File' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the status bar sums the selection and counts the workbook', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('1\n2\n=A1+A2\n');
+  await cell(page, 'A1').click();
+  await cell(page, 'A3').click({ modifiers: ['Shift'] });
+  const status = page.getByRole('group', { name: 'Workbook status' });
+  await expect(status.getByRole('button', { name: /^Average/ })).toHaveText(
+    'Average: 2Count: 3Sum: 6',
+  );
+  await status.getByRole('button', { name: /^Average/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Maximum/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(status.getByRole('button', { name: /^Average/ })).toContainText('Max: 3');
+
+  await status.getByRole('button', { name: 'Workbook Statistics' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Workbook Statistics' });
+  await expect(dialog.getByRole('row', { name: /Cells with data/ }).first()).toContainText('3');
+  await expect(dialog.getByRole('row', { name: /Formulas/ }).first()).toContainText('1');
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await expect(dialog).toBeHidden();
+});
+
+test('zoom steps and its menu, and the formula bar expands', async ({ page }) => {
+  await newSpreadsheet(page);
+  const zoom = page.getByRole('group', { name: 'Zoom' });
+  await zoom.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
+  await zoom.getByRole('button', { name: 'Zoom', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: '75%' }).click();
+  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('75%');
+
+  const bar = page.getByRole('textbox', { name: 'Cell input' });
+  const before = (await bar.boundingBox())?.height ?? 0;
+  await page.getByRole('button', { name: 'Expand Formula Bar' }).click();
+  await expect(page.getByRole('button', { name: 'Collapse Formula Bar' })).toBeVisible();
+  expect((await bar.boundingBox())?.height ?? 0).toBeGreaterThan(before);
+});

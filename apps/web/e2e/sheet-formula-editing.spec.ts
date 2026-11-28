@@ -3,6 +3,11 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { convertToTable } from './ribbon.ts';
+
+// Excel's reference window, where Home shows all its groups (spec/reference/excel).
+test.use({ viewport: { width: 1512, height: 806 } });
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
@@ -225,18 +230,28 @@ test('F4 cycles the reference at the caret between relative and absolute', async
   await expect(bar(page)).toHaveValue('=$A$1+B2');
 });
 
-test('the Functions menu starts a formula, proposing the numbers above', async ({ page }) => {
+test('AutoSum’s menu starts a formula, proposing the numbers above', async ({ page }) => {
   await newSpreadsheet(page);
   await typeColumn(page, 'B1', ['Planned', '1200', '450', '120']);
   await cell(page, 'B5').click();
-  const functions = page.getByRole('button', { name: 'Functions', exact: true });
-  await functions.click();
-  const menu = page.getByRole('menu', { name: 'Functions' });
-  const items = menu.getByRole('menuitem');
-  for (const [i, name] of ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN', 'All', 'Math'].entries()) {
-    await expect(items.nth(i)).toHaveText(name);
-  }
-  await menu.getByRole('menuitem', { name: 'SUM', exact: true }).click();
+  const autoSum = page.getByRole('button', { name: 'AutoSum options' });
+  await autoSum.click();
+  const menu = page.getByRole('menu', { name: 'AutoSum' });
+  await expect(menu.getByRole('menuitem')).toHaveText(
+    [
+      'SumOption+=',
+      'Average',
+      'Count Numbers',
+      'Max',
+      'Min',
+      'Add',
+      'Minus',
+      'Multiply',
+      'Divide',
+      'More Functions...',
+    ].map((name) => (process.platform === 'darwin' ? name : name.replace('Option+', 'Alt+'))),
+  );
+  await menu.getByRole('menuitem', { name: 'Sum', exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(bar(page)).toHaveValue('=SUM(B2:B4)');
   await expect(page.getByRole('img', { name: 'Reference B2:B4' })).toBeVisible();
@@ -246,17 +261,17 @@ test('the Functions menu starts a formula, proposing the numbers above', async (
   // Numbers to the left, when there are none above.
   await typeColumn(page, 'D7', ['5']);
   await cell(page, 'E7').click();
-  await functions.click();
-  await menu.getByRole('menuitem', { name: 'MAX', exact: true }).click();
+  await autoSum.click();
+  await menu.getByRole('menuitem', { name: 'Max', exact: true }).click();
   await expect(bar(page)).toHaveValue('=MAX(D7)');
   await page.keyboard.press('Escape');
 
-  // A category lists its functions; one without a range starts as `=NAME(`.
+  // A category, on Formulas, lists its functions; one without a range starts as `=NAME(`.
   await cell(page, 'F1').click();
-  await functions.click();
-  await menu.getByRole('menuitem', { name: 'Math', exact: true }).click();
+  await page.getByRole('tab', { name: 'Formulas' }).click();
+  await page.getByRole('button', { name: 'Math & trig', exact: true }).click();
   await page
-    .getByRole('menu', { name: 'Math' })
+    .getByRole('menu', { name: 'Math & trig' })
     .getByRole('menuitem', { name: 'ABS', exact: true })
     .click();
   await expect(bar(page)).toHaveValue('=ABS(');
@@ -330,7 +345,7 @@ test('table references are coloured and outline the part of the table they name;
     await page.keyboard.type(`${row[1] ?? ''}\n`);
   }
   await cell(page, 'C3').click();
-  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await convertToTable(page);
   await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
 
   await cell(page, 'E2').click();
