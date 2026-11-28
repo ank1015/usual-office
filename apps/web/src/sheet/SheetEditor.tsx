@@ -2,7 +2,7 @@ import { type CellView, type Op, type SheetInfo, toA1, Workbook } from '@usual-o
 import { useEffect, useRef, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
-import { type FileRecord, getFile, putFile } from '../storage.ts';
+import { type FileRecord, getFile, updateFile } from '../storage.ts';
 import { Grid } from './Grid.tsx';
 import { SheetTabs } from './SheetTabs.tsx';
 
@@ -12,7 +12,7 @@ type Refusal = { operation: Op['type']; message: string };
 
 /** A spreadsheet: loaded from storage, changed by operations, and saved after each one. */
 export function SheetEditor({ id }: { id: string }) {
-  const [loaded, setLoaded] = useState<Loaded | 'missing' | undefined>();
+  const [loaded, setLoaded] = useState<Loaded | string>();
   const [cells, setCells] = useState<CellView[]>([]);
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [sheet, setSheet] = useState('');
@@ -25,16 +25,23 @@ export function SheetEditor({ id }: { id: string }) {
   useEffect(() => {
     let workbook: Workbook | undefined;
     let cancelled = false;
-    void getFile(id).then((file) => {
+    async function load() {
+      const file = await getFile(id);
       if (cancelled) return;
-      if (file === undefined) return setLoaded('missing');
+      if (file === undefined) throw new Error('There is no such file.');
       workbook = Workbook.fromJson(file.content);
       const listed = workbook.sheets();
       const first = listed[0]?.id ?? '';
+      const contents = workbook.cells(first);
+      await updateFile(id, { lastOpenedAt: Date.now() });
+      if (cancelled) return;
       setSheets(listed);
       setSheet(first);
-      setCells(workbook.cells(first));
+      setCells(contents);
       setLoaded({ file, workbook });
+    }
+    void load().catch((cause: unknown) => {
+      if (!cancelled) setLoaded(cause instanceof Error ? cause.message : String(cause));
     });
     return () => {
       cancelled = true;
@@ -43,10 +50,10 @@ export function SheetEditor({ id }: { id: string }) {
   }, [id]);
 
   if (loaded === undefined) return null;
-  if (loaded === 'missing') {
+  if (typeof loaded === 'string') {
     return (
       <div className="missing">
-        <p>There is no such file.</p>
+        <p role="alert">{loaded}</p>
         <a href={hrefOf({ page: 'workspace' })}>Back to the workspace</a>
       </div>
     );
@@ -54,15 +61,15 @@ export function SheetEditor({ id }: { id: string }) {
   const { file, workbook } = loaded;
 
   /** Saves, one save after another, so that the last change is the one kept. */
-  function save(changes: Partial<FileRecord>) {
-    Object.assign(file, changes, { content: workbook.toJson(), updatedAt: Date.now() });
-    const snapshot = { ...file };
+  function save(changes: { name?: string }) {
+    Object.assign(file, changes);
+    const snapshot = { ...changes, content: workbook.toJson(), updatedAt: Date.now() };
     setStatus('saving');
     const finish = (result: Status) => {
       if (saves.current === saving) setStatus(result);
     };
     const saving = saves.current
-      .then(() => putFile(snapshot))
+      .then(() => updateFile(id, snapshot))
       .then(
         () => finish('saved'),
         () => finish('failed'),

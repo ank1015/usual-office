@@ -9,6 +9,12 @@ test('the app works with no network once it has been opened', async ({ page, con
 
   await context.setOffline(true);
   await page.reload();
+  expect(
+    await page.evaluate(async () => {
+      const fonts = await document.fonts.load('14px Inter', 'Usual Office');
+      return fonts.some((font) => font.status === 'loaded');
+    }),
+  ).toBe(true);
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('offline\n');
