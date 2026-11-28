@@ -27,25 +27,75 @@ export function lowerBound(length: number, matches: (index: number) => boolean) 
   return low;
 }
 
-/** The pixel offset of any boundary, indexed by the cumulative deltas of the sized overrides. */
+/** A run of hidden rows or columns, `start` to `end` inclusive. */
+export type HiddenRun = { start: number; end: number };
+
+/**
+ * The pixel offset of any boundary, indexed by the cumulative deltas of the sized overrides.
+ * A hidden row or column takes no space: its size is 0.
+ */
 export class GridAxis {
   readonly count: number;
   readonly defaultSize: number;
+  /** The hidden ones, as runs in order. */
+  readonly hidden: HiddenRun[] = [];
   readonly #changes: { index: number; delta: number }[] = [];
 
   constructor(
     count: number,
     defaultSize: number,
-    overrides: Iterable<readonly [number, number | undefined]>,
+    overrides: Iterable<readonly [number, number | undefined, (boolean | undefined)?]>,
   ) {
     this.count = count;
     this.defaultSize = defaultSize;
     let delta = 0;
-    for (const [index, size] of overrides) {
+    for (const [index, given, hidden] of overrides) {
+      if (index >= count) continue;
+      if (hidden === true) {
+        const run = this.hidden.at(-1);
+        if (run?.end === index - 1) run.end = index;
+        else this.hidden.push({ start: index, end: index });
+      }
+      const size = hidden === true ? 0 : given;
       if (size === undefined || size === defaultSize) continue;
       delta += size - defaultSize;
       this.#changes.push({ index, delta });
     }
+  }
+
+  /** The hidden run that holds an index, if it is hidden. */
+  #runAt(index: number) {
+    const run =
+      this.hidden[
+        lowerBound(this.hidden.length, (i) => (this.hidden[i]?.end ?? Infinity) >= index)
+      ];
+    return run !== undefined && run.start <= index ? run : undefined;
+  }
+
+  isHidden(index: number) {
+    return this.#runAt(index) !== undefined;
+  }
+
+  /**
+   * The nearest shown index from `index` on, going `direction` (1 or -1), or `undefined` when
+   * every one that way is hidden.
+   */
+  shown(index: number, direction: 1 | -1): number | undefined {
+    if (index < 0 || index >= this.count) return undefined;
+    const run = this.#runAt(index);
+    if (run === undefined) return index;
+    return this.shown(direction > 0 ? run.end + 1 : run.start - 1, direction);
+  }
+
+  /** The nearest shown index to `index`: forward first, then back; `index` if none is shown. */
+  nearestShown(index: number, direction: 1 | -1 = 1) {
+    const at = clamp(index, 0, this.count - 1);
+    return this.shown(at, direction) ?? this.shown(at, direction > 0 ? -1 : 1) ?? at;
+  }
+
+  /** The size of one row or column (0 when hidden). */
+  size(index: number) {
+    return this.offset(index + 1) - this.offset(index);
   }
 
   offset(index: number) {
@@ -96,4 +146,50 @@ export class GridAxis {
     if (leading < start) return leading;
     return Math.max(start, trailing - length);
   }
+}
+
+/** The frozen rows and columns: how many, their full size, and the size shown (within the view). */
+export type FrozenArea = {
+  rows: number;
+  columns: number;
+  /** Their whole height and width, in pixels. */
+  fullHeight: number;
+  fullWidth: number;
+  /** As much of that as the view shows, below and right of the headers. */
+  height: number;
+  width: number;
+};
+
+export function frozenArea(
+  rows: GridAxis,
+  cols: GridAxis,
+  frozenRows: number,
+  frozenColumns: number,
+  view: { width: number; height: number },
+): FrozenArea {
+  const r = Math.min(frozenRows, rows.count);
+  const c = Math.min(frozenColumns, cols.count);
+  const fullHeight = rows.offset(r);
+  const fullWidth = cols.offset(c);
+  return {
+    rows: r,
+    columns: c,
+    fullHeight,
+    fullWidth,
+    height: Math.min(fullHeight, Math.max(0, view.height - COLUMN_HEADER)),
+    width: Math.min(fullWidth, Math.max(0, view.width - ROW_HEADER)),
+  };
+}
+
+/**
+ * The boundary nearest a point of the body (pixels from the end of the headers), as the count of
+ * rows or columns before it. The frozen part does not scroll; the rest is `scroll` along.
+ */
+export function boundaryAt(axis: GridAxis, pixel: number, scroll: number, frozenShown: number) {
+  const offset = pixel <= frozenShown ? pixel : pixel + scroll;
+  const index = axis.at(offset);
+  if (index >= axis.count) return axis.count;
+  const start = axis.offset(index);
+  const end = axis.offset(index + 1);
+  return offset - start < end - offset ? index : index + 1;
 }

@@ -8,8 +8,7 @@ SHEETS-MODEL-004).
 
 Not asked for here: showing formats, merges, hidden rows and columns, or frozen ones (each comes
 with the change that makes it); resizing, inserting or deleting rows and columns; the selection's
-summary; copying and pasting; the fill handle; Tab then Enter going back to the first column;
-names of other sheets in the name box.
+summary; copying and pasting; the fill handle; names of other sheets in the name box.
 
 Stored data: none (the sheet's size is the workbook's, saved as any change is).
 

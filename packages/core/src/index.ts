@@ -3,11 +3,16 @@
 // file only loads the module and wraps its calls.
 
 import init, {
+  changeDecimals as wasmChangeDecimals,
   fileVersion,
+  formatNumber as wasmFormatNumber,
   fromA1 as wasmFromA1,
   functionCatalog as wasmFunctionCatalog,
   initSync,
+  isValidNumberFormat as wasmIsValidNumberFormat,
+  numberFormatPattern as wasmNumberFormatPattern,
   toA1 as wasmToA1,
+  translateFormula as wasmTranslateFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 import type {
@@ -18,10 +23,13 @@ import type {
   Clock,
   FormattedCell,
   FunctionInfo,
+  NumberFormat,
   Op,
   Range,
   SheetInfo,
   SheetLayout,
+  Shown,
+  Value,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -36,11 +44,13 @@ export type {
   Change,
   Clock,
   ColumnLayout,
+  DeleteShift,
   FormattedCell,
   FormatPatch,
   FunctionCategory,
   FunctionInfo,
   HorizontalAlign,
+  InsertShift,
   MergeHow,
   NumberFormat,
   NumberFormatKind,
@@ -50,6 +60,7 @@ export type {
   RowLayout,
   SheetInfo,
   SheetLayout,
+  Shown,
   StackedRotation,
   Value,
   VerticalAlign,
@@ -215,6 +226,42 @@ function clockNow(): Clock {
  */
 export function functionCatalog(): FunctionInfo[] {
   return wasmFunctionCatalog();
+}
+
+/**
+ * A cell's input as it is when copied `rows` down and `cols` right (negative: up, left): a
+ * formula's relative references move by as much, its `$` parts stay, and a reference moved off
+ * the sheet becomes `#REF!`. Any other input comes back as it is. The offsets are whole numbers.
+ */
+export function translateFormula(input: string, rows: number, cols: number): string {
+  return wasmTranslateFormula(input, rows, cols);
+}
+
+/** A number as a number format shows it (the automatic format without one). */
+export function formatNumber(value: number, format?: NumberFormat): Shown {
+  return call(() => wasmFormatNumber(value, format ?? null));
+}
+
+/** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */
+export function numberFormatPattern(format: NumberFormat): string | undefined {
+  return call(() => wasmNumberFormatPattern(format));
+}
+
+/** Whether a custom number format pattern can be read. */
+export function isValidNumberFormat(pattern: string): boolean {
+  return wasmIsValidNumberFormat(pattern);
+}
+
+/**
+ * The number format after Increase (`more`) or Decrease decimal places, for a cell with this
+ * format and value, as Sheets changes it; `undefined` when nothing changes.
+ */
+export function changeDecimals(
+  format: NumberFormat | undefined,
+  value: Value | undefined,
+  more: boolean,
+): NumberFormat | undefined {
+  return call(() => wasmChangeDecimals(format, value, more));
 }
 
 /** The version of the workbook file this build writes. */

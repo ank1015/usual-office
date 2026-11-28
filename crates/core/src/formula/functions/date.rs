@@ -1,7 +1,8 @@
 //! Date and time functions. A date is a serial number of days since 1899-12-30 (day 0), its
 //! fraction the time of day, as in Sheets; the calendar is the Gregorian one throughout.
 
-use crate::{FormulaError as Code, Value};
+use crate::numfmt::{Typed, read_typed};
+use crate::{FormulaError as Code, NumberFormatKind, Value};
 
 use super::super::eval::{Operand, Result, count, number, numeric_text};
 use super::{Call, num};
@@ -321,192 +322,30 @@ pub(super) fn workday(c: &mut Call) -> Result<Operand> {
     date_num(date)
 }
 
-pub(super) fn datevalue(c: &mut Call) -> Result<Operand> {
+/// A date or time typed as text, read as a cell reads it, with the kind of format that gives.
+fn typed(c: &Call) -> Result<Typed> {
     let Value::Text(text) = c.value(0) else {
         return Err(Code::Value);
     };
-    num(parse_date_time(&text).ok_or(Code::Value)?.floor())
+    read_typed(&text).ok_or(Code::Value)
+}
+
+pub(super) fn datevalue(c: &mut Call) -> Result<Operand> {
+    let typed = typed(c)?;
+    match typed.format.kind {
+        NumberFormatKind::Date | NumberFormatKind::DateTime => num(typed.number.floor()),
+        _ => Err(Code::Value),
+    }
 }
 
 pub(super) fn timevalue(c: &mut Call) -> Result<Operand> {
-    let Value::Text(text) = c.value(0) else {
-        return Err(Code::Value);
-    };
-    let n = parse_date_time(&text).ok_or(Code::Value)?;
-    // To the millisecond: taking the date away leaves rounding error in the last digits.
-    num(((n - n.floor()) * 86_400_000.0).round() / 86_400_000.0)
-}
-
-const MONTH_NAMES: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
-
-fn month_named(word: &str) -> Option<i64> {
-    let word = word.trim_end_matches('.').to_lowercase();
-    if word.len() < 3 {
-        return None;
-    }
-    MONTH_NAMES
-        .iter()
-        .position(|name| {
-            name.starts_with(&word) && (word.len() == 3 || *name == word || word == "sept")
-        })
-        .and_then(|i| i64::try_from(i + 1).ok())
-}
-
-fn year_of(text: &str) -> Option<i64> {
-    let n: i64 = text.parse().ok()?;
-    match text.len() {
-        1 | 2 if n < 30 => Some(2000 + n),
-        1 | 2 => Some(1900 + n),
-        4 => Some(n),
-        _ => None,
-    }
-}
-
-fn checked_date(year: i64, month: i64, day: i64) -> Option<f64> {
-    let valid = (1..=12).contains(&month)
-        && day >= 1
-        && day <= i64::from(days_in_month(year, u32::try_from(month).ok()?))
-        && (1000..10_000).contains(&year);
-    valid
-        .then(|| serial(year, month, day))
-        .filter(|s| *s >= 0.0)
-}
-
-fn number_of(text: &str) -> Option<i64> {
-    (!text.is_empty() && text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
-}
-
-/// A date written as `1/2/2020`, `2020-01-02`, `Jan 2, 2020` or `2 January 2020`.
-fn parse_date(text: &str) -> Option<f64> {
-    for separator in ['/', '-'] {
-        let parts: Vec<&str> = text.split(separator).collect();
-        if parts.len() == 3 && parts.iter().all(|p| number_of(p).is_some()) {
-            return if parts[0].len() == 4 {
-                checked_date(
-                    number_of(parts[0])?,
-                    number_of(parts[1])?,
-                    number_of(parts[2])?,
-                )
-            } else {
-                checked_date(
-                    year_of(parts[2])?,
-                    number_of(parts[0])?,
-                    number_of(parts[1])?,
-                )
-            };
+    let typed = typed(c)?;
+    match typed.format.kind {
+        NumberFormatKind::Time | NumberFormatKind::DateTime | NumberFormatKind::Duration => {
+            let n = typed.number;
+            // To the millisecond: taking the date away leaves rounding error in the last digits.
+            num(((n - n.floor()) * 86_400_000.0).round() / 86_400_000.0)
         }
-        if separator == '-' && parts.len() == 3 {
-            // 2-Jan-2020
-            if let (Some(day), Some(month), Some(year)) = (
-                number_of(parts[0]),
-                month_named(parts[1]),
-                year_of(parts[2]),
-            ) {
-                return checked_date(year, month, day);
-            }
-        }
+        _ => Err(Code::Value),
     }
-    let words: Vec<&str> = text.split([' ', ',']).filter(|w| !w.is_empty()).collect();
-    if words.len() == 3 {
-        if let (Some(month), Some(day), Some(year)) = (
-            month_named(words[0]),
-            number_of(words[1]),
-            year_of(words[2]),
-        ) {
-            return checked_date(year, month, day);
-        }
-        if let (Some(day), Some(month), Some(year)) = (
-            number_of(words[0]),
-            month_named(words[1]),
-            year_of(words[2]),
-        ) {
-            return checked_date(year, month, day);
-        }
-    }
-    None
-}
-
-/// A time written as `13:30`, `1:30 PM`, `13:30:15.5` or `1 PM`, as a fraction of a day (or
-/// more, for a duration such as `36:00`).
-fn parse_time(text: &str) -> Option<f64> {
-    let lower = text.to_ascii_lowercase();
-    let (clock, meridiem) = if let Some(rest) = lower.strip_suffix("am") {
-        (rest.trim_end(), Some(false))
-    } else if let Some(rest) = lower.strip_suffix("pm") {
-        (rest.trim_end(), Some(true))
-    } else {
-        (lower.as_str(), None)
-    };
-    let parts: Vec<&str> = clock.split(':').collect();
-    if parts.len() > 3 || (parts.len() == 1 && meridiem.is_none()) {
-        return None;
-    }
-    let small = |n: i64| i32::try_from(n).ok().map(f64::from);
-    let hour = small(number_of(parts[0])?)?;
-    let minute = match parts.get(1) {
-        Some(p) if p.len() == 2 => small(number_of(p)?)?,
-        Some(_) => return None,
-        None => 0.0,
-    };
-    let second: f64 = match parts.get(2) {
-        Some(p) => {
-            let (whole, fraction) = p.split_once('.').unwrap_or((p, ""));
-            if whole.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            format!("{whole}.{fraction}0").parse().ok()?
-        }
-        None => 0.0,
-    };
-    if minute >= 60.0 || second >= 60.0 {
-        return None;
-    }
-    let hour = match meridiem {
-        Some(pm) => {
-            if !(1.0..=12.0).contains(&hour) {
-                return None;
-            }
-            hour % 12.0 + if pm { 12.0 } else { 0.0 }
-        }
-        None => hour,
-    };
-    Some((hour * 3600.0 + minute * 60.0 + second) / 86_400.0)
-}
-
-/// A date, time, or date and time as Sheets reads one in text, as a serial number.
-pub(in crate::formula) fn parse_date_time(text: &str) -> Option<f64> {
-    let text = text.trim();
-    if text.is_empty() || !text.bytes().any(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    if let Some(date) = parse_date(text) {
-        return Some(date);
-    }
-    if let Some(time) = parse_time(text) {
-        return Some(time);
-    }
-    // A date, then a time after a space or `T`.
-    let split = text
-        .char_indices()
-        .filter(|&(_, c)| c == ' ' || c == 'T')
-        .map(|(i, _)| i)
-        .find(|&i| parse_date(text[..i].trim_end_matches(',')).is_some())?;
-    let date = parse_date(text[..split].trim_end_matches(','))?;
-    let time = parse_time(text[split + 1..].trim())?;
-    (time < 1.0).then_some(date + time)
 }

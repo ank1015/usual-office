@@ -922,45 +922,20 @@ pub(super) fn number(value: &Value) -> Result<f64> {
     }
 }
 
-/// A text used as a number: a decimal, a percentage, an amount of dollars, or a date or time as
-/// Sheets reads them (`"1/2/2020"+0` is 43832).
+/// A text used as a number: a decimal, or what Sheets reads as a number when typed: an amount
+/// (`$1,234.50`), a percentage, a date or a time (`"1/2/2020"+0` is 43832).
 pub(super) fn numeric_text(text: &str) -> Result<f64> {
     let text = text.trim();
-    let percent = text.strip_suffix('%');
-    let body = percent.map_or(text, str::trim_end);
-    let (negative, body) = match body.strip_prefix('-') {
-        Some(rest) if rest.starts_with('$') => (true, rest),
-        _ => (false, body),
-    };
-    let body = body.strip_prefix('$').unwrap_or(body);
-    let plain: String;
-    let body = if body.contains(',') && thousands(body) {
-        plain = body.replace(',', "");
-        &plain
+    let n = if is_decimal(text) {
+        text.parse().map_err(|_| Code::Value)?
     } else {
-        body
+        crate::numfmt::read_typed(text).ok_or(Code::Value)?.number
     };
-    if !is_decimal(body) {
-        return functions::date::parse_date_time(text).ok_or(Code::Value);
+    if n.is_finite() {
+        Ok(n)
+    } else {
+        Err(Code::Number)
     }
-    let n: f64 = body.parse().map_err(|_| Code::Value)?;
-    if !n.is_finite() {
-        return Err(Code::Number);
-    }
-    let n = if negative { -n } else { n };
-    Ok(if percent.is_some() { n / 100.0 } else { n })
-}
-
-/// Whether the commas in a number group its whole part by thousands (`1,234,567.5`).
-fn thousands(text: &str) -> bool {
-    let body = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let whole = body.split('.').next().unwrap_or("");
-    let mut groups = whole.split(',');
-    let first = groups.next().unwrap_or("");
-    !first.is_empty()
-        && first.len() <= 3
-        && first.bytes().all(|b| b.is_ascii_digit())
-        && groups.all(|g| g.len() == 3 && g.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(super) fn text(value: Value) -> Result<String> {

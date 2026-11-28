@@ -6,6 +6,7 @@
 import {
   type BorderLines,
   type CellFormat,
+  type CellRef,
   type CellView,
   type Op,
   type Range,
@@ -23,6 +24,7 @@ import {
   useState,
 } from 'react';
 
+import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 
 /** How many changes can be undone. */
@@ -68,8 +70,13 @@ export type Editor = {
   openSheet: (sheet: string) => void;
   /** Gives the keyboard back to the cells. */
   focusGrid: () => void;
+  /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
+  zoom: number;
+  setZoom: (zoom: number) => void;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLInputElement | null>;
+  /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
+  goToCell: RefObject<((at: CellRef) => void) | null>;
   /** Counts sheet openings: the grid starts afresh on each. */
   opening: number;
   error: Refusal | undefined;
@@ -77,6 +84,11 @@ export type Editor = {
   /** Where the grid's right-click menu is open, in window pixels; `undefined` when closed. */
   contextMenu: { x: number; y: number } | undefined;
   setContextMenu: (at: { x: number; y: number } | undefined) => void;
+  /** The edit of a cell under way, if any: see `formula/editStore.ts`. */
+  edit: EditStore;
+  /** Whether cells with formulas show their formulas instead of their values. */
+  showFormulas: boolean;
+  setShowFormulas: (shown: boolean) => void;
 };
 
 export const EditorContext = createContext<Editor | null>(null);
@@ -119,6 +131,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     redos: [],
   });
   const cellInput = useRef<HTMLInputElement>(null);
+  const goToCell = useRef<(at: CellRef) => void>(null);
   const [sheets, setSheets] = useState(() => initial.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
@@ -126,6 +139,9 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
   const [selection, setSelection] = useState(() => single({ row: 0, col: 0 }));
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
+  const [zoom, setZoom] = useState(1);
+  const [edit] = useState(() => new EditStore());
+  const [showFormulas, setShowFormulas] = useState(false);
 
   // A workbook made by undo or redo is this editor's to free; the first is its page's.
   useEffect(
@@ -234,11 +250,17 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     canRedo: history.redos.length > 0,
     openSheet,
     focusGrid,
+    zoom,
+    setZoom,
     cellInput,
+    goToCell,
     opening,
     error,
     setError,
     contextMenu,
     setContextMenu,
+    edit,
+    showFormulas,
+    setShowFormulas,
   };
 }

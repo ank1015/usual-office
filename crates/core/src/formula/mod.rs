@@ -1,9 +1,11 @@
 //! Parsed formulas and their derived values. Nothing here is part of a workbook's file.
 
+mod auto_format;
 mod engine;
 mod eval;
 mod functions;
 mod parse;
+mod rewrite;
 
 use std::ops::Range;
 
@@ -13,6 +15,8 @@ pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
+pub(crate) use rewrite::moved_input;
+pub use rewrite::translate_formula;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {

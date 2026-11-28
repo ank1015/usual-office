@@ -233,17 +233,87 @@
   isolation: isolate;
 }
 
+/* The stage's layers, bottom to top: the main pane; the strip under the frozen rows (row
+   headers, left pane); the add-rows bar; the frozen rows' band (top pane, row headers, corner
+   pane); the column headers; the guides (dividers, resize line). */
+.grid-pane-main {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
 .grid-column-headers {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
+  display: flex;
   background: var(--head);
 }
 
+.grid-frozen-headers {
+  position: sticky;
+  left: 46px;
+  z-index: 3; /* over the scrolled headers and their handles and arrows */
+  flex: none;
+  height: 100%;
+  overflow: clip;
+  background: var(--head);
+}
+
+.grid-band {
+  position: sticky;
+  top: 21px;
+  z-index: 5;
+  display: flex;
+  overflow: clip;
+}
+
+.grid-pane-top {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.grid-side {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+
+.grid-side > *,
+.grid-band > * {
+  pointer-events: auto;
+}
+
+.grid-row-headers {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: 46px;
+  height: 100%;
+}
+
+.grid-pane-corner,
+.grid-pane-left {
+  position: sticky;
+  left: 46px;
+  z-index: 1;
+  flex: none;
+  height: 100%;
+  overflow: clip;
+}
+
 .grid-row,
+.grid-header-row,
 .grid-end {
   position: absolute;
   inset-inline: 0;
+}
+
+.grid-end {
+  z-index: 4;
 }
 
 .grid-header,
@@ -276,15 +346,129 @@
   top: 0;
 }
 
-.grid-row-header,
 .grid-corner {
   position: sticky;
   left: 0;
-  z-index: 1;
+  z-index: 4;
+  flex: none;
 }
 
 .grid-row-header {
-  z-index: 3;
+  width: 100%;
+}
+
+/* A header's edge: drag to resize, double-click to fit. */
+.grid-resize {
+  position: absolute;
+  z-index: 1;
+}
+
+.grid-resize-col {
+  top: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.grid-resize-row {
+  left: 0;
+  width: 100%;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.grid-resize:hover::after,
+.grid-resize[data-dragging='true']::after {
+  position: absolute;
+  content: '';
+  background: #5f6368;
+}
+
+.grid-resize-col:hover::after,
+.grid-resize-col[data-dragging='true']::after {
+  inset: 3px 2px 3px 3px;
+}
+
+.grid-resize-row:hover::after,
+.grid-resize-row[data-dragging='true']::after {
+  inset: 3px 8px 2px 8px;
+}
+
+/* The arrows on the headers beside hidden rows or columns. */
+.grid-unhide {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #5f6368;
+  cursor: pointer;
+}
+
+.grid-unhide svg {
+  fill: currentColor;
+}
+
+.grid-unhide:hover {
+  background: #dadce0;
+  color: #202124;
+}
+
+.grid-unhide-col {
+  top: 5px;
+  width: 22px;
+  height: 11px;
+}
+
+.grid-unhide-row {
+  right: 4px;
+  width: 11px;
+  height: 22px;
+}
+
+.grid-guides {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.grid-divider,
+.grid-freeze-handle,
+.grid-resize-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.grid-divider,
+.grid-freeze-handle {
+  background: #c4c7c5;
+}
+
+.grid-freeze-handle {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.grid-freeze-handle:hover,
+.grid-freeze-handle[data-dragging='true'] {
+  background: #9aa0a6;
+}
+
+.grid-divider-moving {
+  background: #9aa0a6;
+  opacity: 0.8;
+}
+
+.grid-resize-guide {
+  background: #5f6368;
 }
 
 .grid-corner {
@@ -426,6 +610,7 @@
 }
 
 .sheet-tabs {
+  position: relative;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -473,6 +658,107 @@
 
 .sheet-tabs input:focus-visible {
   outline: 1px solid var(--accent);
+}
+
+/* The bottom bar: tab colours, dragging tabs, the summary, the tab's menu, deleting. */
+.sheet-tabs [role='tab'] {
+  position: relative;
+  touch-action: none;
+}
+
+.sheet-tabs .tab-color {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+}
+
+.sheet-tabs [role='tab'].dragging {
+  opacity: 0.5;
+}
+
+.sheet-tabs .tab-drop {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.sheet-summary.sheet-tool {
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sheet-popup .sheet-hidden {
+  color: var(--faint, #9aa0a6);
+}
+
+.tab-menu {
+  position-area: none;
+  min-width: 220px;
+  margin: 0;
+}
+
+.tab-colors {
+  position-area: none;
+  margin: 0;
+}
+
+.sheet-dialog {
+  min-width: 360px;
+  padding: 20px 24px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sheet-dialog::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.sheet-dialog p {
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+.sheet-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sheet-dialog-actions button {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.sheet-dialog-actions button:hover {
+  background: var(--hover);
+}
+
+.sheet-dialog-actions .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.sheet-dialog-actions .primary:hover {
+  background: #185a3a;
 }
 
 /* Popups: the toolbar's menus and pickers, and the grid's menu. */
@@ -589,4 +875,132 @@
   height: 0;
   opacity: 0;
   pointer-events: none;
+}
+
+/* Text formatting: the font's name, the size box, the colour bars. */
+.font-tool .font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-size-tools input {
+  color: var(--ink);
+}
+
+.font-size-tools input:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.text-color-tool::after,
+.fill-color-tool::after {
+  background: var(--swatch);
+}
+
+.fill-color-tool::after {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The cells copied or cut: a dashed border that moves, as in Sheets. */
+.copy-mark {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, var(--accent) 50%, transparent 50%) repeat-x,
+    linear-gradient(90deg, var(--accent) 50%, transparent 50%) repeat-x,
+    linear-gradient(0deg, var(--accent) 50%, transparent 50%) repeat-y,
+    linear-gradient(0deg, var(--accent) 50%, transparent 50%) repeat-y;
+  background-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0;
+  background-size:
+    8px 2px,
+    8px 2px,
+    2px 8px,
+    2px 8px;
+  animation: copy-march 0.6s linear infinite;
+}
+
+@keyframes copy-march {
+  to {
+    background-position:
+      8px 0,
+      -8px 100%,
+      0 -8px,
+      100% 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-mark {
+    animation: none;
+  }
+}
+
+/* Dialogs: Resize columns or rows. */
+.sheet-dialog {
+  width: 360px;
+  padding: 24px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  font-size: 13px;
+  accent-color: var(--accent);
+}
+
+.sheet-dialog::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.sheet-dialog h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.sheet-dialog-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.sheet-dialog-number {
+  width: 120px;
+  margin: 0 0 8px 28px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.sheet-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.sheet-dialog-buttons button {
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--accent);
+  font: inherit;
+}
+
+.sheet-dialog-buttons .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.sheet-dialog-buttons button:disabled {
+  opacity: 0.5;
 }

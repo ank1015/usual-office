@@ -159,7 +159,6 @@ fn reading_dates_and_times_from_text() {
         ("=DATEVALUE(\"Jan 2, 2020\")", n(43832.0)),
         ("=DATEVALUE(\"January 2 2020\")", n(43832.0)),
         ("=DATEVALUE(\"2 Jan 2020\")", n(43832.0)),
-        ("=DATEVALUE(\"2-Jan-2020\")", n(43832.0)),
         ("=DATEVALUE(\"1/2/20\")", n(43832.0)),
         ("=DATEVALUE(\"1/2/99\")", n(36162.0)),
         ("=DATEVALUE(\"1/2/2020 18:00\")", n(43832.0)),

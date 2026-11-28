@@ -29,7 +29,8 @@ test('what is typed goes into the cells, as fast as it is typed', async ({ page 
   await expect(cell(page, 'B1')).toHaveText('Cost');
   await expect(cell(page, 'A2')).toHaveText('Rent');
   await expect(cell(page, 'B2')).toHaveText('1200');
-  await expect(cell(page, 'B3')).toHaveText('TRUE');
+  // Enter after a Tab goes back to the column the Tab began in, as in Sheets.
+  await expect(cell(page, 'A3')).toHaveText('TRUE');
 });
 
 test('keyboard navigation reveals cells beyond the grid viewport', async ({ page }) => {
@@ -127,9 +128,8 @@ test('disabled editor controls leave the keyboard with the selected cell', async
   await newSpreadsheet(page);
   const input = page.getByRole('textbox', { name: 'Cell input' });
   const disabledControls = [
-    page.getByRole('button', { name: 'Bold', exact: true }),
-    page.getByRole('textbox', { name: 'Font size', exact: true }),
-    page.getByRole('button', { name: 'All sheets', exact: true }),
+    page.getByRole('button', { name: 'Insert chart', exact: true }),
+    page.getByRole('button', { name: 'Convert to table', exact: true }),
   ];
   for (const [i, control] of disabledControls.entries()) {
     const selected = cell(page, `B${i + 4}`);
@@ -385,4 +385,31 @@ test('a stored cell edit leaves a failed title dirty until it is explicitly save
   await page.reload();
   await expect(title).toHaveValue('Keep this title');
   await expect(cell(page, 'A1')).toHaveText('keep this cell');
+});
+
+test('Enter after Tabs goes to the next row of the column the Tabs began in', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  for (const [text, key] of [
+    ['Rent', 'Tab'],
+    ['1200', 'Tab'],
+    ['12', 'Enter'],
+    ['Food', 'Tab'],
+    ['450', 'Enter'],
+  ] as const) {
+    await page.keyboard.type(text);
+    await page.keyboard.press(key);
+  }
+  await expect(cell(page, 'B2')).toHaveText('Rent');
+  await expect(cell(page, 'D2')).toHaveText('12');
+  await expect(cell(page, 'B3')).toHaveText('Food');
+  await expect(cell(page, 'C3')).toHaveText('450');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('B4');
+  // An arrow ends the run: Enter then goes straight down.
+  await page.keyboard.type('x');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('y');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('D5');
 });

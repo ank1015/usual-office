@@ -13,9 +13,11 @@ pub mod file;
 pub mod format;
 mod formula;
 pub mod layout;
+pub mod numfmt;
 pub mod op;
 pub mod range;
 mod sheet;
+mod structure;
 pub mod workbook;
 
 pub use border::{Border, BorderEdge, BorderLines, BorderPatch, BorderStyle};
@@ -25,8 +27,9 @@ pub use format::{
     CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
+pub use formula::translate_formula;
 pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
-pub use op::{MergeHow, Op};
+pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use range::Range;
 pub use workbook::{CellView, SheetInfo, Workbook};

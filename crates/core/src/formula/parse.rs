@@ -7,9 +7,9 @@ use crate::{CellRef, FormulaError, MAX_COLS, MAX_ROWS, Value};
 use super::{Area, Binary, Expr, Formula, Function, Node, Unary, name_char};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Number,
-    /// An error written as a value, such as `#N/A`.
+    /// An error value written as a literal, such as `#REF!`.
     Error,
     Word,
     SheetName,
@@ -38,23 +38,30 @@ enum Kind {
     GreaterEqual,
 }
 
-struct Token {
-    kind: Kind,
-    span: Range<usize>,
+pub(super) struct Token {
+    pub(super) kind: Kind,
+    pub(super) span: Range<usize>,
 }
 
-/// The errors a formula can write as values. Sheets' `#NULL!`, which this engine never gives,
-/// is read as `#ERROR!`.
-const ERRORS: [(&str, FormulaError); 8] = [
+/// The error values as they are written, which a formula may also hold as literals: a
+/// reference to deleted cells is rewritten as `#REF!`.
+const ERROR_LITERALS: [(&str, FormulaError); 7] = [
+    ("#ERROR!", FormulaError::Parse),
     ("#DIV/0!", FormulaError::DivideByZero),
     ("#VALUE!", FormulaError::Value),
     ("#REF!", FormulaError::Reference),
     ("#NAME?", FormulaError::Name),
     ("#N/A", FormulaError::NotAvailable),
     ("#NUM!", FormulaError::Number),
-    ("#ERROR!", FormulaError::Parse),
-    ("#NULL!", FormulaError::Parse),
 ];
+
+fn error_literal(text: &str) -> Option<(FormulaError, usize)> {
+    ERROR_LITERALS.iter().find_map(|&(written, code)| {
+        text.get(..written.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(written))
+            .then_some((code, written.len()))
+    })
+}
 
 fn word_char(c: char) -> bool {
     name_char(c) || c == '$' || c == '.'
@@ -103,14 +110,7 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
     }
     let first = text.chars().next()?;
     if first == '#' {
-        let len = ERRORS
-            .iter()
-            .find(|(name, _)| {
-                text.get(..name.len())
-                    .is_some_and(|t| t.eq_ignore_ascii_case(name))
-            })
-            .map(|(name, _)| name.len())?;
-        return Some((K::Error, len));
+        return error_literal(text).map(|(_, len)| (K::Error, len));
     }
     if matches!(first, '\'' | '"') {
         let kind = if first == '\'' {
@@ -157,7 +157,7 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
     Some((kind, 1))
 }
 
-fn tokenize(input: &str) -> Option<Vec<Token>> {
+pub(super) fn tokenize(input: &str) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
     let mut rest = &input[1..]; // The caller has already matched the leading '='.
     loop {
@@ -478,10 +478,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 };
                 Some(Expr::Literal(value))
             }
-            Kind::Error => ERRORS
-                .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(text))
-                .map(|(_, code)| Expr::Literal(Value::Error(*code))),
+            Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
             Kind::Text => Some(Expr::Literal(Value::Text(
                 text[1..text.len() - 1].replace("\"\"", "\""),
             ))),

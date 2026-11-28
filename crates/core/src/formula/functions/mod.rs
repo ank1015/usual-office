@@ -11,7 +11,6 @@ mod lookup;
 mod math;
 mod stats;
 mod text;
-mod text_format;
 
 use std::rc::Rc;
 
@@ -197,6 +196,10 @@ impl Function {
             .position(|spec| spec.name.eq_ignore_ascii_case(name))
             .and_then(|i| u16::try_from(i).ok())
             .map_or(Self::UNKNOWN, Self)
+    }
+
+    pub(super) fn name(self) -> Option<&'static str> {
+        self.spec().map(|spec| spec.name)
     }
 
     pub(super) fn spec(self) -> Option<&'static Spec> {

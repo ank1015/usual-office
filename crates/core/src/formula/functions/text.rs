@@ -1,12 +1,12 @@
 //! Text functions. Positions and lengths count characters (Unicode scalar values), from 1.
 
-use crate::{FormulaError as Code, Value};
+use crate::{FormulaError as Code, NumberFormat, NumberFormatKind, Value, numfmt};
 
 use super::super::eval::{
     Array, MAX_TEXT_RESULT, Operand, Result, TextOutput, bounded_text, count, number, numeric_text,
     text as to_text,
 };
-use super::{Call, Grid, array, num, text_format, val, whole};
+use super::{Call, Grid, array, num, val, whole};
 
 fn txt(result: Result<String>) -> Result<Operand> {
     val(result.and_then(bounded_text))
@@ -217,8 +217,19 @@ pub(super) fn value(c: &mut Call) -> Result<Operand> {
 }
 
 pub(super) fn text(c: &mut Call) -> Result<Operand> {
-    let pattern = c.text(1)?;
-    txt(text_format::format(&c.value(0), &pattern))
+    let format = NumberFormat {
+        kind: NumberFormatKind::Custom,
+        pattern: Some(c.text(1)?),
+    };
+    let shown = match c.value(0) {
+        Value::Bool(b) => return txt(Ok(if b { "TRUE" } else { "FALSE" }.into())),
+        Value::Text(text) => match numeric_text(&text) {
+            Ok(n) => numfmt::format_number(n, Some(&format)),
+            Err(_) => numfmt::display(&Value::Text(text), Some(&format)),
+        },
+        value => numfmt::format_number(number(&value)?, Some(&format)),
+    };
+    txt(Ok(shown.text))
 }
 
 pub(super) fn char(c: &mut Call) -> Result<Operand> {

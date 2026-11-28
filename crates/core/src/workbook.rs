@@ -3,12 +3,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
-use crate::formula::{Clock, Formulas, Place};
+use crate::formula::{Clock, Formulas, Place, moved_input};
 use crate::layout::AxisEdit;
 use crate::sheet::Sheet;
+use crate::structure::{Move, Shift};
 use crate::{
-    BorderLines, CellFormat, CellRef, Error, FormattedCell, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Op,
-    Range, SheetLayout, Value,
+    BorderLines, CellFormat, CellRef, Change, DeleteShift, Error, FormatPatch, FormattedCell,
+    InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, NumberFormatKind, Op, Range,
+    SheetLayout, Value, numfmt,
 };
 
 /// A workbook. It always has at least one visible sheet.
@@ -35,8 +37,16 @@ pub struct SheetInfo {
 pub struct CellView {
     pub row: u32,
     pub col: u32,
+    /// The input as the formula bar shows it: as typed, but a number in a cell of percent, date
+    /// or time as Sheets shows it there (`12%`, `1/2/2027`, `3:59:00 PM`).
     pub input: String,
     pub value: Value,
+    /// The value as the cell shows it, by its number format.
+    pub display: String,
+    /// The colour the number format gives the value (`[Red]`), as `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
 }
 
 /// The first sheet of a new workbook.
@@ -168,7 +178,151 @@ impl Workbook {
             }
             Op::MoveSheet { sheet, to } => self.move_sheet(&sheet, to as usize),
             Op::DuplicateSheet { sheet, id } => self.duplicate_sheet(&sheet, id),
+            op => self.apply_structural(op),
         }
+    }
+
+    /// Inserting and deleting rows, columns and cells.
+    fn apply_structural(&mut self, op: Op) -> Result<(), Error> {
+        match op {
+            Op::InsertRows { sheet, at, count } => self.insert_lines(&sheet, false, at, count),
+            Op::InsertColumns { sheet, at, count } => self.insert_lines(&sheet, true, at, count),
+            Op::DeleteRows { sheet, start, end } => self.delete_lines(&sheet, false, start, end),
+            Op::DeleteColumns { sheet, start, end } => self.delete_lines(&sheet, true, start, end),
+            Op::InsertCells {
+                sheet,
+                range,
+                shift,
+            } => self.shift_cells(&sheet, range, shift == InsertShift::Right, true),
+            Op::DeleteCells {
+                sheet,
+                range,
+                shift,
+            } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
+            _ => unreachable!("only structural operations come here"),
+        }
+    }
+
+    fn insert_lines(&mut self, id: &str, columns: bool, at: u32, count: u32) -> Result<(), Error> {
+        let sheet = self.sheet(id)?;
+        let (have, limit) = if columns {
+            (sheet.columns.count, MAX_COLS)
+        } else {
+            (sheet.rows.count, MAX_ROWS)
+        };
+        if count == 0 || at > have || count > limit - have {
+            return Err(Error::Bounds(
+                "insert at least one row or column, at most up to the sheet's end and the engine limits",
+            ));
+        }
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift: Shift::Insert { at, count },
+                band: None,
+            },
+        )
+    }
+
+    fn delete_lines(&mut self, id: &str, columns: bool, start: u32, end: u32) -> Result<(), Error> {
+        let sheet = self.sheet(id)?;
+        let have = if columns {
+            sheet.columns.count
+        } else {
+            sheet.rows.count
+        };
+        if start > end || end >= have {
+            return Err(Error::Bounds(
+                "the rows or columns to delete must be on the sheet, the first before the last",
+            ));
+        }
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift: Shift::Delete { start, end },
+                band: None,
+            },
+        )
+    }
+
+    /// Inserts (or deletes) the cells of a range, the others moving down or up (with `columns`,
+    /// right or left).
+    fn shift_cells(
+        &mut self,
+        id: &str,
+        range: Range,
+        columns: bool,
+        insert: bool,
+    ) -> Result<(), Error> {
+        range.check()?;
+        if !self.sheet(id)?.bounds().contains(range) {
+            return Err(Error::Bounds("the cells must be on the sheet"));
+        }
+        let (start, end, band) = if columns {
+            (
+                range.start_col,
+                range.end_col,
+                (range.start_row, range.end_row),
+            )
+        } else {
+            (
+                range.start_row,
+                range.end_row,
+                (range.start_col, range.end_col),
+            )
+        };
+        let shift = if insert {
+            Shift::Insert {
+                at: start,
+                count: end - start + 1,
+            }
+        } else {
+            Shift::Delete { start, end }
+        };
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift,
+                band: Some(band),
+            },
+        )
+    }
+
+    /// Moves a sheet's contents, and rewrites the references to it in every sheet's formulas.
+    fn restructure(&mut self, id: &str, change: Move) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
+        let name = self.sheets[index].name.to_lowercase();
+        let mut changes = Vec::new();
+        for (sheet, data) in self.sheets.iter().enumerate() {
+            for (&at, input) in data.cells.iter().filter(|(_, s)| s.starts_with('=')) {
+                let refers = |named: Option<&str>| named.map_or(sheet == index, |n| n == name);
+                if let Some(rewritten) = moved_input(input, change, refers) {
+                    let len = rewritten.chars().count();
+                    if len > MAX_INPUT_LEN {
+                        return Err(Error::InputTooLong { len });
+                    }
+                    changes.push((sheet, at, rewritten));
+                }
+            }
+        }
+        // Checks its own refusals before it changes anything.
+        self.sheets[index].restructure(change)?;
+        for (sheet, at, input) in changes {
+            let at = if sheet == index {
+                match change.cell(at) {
+                    Some(at) => at,
+                    None => continue,
+                }
+            } else {
+                at
+            };
+            self.sheets[sheet].cells.insert(at, input);
+        }
+        self.formulas.sheets_changed(&self.sheets);
+        Ok(())
     }
 
     fn set_cell(&mut self, id: &str, row: u32, col: u32, input: String) -> Result<(), Error> {
@@ -178,7 +332,28 @@ impl Workbook {
             return Err(Error::InputTooLong { len });
         }
         let sheet = self.sheet_index(id)?;
+        // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
+        let current = self.sheets[sheet].formats.get(at);
+        let (input, number_format) =
+            numfmt::entry(input, current.and_then(|f| f.number_format.as_ref()));
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
+        }
         self.sheets[sheet].set_cell(at, input)?;
+        if let Some(number_format) = number_format {
+            let patch = FormatPatch {
+                number_format: Change::Set(number_format),
+                ..FormatPatch::default()
+            };
+            let cell = Range {
+                start_row: row,
+                start_col: col,
+                end_row: row,
+                end_col: col,
+            };
+            self.sheets[sheet].set_format(cell, patch)?;
+        }
         self.formulas.edit(&self.sheets, Place { sheet, at });
         Ok(())
     }
@@ -316,12 +491,11 @@ impl Workbook {
             .collect();
         let spilled = self.formulas.spilled_cells(sheet);
         if !spilled.is_empty() {
-            cells.extend(spilled.into_iter().map(|(at, value)| CellView {
-                row: at.row,
-                col: at.col,
-                input: String::new(),
-                value,
-            }));
+            cells.extend(
+                spilled
+                    .into_iter()
+                    .map(|(at, value)| self.shown(Place { sheet, at }, "", value)),
+            );
             cells.sort_by_key(|cell| (cell.row, cell.col));
         }
         Ok(cells)
@@ -339,12 +513,10 @@ impl Workbook {
         let place = Place { sheet, at };
         Ok(match self.sheets[sheet].cells.get(&at) {
             Some(input) => Some(self.view(place, input)),
-            None => self.formulas.spilled(place).map(|value| CellView {
-                row,
-                col,
-                input: String::new(),
-                value,
-            }),
+            None => self
+                .formulas
+                .spilled(place)
+                .map(|value| self.shown(place, "", value)),
         })
     }
 
@@ -373,11 +545,36 @@ impl Workbook {
     }
 
     fn view(&self, place: Place, input: &str) -> CellView {
+        self.shown(place, input, self.formulas.value(place, input))
+    }
+
+    /// A cell's input and value as the cell and the formula bar show them.
+    fn shown(&self, place: Place, input: &str, value: Value) -> CellView {
+        let number_format = self.sheets[place.sheet]
+            .formats
+            .get(place.at)
+            .and_then(|f| f.number_format.as_ref());
+        // A formula's number takes a format from what it uses when its cell has none, as in
+        // Sheets.
+        let inherited = match (&value, number_format) {
+            (
+                Value::Number(_),
+                None
+                | Some(NumberFormat {
+                    kind: NumberFormatKind::Automatic,
+                    ..
+                }),
+            ) => self.formulas.inherited_format(&self.sheets, place),
+            _ => None,
+        };
+        let shown = numfmt::display(&value, inherited.as_ref().or(number_format));
         CellView {
             row: place.at.row,
             col: place.at.col,
-            input: input.to_owned(),
-            value: self.formulas.value(place, input),
+            input: numfmt::edit_text(input, number_format),
+            value,
+            display: shown.text,
+            color: shown.color,
         }
     }
 

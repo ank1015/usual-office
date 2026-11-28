@@ -1,24 +1,37 @@
-import type { SheetInfo } from '@usual-office/core';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
 
+import { useEditor } from '../editor.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
+import { TabMenu, type TabMenuTarget } from './TabMenu.tsx';
 
 type Props = {
-  sheets: SheetInfo[];
-  active: string;
-  onOpen: (id: string) => void;
-  onAdd: () => void;
-  onRename: (id: string, name: string) => void;
-  focusGrid: () => void;
+  onDelete: (id: string) => void;
 };
+
+/** How far the pointer moves, in pixels, before pressing a tab becomes dragging it. */
+const DRAG_START = 5;
+/** The caret's width, from the tab's right edge: a click there opens the tab's menu. */
+const CARET_ZONE = 24;
 
 function selectName(input: HTMLInputElement | null) {
   input?.focus();
   input?.select();
 }
 
-export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }: Props) {
+type Slot = { id: string; at: number; x: number };
+type Drag = { id: string; pointer: number; x: number; moved: boolean; slot?: Slot };
+
+export function SheetTabs({ onDelete }: Props) {
+  const editor = useEditor();
+  const { sheets, sheet: active, focusGrid } = editor;
+  const shown = sheets.filter((s) => !s.hidden);
   const [renaming, setRenaming] = useState<string>();
+  const [menu, setMenu] = useState<TabMenuTarget>();
+  const drag = useRef<Drag>(null);
+  /** Where a dragged tab would go: before the shown tab of this index, or after the last. */
+  const [slot, setSlot] = useState<Slot>();
+  /** A drag just ended: its click opens the sheet, never the menu. */
+  const dropped = useRef(false);
   const strip = useRef<HTMLDivElement>(null);
   const previousCount = useRef(sheets.length);
 
@@ -35,28 +48,78 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
     action();
   }
 
+  function openMenu(id: string, anchor: HTMLElement) {
+    activate(() => {
+      if (id !== active) editor.openSheet(id);
+      setMenu({ id, anchor });
+    });
+  }
+
+  function closedMenu() {
+    setMenu(undefined);
+    // Clicking elsewhere or Escape gives the keyboard back to the cells, unless an item gave
+    // it to something else (the rename box, the delete dialog).
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLInputElement) && focused?.closest('dialog') == null) focusGrid();
+  }
+
+  function tabsNow() {
+    return Array.from(strip.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+  }
+
+  /** The slot nearest the pointer: past a tab's middle is after it. */
+  function slotAt(x: number) {
+    const tabs = tabsNow();
+    let at = tabs.findIndex((tab) => {
+      const box = tab.getBoundingClientRect();
+      return x < box.left + box.width / 2;
+    });
+    if (at === -1) at = tabs.length;
+    const edge =
+      at < tabs.length
+        ? (tabs[at]?.offsetLeft ?? 0) - 1
+        : (tabs.at(-1)?.offsetLeft ?? 0) + (tabs.at(-1)?.offsetWidth ?? 0) + 1;
+    return { at, x: edge };
+  }
+
+  function onPointerMove(e: PointerEvent<HTMLElement>) {
+    const d = drag.current;
+    if (d === null || d.pointer !== e.pointerId) return;
+    if (!d.moved && Math.abs(e.clientX - d.x) < DRAG_START) return;
+    d.moved = true;
+    const { at, x } = slotAt(e.clientX);
+    const from = shown.findIndex((s) => s.id === d.id);
+    // Before itself or just after itself is where it is.
+    d.slot = { id: d.id, at: at === from || at === from + 1 ? -1 : at, x };
+    setSlot(d.slot);
+  }
+
+  function endDrag(drop: boolean) {
+    const d = drag.current;
+    drag.current = null;
+    setSlot(undefined);
+    dropped.current = d?.moved === true;
+    const target = d?.slot;
+    if (!drop || d === null || target === undefined || target.at < 0) return;
+    // The slot among the shown tabs, as a position in the whole order without the dragged
+    // sheet, which is where moveSheet puts it.
+    const rest = sheets.filter((s) => s.id !== d.id);
+    const before = shown[target.at];
+    const after = shown.filter((s) => s.id !== d.id).at(-1);
+    const to =
+      before === undefined
+        ? rest.findIndex((s) => s.id === after?.id) + 1
+        : rest.findIndex((s) => s.id === before.id);
+    // As Sheets, the dragged sheet is the open one.
+    if (editor.apply({ type: 'moveSheet', sheet: d.id, to }) && d.id !== active) {
+      editor.openSheet(d.id);
+    }
+  }
+
   return (
-    <div className="sheet-bottom">
-      <button
-        type="button"
-        className="sheet-tool"
-        aria-label="Add sheet"
-        onClick={() => activate(onAdd)}
-      >
-        <SheetIcon name="plus" />
-      </button>
-      <button
-        type="button"
-        className="sheet-tool"
-        aria-label="All sheets"
-        aria-disabled="true"
-        disabled
-        onPointerDown={(e) => e.preventDefault()}
-      >
-        <SheetIcon name="list" />
-      </button>
+    <>
       <div ref={strip} className="sheet-tabs" role="tablist" aria-label="Sheets">
-        {sheets.map(({ id, name }) =>
+        {shown.map(({ id, name, color }) =>
           id === renaming ? (
             <input
               key={id}
@@ -66,7 +129,9 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
               onBlur={(e) => {
                 const next = e.currentTarget.value;
                 setRenaming(undefined);
-                if (next !== name) onRename(id, next);
+                if (next !== name) {
+                  editor.apply({ type: 'renameSheet', sheet: id, name: next });
+                }
               }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
@@ -82,19 +147,57 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
               type="button"
               role="tab"
               aria-selected={id === active}
+              aria-haspopup="menu"
+              className={slot?.id === id ? 'dragging' : undefined}
               onMouseDown={(e) => {
                 // Blurring would replace the rename input and move this tab before the click.
                 if (renaming !== undefined) e.preventDefault();
               }}
-              onClick={() => activate(() => onOpen(id))}
+              onPointerDown={(e) => {
+                dropped.current = false;
+                if (e.button !== 0 || renaming !== undefined) return;
+                drag.current = { id, pointer: e.pointerId, x: e.clientX, moved: false };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={onPointerMove}
+              onPointerUp={() => endDrag(true)}
+              onPointerCancel={() => endDrag(false)}
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                // A click by keyboard has no position: it opens the sheet.
+                const afterDrag = dropped.current;
+                dropped.current = false;
+                if (!afterDrag && e.detail > 0 && e.clientX >= box.right - CARET_ZONE) {
+                  openMenu(id, e.currentTarget);
+                } else {
+                  activate(() => editor.openSheet(id));
+                }
+              }}
               onDoubleClick={() => setRenaming(id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openMenu(id, e.currentTarget);
+              }}
             >
               {name}
               <SheetIcon name="caret" size={10} />
+              {color === null ? null : <span className="tab-color" style={{ background: color }} />}
             </button>
           ),
         )}
+        {slot === undefined || slot.at < 0 ? null : (
+          <span className="tab-drop" aria-hidden="true" style={{ left: slot.x }} />
+        )}
       </div>
-    </div>
+      {menu === undefined ? null : (
+        <TabMenu
+          key={menu.id}
+          target={menu}
+          onClosed={closedMenu}
+          onRename={setRenaming}
+          onDelete={onDelete}
+        />
+      )}
+    </>
   );
 }

@@ -3,6 +3,15 @@ import { describe, expect, test } from 'vitest';
 import { functionCatalog, Workbook } from '../src/index.ts';
 import type { FunctionCategory } from '../src/index.ts';
 
+/** A cell of numbers, as the engine lists it. */
+const cell = (row: number, col: number, input: string, n: number) => ({
+  row,
+  col,
+  input,
+  value: { type: 'number', value: n },
+  display: String(n),
+});
+
 describe('the function library through the wasm engine', () => {
   test('lists every function with its category, syntax and description', () => {
     const catalog = functionCatalog();
@@ -53,10 +62,10 @@ describe('the function library through the wasm engine', () => {
     const sheet = workbook.sheets()[0]?.id ?? '';
     workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=SEQUENCE(2, 2)' });
     expect(workbook.cells(sheet)).toEqual([
-      { row: 0, col: 0, input: '=SEQUENCE(2, 2)', value: { type: 'number', value: 1 } },
-      { row: 0, col: 1, input: '', value: { type: 'number', value: 2 } },
-      { row: 1, col: 0, input: '', value: { type: 'number', value: 3 } },
-      { row: 1, col: 1, input: '', value: { type: 'number', value: 4 } },
+      cell(0, 0, '=SEQUENCE(2, 2)', 1),
+      cell(0, 1, '', 2),
+      cell(1, 0, '', 3),
+      cell(1, 1, '', 4),
     ]);
   });
 });

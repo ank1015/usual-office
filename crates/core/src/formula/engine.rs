@@ -18,7 +18,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::sheet::Sheet;
-use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
+use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Value};
 
 use super::eval::{Answer, Array, Evaluation, Step};
 use super::{Area, Expr, Formula, Place, name_char};
@@ -69,7 +69,7 @@ fn footprint(anchor: Place, array: &Array) -> Area {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Formulas {
     cells: BTreeMap<Place, Computed>,
     points: BTreeMap<Place, BTreeSet<Place>>,
@@ -80,6 +80,18 @@ pub(crate) struct Formulas {
     clock: Option<Clock>,
     /// Counts recalculations of volatile formulas, so that `RAND` changes each time.
     generation: u64,
+}
+
+/// Two workbooks are the same whatever the clock they were last given and however many times
+/// their volatile formulas were worked out: those are the app's, not the workbook's.
+impl PartialEq for Formulas {
+    fn eq(&self, other: &Self) -> bool {
+        self.cells == other.cells
+            && self.points == other.points
+            && self.ranges == other.ranges
+            && self.volatile == other.volatile
+            && self.anchors == other.anchors
+    }
 }
 
 /// The cells of a range that are not empty, row by row.
@@ -311,6 +323,13 @@ impl Formulas {
             || Value::parse(input).unwrap_or(Value::Empty),
             |computed| computed.value.clone(),
         )
+    }
+
+    /// The number format a formula's answer takes when its cell has none (`=A1+1` of a date is a
+    /// date).
+    pub(crate) fn inherited_format(&self, sheets: &[Sheet], place: Place) -> Option<NumberFormat> {
+        let computed = self.cells.get(&place)?;
+        super::auto_format::inherited(&computed.formula, sheets)
     }
 
     /// The value an array spills into a cell with no input.
