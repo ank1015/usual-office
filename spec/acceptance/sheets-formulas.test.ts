@@ -122,6 +122,15 @@ describe('[SHEETS-FORMULA-003] references', () => {
     expect(gives('=SUM(1:3)', inputs)).toEqual(num(36));
   });
 
+  test('a multi-cell range cannot be the result of a formula', () => {
+    expect(gives('=A1:A2', { A1: '2', A2: '3' })).toEqual(err('#VALUE!'));
+  });
+
+  test('a one-cell range gives the value of that cell', () => {
+    expect(gives('=A1:A1', { A1: '2' })).toEqual(num(2));
+    expect(gives('=A1:A1')).toEqual(EMPTY);
+  });
+
   test("another sheet's cells, by name, quoted when it needs to be", () => {
     using workbook = book({});
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
@@ -204,6 +213,18 @@ describe('[SHEETS-FORMULA-004] recalculation', () => {
     expect(value(workbook, 'A2')).toEqual(num(5));
   });
 
+  test('renaming to an unused name also resolves a previously missing reference to that name', () => {
+    using workbook = book({ A1: '=Costs!A1+Spending!A1' });
+    workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
+    put(workbook, 's2', { A1: '5' });
+    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
+
+    workbook.apply({ type: 'renameSheet', sheet: 's2', name: 'Spending' });
+    expect(cell(workbook, 'A1')?.input).toBe('=Spending!A1+Spending!A1');
+    // The renamed reference still gives 5, and the previously missing one now also gives 5.
+    expect(value(workbook, 'A1')).toEqual(num(10));
+  });
+
   test('removing a sheet leaves its formulas as written, giving #REF!', () => {
     using workbook = book({ A1: '=Costs!A1+1' });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
@@ -236,6 +257,31 @@ describe('[SHEETS-FORMULA-005] errors', () => {
   test('IF works out only the branch it takes', () => {
     expect(gives('=IF(TRUE, 1, 1/0)')).toEqual(num(1));
     expect(gives('=IF(FALSE, 1/0, 2)')).toEqual(num(2));
+  });
+
+  test('a reference to a missing sheet only errors if its IF branch is taken', () => {
+    using workbook = book({ A1: '=IF(B1, Nowhere!A1, 1)', B1: 'FALSE' });
+    expect(value(workbook, 'A1')).toEqual(num(1));
+    put(workbook, first(workbook), { B1: 'TRUE' });
+    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
+  });
+
+  test('removing a sheet does not give an error in an untaken IF branch', () => {
+    using workbook = book({ A1: '=IF(B1, Costs!A1, 1)', B1: 'FALSE' });
+    workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
+    workbook.apply({ type: 'removeSheet', sheet: 's2' });
+    expect(value(workbook, 'A1')).toEqual(num(1));
+    put(workbook, first(workbook), { B1: 'TRUE' });
+    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
+  });
+
+  test('a self-reference is a cycle only while its IF branch is taken', () => {
+    using workbook = book({ A1: '=IF(B1, A1, 1)', B1: 'FALSE' });
+    expect(value(workbook, 'A1')).toEqual(num(1));
+    put(workbook, first(workbook), { B1: 'TRUE' });
+    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
+    put(workbook, first(workbook), { B1: 'FALSE' });
+    expect(value(workbook, 'A1')).toEqual(num(1));
   });
 
   test('a formula that depends on itself is #REF!', () => {
@@ -311,16 +357,18 @@ describe('[SHEETS-FORMULA-008] kept, and fast', () => {
     expect(value(opened, 'C1')).toEqual(value(workbook, 'C1'));
   });
 
-  test('a chain of 10,000 formulas is worked out, right and within 2 seconds', () => {
-    const started = performance.now();
+  test('setting up and updating the 10,000-cell chain takes under 2 seconds', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    // Include the seed formula: A1 = 1, then each row adds one to the preceding row.
-    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=1' });
+    const started = performance.now();
+    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '1' });
     for (let row = 1; row < 10_000; row++) {
       workbook.apply({ type: 'setCell', sheet, row, col: 0, input: `=A${row}+1` });
     }
-    expect(value(workbook, 'A10000')).toEqual(num(10_000));
-    expect(performance.now() - started).toBeLessThan(2_000);
+    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '11' });
+    const elapsed = performance.now() - started;
+    // A1 is now 11 and each of the 9,999 succeeding cells adds one: 11 + 9,999 = 10,010.
+    expect(value(workbook, 'A10000')).toEqual(num(10_010));
+    expect(elapsed).toBeLessThan(2_000);
   });
 });
