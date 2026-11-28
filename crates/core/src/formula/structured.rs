@@ -23,6 +23,8 @@ pub(crate) struct Rows {
 pub(crate) struct TableRef {
     pub(crate) table: String,
     pub(super) implicit: bool,
+    /// The sheet of a sheet's own defined name written `Sheet!Name`.
+    pub(super) sheet: Option<usize>,
     rows: Rows,
     /// The first and last column, by name; all of them when `None`.
     columns: Option<(String, String)>,
@@ -150,8 +152,17 @@ impl TableRef {
         Self {
             table: name.to_owned(),
             implicit: true,
+            sheet: None,
             rows: Rows::default(),
             columns: None,
+        }
+    }
+
+    /// A sheet's own defined name, `Sheet!Name`.
+    pub(super) fn qualified_name(name: &str, sheet: usize) -> Self {
+        Self {
+            sheet: Some(sheet),
+            ..Self::bare(name)
         }
     }
 
@@ -203,6 +214,7 @@ impl TableRef {
         Some(Self {
             table,
             implicit: false,
+            sheet: None,
             rows,
             columns,
         })

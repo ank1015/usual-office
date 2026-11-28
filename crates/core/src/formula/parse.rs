@@ -529,6 +529,12 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
         .to_lowercase();
         let sheet = (self.resolve)(&name);
         self.formula.names.push((token.span, name));
+        if let Some(name) = self.qualified_name() {
+            return Some(match sheet {
+                Some(sheet) => Expr::Table(Box::new(TableRef::qualified_name(name, sheet))),
+                None => Expr::Literal(Value::Error(FormulaError::Reference)),
+            });
+        }
         let first = self.endpoint()?;
         if self.next_is(Kind::Colon) {
             self.range(first, sheet)
@@ -537,6 +543,24 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
         } else {
             None
         }
+    }
+
+    /// After `Sheet!`, a name that is not an address nor a range's start: a defined name.
+    fn qualified_name(&mut self) -> Option<&str> {
+        let [token, rest @ ..] = self.tokens.as_slice() else {
+            return None;
+        };
+        let text = &self.input[token.span.clone()];
+        if token.kind != Kind::Word
+            || rest.first().is_some_and(|next| next.kind == Kind::Colon)
+            || matches!(End::parse(text), Some(End::Cell(..)))
+            || text.contains('$')
+        {
+            return None;
+        }
+        let span = token.span.clone();
+        self.tokens.next();
+        Some(&self.input[span])
     }
 
     fn endpoint(&mut self) -> Option<End> {

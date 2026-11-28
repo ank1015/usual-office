@@ -316,6 +316,43 @@ impl FilterCriteria {
 }
 
 impl Workbook {
+    /// The filters' custom formulas that `edit` changes, by sheet and column, checked to fit.
+    pub(crate) fn filter_formulas_rewritten(
+        &self,
+        edit: impl Fn(usize, &str) -> Option<String>,
+    ) -> Result<Vec<(usize, u32, String)>, Error> {
+        let mut changed = Vec::new();
+        for (index, sheet) in self.sheets.iter().enumerate() {
+            for column in sheet.objects.filter.iter().flat_map(|f| &f.criteria) {
+                if let Some(Condition::CustomFormula { formula }) = &column.criteria.condition
+                    && let Some(next) = edit(index, formula)
+                {
+                    let len = next.chars().count();
+                    if len > MAX_INPUT_LEN {
+                        return Err(Error::InputTooLong { len });
+                    }
+                    changed.push((index, column.column, next));
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    pub(crate) fn set_filter_formulas(&mut self, changes: Vec<(usize, u32, String)>) {
+        for (sheet, column, next) in changes {
+            if let Some(Condition::CustomFormula { formula }) = self.sheets[sheet]
+                .objects
+                .filter
+                .iter_mut()
+                .flat_map(|f| &mut f.criteria)
+                .find(|c| c.column == column)
+                .and_then(|c| c.criteria.condition.as_mut())
+            {
+                *formula = next;
+            }
+        }
+    }
+
     pub(super) fn set_filter(&mut self, sheet: &str, range: Option<Range>) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
         let data = &mut self.sheets[index];

@@ -19,3 +19,15 @@ pub(crate) fn evaluate(
     let formula = compile(input, sheet, sheets, &formulas.names);
     formulas.evaluate_alone(sheets, Place { sheet, at }, &formula)
 }
+
+/// Every value `input` gives, as [`evaluate`] does, row by row: a list validation's choices.
+pub(crate) fn evaluate_values(
+    formulas: &Formulas,
+    sheets: &[Sheet],
+    sheet: usize,
+    at: CellRef,
+    input: &str,
+) -> Vec<Value> {
+    let formula = compile(input, sheet, sheets, &formulas.names);
+    formulas.evaluate_alone_values(sheets, Place { sheet, at }, &formula)
+}

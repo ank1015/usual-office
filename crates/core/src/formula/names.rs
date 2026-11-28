@@ -1,5 +1,6 @@
-//! Workbook-scoped names. Expand expressions before dependency indexing so named
-//! references use the same evaluator and invalidation as references written in a cell.
+//! Defined names, of the workbook or of one sheet, as Excel's Name Manager keeps them. Expand
+//! expressions before dependency indexing so named references use the same evaluator and
+//! invalidation as references written in a cell.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -8,9 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::objects::{check_id, check_table_name};
 use crate::sheet::Sheet;
 use crate::structure::Move;
-use crate::{
-    Condition, ConditionalEffect, Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook,
-};
+use crate::{Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook};
 
 use super::parse::{Kind, tokenize};
 use super::structured::{Rename, rewrite_token};
@@ -35,26 +34,64 @@ pub enum CalculationMode {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DefinedName {
     pub id: String,
+    /// Unique without case in its scope; Excel's rules (a letter or `_` first, then letters,
+    /// digits, `_` and `.`, not a cell's address, up to 255 characters).
     pub name: String,
+    /// The sheet unqualified references in `refersTo` are on.
     pub sheet: String,
     pub refers_to: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub comment: Option<String>,
+    /// Excel's Scope: the sheet (by ID) whose formulas see this name, before a workbook name
+    /// of the same name; other sheets reach it as `Sheet!Name`. Without one, the workbook's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub scope: Option<String>,
 }
 
-pub(super) type Names = BTreeMap<String, DefinedName>;
+/// By the name without case, then the scope's sheet ID (empty for the workbook's).
+pub(super) type NameKey = (String, String);
+pub(super) type Names = BTreeMap<NameKey, DefinedName>;
+
+fn key_of(definition: &DefinedName) -> NameKey {
+    (
+        definition.name.to_lowercase(),
+        definition.scope.clone().unwrap_or_default(),
+    )
+}
+
+/// The definition a name written in a formula on `sheet` means: the sheet's own, or the
+/// workbook's. With `qualified`, only that sheet's own.
+fn lookup<'a>(
+    definitions: &'a Names,
+    sheets: &[Sheet],
+    name: &str,
+    sheet: usize,
+    qualified: Option<usize>,
+) -> Option<(&'a NameKey, &'a DefinedName)> {
+    let name = name.to_lowercase();
+    let local = |index: usize| {
+        let id = sheets.get(index)?.id.clone();
+        definitions.get_key_value(&(name.clone(), id))
+    };
+    match qualified {
+        Some(index) => local(index),
+        None => local(sheet).or_else(|| definitions.get_key_value(&(name.clone(), String::new()))),
+    }
+}
 
 struct Expansion<'a> {
     sheets: &'a [Sheet],
     definitions: &'a Names,
     // None marks a definition already being expanded on this path.
-    seen: HashMap<&'a str, Option<Node>>,
+    seen: HashMap<&'a NameKey, Option<Node>>,
     nodes: Vec<Expr>,
     costs: Vec<usize>,
 }
 
 impl<'a> Expansion<'a> {
-    fn nodes(&mut self, nodes: Vec<Expr>, root: Node, depth: usize) -> Node {
+    fn nodes(&mut self, nodes: Vec<Expr>, root: Node, depth: usize, sheet: usize) -> Node {
         if self.nodes.len() + nodes.len() > MAX_EXPANDED_NODES {
             return 0;
         }
@@ -80,14 +117,23 @@ impl<'a> Expansion<'a> {
                     Expr::Call(fun, args)
                 }
                 Expr::Table(table) if table.implicit => {
-                    if let Some((key, definition)) =
-                        self.definitions.get_key_value(&table.table.to_lowercase())
-                    {
+                    if let Some((key, definition)) = lookup(
+                        self.definitions,
+                        self.sheets,
+                        &table.table,
+                        sheet,
+                        table.sheet,
+                    ) {
                         let node = self.definition(key, definition, depth);
                         remap.push(node);
                         continue;
                     }
-                    Expr::Table(table)
+                    if table.sheet.is_some() {
+                        // `Sheet!Name` names only a sheet's own name, never a table.
+                        Expr::Literal(Value::Error(FormulaError::Name))
+                    } else {
+                        Expr::Table(table)
+                    }
                 }
                 node => node,
             };
@@ -110,7 +156,7 @@ impl<'a> Expansion<'a> {
         }
     }
 
-    fn definition(&mut self, key: &'a str, definition: &DefinedName, depth: usize) -> Node {
+    fn definition(&mut self, key: &'a NameKey, definition: &DefinedName, depth: usize) -> Node {
         if let Some(node) = self.seen.get(key) {
             return node.unwrap_or(0);
         }
@@ -128,7 +174,7 @@ impl<'a> Expansion<'a> {
         let formula = Formula::parse(&definition.refers_to, sheet, |name| {
             find_sheet(self.sheets, name)
         });
-        let node = self.nodes(formula.nodes, formula.root, depth + 1);
+        let node = self.nodes(formula.nodes, formula.root, depth + 1, sheet);
         self.seen.insert(key, Some(node));
         node
     }
@@ -142,12 +188,10 @@ fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
 
 pub(super) fn compile(input: &str, sheet: usize, sheets: &[Sheet], definitions: &Names) -> Formula {
     let formula = Formula::parse(input, sheet, |name| find_sheet(sheets, name));
-    if definitions.is_empty()
-        || !formula
-            .nodes
-            .iter()
-            .any(|node| matches!(node, Expr::Table(table) if table.implicit))
-    {
+    if !formula.nodes.iter().any(|node| {
+        matches!(node, Expr::Table(table)
+            if table.implicit && (!definitions.is_empty() || table.sheet.is_some()))
+    }) {
         return formula;
     }
     let mut expansion = Expansion {
@@ -157,7 +201,7 @@ pub(super) fn compile(input: &str, sheet: usize, sheets: &[Sheet], definitions: 
         nodes: vec![Expr::Literal(Value::Error(FormulaError::Reference))],
         costs: vec![1],
     };
-    let root = expansion.nodes(formula.nodes, formula.root, 0);
+    let root = expansion.nodes(formula.nodes, formula.root, 0, sheet);
     // Indexed nodes can be shared by many references. Bound the actual evaluation
     // work as well, even when the same name appears twice in each nested definition.
     if expansion.costs[root] > MAX_EXPANDED_NODES {
@@ -182,7 +226,15 @@ fn checked_length(input: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn rename_bare(input: &str, old: &str, new: &str) -> Option<String> {
+/// A name renamed in `input`: written alone when `bare`, and written `Sheet!Name` when
+/// `qualifier` is that sheet's name (without case).
+fn rename_tokens(
+    input: &str,
+    old: &str,
+    new: &str,
+    bare: bool,
+    qualifier: Option<&str>,
+) -> Option<String> {
     let tokens = tokenize(input)?;
     let mut rewritten = String::new();
     let mut start = 0;
@@ -193,8 +245,25 @@ fn rename_bare(input: &str, old: &str, new: &str) -> Option<String> {
         let followed_by_syntax = tokens
             .get(index + 1)
             .is_some_and(|next| matches!(next.kind, Kind::Open | Kind::Bang | Kind::Colon));
+        let wanted = if follows_qualifier {
+            qualifier.is_some_and(|wanted| {
+                index.checked_sub(2).is_some_and(|at| {
+                    let sheet = &tokens[at];
+                    let text = &input[sheet.span.clone()];
+                    let name = if sheet.kind == Kind::QuotedSheet {
+                        text[1..text.len() - 1].replace("''", "'")
+                    } else {
+                        text.to_owned()
+                    };
+                    matches!(sheet.kind, Kind::SheetName | Kind::QuotedSheet)
+                        && name.to_lowercase() == wanted
+                })
+            })
+        } else {
+            bare
+        };
         if token.kind == Kind::Word
-            && !follows_qualifier
+            && wanted
             && !followed_by_syntax
             && input[token.span.clone()].to_lowercase() == old
         {
@@ -250,10 +319,13 @@ impl Workbook {
     fn set_defined_name(&mut self, mut definition: DefinedName) -> Result<(), Error> {
         check_id(&definition.id)?;
         let sheet = self.sheet_index(&definition.sheet)?;
+        if let Some(scope) = &definition.scope {
+            self.sheet_index(scope)?;
+        }
         if let Err(Error::InvalidTableName { reason, .. }) = check_table_name(&definition.name) {
             return Err(Error::InvalidDefinedName(reason));
         }
-        let key = definition.name.to_lowercase();
+        let key = key_of(&definition);
         if self
             .formulas
             .names
@@ -263,7 +335,7 @@ impl Workbook {
                 .sheets
                 .iter()
                 .flat_map(|sheet| &sheet.objects.tables)
-                .any(|table| table.name.to_lowercase() == key)
+                .any(|table| table.name.to_lowercase() == key.0)
         {
             return Err(Error::DuplicateDefinedName(definition.name));
         }
@@ -287,86 +359,141 @@ impl Workbook {
                 "a name must refer to a formula starting with =",
             ));
         }
-
-        if let Some((old, original)) = self
+        let previous = self
             .formulas
             .names
             .iter()
             .find(|(_, old)| old.id == definition.id)
-            && original.name != definition.name
-        {
-            let old = old.clone();
-            if let Some(rewritten) = rename_bare(&definition.refers_to, &old, &definition.name) {
-                checked_length(&rewritten)?;
-                definition.refers_to = rewritten;
+            .map(|(key, old)| (key.clone(), old.clone()));
+        if let Some((old_key, original)) = previous {
+            if original.name != definition.name && original.scope == definition.scope {
+                let sheet = self.local_sheet_name(definition.scope.as_deref());
+                if let Some(rewritten) = rename_tokens(
+                    &definition.refers_to,
+                    &old_key.0,
+                    &definition.name,
+                    true,
+                    sheet.as_deref(),
+                ) {
+                    checked_length(&rewritten)?;
+                    definition.refers_to = rewritten;
+                }
+                self.rename_defined_name(&old_key, &definition.name)?;
             }
-            self.rename_defined_name(&old, &definition.name)?;
-            self.formulas.names.remove(&old);
+            self.formulas.names.remove(&old_key);
         }
         self.formulas.names.insert(key, definition);
         self.formulas.rebuild(&self.sheets);
         Ok(())
     }
 
-    fn rename_defined_name(&mut self, old: &str, new: &str) -> Result<(), Error> {
-        let rename = |input: &str| rename_bare(input, old, new);
-        let validation = self.validations_after_reference_rewrite(rename)?;
-        let changes = self
+    /// A duplicated sheet's own names, as Excel copies them: scoped to the copy, with derived
+    /// IDs, and unqualified references on the copy.
+    pub(crate) fn duplicated_names(
+        &self,
+        source: &str,
+        copy: &str,
+    ) -> Result<Vec<DefinedName>, Error> {
+        let mut names = Vec::new();
+        for definition in self.formulas.names.values() {
+            if definition.scope.as_deref() != Some(source) {
+                continue;
+            }
+            let id = crate::objects::derive_id(source, copy, &definition.id);
+            check_id(&id)?;
+            if self.formulas.names.values().any(|other| other.id == id) {
+                return Err(Error::DuplicateId {
+                    kind: "defined name",
+                    id,
+                });
+            }
+            let sheet = if definition.sheet == source {
+                copy.to_owned()
+            } else {
+                definition.sheet.clone()
+            };
+            names.push(DefinedName {
+                id,
+                sheet,
+                scope: Some(copy.to_owned()),
+                ..definition.clone()
+            });
+        }
+        Ok(names)
+    }
+
+    pub(crate) fn add_duplicated_names(&mut self, names: Vec<DefinedName>) {
+        for definition in names {
+            self.formulas.names.insert(key_of(&definition), definition);
+        }
+    }
+
+    fn local_sheet_name(&self, scope: Option<&str>) -> Option<String> {
+        let scope = scope?;
+        self.sheets
+            .iter()
+            .find(|sheet| sheet.id == scope)
+            .map(|sheet| sheet.name.to_lowercase())
+    }
+
+    /// Rewrites the formulas that mean the name `old` (by its key) to say `new`: for a
+    /// workbook name, those on sheets without a name of their own of that name; for a sheet's
+    /// name, those on that sheet, and `Sheet!Name` anywhere.
+    fn rename_defined_name(&mut self, old: &NameKey, new: &str) -> Result<(), Error> {
+        let (name, scope) = old;
+        let qualifier = self.local_sheet_name(Some(scope.as_str()).filter(|s| !s.is_empty()));
+        let shadowed: Vec<bool> = self
             .sheets
-            .iter_mut()
-            .flat_map(|data| {
-                let inputs = data
-                    .cells
-                    .values_mut()
-                    .filter(|input| input.starts_with('='));
-                let conditional = data
-                    .objects
-                    .conditional_rules
-                    .iter_mut()
-                    .filter_map(|rule| {
-                        if let ConditionalEffect::Condition {
-                            condition: Condition::CustomFormula { formula },
-                            ..
-                        } = &mut rule.effect
-                        {
-                            Some(formula)
-                        } else {
-                            None
-                        }
-                    });
-                let filter = data
-                    .objects
-                    .filter
-                    .iter_mut()
-                    .flat_map(|filter| &mut filter.criteria)
-                    .filter_map(|column| {
-                        if let Some(Condition::CustomFormula { formula }) =
-                            &mut column.criteria.condition
-                        {
-                            Some(formula)
-                        } else {
-                            None
-                        }
-                    });
-                inputs.chain(conditional).chain(filter)
+            .iter()
+            .map(|sheet| {
+                if scope.is_empty() {
+                    self.formulas
+                        .names
+                        .contains_key(&(name.clone(), sheet.id.clone()))
+                } else {
+                    sheet.id != *scope
+                }
             })
-            .chain(
-                self.formulas
-                    .names
-                    .iter_mut()
-                    .filter(|(key, _)| key.as_str() != old)
-                    .map(|(_, definition)| &mut definition.refers_to),
-            );
+            .collect();
+        let rename = |sheet: usize, input: &str| {
+            rename_tokens(input, name, new, !shadowed[sheet], qualifier.as_deref())
+        };
+        let validation = self.validations_after_reference_rewrite(rename)?;
+        let rules = self.rule_formulas_rewritten(rename)?;
+        let filters = self.filter_formulas_rewritten(rename)?;
         let mut edits = Vec::new();
-        for input in changes {
-            if let Some(next) = rename(input) {
-                checked_length(&next)?;
-                edits.push((input, next));
+        for (index, data) in self.sheets.iter().enumerate() {
+            for (&at, input) in data.cells.iter().filter(|(_, s)| s.starts_with('=')) {
+                if let Some(next) = rename(index, input) {
+                    checked_length(&next)?;
+                    edits.push((index, at, next));
+                }
             }
         }
-        for (input, next) in edits {
-            *input = next;
+        let mut definitions = Vec::new();
+        for (key, definition) in &self.formulas.names {
+            let context = self
+                .sheets
+                .iter()
+                .position(|sheet| sheet.id == definition.sheet)
+                .unwrap_or(0);
+            if key != old
+                && let Some(next) = rename(context, &definition.refers_to)
+            {
+                checked_length(&next)?;
+                definitions.push((key.clone(), next));
+            }
         }
+        for (sheet, at, next) in edits {
+            self.sheets[sheet].cells.insert(at, next);
+        }
+        for (key, next) in definitions {
+            if let Some(definition) = self.formulas.names.get_mut(&key) {
+                definition.refers_to = next;
+            }
+        }
+        self.set_rule_formulas(rules);
+        self.set_filter_formulas(filters);
         self.restore_moved_validations(validation);
         Ok(())
     }
@@ -476,6 +603,10 @@ impl Workbook {
             .iter()
             .find(|sheet| !sheet.hidden)
             .expect("a workbook has a visible sheet");
+        // Excel deletes a sheet's own names with it.
+        self.formulas
+            .names
+            .retain(|_, definition| definition.scope.as_deref() != Some(id));
         for definition in self.formulas.names.values_mut() {
             let local = definition.sheet == id;
             if local {

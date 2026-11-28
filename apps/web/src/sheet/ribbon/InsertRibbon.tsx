@@ -443,7 +443,7 @@ function DrawingInsert({ mode, close }: { mode: 'picture' | 'shape' | 'text'; cl
       add({
         type: 'picture',
         format,
-        bytes: Array.from(new Uint8Array(await file.arrayBuffer())),
+        bytes: base64(new Uint8Array(await file.arrayBuffer())),
         altText: text,
       });
     } catch (error) {
@@ -547,4 +547,13 @@ function ChartGallery({ close }: { close: () => void }) {
       </div>
     </RibbonDialog>
   );
+}
+
+/** A picture's bytes as the engine keeps them: base64. */
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
 }

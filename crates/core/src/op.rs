@@ -185,6 +185,21 @@ pub enum Op {
     ToggleCheckboxes { sheet: String, ranges: Vec<Range> },
     /// Adds or updates a picture, shape or text box in the sheet.
     SetDrawing { sheet: String, drawing: Drawing },
+    /// Moves or resizes a drawing, or puts a picture in a cell or over cells, keeping its
+    /// content.
+    MoveDrawing {
+        sheet: String,
+        id: String,
+        placement: crate::DrawingPlacement,
+    },
+    /// Moves a drawing to a zero-based place in the sheet's stacking order (the last on top),
+    /// as Bring Forward and Send Backward do.
+    ReorderDrawing {
+        sheet: String,
+        id: String,
+        #[serde(deserialize_with = "whole_number")]
+        to: u32,
+    },
     /// Removes a drawing from the sheet.
     RemoveDrawing { sheet: String, id: String },
     /// Adds or updates a pivot table definition.
