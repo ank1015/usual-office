@@ -96,7 +96,10 @@ export function usedRange(sheet: SheetData): Range | undefined {
     endRow = Math.max(endRow, row);
     endCol = Math.max(endCol, col);
   };
-  for (const cell of sheet.cells.values()) if (cell.input !== '') take(cell.row, cell.col);
+  for (const cell of sheet.cells.values()) {
+    // A spilled value has no input, but prints.
+    if (cell.input !== '' || cell.value.type !== 'empty') take(cell.row, cell.col);
+  }
   for (const [key, format] of sheet.formats) {
     if (format.fillColor === undefined) continue;
     const [row = 0, col = 0] = key.split(':').map(Number);

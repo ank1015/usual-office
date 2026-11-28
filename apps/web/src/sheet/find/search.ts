@@ -72,8 +72,9 @@ export function makeMatcher(options: FindOptions): Matcher | { error: string } |
   return {
     test: (cell) => test(subject(cell, formulas)),
     replace: (cell, replacement) => {
-      // Sheets replaces in a formula only when searching within formulas.
-      if (isFormula(cell) && !formulas) return;
+      // Sheets replaces in a formula only when searching within formulas; a spilled value has no
+      // input to replace in.
+      if ((isFormula(cell) && !formulas) || cell.input === '') return;
       const text = subject(cell, formulas);
       if (!test(text)) return;
       // `$1` names a group only in a regular expression search.

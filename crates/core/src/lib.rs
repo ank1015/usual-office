@@ -29,6 +29,7 @@ pub use format::{
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::translate_formula;
+pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, ColorFilter,

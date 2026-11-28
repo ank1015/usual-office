@@ -129,6 +129,19 @@ export function literal(text: string): string {
   return other ? `'${text}` : text;
 }
 
+/** An input that the engine reads back as exactly this value. */
+export function valueInput(value: Value): string {
+  return value.type === 'text' ? literal(value.value) : display(value);
+}
+
+/**
+ * Whether a listed cell only shows a value an array formula spilled into it: it has no input of
+ * its own.
+ */
+export function isSpilled(cell: { input: string; value: Value }): boolean {
+  return cell.input === '' && cell.value.type !== 'empty';
+}
+
 /** Cells as tab-separated text, as Sheets writes it: a cell with a tab or a line break quoted. */
 export function toTsv(grid: string[][]): string {
   return grid
@@ -420,12 +433,18 @@ function tileOps(
     transposed ? { row: top + col, col: left + row } : { row: top + row, col: left + col };
   const ops: Op[] = [];
   if (mode !== 'format') {
+    // A spilled value comes again from its formula when that is pasted with it; without it,
+    // the value is pasted.
+    const formulas = c.cells.filter((cell) => cell.input.startsWith('='));
+    const spillsFromCopy = (cell: Copied['cells'][number]) =>
+      formulas.some((f) => f.row <= cell.row && f.col <= cell.col);
     for (const cell of c.cells) {
       const to = place(cell.row, cell.col);
       let input: string;
-      if (mode === 'values') {
+      if (mode === 'values' || isSpilled(cell)) {
         if (cell.value.type === 'empty') continue;
-        input = cell.value.type === 'text' ? literal(cell.value.value) : display(cell.value);
+        if (mode !== 'values' && spillsFromCopy(cell)) continue;
+        input = valueInput(cell.value);
       } else if (cell.input.startsWith('=') && !move && mode !== 'typed') {
         input = translateInput(
           cell.input,

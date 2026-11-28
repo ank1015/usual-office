@@ -1,19 +1,27 @@
 //! Parsed formulas and their derived values. Nothing here is part of a workbook's file.
 
+mod auto_format;
 mod detached;
 mod engine;
 mod eval;
+mod functions;
 mod parse;
 mod rewrite;
+mod structured;
 
 use std::ops::Range;
 
 use crate::{CellRef, Value};
 
 pub(crate) use detached::evaluate;
+pub use engine::Clock;
 pub(crate) use engine::Formulas;
+use functions::Function;
+pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub(crate) use rewrite::moved_input;
 pub use rewrite::translate_formula;
+pub(crate) use structured::Rename;
+use structured::TableRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
@@ -21,7 +29,7 @@ pub(crate) struct Place {
     pub at: CellRef,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Area {
     sheet: usize,
     first: CellRef,
@@ -32,6 +40,22 @@ impl Area {
     fn contains(self, at: CellRef) -> bool {
         (self.first.row..=self.last.row).contains(&at.row)
             && (self.first.col..=self.last.col).contains(&at.col)
+    }
+
+    fn rows(self) -> u32 {
+        self.last.row - self.first.row + 1
+    }
+
+    fn cols(self) -> u32 {
+        self.last.col - self.first.col + 1
+    }
+
+    fn intersects(self, other: Self) -> bool {
+        self.sheet == other.sheet
+            && self.first.row <= other.last.row
+            && other.first.row <= self.last.row
+            && self.first.col <= other.last.col
+            && other.first.col <= self.last.col
     }
 
     fn single(self) -> Option<Place> {
@@ -48,9 +72,13 @@ type Node = usize;
 enum Expr {
     Literal(Value),
     Reference(Option<Area>),
+    /// An array literal, such as `{1, 2; 3, 4}`: its rows of items.
+    Array(Vec<Vec<Node>>),
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
+    /// A table reference (`Table1[Column]`), found by the table's name when worked out.
+    Table(Box<TableRef>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,34 +104,37 @@ enum Binary {
     GreaterEqual,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Function {
-    Sum,
-    Average,
-    Min,
-    Max,
-    Count,
-    CountA,
-    If,
-    And,
-    Or,
-    Not,
-    Round,
-    Abs,
-    Concatenate,
-    Len,
-    Upper,
-    Lower,
-    Na,
-    Unknown,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 struct Formula {
     nodes: Vec<Expr>,
     root: Node,
     /// Byte spans of sheet qualifiers, including quotes but not `!`, in the original input.
     names: Vec<(Range<usize>, String)>,
+}
+
+impl Formula {
+    /// Whether what it reads is known only by working it out: it computes references
+    /// (`INDIRECT`, `OFFSET`) or names tables, which can move.
+    fn computes_references(&self) -> bool {
+        self.nodes.iter().any(|node| match node {
+            Expr::Call(function, _) => function.spec().is_some_and(|spec| spec.dynamic),
+            Expr::Table(_) => true,
+            _ => false,
+        })
+    }
+
+    /// Whether it names a table.
+    fn names_tables(&self) -> bool {
+        self.nodes.iter().any(|node| matches!(node, Expr::Table(_)))
+    }
+
+    /// The functions the formula calls, in any branch.
+    fn calls(&self) -> impl Iterator<Item = Function> + '_ {
+        self.nodes.iter().filter_map(|node| match node {
+            Expr::Call(function, _) => Some(*function),
+            _ => None,
+        })
+    }
 }
 
 fn name_char(c: char) -> bool {

@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{check_id, value_text};
 use crate::format::normalize_color;
-use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Workbook};
+use crate::formula::Rename;
+use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook};
 
 /// A table as it is kept (and written in the file).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -365,7 +366,8 @@ impl Workbook {
     pub(super) fn rename_table(&mut self, id: &str, name: String) -> Result<(), Error> {
         let found = self.find_table(id)?;
         self.check_table_name(&name, Some(id))?;
-        self.table_mut(found).name = name;
+        let old = std::mem::replace(&mut self.table_mut(found).name, name.clone());
+        self.follow_rename(&Rename::Table { old, new: name });
         Ok(())
     }
 
@@ -414,7 +416,16 @@ impl Workbook {
                 );
                 self.set_cell(&sheet, row, col, name)?;
             } else {
-                self.table_mut(found).columns[column as usize].name = Some(name);
+                let table = self.table_mut(found);
+                let old = table.columns[column as usize].name.replace(name.clone());
+                let table = table.name.clone();
+                if let Some(old) = old {
+                    self.follow_rename(&Rename::Column {
+                        table,
+                        old,
+                        new: name,
+                    });
+                }
             }
         }
         if let Some(column_type) = column_type {
@@ -434,6 +445,60 @@ impl Workbook {
 
     /// The names of a table's columns, as listed.
     fn column_names(&self, sheet: usize, table: &Table) -> Vec<String> {
+        column_names(table, |at| self.value_at(sheet, at))
+    }
+
+    /// The names of the columns of the tables whose header row has the cell `at`.
+    pub(crate) fn header_names_at(&self, sheet: usize, at: CellRef) -> Vec<(String, Vec<String>)> {
+        self.sheets[sheet]
+            .objects
+            .tables
+            .iter()
+            .filter(|t| t.has_header && t.range.start_row == at.row && t.range.has(at))
+            .map(|t| (t.name.clone(), self.column_names(sheet, t)))
+            .collect()
+    }
+
+    /// After a header cell changed: the formulas referring to a column it renamed follow it.
+    pub(crate) fn follow_header_names(&mut self, sheet: usize, before: Vec<(String, Vec<String>)>) {
+        for (table, old_names) in before {
+            let Some(found) = self.sheets[sheet]
+                .objects
+                .tables
+                .iter()
+                .find(|t| t.name == table)
+            else {
+                continue;
+            };
+            let new_names = self.column_names(sheet, found);
+            for (old, new) in old_names.into_iter().zip(new_names) {
+                if old != new {
+                    self.follow_rename(&Rename::Column {
+                        table: table.clone(),
+                        old,
+                        new,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Formulas that refer to a renamed table or column are rewritten to its new name.
+    pub(crate) fn follow_rename(&mut self, change: &Rename) {
+        let changes = self.formulas.renamed_table_inputs(&self.sheets, change);
+        if changes.is_empty() {
+            return;
+        }
+        for (place, input) in changes {
+            self.sheets[place.sheet].cells.insert(place.at, input);
+        }
+        self.formulas.sheets_changed(&self.sheets);
+    }
+}
+
+/// The names of a table's columns, as listed, its header cells read by `header`.
+pub(crate) fn column_names(table: &Table, header: impl Fn(CellRef) -> Value) -> Vec<String> {
+    {
         let mut names: Vec<String> = Vec::with_capacity(table.columns.len());
         for (i, column) in table.columns.iter().enumerate() {
             let name = if table.has_header {
@@ -441,7 +506,7 @@ impl Workbook {
                     row: table.range.start_row,
                     col: table.range.start_col + i as u32,
                 };
-                let text = value_text(&self.value_at(sheet, at)).trim().to_owned();
+                let text = value_text(&header(at)).trim().to_owned();
                 let base = if text.is_empty() {
                     format!("Column {}", i + 1)
                 } else {
@@ -463,7 +528,9 @@ impl Workbook {
         }
         names
     }
+}
 
+impl Workbook {
     /// The tables on a sheet, in the order they were added.
     ///
     /// # Errors

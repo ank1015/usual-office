@@ -274,7 +274,7 @@ test('editing in the formula bar shows the colours and suggestions there', async
   const shown = page.getByText('A1', { exact: true });
   await expect(shown).toHaveCount(2);
   for (const element of await shown.all()) await expect(element).toHaveCSS('color', BLUE);
-  await expect(suggestions(page).getByRole('option', { name: 'ROUND' })).toBeVisible();
+  await expect(suggestions(page).getByRole('option', { name: 'ROUND', exact: true })).toBeVisible();
   await page.keyboard.press('Tab');
   await page.keyboard.type('0.4');
   await expect(bar(page)).toHaveValue('=A1*21+ROUND(0.4');

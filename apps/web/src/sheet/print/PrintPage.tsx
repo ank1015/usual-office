@@ -117,7 +117,10 @@ export function PrintPage({
         let from = col;
         for (const next of cols.slice(i + 1)) {
           if (width >= needed) break;
-          if ((cells.get(placeKey(row, next))?.input ?? '') !== '' || merged(row, next)) break;
+          const neighbour = cells.get(placeKey(row, next));
+          const filled =
+            neighbour !== undefined && (neighbour.input !== '' || neighbour.value.type !== 'empty');
+          if (filled || merged(row, next)) break;
           open.add(from);
           from = next;
           width += x.at.get(next)?.size ?? 0;

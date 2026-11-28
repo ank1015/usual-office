@@ -4,11 +4,13 @@ use std::ops::Range;
 
 use crate::{CellRef, FormulaError, MAX_COLS, MAX_ROWS, Value};
 
-use super::{Area, Binary, Expr, Formula, Function, Node, Unary, name_char};
+use super::{Area, Binary, Expr, Formula, Function, Node, TableRef, Unary, name_char};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Number,
+    /// A table reference with brackets, such as `Table1[Column]`.
+    Structured,
     /// An error value written as a literal, such as `#REF!`.
     Error,
     Word,
@@ -17,7 +19,10 @@ pub(super) enum Kind {
     Text,
     Open,
     Close,
+    OpenBrace,
+    CloseBrace,
     Comma,
+    Semicolon,
     Bang,
     Colon,
     Plus,
@@ -61,7 +66,7 @@ fn error_literal(text: &str) -> Option<(FormulaError, usize)> {
 }
 
 fn word_char(c: char) -> bool {
-    name_char(c) || c == '$'
+    name_char(c) || c == '$' || c == '.'
 }
 
 fn quoted_len(text: &str, quote: char) -> Option<usize> {
@@ -128,12 +133,22 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
         return Some((K::Number, number_len(text)));
     }
     if word_char(first) {
-        return Some((K::Word, text.find(|c| !word_char(c)).unwrap_or(text.len())));
+        let end = text.find(|c| !word_char(c)).unwrap_or(text.len());
+        if text[end..].starts_with('[') {
+            return Some((
+                K::Structured,
+                end + super::structured::bracket_len(&text[end..])?,
+            ));
+        }
+        return Some((K::Word, end));
     }
     let kind = match first {
         '(' => K::Open,
         ')' => K::Close,
+        '{' => K::OpenBrace,
+        '}' => K::CloseBrace,
         ',' => K::Comma,
+        ';' => K::Semicolon,
         '!' => K::Bang,
         ':' => K::Colon,
         '+' => K::Plus,
@@ -211,11 +226,14 @@ enum Group {
     Root,
     Parentheses,
     Call(Function),
+    Array,
 }
 
 struct Level {
     group: Group,
     args: Vec<Node>,
+    /// An array literal's finished rows; its current row is `args`.
+    rows: Vec<Vec<Node>>,
     terms: Vec<Node>,
     operators: Vec<Operator>,
     needs_term: bool,
@@ -226,6 +244,7 @@ impl Level {
         Self {
             group,
             args: Vec::new(),
+            rows: Vec::new(),
             terms: Vec::new(),
             operators: Vec::new(),
             needs_term: true,
@@ -260,31 +279,6 @@ impl Level {
         self.reduce(0, formula)?;
         self.needs_term = true;
         self.terms.pop()
-    }
-}
-
-impl Function {
-    fn named(name: &str) -> Self {
-        match name.to_ascii_uppercase().as_str() {
-            "SUM" => Self::Sum,
-            "AVERAGE" => Self::Average,
-            "MIN" => Self::Min,
-            "MAX" => Self::Max,
-            "COUNT" => Self::Count,
-            "COUNTA" => Self::CountA,
-            "IF" => Self::If,
-            "AND" => Self::And,
-            "OR" => Self::Or,
-            "NOT" => Self::Not,
-            "ROUND" => Self::Round,
-            "ABS" => Self::Abs,
-            "CONCATENATE" => Self::Concatenate,
-            "LEN" => Self::Len,
-            "UPPER" => Self::Upper,
-            "LOWER" => Self::Lower,
-            "NA" => Self::Na,
-            _ => Self::Unknown,
-        }
     }
 }
 
@@ -388,29 +382,59 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 Kind::Close => {
                     let mut closed = levels.pop()?;
                     let node = match closed.group {
-                        Group::Root => return None,
+                        Group::Root | Group::Array => return None,
                         Group::Parentheses => closed.finish(&mut self.formula)?,
                         Group::Call(function) => {
                             if !closed.needs_term {
                                 let arg = closed.finish(&mut self.formula)?;
                                 closed.args.push(arg);
-                            } else if !closed.args.is_empty() || !closed.operators.is_empty() {
+                            } else if !closed.operators.is_empty() {
                                 return None;
+                            } else if !closed.args.is_empty() {
+                                // An argument left out after a comma (`IF(A1,,1)`) is empty.
+                                let empty = self.formula.push(Expr::Literal(Value::Empty));
+                                closed.args.push(empty);
                             }
                             self.formula.push(Expr::Call(function, closed.args))
                         }
                     };
                     levels.last_mut()?.push(node);
                 }
-                Kind::Comma if matches!(level.group, Group::Call(_)) => {
+                Kind::CloseBrace => {
+                    let mut closed = levels.pop()?;
+                    if !matches!(closed.group, Group::Array) {
+                        return None;
+                    }
+                    let item = closed.finish(&mut self.formula)?;
+                    closed.args.push(item);
+                    closed.rows.push(closed.args);
+                    let node = self.formula.push(Expr::Array(closed.rows));
+                    levels.last_mut()?.push(node);
+                }
+                Kind::Comma
+                    if matches!(level.group, Group::Call(_))
+                        && level.needs_term
+                        && level.operators.is_empty() =>
+                {
+                    let empty = self.formula.push(Expr::Literal(Value::Empty));
+                    level.args.push(empty);
+                }
+                Kind::Comma if matches!(level.group, Group::Call(_) | Group::Array) => {
                     let arg = level.finish(&mut self.formula)?;
                     level.args.push(arg);
                 }
+                Kind::Semicolon if matches!(level.group, Group::Array) => {
+                    let item = level.finish(&mut self.formula)?;
+                    level.args.push(item);
+                    let row = std::mem::take(&mut level.args);
+                    level.rows.push(row);
+                }
+                Kind::OpenBrace if level.needs_term => levels.push(Level::new(Group::Array)),
                 Kind::Open if level.needs_term => levels.push(Level::new(Group::Parentheses)),
                 Kind::Word if level.needs_term && self.next_is(Kind::Open) => {
                     self.tokens.next();
                     let name = &self.input[token.span];
-                    if !name.chars().all(name_char) {
+                    if !name.chars().all(|c| name_char(c) || c == '.') {
                         return None;
                     }
                     levels.push(Level::new(Group::Call(Function::named(name))));
@@ -463,6 +487,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 };
                 Some(Expr::Literal(value))
             }
+            Kind::Structured => TableRef::parse(text).map(|t| Expr::Table(Box::new(t))),
             Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
             Kind::Text => Some(Expr::Literal(Value::Text(
                 text[1..text.len() - 1].replace("\"\"", "\""),
@@ -479,7 +504,8 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 } else if text.contains('$') {
                     None
                 } else {
-                    Some(Expr::Literal(Value::Error(FormulaError::Name)))
+                    // A name that is not a cell: a table's, or `#NAME?` when worked out.
+                    Some(Expr::Table(Box::new(TableRef::bare(text))))
                 }
             }
             _ => None,

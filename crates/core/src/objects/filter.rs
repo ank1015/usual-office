@@ -362,7 +362,7 @@ impl Workbook {
             let holds = match condition {
                 Condition::CustomFormula { formula } => {
                     let moved = translate_formula(formula, i64::from(row - first), 0);
-                    match evaluate(&self.formulas, &self.sheets, sheet, &moved) {
+                    match evaluate(&self.formulas, &self.sheets, sheet, at, &moved) {
                         Value::Bool(b) => b,
                         Value::Number(n) => n != 0.0,
                         _ => false,

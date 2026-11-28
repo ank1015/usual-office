@@ -25,9 +25,10 @@ pub use chart::{
 pub use comment::{Comment, CommentThread};
 pub use filter::{ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria};
 pub use link::CellLink;
+pub(crate) use link::check_url;
 pub use sort::SortKey;
-pub(crate) use table::Table;
 pub use table::{ColumnType, DropdownOption, TableColumnView, TableStyle, TableView};
+pub(crate) use table::{Table, column_names};
 
 /// Everything on a sheet that is not a cell's input, format or border.
 #[derive(Debug, Clone, PartialEq, Default)]

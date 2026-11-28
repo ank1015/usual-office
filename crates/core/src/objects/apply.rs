@@ -1,7 +1,7 @@
 //! The operations on a sheet's objects, and the hooks other operations call so that objects
 //! follow them.
 
-use super::link::check_url;
+use super::check_url;
 use super::{CellLink, Chart, Comment};
 use crate::structure::Move;
 use crate::{CellRef, Error, MergeHow, Op, Range, Workbook};
@@ -77,6 +77,21 @@ impl Workbook {
     }
 
     fn apply_table_or_chart(&mut self, op: Op) -> Result<(), Error> {
+        let tables = matches!(
+            op,
+            Op::AddTable { .. }
+                | Op::RemoveTable { .. }
+                | Op::ResizeTable { .. }
+                | Op::SetTableColumn { .. }
+        );
+        self.apply_table_or_chart_op(op)?;
+        if tables {
+            self.formulas.tables_changed(&self.sheets);
+        }
+        Ok(())
+    }
+
+    fn apply_table_or_chart_op(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::AddTable {
                 sheet,
@@ -168,17 +183,22 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn links(&self, sheet: &str) -> Result<Vec<CellLink>, Error> {
-        Ok(self
-            .sheet(sheet)?
-            .objects
-            .links
+        let index = self.sheet_index(sheet)?;
+        let set = &self.sheets[index].objects.links;
+        // A link set on a cell wins over one its formula makes (`HYPERLINK`).
+        let made = self.formulas.links(index);
+        let mut links: Vec<CellLink> = set
             .iter()
+            .map(|(&at, url)| (at, url.clone()))
+            .chain(made.into_iter().filter(|(at, _)| !set.contains_key(at)))
             .map(|(at, url)| CellLink {
                 row: at.row,
                 col: at.col,
-                url: url.clone(),
+                url,
             })
-            .collect())
+            .collect();
+        links.sort_by_key(|link| (link.row, link.col));
+        Ok(links)
     }
 
     /// Merging: refused in a table; the links of the cells it covers go with their inputs.

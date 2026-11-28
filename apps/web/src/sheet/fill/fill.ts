@@ -11,6 +11,7 @@ import {
   translateFormula,
 } from '@usual-office/core';
 
+import { isSpilled, valueInput } from '../clipboard.ts';
 import { cellKey, type Editor, type SheetView } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -104,7 +105,9 @@ export function fillOps(
   const at = (row: number, col: number): LineCell => {
     const cell = cells.get(cellKey(row, col));
     if (cell === undefined) return undefined;
-    return { input: cell.input, value: cell.value, format: view.formats.get(cellKey(row, col)) };
+    // A spilled value continues as the value it shows.
+    const input = isSpilled(cell) ? valueInput(cell.value) : cell.input;
+    return { input, value: cell.value, format: view.formats.get(cellKey(row, col)) };
   };
   const height = source.endRow - source.startRow + 1;
   const width = source.endCol - source.startCol + 1;

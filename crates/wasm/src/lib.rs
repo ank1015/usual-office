@@ -4,7 +4,7 @@
 //! Values cross as plain JavaScript objects (by serde), and their TypeScript types are generated
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
-use usual_core::{CellRef, NumberFormat, Op, Value, numfmt};
+use usual_core::{CellRef, Clock, NumberFormat, Op, Value, numfmt};
 use wasm_bindgen::prelude::*;
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
@@ -51,6 +51,40 @@ impl Workbook {
     ) -> Result<(), JsValue> {
         let op: Op = serde_wasm_bindgen::from_value(op)?;
         self.inner.apply(op).map_err(error)?;
+        Ok(())
+    }
+
+    /// Applies an operation at a time, which the formulas it works out see in `TODAY`, `NOW` and
+    /// the random functions. Throws, having changed nothing, when it is refused.
+    ///
+    /// # Errors
+    ///
+    /// Why the operation was refused, or that it is not an operation or the time not a clock.
+    #[wasm_bindgen(js_name = applyAt)]
+    pub fn apply_at(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Op")] op: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Clock")] clock: JsValue,
+    ) -> Result<(), JsValue> {
+        let op: Op = serde_wasm_bindgen::from_value(op)?;
+        let clock: Clock = serde_wasm_bindgen::from_value(clock)?;
+        self.inner.apply_at(op, clock).map_err(error)?;
+        Ok(())
+    }
+
+    /// Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
+    /// the formulas that use them.
+    ///
+    /// # Errors
+    ///
+    /// When it is not a clock.
+    #[wasm_bindgen(js_name = setClock)]
+    pub fn set_clock(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Clock")] clock: JsValue,
+    ) -> Result<(), JsValue> {
+        let clock: Clock = serde_wasm_bindgen::from_value(clock)?;
+        self.inner.set_clock(clock);
         Ok(())
     }
 
@@ -220,6 +254,16 @@ pub fn to_a1(row: u32, col: u32) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = fromA1, unchecked_return_type = "CellRef")]
 pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
     to_js(&CellRef::from_a1(address).map_err(error)?)
+}
+
+/// Every function formulas can call, with its category, syntax and description.
+///
+/// # Errors
+///
+/// Never, in practice: only if the value cannot be made.
+#[wasm_bindgen(js_name = functionCatalog, unchecked_return_type = "FunctionInfo[]")]
+pub fn function_catalog() -> Result<JsValue, JsError> {
+    to_js(&usual_core::function_catalog())
 }
 
 /// A formula as it is when copied `rows` down and `cols` right (negative: up, left). Any other

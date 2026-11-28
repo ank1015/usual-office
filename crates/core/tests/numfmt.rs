@@ -553,7 +553,8 @@ fn formula_results_show_with_their_cells_format() {
     assert_eq!(cell(&workbook, 0, 1).0, "=A1*3");
     assert_eq!(cell(&workbook, 0, 1).2, "$30.00");
     set(&mut workbook, 0, 2, "=A1/4");
-    assert_eq!(cell(&workbook, 0, 2).2, "2.5");
+    // With no format of its own, a formula's answer takes A1's currency, as in Sheets.
+    assert_eq!(cell(&workbook, 0, 2).2, "$2.50");
     format_cell(&mut workbook, 0, 2, kind(K::Percent));
     assert_eq!(cell(&workbook, 0, 2).2, "250.00%");
     // A formula keeps its input in the formula bar, whatever its format.
