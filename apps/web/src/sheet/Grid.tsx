@@ -1,6 +1,8 @@
 import type { CellView, Value } from '@usual-office/core';
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useState } from 'react';
 
+import { SheetIcon } from './SheetIcon.tsx';
+
 // What is drawn: the top-left of the sheet. The sheet itself is far larger (see usual-core);
 // drawing only what is in view is for when it is needed.
 const ROWS = 100;
@@ -35,6 +37,11 @@ const MOVES: Record<string, [number, number]> = {
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
 };
+
+function revealCell(cell: HTMLTableCellElement | null) {
+  // Reveal the selection without moving the keyboard away from the formula bar.
+  cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
 /**
  * The cells, driven by a keyboard: arrows move, typing or Enter edits, Enter and Tab keep what
@@ -107,13 +114,16 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
 
   const address = addressOf(selected.row, selected.col);
   return (
-    <div className="sheet">
+    <>
       <div className="formula">
-        <span className="address" aria-label="Selected cell">
-          {address}
-        </span>
+        <div className="name-box">
+          <input aria-label="Name box" value={address} readOnly />
+          <SheetIcon name="caret" size={10} />
+        </div>
+        <span className="formula-fx">fx</span>
         <input
           ref={input}
+          className="cell-input"
           aria-label="Cell input"
           value={editing ?? current?.input ?? ''}
           onChange={(e) => setEditing(e.currentTarget.value)}
@@ -153,6 +163,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                   return (
                     <td
                       key={col}
+                      ref={isSelected ? revealCell : undefined}
                       role="gridcell"
                       aria-label={addressOf(row, col)}
                       aria-selected={isSelected}
@@ -177,6 +188,6 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
           </tbody>
         </table>
       </div>
-    </div>
+    </>
   );
 }
