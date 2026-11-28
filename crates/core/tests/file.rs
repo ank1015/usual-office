@@ -238,11 +238,52 @@ fn the_v4_fixture_keeps_the_customized_look_of_its_charts() {
     let pie = &charts[1].spec;
     assert_eq!((pie.pie_label, pie.hole), (PieLabel::Value, Some(40)));
     let written = file::to_json(&workbook);
+    // Written at the current version, it is the version 4 file: version 5 adds only filter
+    // conditions, which this file has none of.
+    let mut current: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(current["version"], VERSION);
+    current["version"] = 4.into();
+    assert_eq!(
+        current,
+        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+    );
+    assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn the_v5_fixture_keeps_its_date_conditions_counted_from_today() {
+    use usual_core::{Condition, RelativeDate};
+    let json = include_str!("fixtures/v5.json");
+    let workbook = file::from_json(json).unwrap();
+    let id = &workbook.sheets()[0].id;
+    let filter = workbook.filter(id).unwrap().unwrap();
+    let column = filter.criteria.iter().find(|c| c.column == 0).unwrap();
+    assert_eq!(
+        column.criteria.condition,
+        Some(Condition::DateIsRelative {
+            date: RelativeDate::PastWeek
+        })
+    );
+    let written = file::to_json(&workbook);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&written).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap(),
     );
     assert_eq!(file::from_json(&written).unwrap(), workbook);
+}
+
+#[test]
+fn a_version_4_file_with_a_date_condition_counted_from_today_is_refused() {
+    let mut file: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v5.json")).unwrap();
+    for version in [3, 4] {
+        file["version"] = version.into();
+        let refused = usual_core::file::from_json(&file.to_string());
+        assert!(
+            matches!(refused, Err(usual_core::Error::InvalidFile(_))),
+            "version {version}: {refused:?}"
+        );
+    }
 }
 
 #[test]

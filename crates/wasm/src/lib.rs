@@ -88,6 +88,20 @@ impl Workbook {
         Ok(())
     }
 
+    /// Moves the clock on: formulas are worked out again only when the date has changed. Says
+    /// whether it did.
+    ///
+    /// # Errors
+    ///
+    /// When it is not a clock.
+    pub fn tick(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Clock")] clock: JsValue,
+    ) -> Result<bool, JsValue> {
+        let clock: Clock = serde_wasm_bindgen::from_value(clock)?;
+        Ok(self.inner.tick(clock))
+    }
+
     /// The sheets, in order.
     ///
     /// # Errors

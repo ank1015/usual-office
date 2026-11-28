@@ -1,6 +1,9 @@
 //! Typed numbers as Sheets reads them in en-US: with a currency sign, thousands separators, a
 //! percent sign or an exponent, and dates and times. Each comes with the format Sheets gives
 //! the cell. Plain numbers (`42`, `-1.5`) are not here: they need no format.
+//!
+//! A date typed without its year (`1/2`, `Jan 2`, `2-Jan`) is in the current year, as in
+//! Sheets: the caller says which year that is, from the clock the app gives the engine.
 
 use super::date::{MONTHS, serial};
 use crate::{NumberFormat, NumberFormatKind};
@@ -19,13 +22,43 @@ fn format(kind: NumberFormatKind, pattern: Option<&str>) -> NumberFormat {
     }
 }
 
-/// What a typed input stands for, when it is a number written with more than digits.
-pub fn read(input: &str) -> Option<Typed> {
+/// What a typed input stands for, when it is a number written with more than digits. A date
+/// typed without a year is in `this_year`.
+pub fn read(input: &str, this_year: i32) -> Option<Typed> {
     let input = input.trim();
     if input.is_empty() {
         return None;
     }
-    number(input).or_else(|| moment(input))
+    number(input)
+        .or_else(|| fraction(input))
+        .or_else(|| moment(input, this_year))
+}
+
+/// A whole number and a fraction, `1 1/4` or `0 3/8`, as Sheets reads it: the number, in a
+/// format of fractions with as many digits as the fraction was typed with (`# ?/?`, `# ??/??`).
+/// A fraction alone (`1/4`) is a date.
+fn fraction(input: &str) -> Option<Typed> {
+    let (sign, rest) = match input.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, input.strip_prefix('+').unwrap_or(input)),
+    };
+    let (whole, fraction) = rest.split_once(' ')?;
+    let (numerator, denominator) = fraction.trim_start().split_once('/')?;
+    let digits = numerator.len().max(denominator.len());
+    let whole = number_of(whole, 9)?;
+    let numerator = number_of(numerator, 3)?;
+    let denominator = number_of(denominator, 3)?;
+    if denominator == 0 {
+        return None;
+    }
+    let places = "?".repeat(digits);
+    Some(Typed {
+        number: sign * (f64::from(whole) + f64::from(numerator) / f64::from(denominator)),
+        format: format(
+            NumberFormatKind::Custom,
+            Some(&format!("# {places}/{places}")),
+        ),
+    })
 }
 
 /// `$1,234.50`, `-$5`, `12%`, `1,234`, `1.5e3`.
@@ -124,21 +157,22 @@ fn number(input: &str) -> Option<Typed> {
 }
 
 /// A date, a time, both, or a duration (a time of 24 hours or more).
-fn moment(input: &str) -> Option<Typed> {
+fn moment(input: &str, this_year: i32) -> Option<Typed> {
     let words: Vec<&str> = input.split_whitespace().collect();
-    // A date takes one word (`1/2/2027`) or three (`Jan 2, 2027`); a time one or two (`3:59 PM`).
-    for date_words in [0, 1, 3] {
+    // A date takes one word (`1/2/2027`, `2-Jan-2027`), two (`Jan 2`) or three
+    // (`Jan 2, 2027`); a time one or two (`3:59 PM`).
+    for date_words in [0, 1, 2, 3] {
         if date_words > words.len() {
             continue;
         }
         let (date_part, time_part) = words.split_at(date_words);
         let date = match date_part {
             [] => None,
-            [one] => match numeric_date(one) {
+            [one] => match numeric_date(one, this_year).or_else(|| dashed_date(one, this_year)) {
                 Some(date) => Some(date),
                 None => continue,
             },
-            _ => match named_date(date_part) {
+            _ => match named_date(date_part, this_year) {
                 Some(date) => Some(date),
                 None => continue,
             },
@@ -191,10 +225,14 @@ fn year_of(s: &str) -> Option<i32> {
     }
 }
 
-/// `1/2/2027`, `1-2-27`, `2027-01-02`, `2027/1/2`.
-fn numeric_date(word: &str) -> Option<(i32, Option<&'static str>)> {
+/// `1/2/2027`, `1-2-27`, `2027-01-02`, `2027/1/2`, and `1/2` or `1-2` in this year.
+fn numeric_date(word: &str, this_year: i32) -> Option<(i32, Option<&'static str>)> {
     let separator = if word.contains('/') { '/' } else { '-' };
     let parts: Vec<&str> = word.split(separator).collect();
+    if let [a, b] = parts[..] {
+        let day = serial(this_year, number_of(a, 2)?, number_of(b, 2)?)?;
+        return Some((day, Some("M/d")));
+    }
     let [a, b, c] = parts[..] else {
         return None;
     };
@@ -224,8 +262,42 @@ fn month_of(word: &str) -> Option<(i32, bool)> {
     })
 }
 
-/// `Jan 2, 2027`, `January 2 2027`, `2 Jan 2027`.
-fn named_date(words: &[&str]) -> Option<(i32, Option<&'static str>)> {
+/// `2-Jan-2027`, `2-January-27`, and `2-Jan` in this year.
+fn dashed_date(word: &str, this_year: i32) -> Option<(i32, Option<&'static str>)> {
+    let parts: Vec<&str> = word.split('-').collect();
+    let (day, month, year) = match parts[..] {
+        [d, m] => (d, m, None),
+        [d, m, y] => (d, m, Some(y)),
+        _ => return None,
+    };
+    let (month, full) = month_of(month)?;
+    let day = number_of(day, 2)?;
+    let pattern = match (year.map(str::len), full) {
+        (None, false) => "d-mmm",
+        (None, true) => "d-mmmm",
+        (Some(..=2), false) => "d-mmm-yy",
+        (Some(..=2), true) => "d-mmmm-yy",
+        (Some(_), false) => "d-mmm-yyyy",
+        (Some(_), true) => "d-mmmm-yyyy",
+    };
+    let year = match year {
+        Some(y) => year_of(y)?,
+        None => this_year,
+    };
+    Some((serial(year, month, day)?, Some(pattern)))
+}
+
+/// `Jan 2, 2027`, `January 2 2027`, `2 Jan 2027`, and `Jan 2` or `2 Jan` in this year.
+fn named_date(words: &[&str], this_year: i32) -> Option<(i32, Option<&'static str>)> {
+    if let [a, b] = words {
+        if let Some((month, full)) = month_of(a) {
+            let day = serial(this_year, month, number_of(b, 2)?)?;
+            return Some((day, Some(if full { "mmmm d" } else { "mmm d" })));
+        }
+        let (month, full) = month_of(b)?;
+        let day = serial(this_year, month, number_of(a, 2)?)?;
+        return Some((day, Some(if full { "d mmmm" } else { "d mmm" })));
+    }
     let [a, b, c] = words else {
         return None;
     };

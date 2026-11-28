@@ -4,12 +4,16 @@
 // It reads unfinished formulas too (`=SUM(A1,`), which the engine's parser refuses; what a
 // formula gives is still the engine's alone.
 
+import { bracketEnd, NO_TABLES, type RefContext, tableArea, tableNamed } from './tableRefs.ts';
+
 export type TokenKind =
   | 'number'
   | 'text'
   | 'error'
   | 'word'
   | 'sheet'
+  /** A table reference with brackets: `Table1[Column]`, `[@Column]`; unclosed, to the end. */
+  | 'table'
   | 'open'
   | 'close'
   | 'comma'
@@ -92,7 +96,12 @@ export function tokenize(input: string): Token[] {
     if (wordChar(c)) {
       let end = i;
       while (end < input.length && wordChar(input[end] ?? '')) end++;
-      push('word', end);
+      if (input[end] === '[') push('table', bracketEnd(input, end));
+      else push('word', end);
+      continue;
+    }
+    if (c === '[') {
+      push('table', bracketEnd(input, i));
       continue;
     }
     const single: Record<string, TokenKind> = {
@@ -119,12 +128,16 @@ export type Reference = {
   start: number;
   end: number;
   text: string;
-  /** The sheet named before `!`, unquoted; `undefined` for the formula's own sheet. */
+  /**
+   * The sheet named before `!`, unquoted, or a table's sheet; `undefined` for the formula's own
+   * sheet.
+   */
   sheet: string | undefined;
   /** Where the sheet's name ends: the address starts after the `!`. */
   addressStart: number;
   /** The cells, 0-based; a whole column or row reaches the sheet's edge (`MAX_ROWS`). */
   area: Area;
+  /** The ends of a cell or range reference; none for a table's. */
   parts: Part[];
 };
 
@@ -202,11 +215,19 @@ export function sheetPrefix(name: string) {
   return /^[\p{L}\p{N}_]+$/u.test(name) ? `${name}!` : `'${name.replaceAll("'", "''")}'!`;
 }
 
-/** The references in a formula's tokens, in the order they are written. */
-export function references(tokens: Token[]): Reference[] {
+/**
+ * The references in a formula's tokens, in the order they are written: to cells, and to tables
+ * of `context` (`Table1[Column]`, a table's name alone).
+ */
+export function references(tokens: Token[], context: RefContext = NO_TABLES): Reference[] {
   const found: Reference[] = [];
   const at = (i: number) => tokens[i];
   for (let i = 0; i < tokens.length; i++) {
+    const table = tableReference(tokens, i, context);
+    if (table !== undefined) {
+      found.push(table);
+      continue;
+    }
     let j = i;
     let sheet: string | undefined;
     const first = at(j);
@@ -256,6 +277,29 @@ export function references(tokens: Token[]): Reference[] {
     i = end;
   }
   return found;
+}
+
+/** The table reference at token `i`: one with brackets, or a table's name alone. */
+function tableReference(tokens: Token[], i: number, context: RefContext): Reference | undefined {
+  const token = tokens[i];
+  if (token === undefined || context.tables.length === 0) return undefined;
+  if (token.kind === 'word') {
+    const before = significant(tokens.slice(0, i)).at(-1);
+    const after = significant(tokens.slice(i + 1))[0];
+    if (before?.kind === 'colon' || before?.kind === 'bang' || after?.kind === 'open') return;
+    if (after?.kind === 'colon' || tableNamed(token.text, context) === undefined) return;
+  } else if (token.kind !== 'table') return undefined;
+  const named = tableArea(token.text, context);
+  if (named === undefined) return undefined;
+  return {
+    start: token.start,
+    end: token.end,
+    text: token.text,
+    sheet: named.sheet,
+    addressStart: token.start,
+    area: named.area,
+    parts: [],
+  };
 }
 
 /** The colours of references, as Sheets gives them: by the first appearance of each. */
@@ -319,7 +363,7 @@ export function nameAtCaret(
   const tokens = tokenize(text);
   const index = tokens.findIndex((t) => t.end === caret && t.start < caret);
   const token = tokens[index];
-  if (token?.kind !== 'word' || !/^[A-Za-z]/.test(token.text)) return undefined;
+  if (token?.kind !== 'word' || !/^[\p{L}_]/u.test(token.text)) return undefined;
   const before = significant(tokens.slice(0, index)).at(-1);
   if (before?.kind === 'colon' || before?.kind === 'bang') return undefined;
   if (tokens[index + 1]?.kind === 'open') return undefined;

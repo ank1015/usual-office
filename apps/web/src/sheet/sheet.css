@@ -511,6 +511,26 @@
   text-overflow: ellipsis;
 }
 
+/* A number format's fill: the text before it at the left, after it at the right. */
+.grid-cell .cell-fill {
+  display: flex;
+}
+
+.grid-cell .cell-fill span {
+  white-space: pre;
+}
+
+.grid-cell .cell-fill-repeat {
+  flex: 1 1 0;
+  min-width: 0;
+  text-overflow: clip;
+}
+
+/* The repeats come first and fill the room: the character itself is then out of sight. */
+.grid-cell .cell-fill-repeat[data-repeat]::before {
+  content: attr(data-repeat);
+}
+
 /* Labels can use empty space to the right without resizing cells or stealing pointer hits. */
 .grid-cell .grid-label {
   position: absolute;

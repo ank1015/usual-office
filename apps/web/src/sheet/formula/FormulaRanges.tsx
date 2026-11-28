@@ -1,12 +1,13 @@
 // While a formula is edited, the cells its references name are outlined in the grid, each in its
 // reference's colour (the same as in the text), as Sheets does. The reference being pointed at
-// is dashed.
+// is dashed. A table reference outlines the part of the table it names.
 
 import { useSyncExternalStore } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from '../gridGeometry.ts';
 import type { useGridViewport } from '../useGridViewport.ts';
+import { refContext } from './formulaTables.ts';
 import { isFormula, referenceColors, references, tokenize } from './tokens.ts';
 
 /** How far past the shown cells an outline may reach: its far sides are then out of sight. */
@@ -25,7 +26,7 @@ export function FormulaRanges({
   const session = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
   if (session === undefined || !isFormula(session.text)) return null;
   const shown = editor.sheets.find((s) => s.id === editor.sheet)?.name.toLowerCase();
-  const refs = references(tokenize(session.text));
+  const refs = references(tokenize(session.text), refContext(editor));
   const colors = referenceColors(refs);
   const { x, y } = view;
   return refs.map((ref, i) => {

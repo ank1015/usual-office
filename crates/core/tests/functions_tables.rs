@@ -89,6 +89,28 @@ fn this_row_takes_the_formulas_own_row() {
 }
 
 #[test]
+fn this_row_without_a_tables_name_is_the_formulas_own_table() {
+    let mut workbook = sales();
+    workbook
+        .apply(Op::ResizeTable {
+            table: "t1".into(),
+            range: range("A1:D4"),
+        })
+        .unwrap();
+    set(&mut workbook, "D2", "=[@Units]*[@[Unit price]]");
+    set(&mut workbook, "D3", "=[@Units]*[@[Unit price]]");
+    set(&mut workbook, "F2", "=[@Units]");
+    assert_eq!(value(&workbook, "D2"), n(20.0));
+    assert_eq!(value(&workbook, "D3"), n(60.0));
+    // Outside a table, it names none.
+    assert_eq!(value(&workbook, "F2"), REF);
+    // Renaming the column rewrites it, still without the table's name.
+    set(&mut workbook, "C1", "Price");
+    assert_eq!(input(&workbook, "D2"), "=[@Units]*[@Price]");
+    assert_eq!(value(&workbook, "D2"), n(20.0));
+}
+
+#[test]
 fn table_references_follow_the_table_as_it_changes() {
     let mut workbook = sales();
     set(&mut workbook, "F1", "=SUM(Sales[Units])");

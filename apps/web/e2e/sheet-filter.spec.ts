@@ -328,3 +328,59 @@ test('the column menu sorts the sheet by its column', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '25', '10', '40', '5']);
 });
+
+test('filtering by a date relative to today follows the date while the sheet is open', async ({
+  page,
+}) => {
+  // Two minutes before local midnight.
+  await page.clock.install({ time: new Date('2026-11-28T23:58:00') });
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Due', '=TODAY()'],
+    ['11/28/2026'],
+    ['11/29/2026'],
+    ['11/20/2026'],
+    ['11/22/2026'],
+  ]);
+  await expect(cell(page, 'B1')).toHaveText('11/28/2026');
+  await cell(page, 'A2').click();
+  await filterTool(page).click();
+  await filterButton(page, 'A').click();
+  const menu = filterMenu(page, 'A');
+  await menu.getByRole('button', { name: 'Filter by condition' }).click();
+  await menu.getByRole('combobox', { name: 'Condition' }).selectOption('Date is');
+  const day = menu.getByRole('combobox', { name: 'Date' });
+  await expect(day.getByRole('option')).toHaveText([
+    'Today',
+    'Tomorrow',
+    'Yesterday',
+    'In the past week',
+    'In the past month',
+    'In the past year',
+    'Exact date',
+  ]);
+  await day.selectOption('Today');
+  await expect(menu.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
+  await menu.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/28/2026']);
+
+  // Past midnight, today is the 29th: TODAY() and the filter follow.
+  await page.clock.fastForward(3 * 60_000);
+  await expect(cell(page, 'B1')).toHaveText('11/29/2026');
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/29/2026']);
+
+  // In the past week: from the 22nd to the 29th.
+  await filterButton(page, 'A').click();
+  await expect(menu.getByRole('combobox', { name: 'Condition' })).toHaveValue('dateIs');
+  await expect(day).toHaveValue('today');
+  await day.selectOption('In the past week');
+  await menu.getByRole('button', { name: 'OK' }).click();
+  await expect
+    .poll(() => column(page, 'A', 5))
+    .toEqual(['Due', '11/28/2026', '11/29/2026', '11/22/2026']);
+  await saved(page);
+  await page.reload();
+  await expect
+    .poll(() => column(page, 'A', 5))
+    .toEqual(['Due', '11/28/2026', '11/29/2026', '11/22/2026']);
+});

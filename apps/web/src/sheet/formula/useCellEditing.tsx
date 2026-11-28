@@ -1,5 +1,5 @@
 // Editing a cell, as the grid does it, with what Sheets adds for formulas: references coloured
-// and outlined, suggestions of functions, the function's help, pointing at cells to put their
+// and outlined, suggestions of functions, tables and columns, the function's help, pointing at cells to put their
 // references in (clicking, dragging, the arrow keys, on any sheet), and F4. The edit itself is
 // kept in the editor's `EditStore`; the grid draws it and gives the keys and the pointer here
 // first.
@@ -19,9 +19,11 @@ import {
 import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
 import type { Dimension, SelectionKind } from '../gridSelection.ts';
-import { functionNamed, suggestionsFor, type FunctionInfo } from './catalog.ts';
+import { functionNamed, type Suggestion } from './catalog.ts';
 import type { EditSession } from './editStore.ts';
 import { FormulaAssist } from './FormulaAssist.tsx';
+import { refContext } from './formulaTables.ts';
+import { suggestionsAt as offeredAt } from './suggest.ts';
 import {
   addressOf,
   callAtCaret,
@@ -29,7 +31,6 @@ import {
   closeParentheses,
   cycleReference,
   isFormula,
-  nameAtCaret,
   sheetPrefix,
 } from './tokens.ts';
 import './formula.css';
@@ -55,15 +56,6 @@ export type GridAccess = {
 const sameCell = (a: CellRef, b: CellRef) => a.row === b.row && a.col === b.col;
 const cellOf = (s: EditSession) => ({ row: s.origin.row, col: s.origin.col });
 
-/** The suggestions at the caret: none while a reference is being pointed at. */
-function suggestionsAt(session: EditSession) {
-  if (session.pointing !== undefined) return undefined;
-  const typed = nameAtCaret(session.text, session.caret);
-  if (typed === undefined) return undefined;
-  const list = suggestionsFor(typed.name);
-  return list.length === 0 ? undefined : { ...typed, list };
-}
-
 export function useCellEditing(
   editor: Editor,
   active: CellRef,
@@ -77,6 +69,16 @@ export function useCellEditing(
   useSyncExternalStore(store.subscribe, store.version);
   const input = editor.cellInput;
   const [choice, setChoice] = useState({ name: '', index: 0 });
+
+  /** The suggestions at the caret: none while a reference is being pointed at. */
+  function suggestionsAt(s: EditSession) {
+    if (s.pointing !== undefined) return undefined;
+    const offered = offeredAt(s.text, s.caret, refContext(editor));
+    // Keyed by where and what is typed, so a choice made with the arrows stays while it does.
+    return offered === undefined
+      ? undefined
+      : { ...offered, name: `${offered.start}:${offered.typed}` };
+  }
   const drag = useRef<{ pointer: number; kind: SelectionKind }>(undefined);
   const editing = session?.text;
   /** The edit goes into the active cell of this sheet: else it is shown in the formula bar only. */
@@ -175,12 +177,12 @@ export function useCellEditing(
     });
   }
 
-  function choose(info: FunctionInfo) {
+  function choose(suggestion: Suggestion) {
     const s = store.get();
-    const typed = s === undefined ? undefined : nameAtCaret(s.text, s.caret);
-    if (s === undefined || typed === undefined) return;
-    const text = `${s.text.slice(0, typed.start)}${info.name}(${s.text.slice(s.caret)}`;
-    store.update({ text, caret: typed.start + info.name.length + 1, placeCaret: true });
+    const offered = s === undefined ? undefined : offeredAt(s.text, s.caret, refContext(editor));
+    if (s === undefined || offered === undefined) return;
+    const text = s.text.slice(0, offered.start) + suggestion.insert + s.text.slice(s.caret);
+    store.update({ text, caret: offered.start + suggestion.insert.length, placeCaret: true });
   }
 
   /** The keys of an edit, before the grid's own. Says whether it took the key. */
@@ -332,7 +334,7 @@ export function useCellEditing(
             ? document.querySelector('.grid .active-cell')
             : input.current
         }
-        typed={offered?.name ?? ''}
+        typed={offered?.typed ?? ''}
         suggestions={offered?.list ?? []}
         chosen={index}
         onChoose={choose}

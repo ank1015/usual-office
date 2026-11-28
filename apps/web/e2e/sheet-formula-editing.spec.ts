@@ -292,3 +292,74 @@ test('Ctrl+` shows formulas in their cells, and again their values', async ({ pa
   await page.keyboard.press('Control+Backquote');
   await expect(cell(page, 'A2')).toHaveText('42');
 });
+
+test('suggestions put the commonest functions first', async ({ page }) => {
+  await newSpreadsheet(page);
+  const list = suggestions(page);
+  for (const [typed, first] of [
+    ['=SU', ['SUM', 'SUMIF', 'SUMIFS']],
+    ['=CO', ['COUNT', 'COUNTA', 'COUNTIF']],
+    ['=AV', ['AVERAGE']],
+    ['=IF', ['IF', 'IFERROR']],
+    ['=VL', ['VLOOKUP']],
+  ] as const) {
+    await page.keyboard.type(typed);
+    const options = list.getByRole('option');
+    for (const [i, name] of first.entries())
+      await expect(options.nth(i)).toHaveAccessibleName(name);
+    await page.keyboard.press('Escape');
+  }
+  // Tab puts in the first: SUM, not SUBSTITUTE.
+  await page.keyboard.type('=SU');
+  await page.keyboard.press('Tab');
+  await expect(bar(page)).toHaveValue('=SUM(');
+});
+
+test('table references are coloured and outline the part of the table they name; its columns are suggested', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  for (const row of [
+    ['Region', 'Units'],
+    ['east', '10'],
+    ['west', '20'],
+  ]) {
+    await page.keyboard.type(row[0] ?? '');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(`${row[1] ?? ''}\n`);
+  }
+  await cell(page, 'C3').click();
+  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
+
+  await cell(page, 'E2').click();
+  await page.keyboard.type('=SUM(Tab');
+  const list = suggestions(page);
+  await expect(list.getByRole('option', { name: 'Table1', exact: true })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('[');
+  await expect(bar(page)).toHaveValue('=SUM(Table1[');
+  await expect(list.getByRole('option')).toHaveText([/^Region/, /^Units/]);
+  await page.keyboard.type('U');
+  await page.keyboard.press('Tab');
+  await expect(bar(page)).toHaveValue('=SUM(Table1[Units]');
+
+  // Coloured as a reference, and its cells outlined: the column's data, C3 to C4.
+  const e2 = cell(page, 'E2');
+  await expect(e2.getByText('Table1[Units]')).toHaveCSS('color', BLUE);
+  const outline = page.getByRole('img', { name: 'Reference Table1[Units]' });
+  await expect(outline).toHaveCSS('border-top-color', BLUE);
+  const box = await outline.boundingBox();
+  const c3 = await cell(page, 'C3').boundingBox();
+  const c4 = await cell(page, 'C4').boundingBox();
+  if (!box || !c3 || !c4) throw new Error('Not shown');
+  expect(Math.abs(box.x - c3.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.y - c3.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.y + box.height - (c4.y + c4.height))).toBeLessThanOrEqual(1);
+  await page.keyboard.type(')+ROWS(Table1[#All])');
+  await expect(page.getByRole('img', { name: 'Reference Table1[#All]' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(e2).toHaveText('33');
+  await expect(page.getByRole('img', { name: /^Reference/ })).toHaveCount(0);
+});

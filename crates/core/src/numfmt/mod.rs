@@ -12,24 +12,66 @@ mod render;
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use date::{date_of, months_after};
 pub use input::{Typed, read as read_typed};
 use pattern::{DatePart, Pattern, Token, Unit};
 
 use crate::{FormulaError, NumberFormat, NumberFormatKind, Value};
 
-/// What a cell shows: its text, and the colour its format gives it (`[Red]`), if any.
+/// What a cell shows: its text, the colour its format gives it (`[Red]`), if any, and its fill
+/// (`*x`), if it has one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct Shown {
+    /// The fill's character is in it once.
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub fill: Option<Filled>,
+}
+
+/// A format's fill (`*x`, as accounting's `* ` between the `$` and the amount): the character
+/// repeated to take up the cell's width, between the text before and after it. The grid draws
+/// it; the text alone has the character once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Filled {
+    pub before: String,
+    pub repeat: String,
+    pub after: String,
 }
 
 impl Shown {
     fn plain(text: String) -> Self {
-        Self { text, color: None }
+        Self {
+            text,
+            color: None,
+            fill: None,
+        }
+    }
+
+    /// A text rendered by a pattern, its fill marked: the first fill is the one drawn, as in
+    /// Sheets; any other is its character once.
+    fn rendered(text: &str, color: Option<&str>) -> Self {
+        let fill = text
+            .split_once(render::FILL_MARK)
+            .and_then(|(before, rest)| {
+                let mut chars = rest.chars();
+                let repeat = chars.next()?;
+                Some(Filled {
+                    before: before.to_owned(),
+                    repeat: repeat.into(),
+                    after: chars.as_str().replace(render::FILL_MARK, ""),
+                })
+            });
+        Self {
+            text: text.replace(render::FILL_MARK, ""),
+            color: color.map(str::to_owned),
+            fill,
+        }
     }
 }
 
@@ -77,10 +119,7 @@ pub fn display(value: &Value, format: Option<&NumberFormat>) -> Shown {
         Value::Text(text) => match format.and_then(pattern_of).map(|p| Pattern::parse(&p)) {
             Some(Ok(pattern)) => {
                 let (text, color) = render::text(&pattern, text);
-                Shown {
-                    text,
-                    color: color.map(str::to_owned),
-                }
+                Shown::rendered(&text, color)
             }
             _ => Shown::plain(text.clone()),
         },
@@ -98,10 +137,7 @@ pub fn format_number(n: f64, format: Option<&NumberFormat>) -> Shown {
         .and_then(|p| Pattern::parse(&p).ok())
         .and_then(|pattern| render::number(&pattern, n));
     match shown {
-        Some((text, color)) => Shown {
-            text,
-            color: color.map(str::to_owned),
-        },
+        Some((text, color)) => Shown::rendered(&text, color),
         None => Shown::plain(digits::general(n)),
     }
 }
@@ -166,10 +202,11 @@ fn family(format: &NumberFormat) -> Option<Family> {
 /// A number typed with more than digits (`$1,234.50`, `12%`, `1/2/2027`) is kept as the plain
 /// number (`1234.5`, `0.12`, `46389`) and gives the cell its format, unless the cell's format is
 /// already of the same family. In a cell of plain text, what would not be text is kept as text,
-/// behind an apostrophe.
+/// behind an apostrophe. A date typed without a year is in `this_year`.
 pub(crate) fn entry(
     input: String,
     current: Option<&NumberFormat>,
+    this_year: i32,
 ) -> (String, Option<NumberFormat>) {
     if input.trim().is_empty() {
         return (input, None);
@@ -177,13 +214,13 @@ pub(crate) fn entry(
     if current.is_some_and(|f| f.kind == NumberFormatKind::Text) {
         let text = !input.starts_with(['\'', '='])
             && Value::parse(&input).as_ref() == Some(&Value::Text(input.clone()))
-            && read_typed(&input).is_none();
+            && read_typed(&input, this_year).is_none();
         return (if text { input } else { format!("'{input}") }, None);
     }
     if input.starts_with(['\'', '=']) {
         return (input, None);
     }
-    let Some(typed) = read_typed(&input) else {
+    let Some(typed) = read_typed(&input, this_year) else {
         return (input, None);
     };
     let keep = current

@@ -1,6 +1,7 @@
 use usual_core::{
-    Change, ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria, FormatPatch,
-    InsertShift, NumberFormat, NumberFormatKind, Op, Workbook,
+    Change, Clock, ColorFilter, ColorTarget, ColumnFilter, Condition, Condition as C, Filter,
+    FilterCriteria, FormatPatch, InsertShift, NumberFormat, NumberFormatKind, Op, RelativeDate,
+    Workbook,
 };
 
 use super::{SHEET, apply, filled, range, refused, round_trips, set};
@@ -180,6 +181,90 @@ fn each_number_date_and_formula_condition_hides_the_rows_that_do_not_meet_it() {
             vec![1, 2, 3, 4],
         ),
     ]);
+}
+
+/// The clock at 9:00 on a day (as a day number), UTC.
+fn morning_of(day: f64) -> Clock {
+    Clock {
+        unix_ms: (day - 25_569.0) * 86_400_000.0 + 9.0 * 3_600_000.0,
+        utc_offset_minutes: 0.0,
+    }
+}
+
+#[test]
+fn date_conditions_relative_to_today_follow_the_clock() {
+    use RelativeDate as R;
+    // Today is 15 March 2023, day 45000.
+    let days = [
+        "45000.75", // 1: today, in the evening
+        "45001",    // 2: tomorrow
+        "44999",    // 3: yesterday
+        "44993",    // 4: a week ago
+        "44992",    // 5: a week and a day ago
+        "44972",    // 6: a month ago, 15 February
+        "44971",    // 7
+        "44635",    // 8: a year ago
+        "44634",    // 9
+        "soon",     // 10
+    ];
+    let mut rows: Vec<&[&str]> = vec![&["Date"]];
+    let cells: Vec<[&str; 1]> = days.iter().map(|d| [*d]).collect();
+    rows.extend(cells.iter().map(|c| &c[..]));
+    let mut table = filled(&rows);
+    table.set_clock(morning_of(45000.0));
+    apply(&mut table, filter_on(range(0, 0, 10, 0)));
+    for (condition, shown) in [
+        (C::DateIsRelative { date: R::Today }, vec![1]),
+        (C::DateIsRelative { date: R::Tomorrow }, vec![2]),
+        (C::DateIsRelative { date: R::Yesterday }, vec![3]),
+        (C::DateIsRelative { date: R::PastWeek }, vec![1, 3, 4]),
+        (
+            C::DateIsRelative { date: R::PastMonth },
+            vec![1, 3, 4, 5, 6],
+        ),
+        (
+            C::DateIsRelative { date: R::PastYear },
+            vec![1, 3, 4, 5, 6, 7, 8],
+        ),
+        (
+            C::DateIsBeforeRelative { date: R::Today },
+            vec![3, 4, 5, 6, 7, 8, 9],
+        ),
+        (
+            C::DateIsBeforeRelative { date: R::PastWeek },
+            vec![5, 6, 7, 8, 9],
+        ),
+        (C::DateIsBeforeRelative { date: R::PastYear }, vec![9]),
+        (C::DateIsAfterRelative { date: R::Yesterday }, vec![1, 2]),
+        (
+            C::DateIsAfterRelative { date: R::PastMonth },
+            vec![1, 2, 3, 4, 5],
+        ),
+        (C::DateIsAfterRelative { date: R::Today }, vec![2]),
+    ] {
+        let mut workbook = table.clone();
+        apply(&mut workbook, self::condition(0, condition.clone()));
+        let hides: Vec<u32> = (1..=10).filter(|r| !shown.contains(r)).collect();
+        assert_eq!(hidden(&workbook), hides, "{condition:?}");
+    }
+    // The next day, today is what was tomorrow.
+    let mut workbook = table.clone();
+    apply(
+        &mut workbook,
+        condition(0, C::DateIsRelative { date: R::Today }),
+    );
+    assert!(workbook.tick(morning_of(45001.0)));
+    assert_eq!(hidden(&workbook), [1, 3, 4, 5, 6, 7, 8, 9, 10]);
+    round_trips(&workbook);
+    // In Sheets' terms, as JSON.
+    let op: Op = serde_json::from_str(
+        r#"{"type":"setFilterCriteria","sheet":"sheet-1","column":0,
+            "criteria":{"condition":{"type":"dateIsBeforeRelative","date":"pastWeek"}}}"#,
+    )
+    .unwrap();
+    apply(&mut workbook, op);
+    // A week before the 16th is the 9th: rows 4 and 5 are before it.
+    assert_eq!(hidden(&workbook), [1, 2, 3, 10]);
 }
 
 /// Each condition, on its column of `fruit`, hides the rows given.

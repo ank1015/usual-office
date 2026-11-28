@@ -8,6 +8,7 @@ import {
   type Condition,
   type Filter,
   formatNumber,
+  type RelativeDate,
   type Value,
   Workbook,
 } from '@usual-office/core';
@@ -100,7 +101,53 @@ export function columnColors(
   return [...colors].toSorted();
 }
 
-export type ConditionType = Condition['type'] | 'none';
+/** What the menu's condition list offers: the relative date conditions are under the dates'. */
+export type ConditionType =
+  | Exclude<Condition['type'], 'dateIsRelative' | 'dateIsBeforeRelative' | 'dateIsAfterRelative'>
+  | 'none';
+
+/** The day a date condition compares with: one counted from today, or a date typed. */
+export type DateChoice = RelativeDate | 'exact';
+
+/** Sheets' days for its date conditions, in its order. */
+export const DATE_CHOICES: [DateChoice, string][] = [
+  ['today', 'Today'],
+  ['tomorrow', 'Tomorrow'],
+  ['yesterday', 'Yesterday'],
+  ['pastWeek', 'In the past week'],
+  ['pastMonth', 'In the past month'],
+  ['pastYear', 'In the past year'],
+  ['exact', 'Exact date'],
+];
+
+const RELATIVE = {
+  dateIs: 'dateIsRelative',
+  dateIsBefore: 'dateIsBeforeRelative',
+  dateIsAfter: 'dateIsAfterRelative',
+} as const;
+
+const isDateType = (type: ConditionType): type is keyof typeof RELATIVE => type in RELATIVE;
+
+/** The menu's condition, and its day for a date condition, of a saved condition. */
+export function choiceOf(condition: Condition | undefined): {
+  type: ConditionType;
+  date: DateChoice;
+} {
+  if (condition === undefined) return { type: 'none', date: 'exact' };
+  switch (condition.type) {
+    case 'dateIsRelative':
+      return { type: 'dateIs', date: condition.date };
+    case 'dateIsBeforeRelative':
+      return { type: 'dateIsBefore', date: condition.date };
+    case 'dateIsAfterRelative':
+      return { type: 'dateIsAfter', date: condition.date };
+    default:
+      return { type: condition.type, date: 'exact' };
+  }
+}
+
+/** Whether a condition has the menu's second list, of days. */
+export const hasDateChoice = isDateType;
 
 /** Sheets' conditions, in its order, with its names. */
 export const CONDITIONS: [ConditionType, string][] = [
@@ -126,9 +173,10 @@ export const CONDITIONS: [ConditionType, string][] = [
   ['customFormula', 'Custom formula is'],
 ];
 
-/** How many value boxes a condition has. */
-export function boxesOf(type: ConditionType): 0 | 1 | 2 {
+/** How many value boxes a condition has: a date one, only for an exact date. */
+export function boxesOf(type: ConditionType, date: DateChoice = 'exact'): 0 | 1 | 2 {
   if (type === 'none' || type === 'isEmpty' || type === 'isNotEmpty') return 0;
+  if (isDateType(type) && date !== 'exact') return 0;
   return type === 'between' || type === 'notBetween' ? 2 : 1;
 }
 
@@ -176,6 +224,10 @@ export function boxesFor(condition: Condition | undefined): [string, string] {
     case 'dateIsBefore':
     case 'dateIsAfter':
       return [formatNumber(condition.date, { kind: 'date' }).text, ''];
+    case 'dateIsRelative':
+    case 'dateIsBeforeRelative':
+    case 'dateIsAfterRelative':
+      return ['', ''];
     case 'between':
     case 'notBetween':
       return [String(condition.low), String(condition.high)];
@@ -194,7 +246,9 @@ export function conditionOf(
   type: ConditionType,
   first: string,
   second: string,
+  day: DateChoice = 'exact',
 ): Condition | null | undefined {
+  if (isDateType(type) && day !== 'exact') return { type: RELATIVE[type], date: day };
   switch (type) {
     case 'none':
       return null;

@@ -1,12 +1,12 @@
-// What Sheets shows under a formula being edited: the functions whose names start with what is
-// typed (Suggestions), and the help of the function whose parentheses the caret is in, with the
+// What Sheets shows under a formula being edited: the functions and tables whose names start
+// with what is typed, or a table's columns in its brackets (Suggestions), and the help of the function whose parentheses the caret is in, with the
 // argument being typed in bold. Both sit under the cell being edited, or under the formula bar
 // when the edit is there.
 
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
 import { SheetIcon } from '../SheetIcon.tsx';
-import { argumentIndex, type FunctionInfo, syntaxParts } from './catalog.ts';
+import { argumentIndex, type FunctionInfo, type Suggestion, syntaxParts } from './catalog.ts';
 
 export type Help = { info: FunctionInfo; argument: number };
 
@@ -23,9 +23,9 @@ export function FormulaAssist({
   /** Where to show it: under this element's box. */
   anchor: () => Element | null | undefined;
   typed: string;
-  suggestions: FunctionInfo[];
+  suggestions: Suggestion[];
   chosen: number;
-  onChoose: (info: FunctionInfo) => void;
+  onChoose: (suggestion: Suggestion) => void;
   help: Help | undefined;
   collapsed: boolean;
   onToggleHelp: () => void;
@@ -51,25 +51,28 @@ export function FormulaAssist({
       )}
       {suggestions.length === 0 ? null : (
         <div className="formula-suggestions" role="listbox" aria-label="Suggestions">
-          <div className="formula-assist-head">Functions</div>
           {suggestions.map((info, i) => (
-            <div
-              key={info.name}
-              role="option"
-              aria-selected={i === chosen}
-              aria-label={info.name}
-              onPointerDown={(e) => {
-                // The keyboard stays in the formula.
-                e.preventDefault();
-                onChoose(info);
-              }}
-            >
-              <span className="formula-suggestion-name">
-                <b>{info.name.slice(0, typed.length)}</b>
-                {info.name.slice(typed.length)}
-              </span>
-              <span className="formula-suggestion-about">{info.description}</span>
-            </div>
+            <Fragment key={`${info.group}:${info.name}`}>
+              {info.group === suggestions[i - 1]?.group ? null : (
+                <div className="formula-assist-head">{info.group}</div>
+              )}
+              <div
+                role="option"
+                aria-selected={i === chosen}
+                aria-label={info.name}
+                onPointerDown={(e) => {
+                  // The keyboard stays in the formula.
+                  e.preventDefault();
+                  onChoose(info);
+                }}
+              >
+                <span className="formula-suggestion-name">
+                  <b>{info.name.slice(0, typed.length)}</b>
+                  {info.name.slice(typed.length)}
+                </span>
+                <span className="formula-suggestion-about">{info.description}</span>
+              </div>
+            </Fragment>
           ))}
         </div>
       )}

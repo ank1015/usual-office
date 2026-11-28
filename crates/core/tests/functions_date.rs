@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use usual_core::{Clock, Value};
+use usual_core::{Clock, Value, Workbook};
 
 #[test]
 fn dates_and_times_from_parts() {
@@ -243,4 +243,88 @@ fn volatile_functions_change_on_every_edit() {
     again.set_clock(clock(2024, 5, 6, 7, 8));
     set(&mut again, "B1", "unrelated");
     assert_eq!(value(&again, "A1"), second);
+}
+
+#[test]
+fn a_date_typed_without_a_year_is_in_the_clocks_year() {
+    let mut workbook = Workbook::new();
+    workbook.set_clock(clock(2020, 6, 15, 12, 0));
+    for (address, input) in [
+        ("A1", "1/2"),
+        ("A2", "Jan 2"),
+        ("A3", "2-Jan"),
+        ("A4", "2 Jan"),
+    ] {
+        set(&mut workbook, address, input);
+        assert_eq!(value(&workbook, address), n(43832.0), "{input}");
+    }
+    set(&mut workbook, "A5", "2-Jan-2019");
+    assert_eq!(value(&workbook, "A5"), n(43467.0));
+    // The cell keeps the date: next year it is still 2 January 2020.
+    workbook.set_clock(clock(2021, 6, 15, 12, 0));
+    assert_eq!(value(&workbook, "A1"), n(43832.0));
+    let shown = |w: &Workbook, row| w.cell(FIRST, row, 0).unwrap().unwrap();
+    assert_eq!(shown(&workbook, 0).display, "1/2");
+    assert_eq!(shown(&workbook, 0).input, "1/2/2020");
+    assert_eq!(shown(&workbook, 1).display, "Jan 2");
+    assert_eq!(shown(&workbook, 2).display, "2-Jan");
+    assert_eq!(shown(&workbook, 4).display, "2-Jan-2019");
+}
+
+#[test]
+fn text_read_as_a_date_without_a_year_is_in_the_clocks_year() {
+    let mut workbook = Workbook::new();
+    workbook.set_clock(clock(2020, 6, 15, 12, 0));
+    for (address, formula) in [
+        ("A1", "=DATEVALUE(\"1/2\")"),
+        ("A2", "=DATEVALUE(\"Jan 2\")"),
+        ("A3", "=\"1/2\"+0"),
+        ("A4", "=DATEVALUE(\"2-Jan-2020\")"),
+        ("A5", "=DATEVALUE(\"2-Jan\")"),
+    ] {
+        set(&mut workbook, address, formula);
+        assert_eq!(value(&workbook, address), n(43832.0), "{formula}");
+    }
+    each(&[
+        ("=DATEVALUE(\"Feb 30\")", VALUE),
+        ("=DATEVALUE(\"2-Foo-2020\")", VALUE),
+    ]);
+}
+
+#[test]
+fn the_clock_moving_on_works_out_today_again_only_on_a_new_date() {
+    let mut workbook = book(&[("A1", "=TODAY()"), ("A2", "=NOW()"), ("A3", "=RAND()")]);
+    workbook.set_clock(clock(2020, 1, 2, 18, 0));
+    let rand = value(&workbook, "A3");
+    // A minute later, the same date: nothing is worked out, as Sheets recalculates on change.
+    assert!(!workbook.tick(clock(2020, 1, 2, 18, 1)));
+    assert_eq!(value(&workbook, "A2"), n(43832.75));
+    assert_eq!(value(&workbook, "A3"), rand);
+    // Past midnight: today is the next day.
+    assert!(workbook.tick(clock(2020, 1, 3, 0, 1)));
+    assert_eq!(value(&workbook, "A1"), n(43833.0));
+    let Value::Number(now) = value(&workbook, "A2") else {
+        panic!("NOW gives a number");
+    };
+    assert!((now - (43833.0 + 1.0 / 1440.0)).abs() < 1e-9);
+    assert!(!workbook.tick(clock(2020, 1, 3, 0, 2)));
+    // An edit works them out with its time, so a tick that day after has nothing to do.
+    workbook
+        .apply_at(
+            usual_core::Op::SetCell {
+                sheet: FIRST.into(),
+                row: 0,
+                col: 1,
+                input: "x".into(),
+            },
+            clock(2020, 1, 4, 10, 0),
+        )
+        .unwrap();
+    assert_eq!(value(&workbook, "A1"), n(43834.0));
+    assert!(!workbook.tick(clock(2020, 1, 4, 10, 1)));
+    // Without volatile formulas, a new date is still said: filters by date follow it.
+    let mut plain = book(&[("A1", "1")]);
+    plain.set_clock(clock(2020, 1, 2, 18, 0));
+    assert!(!plain.tick(clock(2020, 1, 2, 23, 59)));
+    assert!(plain.tick(clock(2020, 1, 3, 0, 0)));
 }

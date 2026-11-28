@@ -24,7 +24,9 @@ pub use chart::{
     SeriesKind, Stacking, Trendline, TrendlineKind,
 };
 pub use comment::{Comment, CommentThread};
-pub use filter::{ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria};
+pub use filter::{
+    ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria, RelativeDate,
+};
 pub use link::CellLink;
 pub(crate) use link::check_url;
 pub use sort::SortKey;

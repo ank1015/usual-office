@@ -35,7 +35,7 @@ pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
     ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,
     DataLabels, DataRange, DropdownOption, Filter, FilterCriteria, Gridlines, LabelPosition,
-    LegendPosition, PieLabel, PointShape, SeriesData, SeriesKind, SortKey, Stacking,
+    LegendPosition, PieLabel, PointShape, RelativeDate, SeriesData, SeriesKind, SortKey, Stacking,
     TableColumnView, TableStyle, TableView, Trendline, TrendlineKind,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};

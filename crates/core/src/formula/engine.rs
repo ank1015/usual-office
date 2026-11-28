@@ -37,6 +37,18 @@ pub struct Clock {
     pub utc_offset_minutes: f64,
 }
 
+impl Clock {
+    /// The time as a serial number (days since 1899-12-30), local time.
+    fn serial(self) -> f64 {
+        self.unix_ms / 86_400_000.0 + self.utc_offset_minutes / 1440.0 + 25_569.0
+    }
+
+    /// The local day.
+    fn day(self) -> f64 {
+        self.serial().floor()
+    }
+}
+
 /// A spill feeding back into itself could otherwise move forever.
 const MAX_PASSES: usize = 16;
 
@@ -83,6 +95,8 @@ pub(crate) struct Formulas {
     /// Formulas whose answer is an array, spilled or not.
     anchors: BTreeSet<Place>,
     clock: Option<Clock>,
+    /// The local day volatile formulas were last worked out on.
+    volatile_day: Option<f64>,
     /// Counts recalculations of volatile formulas, so that `RAND` changes each time.
     generation: u64,
 }
@@ -297,18 +311,28 @@ impl Book<'_> {
         reference: &TableRef,
         place: Place,
     ) -> Result<(Area, Area), FormulaError> {
-        let (sheet, table) = self
-            .sheets
-            .iter()
-            .enumerate()
-            .find_map(|(i, s)| {
-                s.objects
-                    .tables
-                    .iter()
-                    .find(|t| t.name.eq_ignore_ascii_case(&reference.table))
-                    .map(|t| (i, t))
-            })
-            .ok_or(FormulaError::Name)?;
+        let (sheet, table) = if reference.table.is_empty() {
+            // `[@Column]`, written in a table: that table.
+            let table = self.sheets[place.sheet]
+                .objects
+                .tables
+                .iter()
+                .find(|t| t.range.has(place.at))
+                .ok_or(FormulaError::Reference)?;
+            (place.sheet, table)
+        } else {
+            self.sheets
+                .iter()
+                .enumerate()
+                .find_map(|(i, s)| {
+                    s.objects
+                        .tables
+                        .iter()
+                        .find(|t| t.name.eq_ignore_ascii_case(&reference.table))
+                        .map(|t| (i, t))
+                })
+                .ok_or(FormulaError::Name)?
+        };
         let names = column_names(table, |at| self.value(Place { sheet, at }));
         let area = reference.area(sheet, table, &names, place.at)?;
         let range = table.range;
@@ -445,6 +469,21 @@ impl Formulas {
         }
     }
 
+    /// Moves the clock on, as the app does while a workbook is open. Volatile formulas are worked
+    /// out again only when the local date has changed since they last were, so that `TODAY()`
+    /// follows the date, while `NOW()` and `RAND()` change on edits, as Sheets recalculates "on
+    /// change". Cheap when the date is the same, or there are no volatile formulas. Says
+    /// whether the date changed: what depends on today (filters too) may then show otherwise.
+    pub(crate) fn tick(&mut self, sheets: &[Sheet], clock: Clock) -> bool {
+        let new_day = self.clock.map(Clock::day) != Some(clock.day());
+        if !self.volatile.is_empty() && self.volatile_day != Some(clock.day()) {
+            self.set_clock(sheets, clock);
+            return true;
+        }
+        self.clock = Some(clock);
+        new_day
+    }
+
     pub(crate) fn edit(&mut self, sheets: &[Sheet], place: Place) {
         let mut areas = vec![Area {
             sheet: place.sheet,
@@ -563,7 +602,15 @@ impl Formulas {
                 if token.kind != Kind::Structured && !bare {
                     continue;
                 }
-                if let Some(text) = rewrite_token(&input[token.span.clone()], change) {
+                let own = || {
+                    sheets[place.sheet]
+                        .objects
+                        .tables
+                        .iter()
+                        .find(|t| t.range.has(place.at))
+                        .map(|t| t.name.as_str())
+                };
+                if let Some(text) = rewrite_token(&input[token.span.clone()], change, own) {
                     rewritten.push_str(&input[start..token.span.start]);
                     rewritten.push_str(&text);
                     start = token.span.end;
@@ -707,10 +754,13 @@ impl Formulas {
     }
 
     /// The clock's time as a serial number, local time; day 0 without a clock.
-    fn now(&self) -> f64 {
-        self.clock.map_or(0.0, |clock| {
-            clock.unix_ms / 86_400_000.0 + clock.utc_offset_minutes / 1440.0 + 25_569.0
-        })
+    pub(crate) fn now(&self) -> f64 {
+        self.clock.map_or(0.0, Clock::serial)
+    }
+
+    /// The clock's year, local time: what a date typed without one is in.
+    pub(crate) fn this_year(&self) -> i32 {
+        crate::numfmt::date_of(self.now()).0
     }
 
     /// What random numbers start from: the clock and the count of recalculations.
@@ -738,6 +788,7 @@ impl Formulas {
             reads: &reads,
             now: self.now(),
         };
+        super::eval::set_this_year(self.this_year());
         let mut evaluation = Evaluation::new(formula, place, self.seed());
         loop {
             match evaluation.run(formula, &book) {
@@ -752,6 +803,10 @@ impl Formulas {
     fn pass(&mut self, sheets: &[Sheet], mut dirty: BTreeSet<Place>) -> Vec<Area> {
         let mut changed = Vec::new();
         let (now, seed) = (self.now(), self.seed());
+        super::eval::set_this_year(self.this_year());
+        if dirty.iter().any(|place| self.volatile.contains(place)) {
+            self.volatile_day = Some(now.floor());
+        }
         let mut walk = Walk::default();
         let reads = Reads::default();
         while let Some(&root) = dirty.first() {

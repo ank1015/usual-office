@@ -1,12 +1,13 @@
 // A formula's text with its references in their colours, as Sheets shows it while it is edited:
-// in the cell and in the formula bar alike.
+// in the cell and in the formula bar alike. Table references are coloured too.
 
 import { Fragment, type ReactNode } from 'react';
 
+import { useRefContext } from './formulaTables.ts';
 import { referenceColors, references, tokenize } from './tokens.ts';
 
 export function FormulaText({ text }: { text: string }) {
-  const refs = references(tokenize(text));
+  const refs = references(tokenize(text), useRefContext());
   const colors = referenceColors(refs);
   const parts: ReactNode[] = [];
   let at = 0;

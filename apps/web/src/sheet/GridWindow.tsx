@@ -9,6 +9,7 @@ import {
 import { type CSSProperties, useState } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
+import { CellFill } from './CellFill.tsx';
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
@@ -495,7 +496,7 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                     }}
                   >
-                    {text}
+                    {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
                   </span>
                 ) : null}
                 {table?.extra}
