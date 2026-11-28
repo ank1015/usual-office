@@ -200,7 +200,7 @@ pub struct PageSetup {
     pub color: PrintColor,
     pub centering: PageCentering,
     pub repeat_frozen_rows: bool,
-    /// The order pages are numbered and printed in (since file version 11).
+    /// The order pages are numbered and printed in (since file version 12).
     #[serde(default, skip_serializing_if = "PageOrder::is_default")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub page_order: PageOrder,
@@ -349,7 +349,7 @@ pub struct PageLayout {
     pub print_areas: Vec<Range>,
     pub row_breaks: Vec<u32>,
     pub column_breaks: Vec<u32>,
-    /// Since file version 11, as is the header and footer.
+    /// Since file version 12, as is the header and footer.
     #[serde(default, skip_serializing_if = "PrintTitles::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub print_titles: PrintTitles,
@@ -359,8 +359,8 @@ pub struct PageLayout {
 }
 
 impl PageLayout {
-    /// Whether the layout has what only version 11 of the file holds.
-    pub(crate) fn is_v11(&self) -> bool {
+    /// Whether the layout has what only version 12 of the file holds.
+    pub(crate) fn is_v12(&self) -> bool {
         !self.print_titles.is_empty()
             || !self.header_footer.is_empty()
             || self.setup.page_order != PageOrder::default()

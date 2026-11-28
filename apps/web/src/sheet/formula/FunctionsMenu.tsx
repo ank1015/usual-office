@@ -8,7 +8,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { type Editor, useEditor } from '../editor.tsx';
 import type { MenuEntry } from '../menu/entries.ts';
 import { Entries } from '../menu/GridMenu.tsx';
-import type { Shortcut } from '../shortcuts.ts';
 import { PopupTool } from '../toolbar/tools.tsx';
 import { categories, functions } from './catalog.ts';
 import type { Pointing } from './editStore.ts';
@@ -16,11 +15,6 @@ import { addressOf, type Area, isFormula } from './tokens.ts';
 
 /** The menu's first items, which also propose a range. */
 const COMMON = ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'];
-
-export const formulaShortcuts: Shortcut[] = [
-  // Show formulas, as Sheets' View > Show > Formulas.
-  { keys: 'mod+`', run: (editor) => editor.setShowFormulas(!editor.showFormulas) },
-];
 
 /** The run of numbers just above the cell, or else just left of it. */
 export function proposedRange(cells: CellView[], at: CellRef): Area | undefined {

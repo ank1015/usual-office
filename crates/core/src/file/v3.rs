@@ -186,9 +186,9 @@ impl SheetV3 {
                 .is_some_and(|layout| layout.setup.is_v10())
     }
 
-    /// What only version 11 writes.
-    fn has_v11_state(&self) -> bool {
-        self.page_layout.as_ref().is_some_and(PageLayout::is_v11)
+    /// What only version 12 writes.
+    fn has_v12_state(&self) -> bool {
+        self.page_layout.as_ref().is_some_and(PageLayout::is_v12)
     }
 
     fn has_insert_state(&self) -> bool {
@@ -349,7 +349,7 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
             file.version
         )));
     }
-    if file.version < 11 && file.sheets.iter().any(SheetV3::has_v11_state) {
+    if file.version < 12 && file.sheets.iter().any(SheetV3::has_v12_state) {
         return Err(invalid(format!(
             "a version {} file cannot hold print titles, headers, footers or a page order",
             file.version

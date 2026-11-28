@@ -909,7 +909,11 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
 
 /** The names defined in the workbook that a Go To can reach from the open sheet. */
 export function reachableNames(editor: Editor) {
-  return editor.workbook.definedNames().filter((n) => n.sheet === editor.sheet || n.sheet === '');
+  // The workbook's names, and the open sheet's own (`scope`); `sheet` is only where a name's
+  // unqualified references are.
+  return editor.workbook
+    .definedNames()
+    .filter((n) => n.scope === undefined || n.scope === editor.sheet);
 }
 
 /** The range a reference (A1, B2:D5, =Sheet1!$A$1) or a defined name is, on the open sheet. */

@@ -1,11 +1,8 @@
-//! Version 11 follows Excel's printing: a sheet's print titles, header and footer and page
-//! order. Gridlines and frozen rows are no longer printed by default: a sheet that does not
-//! say otherwise prints neither (an earlier file's stored choice is kept as it was).
+//! Version 11 adds a defined name's anchor, the cell its relative references are written
+//! from, and names that start with a backslash.
 
 use super::v3::{self, Charts};
 use crate::{Error, Workbook};
-
-pub(super) use v3::FileV3 as FileV11;
 
 pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     v3::read_sheets(json, Charts::V4)
