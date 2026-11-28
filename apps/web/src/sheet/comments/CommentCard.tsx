@@ -77,6 +77,14 @@ export function CommentCard() {
   const [pinned, setPinned] = useState<CellRef>();
   // The selection whose card Escape closed: selecting again shows it again.
   const [dismissed, setDismissed] = useState<Selection>();
+  // Another sheet shown: the cell hovered or pinned was on the one before, and is not this
+  // sheet's cell of the same place.
+  const [sheetOf, setSheetOf] = useState(editor.sheet);
+  if (sheetOf !== editor.sheet) {
+    setSheetOf(editor.sheet);
+    setHover(undefined);
+    setPinned(undefined);
+  }
   // For the handlers below, which are set up once.
   const threadsNow = useRef(threads);
   const targetNow = useRef<CellRef>(undefined);

@@ -55,3 +55,26 @@ test('pages go down, then over; frozen rows repeat; fitting scales down', () => 
   const wide = paginate(data, area, { ...DEFAULT_SETTINGS, scale: 'width' });
   expect(wide.map((p) => p.cols.length)).toEqual([10, 10]);
 });
+
+test('rows and columns hidden by hand or by a filter are not printed', () => {
+  const data = sheetWith((wb, sheet) => {
+    ['head', 'keep', 'drop', 'keep', 'drop'].forEach((input, row) =>
+      wb.apply({ type: 'setCell', sheet, row, col: 0, input }),
+    );
+    wb.apply({ type: 'setCell', sheet, row: 0, col: 2, input: 'c' });
+    wb.apply({ type: 'hideColumns', sheet, start: 1, end: 1 });
+    wb.apply({ type: 'hideRows', sheet, start: 1, end: 1 });
+    wb.apply({
+      type: 'setFilter',
+      sheet,
+      range: { startRow: 0, startCol: 0, endRow: 4, endCol: 0 },
+    });
+    wb.apply({ type: 'setFilterCriteria', sheet, column: 0, criteria: { hiddenValues: ['drop'] } });
+  });
+  const area = usedRange(data);
+  if (area === undefined) throw new Error('Nothing to print');
+  const [page, ...more] = paginate(data, area, DEFAULT_SETTINGS);
+  expect(more).toHaveLength(0);
+  expect(page?.rows).toEqual([0, 3]);
+  expect(page?.cols).toEqual([0, 2]);
+});

@@ -6,6 +6,7 @@
 import type { ChartAnchor } from '@usual-office/core';
 import { type PointerEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
+import { useAutoScroll } from '../autoScroll.ts';
 import { useEditor } from '../editor.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
 import { usePanel } from '../panels.ts';
@@ -66,6 +67,9 @@ type Gesture = {
   edge: Edge | 'move';
   startX: number;
   startY: number;
+  /** The grid's scroll at the start, in screen pixels: dragged past its edge, it scrolls. */
+  scrollX: number;
+  scrollY: number;
   moved: boolean;
 };
 
@@ -141,6 +145,11 @@ function ChartFrame({
     height: chart.height,
   };
   const box = preview ?? placed;
+  const grid = () => frame.current?.closest<HTMLElement>('.grid');
+  const scroller = useAutoScroll(grid, editor.zoom, (_, pointer) => {
+    const next = travel(pointer.x, pointer.y);
+    if (next !== undefined) setPreview(next);
+  });
 
   // Pressing anywhere but on a chart, its menu or its editor deselects it.
   useEffect(() => {
@@ -174,15 +183,19 @@ function ChartFrame({
       edge,
       startX: e.clientX,
       startY: e.clientY,
+      scrollX: grid()?.scrollLeft ?? 0,
+      scrollY: grid()?.scrollTop ?? 0,
       moved: false,
     };
   }
 
-  function travel(e: PointerEvent<HTMLElement>) {
+  /** Where the gesture has taken the chart, with the pointer there. */
+  function travel(clientX: number, clientY: number) {
     const g = gesture.current;
-    if (g?.pointer !== e.pointerId) return undefined;
-    const dx = (e.clientX - g.startX) / editor.zoom;
-    const dy = (e.clientY - g.startY) / editor.zoom;
+    if (g === undefined) return undefined;
+    const scrolled = grid();
+    const dx = (clientX - g.startX + (scrolled?.scrollLeft ?? 0) - g.scrollX) / editor.zoom;
+    const dy = (clientY - g.startY + (scrolled?.scrollTop ?? 0) - g.scrollY) / editor.zoom;
     if (!g.moved && Math.hypot(dx, dy) < DRAG_START) return undefined;
     g.moved = true;
     return moved(placed, g.edge, dx, dy);
@@ -190,13 +203,14 @@ function ChartFrame({
 
   function onMove(e: PointerEvent<HTMLDivElement>) {
     e.stopPropagation();
-    const next = travel(e);
-    if (next !== undefined) setPreview(next);
+    if (gesture.current?.pointer === e.pointerId) scroller.move(e.clientX, e.clientY);
   }
 
   function onUp(e: PointerEvent<HTMLDivElement>) {
     e.stopPropagation();
-    const next = travel(e);
+    if (gesture.current?.pointer !== e.pointerId) return;
+    scroller.stop();
+    const next = travel(e.clientX, e.clientY);
     gesture.current = undefined;
     setPreview(undefined);
     if (next === undefined) return;
@@ -250,6 +264,7 @@ function ChartFrame({
       onPointerMove={onMove}
       onPointerUp={onUp}
       onLostPointerCapture={() => {
+        scroller.stop();
         gesture.current = undefined;
         setPreview(undefined);
       }}

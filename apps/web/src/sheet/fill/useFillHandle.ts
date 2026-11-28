@@ -2,8 +2,9 @@
 // outline until it is let go); double-clicked, it fills down as far as the data beside goes.
 
 import type { CellRef, Range } from '@usual-office/core';
-import { type MouseEvent, type PointerEvent as ReactPointerEvent, useState } from 'react';
+import { type MouseEvent, type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
 
+import { useAutoScroll } from '../autoScroll.ts';
 import type { Editor } from '../editor.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
 import type { SelectionKind } from '../gridSelection.ts';
@@ -27,8 +28,14 @@ export function useFillHandle(
   rows: GridAxis,
   cols: GridAxis,
   editing: boolean,
+  grid: () => HTMLElement | null,
 ): FillHandle {
   const [drag, setDrag] = useState<{ source: Range; target: Range }>();
+  // The drag's move to a place in the cells; dragged past the grid's edge, the grid scrolls.
+  const moveTo = useRef<(clientX: number, clientY: number) => void>(undefined);
+  const scroller = useAutoScroll(grid, editor.zoom, (inside) =>
+    moveTo.current?.(inside.x, inside.y),
+  );
   const { prior, last } = editor.selection;
   // Sheets shows it for one range only, and not while a cell is edited.
   const endRow = rows.shown(last.endRow, -1);
@@ -48,14 +55,18 @@ export function useFillHandle(
     let target = source;
     setDrag({ source, target });
 
-    const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointer) return;
-      const found = hit(ev.clientX, ev.clientY);
+    moveTo.current = (clientX, clientY) => {
+      const found = hit(clientX, clientY);
       if (found?.kind !== 'cell') return;
       target = fillTarget(source, found.at);
       setDrag({ source, target });
     };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId === pointer) scroller.move(ev.clientX, ev.clientY);
+    };
     const stop = () => {
+      scroller.stop();
+      moveTo.current = undefined;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);

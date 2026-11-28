@@ -57,6 +57,8 @@ export type SheetData = {
   formats: Map<string, CellFormat>;
   borders: BorderLines;
   merges: Range[];
+  /** The rows the sheet's filter hides: not printed, as the rows hidden by hand. */
+  filtered: Set<number>;
 };
 
 export type Page = {
@@ -77,6 +79,7 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
     formats: new Map(workbook.formats(id).map((f) => [placeKey(f.row, f.col), f.format])),
     borders: workbook.borders(id),
     merges: workbook.merges(id),
+    filtered: new Set(workbook.filter(id) === null ? [] : workbook.filteredRows(id)),
   };
 }
 
@@ -156,7 +159,10 @@ export function contentSize(settings: PrintSettings) {
 /** The pages of a sheet's range: down, then over, as Sheets orders them. */
 export function paginate(sheet: SheetData, area: Range, settings: PrintSettings): Page[] {
   const { layout } = sheet;
-  const hiddenRows = new Set(layout.rows.filter((r) => r.hidden).map((r) => r.row));
+  const hiddenRows = new Set([
+    ...layout.rows.filter((r) => r.hidden).map((r) => r.row),
+    ...sheet.filtered,
+  ]);
   const hiddenCols = new Set(layout.columns.filter((c) => c.hidden).map((c) => c.col));
   const rows: number[] = [];
   for (let r = area.startRow; r <= area.endRow; r++) if (!hiddenRows.has(r)) rows.push(r);

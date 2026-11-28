@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 
+import { useAutoScroll } from './autoScroll.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
@@ -43,6 +44,7 @@ import {
 import { GridWindow } from './GridWindow.tsx';
 import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
+import { openPickerAt } from './table/tableActions.ts';
 import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
@@ -59,6 +61,8 @@ const MOVES: Record<string, [Dimension, number]> = {
 };
 
 type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
+/** Where a pointer is: an event's, or one moved into the cells while the grid scrolls. */
+type PointerAt = { pointerId: number; clientX: number; clientY: number };
 
 function address(range: Range, merges: Range[]) {
   const first = toA1(range.startRow, range.startCol);
@@ -109,6 +113,8 @@ export function Grid() {
   const [nameDraft, setNameDraft] = useState<string>();
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
+  // The pointer of a drag over the cells (a selection, or a reference pointed at).
+  const dragPointer = useRef<number>(undefined);
   const { active, last, prior } = selection;
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
@@ -355,13 +361,17 @@ export function Grid() {
   }
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
-    if (formula.pointerDown(e)) return;
+    if (formula.pointerDown(e)) {
+      dragPointer.current = e.pointerId;
+      return;
+    }
     if (e.button !== 0 || !e.isPrimary) return;
     tabStart.current = undefined;
     const target = hit(e.clientX, e.clientY);
     if (!target) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    dragPointer.current = e.pointerId;
     drag.current = {
       pointer: e.pointerId,
       kind: target.kind,
@@ -385,7 +395,21 @@ export function Grid() {
     focusCells();
   }
 
-  function updateDrag(e: PointerEvent<HTMLDivElement>) {
+  // Dragged past the grid's edge, it scrolls, and the drag goes on to the cells it brings in.
+  const scroller = useAutoScroll(
+    () => viewport.ref.current,
+    zoom,
+    (inside) => {
+      const pointerId = dragPointer.current;
+      if (pointerId !== undefined) updateDrag({ pointerId, clientX: inside.x, clientY: inside.y });
+    },
+  );
+
+  function onDragMove(e: PointerEvent<HTMLDivElement>) {
+    if (dragPointer.current === e.pointerId) scroller.move(e.clientX, e.clientY);
+  }
+
+  function updateDrag(e: PointerAt) {
     if (formula.pointerMove(e)) return;
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
@@ -414,6 +438,10 @@ export function Grid() {
   }
 
   function endDrag(e: PointerEvent<HTMLDivElement>) {
+    if (dragPointer.current === e.pointerId) {
+      dragPointer.current = undefined;
+      scroller.stop();
+    }
     if (formula.pointerUp(e)) return;
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
@@ -423,7 +451,14 @@ export function Grid() {
     drag.current = undefined;
   }
 
-  const fill = useFillHandle(editor, hit, rows, cols, editing !== undefined);
+  const fill = useFillHandle(
+    editor,
+    hit,
+    rows,
+    cols,
+    editing !== undefined,
+    () => viewport.ref.current,
+  );
 
   const frozenTop = rows.offset(Math.min(layout.frozenRows, rowCount));
   const frozenLeft = cols.offset(Math.min(layout.frozenColumns, columnCount));
@@ -523,10 +558,15 @@ export function Grid() {
         }}
         onScroll={viewport.sync}
         onPointerDown={startDrag}
-        onPointerMove={updateDrag}
+        onPointerMove={onDragMove}
         onPointerUp={endDrag}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(e) => {
           drag.current = undefined;
+          if (dragPointer.current === e.pointerId) {
+            dragPointer.current = undefined;
+            scroller.stop();
+            formula.pointerUp(e);
+          }
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -561,8 +601,9 @@ export function Grid() {
         onDoubleClick={(e) => {
           const target = hit(e.clientX, e.clientY);
           if (target?.kind !== 'cell' || editing !== undefined) return;
-          // A merged cell is edited in its top-left.
+          // A merged cell is edited in its top-left; a dropdown's opens its picker.
           const at = topLeft(merges, target.at);
+          if (openPickerAt(editor, at)) return;
           setEditing(data.get(at.row, at.col)?.input ?? '');
         }}
       >

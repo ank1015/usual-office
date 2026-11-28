@@ -25,10 +25,15 @@ function filled(setup: (sheet: string) => Op[], source: Range, target: Range, to
   const workbook = Workbook.create();
   const sheet = workbook.sheets()[0]?.id ?? '';
   for (const op of setup(sheet)) workbook.apply(op);
-  for (const op of fillOps(sheet, viewOf(workbook, sheet), source, target, {
-    series: true,
-    toggle,
-  })) {
+  const links = new Map(workbook.links(sheet).map((l) => [cellKey(l.row, l.col), l.url]));
+  for (const op of fillOps(
+    sheet,
+    viewOf(workbook, sheet),
+    source,
+    target,
+    { series: true, toggle },
+    links,
+  )) {
     workbook.apply(op);
   }
   const view = viewOf(workbook, sheet);
@@ -107,6 +112,46 @@ describe('the fill handle', () => {
     expect(fillDownTarget(viewOf(workbook, sheet), range(0, 1))).toEqual(range(0, 1, 3, 1));
     // Nothing beside: nowhere to fill.
     expect(fillDownTarget(viewOf(workbook, sheet), range(0, 4))).toBeUndefined();
+    workbook.free();
+  });
+
+  test('copies the cells’ links', () => {
+    const { workbook } = filled(
+      (sheet) => [
+        set(sheet, 0, 0, 'Docs'),
+        { type: 'setLink', sheet, row: 0, col: 0, url: 'https://example.com/' },
+        set(sheet, 0, 1, 'plain'),
+      ],
+      range(0, 0, 0, 1),
+      range(0, 0, 2, 1),
+    );
+    const sheet = workbook.sheets()[0]?.id ?? '';
+    expect(workbook.links(sheet).map(({ row, col, url }) => [row, col, url])).toEqual([
+      [0, 0, 'https://example.com/'],
+      [1, 0, 'https://example.com/'],
+      [2, 0, 'https://example.com/'],
+    ]);
+    workbook.free();
+  });
+
+  test('merges again each copy of a merged cell that fits, unmerging what it fills over', () => {
+    const { workbook, input } = filled(
+      (sheet) => [
+        set(sheet, 0, 0, 'm'),
+        { type: 'merge', sheet, range: range(0, 0, 0, 1), how: 'all' },
+        { type: 'merge', sheet, range: range(3, 1, 4, 2), how: 'all' },
+      ],
+      range(0, 0, 0, 1),
+      range(0, 0, 3, 1),
+    );
+    const sheet = workbook.sheets()[0]?.id ?? '';
+    expect(workbook.merges(sheet)).toEqual([
+      range(0, 0, 0, 1),
+      range(1, 0, 1, 1),
+      range(2, 0, 2, 1),
+      range(3, 0, 3, 1),
+    ]);
+    expect([input(1, 0), input(3, 0)]).toEqual(['m', 'm']);
     workbook.free();
   });
 });
