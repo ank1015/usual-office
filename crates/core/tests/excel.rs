@@ -559,6 +559,7 @@ fn name(id: &str, name: &str, refers_to: &str, scope: Option<&str>) -> DefinedNa
         refers_to: refers_to.into(),
         comment: None,
         scope: scope.map(Into::into),
+        anchor: None,
     }
 }
 
@@ -1192,6 +1193,113 @@ fn a_list_can_come_from_a_name_and_offers_its_choices() {
     );
     let json = file::to_json(&workbook);
     assert_eq!(file::from_json(&json).unwrap(), workbook);
+}
+
+#[test]
+fn a_relative_name_reads_from_the_cell_using_it() {
+    // Defined at B2 as =A1: the cell up and to the left of where it is used.
+    let mut workbook = book(&[("A1", "1"), ("A2", "2"), ("B1", "10"), ("C5", "7")]);
+    let left_up = DefinedName {
+        anchor: Some(CellRef { row: 1, col: 1 }),
+        ..name("n1", "LeftUp", "=A1", None)
+    };
+    define(&mut workbook, left_up).unwrap();
+    set(&mut workbook, "B2", "=LeftUp");
+    set(&mut workbook, "B3", "=LeftUp");
+    set(&mut workbook, "C2", "=LeftUp*2");
+    set(&mut workbook, "D6", "=LeftUp+$A$1");
+    assert_eq!(value(&workbook, "B2"), n(1.0));
+    assert_eq!(value(&workbook, "B3"), n(2.0));
+    assert_eq!(value(&workbook, "C2"), n(20.0));
+    assert_eq!(value(&workbook, "D6"), n(8.0));
+    // Its cells are read as a formula's are: changing one works the formula out again.
+    set(&mut workbook, "A2", "5");
+    assert_eq!(value(&workbook, "B3"), n(5.0));
+    // Used in A1, it wraps round to the sheet's last row and column, as Excel's do.
+    set(&mut workbook, "A1", "=ROW(LeftUp)");
+    assert_eq!(value(&workbook, "A1"), n(1_048_576.0));
+    // `$` coordinates stay where they are.
+    let fixed = DefinedName {
+        anchor: Some(CellRef { row: 1, col: 1 }),
+        ..name("n2", "FirstColumn", "=$A2", None)
+    };
+    define(&mut workbook, fixed).unwrap();
+    set(&mut workbook, "E2", "=FirstColumn");
+    assert_eq!(value(&workbook, "E2"), n(5.0));
+}
+
+#[test]
+fn a_name_without_an_anchor_reads_its_references_as_written() {
+    let mut workbook = book(&[("A1", "4")]);
+    define(&mut workbook, name("n1", "First", "=A1", None)).unwrap();
+    set(&mut workbook, "C9", "=First");
+    assert_eq!(value(&workbook, "C9"), n(4.0));
+}
+
+#[test]
+fn a_relative_name_keeps_its_cells_when_rows_are_inserted() {
+    let mut workbook = book(&[("A1", "1"), ("A2", "2")]);
+    let above = DefinedName {
+        anchor: Some(CellRef { row: 1, col: 0 }),
+        ..name("n1", "Above", "=A1", None)
+    };
+    define(&mut workbook, above).unwrap();
+    set(&mut workbook, "A3", "=Above");
+    assert_eq!(value(&workbook, "A3"), n(2.0));
+    workbook
+        .apply(Op::InsertRows {
+            sheet: FIRST.into(),
+            at: 0,
+            count: 1,
+        })
+        .unwrap();
+    let moved = &workbook.defined_names()[0];
+    assert_eq!(moved.refers_to, "=A2");
+    assert_eq!(moved.anchor, Some(CellRef { row: 2, col: 0 }));
+    assert_eq!(value(&workbook, "A4"), n(2.0));
+}
+
+#[test]
+fn a_name_can_start_with_a_backslash() {
+    let mut workbook = book(&[("A1", "3")]);
+    define(&mut workbook, name("n1", r"\Rate", "=$A$1*2", None)).unwrap();
+    define(&mut workbook, name("n2", r"\x.1", "=10", None)).unwrap();
+    set(&mut workbook, "B1", r"=\Rate+\x.1");
+    assert_eq!(value(&workbook, "B1"), n(16.0));
+    for bad in [r"\", r"\a b", r"a\b", r"\\a"] {
+        assert!(
+            matches!(
+                define(&mut workbook, name("bad", bad, "=1", None)),
+                Err(Error::InvalidDefinedName(_))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_formula_is_worked_out_in_a_cell_without_being_put_there() {
+    let mut workbook = book(&[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+    let left_up = DefinedName {
+        anchor: Some(CellRef { row: 1, col: 1 }),
+        ..name("n1", "LeftUp", "=A1", None)
+    };
+    define(&mut workbook, left_up).unwrap();
+    let at = CellRef { row: 2, col: 1 };
+    assert_eq!(
+        workbook.evaluate_formula(FIRST, at, "=SUM(A1:A3)").unwrap(),
+        [n(6.0)]
+    );
+    assert_eq!(
+        workbook.evaluate_formula(FIRST, at, "=A1:A3").unwrap(),
+        [n(1.0), n(2.0), n(3.0)]
+    );
+    assert_eq!(
+        workbook.evaluate_formula(FIRST, at, "=LeftUp").unwrap(),
+        [n(2.0)]
+    );
+    assert_eq!(value(&workbook, "B3"), usual_core::Value::Empty);
+    assert!(workbook.evaluate_formula("unknown", at, "=1").is_err());
 }
 
 fn shape(id: &str, rotation: f64) -> usual_core::Drawing {

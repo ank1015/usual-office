@@ -112,8 +112,8 @@ pub struct PivotTable {
 }
 
 impl PivotTable {
-    /// Whether it holds what only version 11 of the file writes.
-    pub(crate) fn is_v11(&self) -> bool {
+    /// Whether it holds what only version 12 of the file writes.
+    pub(crate) fn is_v12(&self) -> bool {
         self.sort.is_some()
             || self
                 .measures

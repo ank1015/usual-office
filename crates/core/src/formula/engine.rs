@@ -761,7 +761,7 @@ impl Formulas {
     }
 
     fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
-        let formula = compile(input, place.sheet, sheets, &self.names);
+        let formula = compile(input, place, sheets, &self.names);
         let mut deps: Vec<Area> = formula.references().collect();
         deps.sort_unstable();
         deps.dedup();

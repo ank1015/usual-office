@@ -414,6 +414,11 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.definedNames());
   }
 
+  /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
+  evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
+    return call(() => this.#inner.evaluateFormula(sheet, at, input));
+  }
+
   /** When the workbook recalculates formulas. */
   calculationMode(): CalculationMode {
     return call(() => this.#inner.calculationMode());

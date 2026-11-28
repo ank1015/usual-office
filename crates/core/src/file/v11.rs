@@ -1,11 +1,8 @@
-//! Version 11 adds, for the Insert tab: a drawing's rotation, its flips and its locked aspect
-//! ratio; a pivot table's Show Values As and custom names for its values, and the order of its
-//! rows (by label or by a value, ascending or descending).
+//! Version 11 adds a defined name's anchor, the cell its relative references are written
+//! from, and names that start with a backslash.
 
 use super::v3::{self, Charts};
 use crate::{Error, Workbook};
-
-pub(super) use v3::FileV3 as FileV11;
 
 pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     v3::read_sheets(json, Charts::V4)

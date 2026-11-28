@@ -264,9 +264,9 @@ fn check_version(file: &FileV3) -> Result<(), Error> {
             file.version
         )));
     }
-    if file.version < 11 && file.sheets.iter().any(|sheet| sheet.insert.is_v11()) {
+    if file.version < 12 && file.sheets.iter().any(|sheet| sheet.insert.is_v12()) {
         return Err(invalid(format!(
-            "a version {} file cannot hold what version 11 adds",
+            "a version {} file cannot hold what version 12 adds",
             file.version
         )));
     }
