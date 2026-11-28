@@ -446,3 +446,21 @@ test('clear formatting clears every selected range, by Ctrl+\\ and the menu', as
   await page.keyboard.press('ControlOrMeta+C');
   expect((await clipboard(page)).html).not.toMatch(BORDER_LINE);
 });
+
+test('a pasted formula moves its relative references, and keeps $ ones', async ({ page }) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: '1' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: '2' },
+    { type: 'setCell', sheet, row: 2, col: 0, input: '=A1+A2+$A$1' },
+  ]);
+  await select(page, 'A3');
+  await page.keyboard.press('ControlOrMeta+C');
+  // Two columns right and one row down: A1 → C2, A2 → C3; $A$1 stays.
+  await select(page, 'C4');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(input(page)).toHaveValue('=C2+C3+$A$1');
+  // Off the sheet's top: A1 one row up has no cell, so it is #REF!.
+  await select(page, 'A2');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(input(page)).toHaveValue('=#REF!+A1+$A$1');
+});

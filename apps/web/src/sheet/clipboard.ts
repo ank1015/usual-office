@@ -6,7 +6,15 @@
 // formats and borders: pasting that copy (the clipboard's HTML says it is ours) puts back
 // everything, formulas moved by the offset. A paste from elsewhere is read as typed input.
 
-import type { Border, BorderPatch, CellFormat, Op, Range, Value } from '@usual-office/core';
+import {
+  type Border,
+  type BorderPatch,
+  type CellFormat,
+  type Op,
+  type Range,
+  translateFormula,
+  type Value,
+} from '@usual-office/core';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { Editor } from './editor.tsx';
@@ -67,13 +75,9 @@ export function subscribe(listener: () => void) {
 
 export const snapshot = () => state;
 
-/**
- * A formula's input moved by an offset: relative references move, `$` parts stay.
- * `translateFormula` from `@usual-office/core` goes here once the engine has it; until then
- * formulas are pasted as they were copied.
- */
-export function translateInput(input: string, _rowOffset: number, _colOffset: number): string {
-  return input;
+/** A formula's input moved by an offset: relative references move, `$` parts stay. */
+export function translateInput(input: string, rowOffset: number, colOffset: number): string {
+  return translateFormula(input, rowOffset, colOffset);
 }
 
 /** The range the copy marker shows on the editor's open sheet, if any. */

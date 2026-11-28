@@ -89,6 +89,33 @@ impl Axis {
         self.count = count;
     }
 
+    /// `count` new rows (or columns) before `at`, of the default size and shown. Inserted among
+    /// the frozen ones, they are frozen too.
+    pub(crate) fn insert(&mut self, at: u32, count: u32) {
+        self.overrides = std::mem::take(&mut self.overrides)
+            .into_iter()
+            .map(|(index, dim)| (if index >= at { index + count } else { index }, dim))
+            .collect();
+        if at < self.frozen {
+            self.frozen = (self.frozen + count).min(MAX_FROZEN);
+        }
+        self.count += count;
+    }
+
+    /// Takes out the rows (or columns) from `start` to `end`. One is always left.
+    pub(crate) fn delete(&mut self, start: u32, end: u32) {
+        let n = end - start + 1;
+        self.overrides = std::mem::take(&mut self.overrides)
+            .into_iter()
+            .filter(|&(index, _)| !(start..=end).contains(&index))
+            .map(|(index, dim)| (if index > end { index - n } else { index }, dim))
+            .collect();
+        let frozen_deleted = self.frozen.min(end + 1).saturating_sub(start);
+        self.frozen -= frozen_deleted;
+        self.count = self.count.saturating_sub(n).max(1);
+        self.frozen = self.frozen.min(self.count);
+    }
+
     pub(crate) fn edit(
         &mut self,
         start: u32,

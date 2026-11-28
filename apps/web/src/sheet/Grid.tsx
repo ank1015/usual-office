@@ -31,6 +31,7 @@ import {
   single,
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
+import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
@@ -85,6 +86,7 @@ export function Grid() {
   const viewport = useGridViewport(rows.total, cols.total);
   const [editing, setEditing] = useState<string>();
   const [nameDraft, setNameDraft] = useState<string>();
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
   const { active, last, prior } = selection;
   const ranges = [...prior, last];
@@ -342,6 +344,25 @@ export function Grid() {
           e.preventDefault();
           const target = hit(e.clientX, e.clientY);
           if (target === undefined) return;
+          if (target.kind !== 'cell') {
+            const { kind, at } = target;
+            // Right-clicking a header outside the selected columns (rows) selects it first.
+            const selected = ranges.some((r) =>
+              kind === 'row'
+                ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+            );
+            if (!selected) {
+              commit();
+              setSelection({
+                active: at,
+                prior: [],
+                last: across(between(at, at), kind, rowCount, columnCount),
+              });
+            }
+            setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+            return;
+          }
           // Right-clicking outside the selection selects the cell first, as Sheets does.
           if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
             commit();
@@ -376,6 +397,13 @@ export function Grid() {
           }}
         />
       </div>
+      {headerMenu === undefined ? null : (
+        <HeaderMenu
+          at={headerMenu}
+          axis={headerMenu.axis}
+          onClose={() => setHeaderMenu(undefined)}
+        />
+      )}
     </>
   );
 }

@@ -152,6 +152,13 @@ pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
     to_js(&CellRef::from_a1(address).map_err(error)?)
 }
 
+/// A formula as it is when copied `rows` down and `cols` right (negative: up, left). Any other
+/// input comes back as it is.
+#[wasm_bindgen(js_name = translateFormula)]
+pub fn translate_formula(input: &str, rows: i32, cols: i32) -> String {
+    usual_core::translate_formula(input, i64::from(rows), i64::from(cols))
+}
+
 /// The version of the workbook file this build writes.
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
