@@ -11,7 +11,8 @@ Stored data: file format
 Everything here is through `@usual-office/core`: operations are `Workbook.apply(op)`, as today,
 and refused ones change nothing and throw a `CoreError`. A **range** is
 `{ startRow, startCol, endRow, endCol }`, from 0, both ends included, start not after end, inside
-the sheet (`out_of_bounds` otherwise). The same holds for every `start` and `end` below: rows or
+the engine's limits of 1,048,576 rows and 16,384 columns (`out_of_bounds` otherwise); it may go
+past the sheet's size (SHEETS-MODEL-004 says what that does). The same holds for every `start` and `end` below: rows or
 columns from 0, both included, `start` not after `end`. Colours everywhere (text, fill, borders,
 tabs) are `#rrggbb`, taken in either case and read back in lowercase; any other colour is
 refused with `invalid_format`.
@@ -86,11 +87,22 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 - `{ type: 'hideColumns' | 'showColumns' | 'hideRows' | 'showRows', sheet, start, end }` hide and
   show them.
 - `{ type: 'freeze', sheet, rows, columns }` freezes the first `rows` rows and `columns` columns
-  (0 for none, at most 100 of each: more is refused with `out_of_bounds`).
+  (0 for none; at most 100 of each, and at most the sheet's rows or columns: more is refused
+  with `out_of_bounds`).
 - A sheet has a size: how many rows and columns it has, 1000 and 26 when it is made, as in Google
   Sheets. `{ type: 'setSheetSize', sheet, rows, columns }` sets it (from 1 to the engine's limits:
-  1,048,576 rows and 16,384 columns; others `out_of_bounds`). An input, format, border or merge
-  set past the size grows it to take them in. Making it smaller removes what is past it.
+  1,048,576 rows and 16,384 columns; others `out_of_bounds`).
+- An operation that sets something past the size grows the size just enough to take it in: an
+  input that is not empty, a format attribute that is not `null`, a border that is not `null`, a
+  merge, a column's width or a row's height, hiding rows or columns. An operation that would only
+  clear something there (an empty input, `clearFormat`, a `null` attribute or border, `unmerge`,
+  showing rows or columns) is done where the sheet is, changes nothing past it, and leaves the
+  size as it is.
+- Making the size smaller removes what is past it: inputs, formats, row and column sizes, hidden
+  rows and columns. A merge partly past it is cut to the part left, and removed when the part
+  left is one cell. A border line is kept when it is on an edge of a cell that is left: shrunk to
+  10 rows, the line between rows 10 and 11 is kept, as the bottom edge of row 10, and the line
+  below row 11 is removed. Frozen rows and columns become at most the new size.
 - `workbook.layout(sheet)` is `{ rowCount, columnCount, columns, rows, frozenRows, frozenColumns }`: `columns` lists
   `{ col, width?, hidden? }` for each column with a width set or hidden, `rows` the same for rows
   (`{ row, height?, hidden? }`), each in order; what is not set is left out.
@@ -112,7 +124,8 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
   (compared without case). A name is at most 31 characters (SHEETS-TABS-004): where the copy's
   would be longer, `<name>` is cut from its end until the whole name, number included, is 31
   characters. `Copy of ` is 8 characters, so a 31-character name keeps its first 23 characters,
-  and its first 21 before ` 2`. The copy has everything the sheet has: inputs, formats, borders,
+  and its first 21 before ` 2`. When what is left of `<name>` would then end with an apostrophe
+  (a name may not, SHEETS-TABS-004), it is cut one more character at a time until it does not. The copy has everything the sheet has: inputs, formats, borders,
   merges, sizes, hidden and frozen rows and columns, colour; it is not hidden.
 
 ### SHEETS-MODEL-006: Kept

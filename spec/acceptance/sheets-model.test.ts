@@ -604,6 +604,67 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
     expect(workbook.layout(sheet)).toMatchObject({ columns: [{ col: 0, width: 50 }], rows: [] });
   });
 
+  test('widths, heights and hiding past the size grow it; clearing past it does not', () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    // Column index 30 is the 31st column; row index 1500 the 1501st row.
+    workbook.apply({ type: 'setColumnWidth', sheet, start: 30, end: 30, width: 50 });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1000, columnCount: 31 });
+    workbook.apply({ type: 'hideRows', sheet, start: 1500, end: 1500 });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1501, columnCount: 31 });
+
+    using other = Workbook.create();
+    const plain = first(other);
+    const border = null;
+    for (const op of [
+      { type: 'setCell', sheet: plain, row: 1999, col: 0, input: '' },
+      { type: 'clearFormat', sheet: plain, range: range('AD1', 'AD2000') },
+      { type: 'setFormat', sheet: plain, range: range('AD1'), format: { bold: null } },
+      { type: 'setBorders', sheet: plain, range: range('AB1001'), borders: { top: border } },
+      { type: 'unmerge', sheet: plain, range: range('A1', 'AD2000') },
+      { type: 'showRows', sheet: plain, start: 1500, end: 1600 },
+      { type: 'showColumns', sheet: plain, start: 30, end: 40 },
+    ] as const) {
+      other.apply(op);
+      expect(other.layout(plain), op.type).toMatchObject({ rowCount: 1000, columnCount: 26 });
+    }
+  });
+
+  test("freezing is at most the sheet's rows and columns", () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    // A new sheet has 26 columns: 26 can be frozen, 27 cannot.
+    workbook.apply({ type: 'freeze', sheet, rows: 2, columns: 26 });
+    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 26 });
+    expect(refusedWith(() => workbook.apply({ type: 'freeze', sheet, rows: 2, columns: 27 }))).toBe(
+      'out_of_bounds',
+    );
+    workbook.apply({ type: 'setSheetSize', sheet, rows: 50, columns: 26 });
+    expect(refusedWith(() => workbook.apply({ type: 'freeze', sheet, rows: 51, columns: 0 }))).toBe(
+      'out_of_bounds',
+    );
+    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 26 });
+  });
+
+  test('shrinking cuts merges and frozen counts, and keeps the border on the new edge', () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    const border = { style: 'solid', color: '#000000' } as const;
+    workbook.apply({ type: 'merge', sheet, range: range('A9', 'A12'), how: 'all' });
+    workbook.apply({ type: 'merge', sheet, range: range('C10', 'C12'), how: 'all' });
+    // The line below A10 (row index 10) and the one below A11 (row index 11).
+    workbook.apply({ type: 'setBorders', sheet, range: range('A10'), borders: { bottom: border } });
+    workbook.apply({ type: 'setBorders', sheet, range: range('A11'), borders: { bottom: border } });
+    workbook.apply({ type: 'freeze', sheet, rows: 20, columns: 3 });
+
+    workbook.apply({ type: 'setSheetSize', sheet, rows: 10, columns: 26 });
+    // A9:A12 is cut to A9:A10; C10:C12 is cut to C10 alone, so it is no merge.
+    expect(workbook.merges(sheet)).toEqual([range('A9', 'A10')]);
+    // The bottom of row 10 is the sheet's edge now: kept. The line below row 11 is gone.
+    expect(workbook.borders(sheet).horizontal).toEqual([{ row: 10, col: 0, border }]);
+    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 10, frozenColumns: 3 });
+  });
+
   test('includes both size limits and refuses sizes outside them without changing the sheet', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
@@ -728,6 +789,24 @@ describe('[SHEETS-MODEL-005] sheets', () => {
     expect(third).toBe('Copy of abcdefghijklmnopqrstuvw');
     expect(second).toHaveLength(31);
     expect(third).toHaveLength(31);
+  });
+
+  test('a cut copy name does not end with an apostrophe', () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    // 22 letters, an apostrophe, 8 digits: 31 characters.
+    const name = "abcdefghijklmnopqrstuv'12345678";
+    expect(name).toHaveLength(31);
+    workbook.apply({ type: 'renameSheet', sheet, name });
+    workbook.apply({ type: 'duplicateSheet', sheet, id: 'copy1' });
+    workbook.apply({ type: 'duplicateSheet', sheet, id: 'copy2' });
+    // Its first 23 characters end with the apostrophe, so one more is cut: 22 are kept.
+    // With ` 2`, 21 are kept, and they do not end with an apostrophe.
+    expect(workbook.sheets().map((s) => s.name)).toEqual([
+      name,
+      'Copy of abcdefghijklmnopqrstu 2',
+      'Copy of abcdefghijklmnopqrstuv',
+    ]);
   });
 
   test('a copy gets all of the source data but is shown even if its source is hidden', () => {
