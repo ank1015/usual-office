@@ -1087,6 +1087,7 @@ fn pages_fit_to_a_number_of_pages_with_custom_margins_and_no_less_than_ten_perce
                 selection: None,
                 ignore_print_area: None,
                 setup: Some(setup),
+                fields: None,
             })
             .unwrap()
     };

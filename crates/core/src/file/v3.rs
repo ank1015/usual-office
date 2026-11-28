@@ -12,8 +12,8 @@ use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule,
-    DataValidation, DefinedName, Error, Filter, Op, OutlineGroup, PageLayout, Range, SheetLayout,
-    Workbook,
+    DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup, PageLayout,
+    PrintTitles, Range, SheetLayout, Workbook,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -186,6 +186,11 @@ impl SheetV3 {
                 .is_some_and(|layout| layout.setup.is_v10())
     }
 
+    /// What only version 12 writes.
+    fn has_v12_state(&self) -> bool {
+        self.page_layout.as_ref().is_some_and(PageLayout::is_v12)
+    }
+
     fn has_insert_state(&self) -> bool {
         !self.insert.is_empty()
             || self
@@ -239,44 +244,10 @@ pub(super) enum Charts {
     V4,
 }
 
-/// Refuses what the file's version could not have written.
-fn check_version(file: &FileV3) -> Result<(), Error> {
-    if file.version < 8
-        && (!file.defined_names.is_empty()
-            || file.calculation_mode.is_some()
-            || file.sheets.iter().any(|sheet| sheet.page_layout.is_some()))
-    {
-        return Err(invalid(
-            "this workbook version cannot hold Page Layout or Formulas settings",
-        ));
-    }
-    if file.version < 9 && file.sheets.iter().any(|sheet| sheet.data.is_some()) {
-        return Err(invalid(
-            "this workbook version cannot hold validation rules or outlines",
-        ));
-    }
-    if file.version < 10
-        && (file.defined_names.iter().any(|name| name.scope.is_some())
-            || file.sheets.iter().any(SheetV3::has_v10_state))
-    {
-        return Err(invalid(format!(
-            "a version {} file cannot hold what version 10 adds",
-            file.version
-        )));
-    }
-    if file.version < 12 && file.sheets.iter().any(|sheet| sheet.insert.is_v12()) {
-        return Err(invalid(format!(
-            "a version {} file cannot hold what version 12 adds",
-            file.version
-        )));
-    }
-    Ok(())
-}
-
 /// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
 pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
     let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
-    check_version(&file)?;
+    refuse_what_later_versions_add(&file)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
@@ -353,6 +324,46 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
     Ok(workbook)
 }
 
+/// Refuses a file that holds what only a later version than its own writes.
+fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
+    if file.version < 8
+        && (!file.defined_names.is_empty()
+            || file.calculation_mode.is_some()
+            || file.sheets.iter().any(|sheet| sheet.page_layout.is_some()))
+    {
+        return Err(invalid(
+            "this workbook version cannot hold Page Layout or Formulas settings",
+        ));
+    }
+    if file.version < 9 && file.sheets.iter().any(|sheet| sheet.data.is_some()) {
+        return Err(invalid(
+            "this workbook version cannot hold validation rules or outlines",
+        ));
+    }
+    if file.version < 10
+        && (file.defined_names.iter().any(|name| name.scope.is_some())
+            || file.sheets.iter().any(SheetV3::has_v10_state))
+    {
+        return Err(invalid(format!(
+            "a version {} file cannot hold what version 10 adds",
+            file.version
+        )));
+    }
+    if file.version < 12 && file.sheets.iter().any(SheetV3::has_v12_state) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold print titles, headers, footers or a page order",
+            file.version
+        )));
+    }
+    if file.version < 13 && file.sheets.iter().any(|sheet| sheet.insert.is_v13()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold what version 13 adds",
+            file.version
+        )));
+    }
+    Ok(())
+}
+
 fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Result<(), Error> {
     let mut apply = |op| workbook.apply(op).map_err(invalid);
     apply(Op::SetPageSetup {
@@ -367,6 +378,19 @@ fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Re
         sheet: id.to_owned(),
         areas: layout.print_areas,
     })?;
+    if layout.print_titles != PrintTitles::default() {
+        apply(Op::SetPrintTitles {
+            sheet: id.to_owned(),
+            rows: layout.print_titles.rows,
+            columns: layout.print_titles.columns,
+        })?;
+    }
+    if layout.header_footer != HeaderFooter::default() {
+        apply(Op::SetHeaderFooter {
+            sheet: id.to_owned(),
+            header_footer: layout.header_footer,
+        })?;
+    }
     for row in layout.row_breaks {
         apply(Op::SetPageBreak {
             sheet: id.to_owned(),

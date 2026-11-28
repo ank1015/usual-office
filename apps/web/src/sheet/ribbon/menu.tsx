@@ -104,7 +104,11 @@ function itemsOf(menu: HTMLElement) {
 /** Focuses a menu's chosen item, as Excel opens a list on it; else its first one. */
 export function focusFirst(menu: HTMLElement) {
   const items = itemsOf(menu);
-  (items.find((i) => i.getAttribute('aria-checked') === 'true') ?? items[0])?.focus();
+  const item = items.find((i) => i.getAttribute('aria-checked') === 'true') ?? items[0];
+  if (item !== undefined) return item.focus();
+  // Every item disabled: the menu itself takes the keyboard, so that Escape still closes it.
+  if (!menu.hasAttribute('tabindex')) menu.tabIndex = -1;
+  menu.focus();
 }
 
 function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void) {
@@ -113,6 +117,8 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
   if ((e.target as HTMLElement).closest('[popover]') !== menu) return;
   const items = itemsOf(menu);
   const at = items.findIndex((item) => item === document.activeElement);
+  // With nothing to move to, only Escape and Tab do anything.
+  if (items.length === 0 && e.key !== 'Escape' && e.key !== 'Tab') return;
   let next: number;
   switch (e.key) {
     case 'Escape':

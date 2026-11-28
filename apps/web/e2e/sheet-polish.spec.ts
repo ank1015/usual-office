@@ -383,7 +383,7 @@ test.describe('print', () => {
       ],
     );
     await page.keyboard.press('ControlOrMeta+p');
-    const printed = page.getByRole('dialog', { name: 'Print settings' }).getByLabel('Page 1 of 1');
+    const printed = page.getByRole('dialog', { name: 'Print' }).getByLabel('Page 1 of 1');
     await expect(printed).toContainText('kept');
     await expect(printed).toContainText('col');
     await expect(printed).not.toContainText('drop');

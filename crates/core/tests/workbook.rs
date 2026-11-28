@@ -133,6 +133,7 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_slicer_and_drawing_moves(&sheet))
         .chain(refused_data_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
+        .chain(refused_print_titles_headers_and_footers(&sheet))
         .chain(refused_name_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
@@ -767,6 +768,34 @@ fn refused_name_operations(sheet: &str) -> Vec<Op> {
     ]
 }
 
+fn refused_print_titles_headers_and_footers(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::SetPrintTitles {
+            sheet: sheet.into(),
+            rows: Some(usual_core::LineSpan { start: 2, end: 1 }),
+            columns: None,
+        },
+        Op::SetPrintTitles {
+            sheet: sheet.into(),
+            rows: None,
+            columns: Some(usual_core::LineSpan {
+                start: 0,
+                end: usual_core::MAX_COLS,
+            }),
+        },
+        Op::SetHeaderFooter {
+            sheet: sheet.into(),
+            header_footer: usual_core::HeaderFooter {
+                first_header: usual_core::HeaderFooterText {
+                    left: "x".repeat(256),
+                    ..usual_core::HeaderFooterText::default()
+                },
+                ..usual_core::HeaderFooter::default()
+            },
+        },
+    ]
+}
+
 fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {
     vec![
         Op::SetPageSetup {
@@ -914,6 +943,7 @@ fn print_areas_union_follow_rows_and_exclude_hidden_lines() {
         selection: None,
         ignore_print_area: None,
         setup: None,
+        fields: None,
     };
     let pages = workbook.print_plan(&request).unwrap();
     let mut output = std::collections::BTreeSet::new();
@@ -1133,6 +1163,7 @@ fn fitting_a_print_area_uses_one_page_and_preserves_its_saved_breaks() {
             selection: None,
             ignore_print_area: None,
             setup: None,
+            fields: None,
         })
         .unwrap();
     assert_eq!(pages.len(), 1);

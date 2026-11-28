@@ -40,10 +40,10 @@ impl InsertObjects {
         self.drawings.is_empty() && self.pivots.is_empty() && self.slicers.is_empty()
     }
 
-    /// Whether they hold what only version 12 of the file writes.
-    pub(crate) fn is_v12(&self) -> bool {
-        self.drawings.iter().any(Drawing::is_v12)
-            || self.pivots.iter().any(PivotTable::is_v12)
+    /// Whether they hold what only version 13 of the file writes.
+    pub(crate) fn is_v13(&self) -> bool {
+        self.drawings.iter().any(Drawing::is_v13)
+            || self.pivots.iter().any(PivotTable::is_v13)
             || self.slicers.iter().any(|slicer| slicer.table.is_some())
     }
 }

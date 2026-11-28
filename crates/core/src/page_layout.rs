@@ -16,6 +16,51 @@ const TOO_MANY_AREAS: Error = Error::Bounds("a worksheet can have up to 10,000 p
 // A page contains its own lists, so large fitted ranges with many manual breaks
 // can produce an oversized result even when the number of pages is small.
 const MAX_PAGE_LINES: usize = 8_000_000;
+const MAX_HEADER_FOOTER: usize = 255;
+
+/// What Excel's header and footer codes stand for on one page.
+struct Codes<'a> {
+    page: usize,
+    pages: usize,
+    sheet: &'a str,
+    fields: &'a PrintFields,
+}
+
+impl Codes<'_> {
+    fn text(&self, text: &HeaderFooterText) -> HeaderFooterText {
+        HeaderFooterText {
+            left: self.section(&text.left),
+            center: self.section(&text.center),
+            right: self.section(&text.right),
+        }
+    }
+
+    fn section(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c != '&' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('P' | 'p') => out.push_str(&self.page.to_string()),
+                Some('N' | 'n') => out.push_str(&self.pages.to_string()),
+                Some('D' | 'd') => out.push_str(&self.fields.date),
+                Some('T' | 't') => out.push_str(&self.fields.time),
+                Some('F' | 'f') => out.push_str(&self.fields.file_name),
+                Some('A' | 'a') => out.push_str(self.sheet),
+                Some('&') | None => out.push('&'),
+                // Another code (Excel's fonts and styles) is shown as typed.
+                Some(other) => {
+                    out.push('&');
+                    out.push(other);
+                }
+            }
+        }
+        out
+    }
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -78,6 +123,14 @@ pub enum PageMargins {
 }
 
 impl PageMargins {
+    /// Where the header and footer are, from the paper's top and bottom, in inches: Excel's.
+    fn header_footer(self) -> f64 {
+        match self {
+            Self::Wide => 0.5,
+            _ => 0.3,
+        }
+    }
+
     /// Top, bottom, left and right, in inches.
     fn inches(self) -> [f64; 4] {
         match self {
@@ -147,6 +200,10 @@ pub struct PageSetup {
     pub color: PrintColor,
     pub centering: PageCentering,
     pub repeat_frozen_rows: bool,
+    /// The order pages are numbered and printed in (since file version 12).
+    #[serde(default, skip_serializing_if = "PageOrder::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub page_order: PageOrder,
 }
 
 impl PageSetup {
@@ -157,6 +214,112 @@ impl PageSetup {
     }
 }
 
+/// Excel's page order: down the rows of pages then over, or over then down.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PageOrder {
+    #[default]
+    DownThenOver,
+    OverThenDown,
+}
+
+impl PageOrder {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if takes a reference.
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A run of rows or columns, both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(deny_unknown_fields)]
+pub struct LineSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Excel's Print Titles: rows repeated at the top of every page, columns at its left.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(deny_unknown_fields)]
+pub struct PrintTitles {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub rows: Option<LineSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub columns: Option<LineSpan>,
+}
+
+impl PrintTitles {
+    fn is_empty(&self) -> bool {
+        self.rows.is_none() && self.columns.is_none()
+    }
+}
+
+/// A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page
+/// number, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`
+/// the sheet's, and `&&` an ampersand.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(deny_unknown_fields)]
+pub struct HeaderFooterText {
+    pub left: String,
+    pub center: String,
+    pub right: String,
+}
+
+impl HeaderFooterText {
+    fn chars(&self) -> usize {
+        [&self.left, &self.center, &self.right]
+            .iter()
+            .map(|text| text.chars().count())
+            .sum()
+    }
+}
+
+/// A sheet's printed header and footer; with `different_first`, its first page has its own.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HeaderFooter {
+    pub header: HeaderFooterText,
+    pub footer: HeaderFooterText,
+    pub different_first: bool,
+    pub first_header: HeaderFooterText,
+    pub first_footer: HeaderFooterText,
+}
+
+impl HeaderFooter {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn texts(&self) -> [&HeaderFooterText; 4] {
+        [
+            &self.header,
+            &self.footer,
+            &self.first_header,
+            &self.first_footer,
+        ]
+    }
+}
+
+/// What a header or footer shows that the engine cannot know: given by the caller.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrintFields {
+    /// `&F`.
+    pub file_name: String,
+    /// `&D`, as the caller writes dates.
+    pub date: String,
+    /// `&T`.
+    pub time: String,
+}
+
 impl Default for PageSetup {
     fn default() -> Self {
         Self {
@@ -164,11 +327,14 @@ impl Default for PageSetup {
             orientation: PageOrientation::Portrait,
             margins: PageMargins::Normal,
             scale: PageScale::Actual,
-            gridlines: true,
+            // Excel prints no gridlines and repeats no rows unless asked (since file version
+            // 11; an earlier file keeps the choice it stored).
+            gridlines: false,
             headings: false,
             color: PrintColor::Color,
             centering: PageCentering::default(),
-            repeat_frozen_rows: true,
+            repeat_frozen_rows: false,
+            page_order: PageOrder::DownThenOver,
         }
     }
 }
@@ -183,9 +349,23 @@ pub struct PageLayout {
     pub print_areas: Vec<Range>,
     pub row_breaks: Vec<u32>,
     pub column_breaks: Vec<u32>,
+    /// Since file version 12, as is the header and footer.
+    #[serde(default, skip_serializing_if = "PrintTitles::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub print_titles: PrintTitles,
+    #[serde(default, skip_serializing_if = "HeaderFooter::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub header_footer: HeaderFooter,
 }
 
 impl PageLayout {
+    /// Whether the layout has what only version 12 of the file holds.
+    pub(crate) fn is_v12(&self) -> bool {
+        !self.print_titles.is_empty()
+            || !self.header_footer.is_empty()
+            || self.setup.page_order != PageOrder::default()
+    }
+
     pub(crate) fn clip(&mut self, bounds: Range) {
         self.print_areas = self
             .print_areas
@@ -197,6 +377,14 @@ impl PageLayout {
             .retain(|row| (1..=bounds.end_row).contains(row));
         self.column_breaks
             .retain(|col| (1..=bounds.end_col).contains(col));
+        let clip = |span: Option<LineSpan>, last: u32| {
+            span.filter(|s| s.start <= last).map(|s| LineSpan {
+                end: s.end.min(last),
+                ..s
+            })
+        };
+        self.print_titles.rows = clip(self.print_titles.rows, bounds.end_row);
+        self.print_titles.columns = clip(self.print_titles.columns, bounds.end_col);
     }
 
     pub(crate) fn moved_areas(&self, change: Move) -> Result<Vec<Range>, Error> {
@@ -222,6 +410,15 @@ impl PageLayout {
                 .iter()
                 .filter_map(|&at| change.shift.index(at))
                 .collect();
+            let titles = if change.columns {
+                &mut self.print_titles.columns
+            } else {
+                &mut self.print_titles.rows
+            };
+            *titles = titles.and_then(|s| {
+                let (start, end) = change.shift.span(s.start, s.end)?;
+                Some(LineSpan { start, end })
+            });
         }
         self.clip(bounds);
     }
@@ -250,6 +447,10 @@ pub struct PrintPlanRequest {
     /// A print preview can override setup without editing the workbook.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<PageSetup>,
+    /// What headers and footers show for `&F`, `&D` and `&T`; empty when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub fields: Option<PrintFields>,
 }
 
 /// One page, in CSS pixels at 96 pixels per inch. Rows and columns are worksheet indices.
@@ -269,6 +470,12 @@ pub struct PrintPage {
     pub content_height: f64,
     pub offset_x: f64,
     pub offset_y: f64,
+    /// The header and footer, their codes worked out.
+    pub header: HeaderFooterText,
+    pub footer: HeaderFooterText,
+    /// How far the header is from the paper's top, and the footer from its bottom.
+    pub header_margin: f64,
+    pub footer_margin: f64,
 }
 
 impl Workbook {
@@ -331,6 +538,28 @@ impl Workbook {
                 }
             }
         }
+        let fields = request.fields.clone().unwrap_or_default();
+        let count = pages.len();
+        let mut previous: Option<String> = None;
+        for (index, page) in pages.iter_mut().enumerate() {
+            let sheet = self.sheet(&page.sheet)?;
+            let texts = &sheet.page_layout.header_footer;
+            let first = previous.as_deref() != Some(page.sheet.as_str());
+            let (header, footer) = if first && texts.different_first {
+                (&texts.first_header, &texts.first_footer)
+            } else {
+                (&texts.header, &texts.footer)
+            };
+            let codes = Codes {
+                page: index + 1,
+                pages: count,
+                sheet: &sheet.name,
+                fields: &fields,
+            };
+            page.header = codes.text(header);
+            page.footer = codes.text(footer);
+            previous = Some(page.sheet.clone());
+        }
         Ok(pages)
     }
 
@@ -381,6 +610,39 @@ impl Workbook {
                 let layout = &mut self.sheet_mut(&sheet)?.page_layout;
                 layout.row_breaks.clear();
                 layout.column_breaks.clear();
+            }
+            Op::SetPrintTitles {
+                sheet,
+                rows,
+                columns,
+            } => {
+                let data = self.sheet_mut(&sheet)?;
+                let fits = |span: Option<LineSpan>, count: u32| {
+                    span.is_none_or(|s| s.start <= s.end && s.end < count)
+                };
+                if !fits(rows, data.rows.count) || !fits(columns, data.columns.count) {
+                    return Err(Error::Bounds(
+                        "print titles must be existing rows or columns, first to last",
+                    ));
+                }
+                data.page_layout.print_titles = PrintTitles { rows, columns };
+            }
+            Op::SetHeaderFooter {
+                sheet,
+                header_footer,
+            } => {
+                let data = self.sheet_mut(&sheet)?;
+                // Excel's limit, for each header and footer with all its sections.
+                if header_footer
+                    .texts()
+                    .iter()
+                    .any(|text| text.chars() > MAX_HEADER_FOOTER)
+                {
+                    return Err(Error::Bounds(
+                        "a header or footer can have up to 255 characters",
+                    ));
+                }
+                data.page_layout.header_footer = header_footer;
             }
             op => return self.apply_formula_options(op),
         }
@@ -572,6 +834,8 @@ struct Line {
     px: f64,
 }
 
+/// Cuts lines into pages. Each page starts with the `repeat` lines before its first one: the
+/// print titles, which so are on every page, the first too when the area starts after them.
 fn cut(
     lines: &[Line],
     repeat: &[Line],
@@ -582,21 +846,26 @@ fn cut(
     let mut page = PageLines::default();
     let mut prior = None;
     let mut breaks = breaks.iter().peekable();
+    let start = |page: &mut PageLines, at: u32| {
+        for line in repeat.iter().filter(|line| line.at < at) {
+            page.indices.push(line.at);
+            page.size += line.px;
+        }
+    };
     for &Line { at, px } in lines {
         let mut manual_break = false;
         while breaks.peek().is_some_and(|&&line| line <= at) {
             manual_break |= prior.is_some();
             breaks.next();
         }
-        if prior.is_some() && (manual_break || page.size + px > room + 1e-7) {
+        if prior.is_none() {
+            start(&mut page, at);
+        } else if manual_break || page.size + px > room + 1e-7 {
             pages.push(std::mem::take(&mut page));
             if pages.len() == MAX_PAGES {
                 return Err(TOO_MANY_PAGES);
             }
-            for line in repeat.iter().filter(|line| line.at < at) {
-                page.indices.push(line.at);
-                page.size += line.px;
-            }
+            start(&mut page, at);
         }
         page.indices.push(at);
         page.size += px;
@@ -606,6 +875,39 @@ fn cut(
         pages.push(page);
     }
     Ok(pages)
+}
+
+/// The lines repeated on each page: the print titles' (and the frozen rows, when asked), those
+/// shown, in order.
+fn repeated(span: Option<LineSpan>, frozen: u32, shown: impl Fn(u32) -> Option<f64>) -> Vec<Line> {
+    let titles = span.map_or(0..0, |s| s.start..s.end + 1);
+    (0..titles.end.max(frozen))
+        .filter(|at| titles.contains(at) || *at < frozen)
+        .filter_map(|at| shown(at).map(|px| Line { at, px }))
+        .collect()
+}
+
+/// The scale pages are printed at, given the scales that fit the content's width and height
+/// on one page. Excel scales fitted pages down to 10 percent at the least.
+fn scale_of(scale: PageScale, fit_width: f64, fit_height: f64) -> f64 {
+    let pages = |count: u32, fit: f64| {
+        if count == 0 {
+            f64::INFINITY
+        } else {
+            fit * f64::from(count)
+        }
+    };
+    match scale {
+        PageScale::Actual => 1.0,
+        PageScale::FitPage => 1.0_f64.min(fit_width).min(fit_height).max(0.1),
+        PageScale::FitColumns => 1.0_f64.min(fit_width).max(0.1),
+        PageScale::FitRows => 1.0_f64.min(fit_height).max(0.1),
+        PageScale::FitTo { width, height } => 1.0_f64
+            .min(pages(width, fit_width))
+            .min(pages(height, fit_height))
+            .max(0.1),
+        PageScale::Custom { percent } => f64::from(percent) / 100.0,
+    }
 }
 
 struct AreaPlan {
@@ -641,42 +943,44 @@ impl AreaPlan {
         } else {
             (0.0, 0.0)
         };
+        let row_px = |at: u32| {
+            if filtered.binary_search(&at).is_ok() {
+                None
+            } else {
+                sheet.rows.visible_pixels(at, 20)
+            }
+        };
+        let column_px = |at: u32| sheet.columns.visible_pixels(at, 64);
         let rows: Vec<_> = (area.start_row..=area.end_row)
-            .filter(|&at| filtered.binary_search(&at).is_err())
-            .filter_map(|at| sheet.rows.visible_pixels(at, 20).map(|px| Line { at, px }))
+            .filter_map(|at| row_px(at).map(|px| Line { at, px }))
             .collect();
         let columns: Vec<_> = (area.start_col..=area.end_col)
-            .filter_map(|at| {
-                sheet
-                    .columns
-                    .visible_pixels(at, 64)
-                    .map(|px| Line { at, px })
-            })
+            .filter_map(|at| column_px(at).map(|px| Line { at, px }))
             .collect();
         if rows.is_empty() || columns.is_empty() {
             return Ok(None);
         }
-        let fit_width = room.0 / (columns.iter().map(|line| line.px).sum::<f64>() + headings.0);
-        let fit_height = room.1 / (rows.iter().map(|line| line.px).sum::<f64>() + headings.1);
-        let pages = |count: u32, fit: f64| {
-            if count == 0 {
-                f64::INFINITY
-            } else {
-                fit * f64::from(count)
-            }
+        let frozen = if setup.repeat_frozen_rows {
+            sheet.rows.frozen
+        } else {
+            0
         };
-        // Excel scales fitted pages down to 10 percent at the least.
-        let scale = match setup.scale {
-            PageScale::Actual => 1.0,
-            PageScale::FitPage => 1.0_f64.min(fit_width).min(fit_height).max(0.1),
-            PageScale::FitColumns => 1.0_f64.min(fit_width).max(0.1),
-            PageScale::FitRows => 1.0_f64.min(fit_height).max(0.1),
-            PageScale::FitTo { width, height } => 1.0_f64
-                .min(pages(width, fit_width))
-                .min(pages(height, fit_height))
-                .max(0.1),
-            PageScale::Custom { percent } => f64::from(percent) / 100.0,
+        let repeat_rows = repeated(layout.print_titles.rows, frozen, row_px);
+        let repeat_columns = repeated(layout.print_titles.columns, 0, column_px);
+        // Titles before the area are printed with it, so are fitted with it.
+        let before = |repeat: &[Line], first: u32| {
+            repeat
+                .iter()
+                .filter(|line| line.at < first)
+                .map(|line| line.px)
+                .sum::<f64>()
         };
+        let total = |lines: &[Line]| lines.iter().map(|line| line.px).sum::<f64>();
+        let fit_width =
+            room.0 / (total(&columns) + before(&repeat_columns, area.start_col) + headings.0);
+        let fit_height =
+            room.1 / (total(&rows) + before(&repeat_rows, area.start_row) + headings.1);
+        let scale = scale_of(setup.scale, fit_width, fit_height);
         let fits_rows = matches!(
             setup.scale,
             PageScale::FitPage | PageScale::FitRows | PageScale::FitTo { height: 1.., .. }
@@ -685,17 +989,18 @@ impl AreaPlan {
             setup.scale,
             PageScale::FitPage | PageScale::FitColumns | PageScale::FitTo { width: 1.., .. }
         );
-        let repeat = if setup.repeat_frozen_rows {
-            &rows[..rows.partition_point(|line| line.at < sheet.rows.frozen)]
-        } else {
-            &[]
-        };
         let row_room = room.1 / scale - headings.1;
-        let repeat = if repeat.iter().map(|line| line.px).sum::<f64>() < row_room / 2.0 {
-            repeat
-        } else {
-            &[]
+        let column_room = room.0 / scale - headings.0;
+        // Titles taking half the page or more would leave too little room: they are not repeated.
+        let room_for = |repeat: Vec<Line>, room: f64| {
+            if total(&repeat) < room / 2.0 {
+                repeat
+            } else {
+                Vec::new()
+            }
         };
+        let repeat_rows = room_for(repeat_rows, row_room);
+        let repeat_columns = room_for(repeat_columns, column_room);
         let row_breaks = if fits_rows {
             &[][..]
         } else {
@@ -706,8 +1011,8 @@ impl AreaPlan {
         } else {
             &layout.column_breaks
         };
-        let rows = cut(&rows, repeat, row_breaks, row_room)?;
-        let columns = cut(&columns, &[], col_breaks, room.0 / scale - headings.0)?;
+        let rows = cut(&rows, &repeat_rows, row_breaks, row_room)?;
+        let columns = cut(&columns, &repeat_columns, col_breaks, column_room)?;
         Ok(Some(Self {
             setup,
             rows,
@@ -731,45 +1036,62 @@ impl AreaPlan {
         }
         let layout = &sheet.page_layout;
         let setup = self.setup;
-        for cols in &self.columns {
-            for rows in &self.rows {
-                *lines += cols.indices.len() + rows.indices.len();
-                if *lines > MAX_PAGE_LINES {
-                    return Err(Error::Bounds(
-                        "the print plan contains too many repeated rows or columns",
-                    ));
+        let edge = setup.margins.header_footer() * DPI;
+        let mut order = Vec::with_capacity(self.rows.len() * self.columns.len());
+        match setup.page_order {
+            PageOrder::DownThenOver => {
+                for cols in &self.columns {
+                    order.extend(self.rows.iter().map(|rows| (rows, cols)));
                 }
-                let width = (cols.size + self.headings.0) * self.scale;
-                let height = (rows.size + self.headings.1) * self.scale;
-                let x = (self.room.0 - width).max(0.0);
-                let y = (self.room.1 - height).max(0.0);
-                pages.push(PrintPage {
-                    sheet: sheet.id.clone(),
-                    setup,
-                    right_to_left: layout.right_to_left,
-                    rows: rows.indices.clone(),
-                    columns: cols.indices.clone(),
-                    scale: self.scale,
-                    paper_width: self.paper.0,
-                    paper_height: self.paper.1,
-                    content_width: width,
-                    content_height: height,
-                    offset_x: self.margin.0
-                        + if setup.centering.horizontal {
-                            x / 2.0
-                        } else if layout.right_to_left {
-                            x
-                        } else {
-                            0.0
-                        },
-                    offset_y: self.margin.1
-                        + if setup.centering.vertical {
-                            y / 2.0
-                        } else {
-                            0.0
-                        },
-                });
             }
+            PageOrder::OverThenDown => {
+                for rows in &self.rows {
+                    order.extend(self.columns.iter().map(|cols| (rows, cols)));
+                }
+            }
+        }
+        for (rows, cols) in order {
+            *lines += cols.indices.len() + rows.indices.len();
+            if *lines > MAX_PAGE_LINES {
+                return Err(Error::Bounds(
+                    "the print plan contains too many repeated rows or columns",
+                ));
+            }
+            let width = (cols.size + self.headings.0) * self.scale;
+            let height = (rows.size + self.headings.1) * self.scale;
+            let x = (self.room.0 - width).max(0.0);
+            let y = (self.room.1 - height).max(0.0);
+            pages.push(PrintPage {
+                sheet: sheet.id.clone(),
+                setup,
+                right_to_left: layout.right_to_left,
+                rows: rows.indices.clone(),
+                columns: cols.indices.clone(),
+                scale: self.scale,
+                paper_width: self.paper.0,
+                paper_height: self.paper.1,
+                content_width: width,
+                content_height: height,
+                offset_x: self.margin.0
+                    + if setup.centering.horizontal {
+                        x / 2.0
+                    } else if layout.right_to_left {
+                        x
+                    } else {
+                        0.0
+                    },
+                offset_y: self.margin.1
+                    + if setup.centering.vertical {
+                        y / 2.0
+                    } else {
+                        0.0
+                    },
+                // Worked out once every page is planned (`&N`).
+                header: HeaderFooterText::default(),
+                footer: HeaderFooterText::default(),
+                header_margin: edge,
+                footer_margin: edge,
+            });
         }
         Ok(())
     }

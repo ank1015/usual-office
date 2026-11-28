@@ -201,7 +201,7 @@ test('find and replace searches a specific range, or every sheet', async ({ page
   await expect(cell(page, 'B5')).toHaveText('y');
 });
 
-test('print settings preview the pages, and Next prints the cells as they look', async ({
+test('the print view previews the pages, and Print prints the cells as they look', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -217,38 +217,41 @@ test('print settings preview the pages, and Next prints the cells as they look',
   });
 
   await page.keyboard.press('ControlOrMeta+p');
-  const view = page.getByRole('dialog', { name: 'Print settings' });
+  const view = page.getByRole('dialog', { name: 'Print' });
   await expect(view).toBeVisible();
   const first = view.getByLabel('Page 1 of 1');
   await expect(first).toContainText('Item');
   await expect(first).toContainText('1200');
 
-  await view.getByRole('radio', { name: 'Landscape' }).check();
+  const choose = async (box: string, item: string) => {
+    await view.getByRole('combobox', { name: box, exact: true }).click();
+    await view.getByRole('menuitemradio', { name: item, exact: true }).click();
+  };
+  await choose('Orientation', 'Landscape');
   const box = await first.boundingBox();
   if (box === null) throw new Error('The page is not shown');
   expect(box.width).toBeGreaterThan(box.height);
-  await view.getByRole('combobox', { name: 'Paper size' }).selectOption('A4 (8.3" x 11.7")');
-  await view.getByRole('combobox', { name: 'Scale' }).selectOption('Fit to width');
-  await view.getByRole('combobox', { name: 'Margins' }).selectOption('Narrow');
-  await view.getByRole('checkbox', { name: 'Show gridlines' }).uncheck();
-  await view.getByRole('combobox', { name: 'Print' }).selectOption('Selected cells');
+  await choose('Paper size', 'A4 (8.27"x11.69")');
+  await choose('Scaling', 'Fit all columns on one page');
+  await choose('Page margins', 'Narrow');
+  await choose('Print', 'Selection');
   await expect(view.getByLabel('Page 1 of 1')).not.toContainText('Cost');
-  await view.getByRole('combobox', { name: 'Print' }).selectOption('Current sheet');
+  await choose('Print', 'Active sheet');
 
-  await view.getByRole('button', { name: 'Next' }).click();
+  await view.getByRole('button', { name: 'Print', exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as { printed: string[] }).printed)).toEqual([
     'ItemCostRent1200Food300',
   ]);
 
-  await view.getByRole('button', { name: 'Cancel' }).click();
+  await view.getByRole('button', { name: 'Back to workbook' }).click();
   await expect(view).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 
   // Its keys open it too; an empty sheet has nothing to print.
   await page.getByRole('button', { name: 'Add sheet' }).click();
   await page.keyboard.press('ControlOrMeta+p');
-  await expect(view.getByText('Nothing to print')).toBeVisible();
-  await expect(view.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await expect(view.getByText("We didn't find anything to print.")).toBeVisible();
+  await expect(view.getByRole('button', { name: 'Print', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(view).toBeHidden();
 });
@@ -262,9 +265,12 @@ test('a long sheet is printed on several pages, or fitted to one', async ({ page
   await page.keyboard.type('Header\n');
 
   await page.keyboard.press('ControlOrMeta+p');
-  const view = page.getByRole('dialog', { name: 'Print settings' });
+  const view = page.getByRole('dialog', { name: 'Print' });
   await expect(view.getByLabel('Page 1 of 3')).toContainText('Header');
+  await view.getByRole('textbox', { name: 'Page number' }).fill('3');
+  await view.getByRole('textbox', { name: 'Page number' }).press('Enter');
   await expect(view.getByLabel('Page 3 of 3')).toContainText('last');
-  await view.getByRole('combobox', { name: 'Scale' }).selectOption('Fit to page');
+  await view.getByRole('combobox', { name: 'Scaling' }).click();
+  await view.getByRole('menuitemradio', { name: 'Fit sheet on one page' }).click();
   await expect(view.getByLabel('Page 1 of 1')).toContainText('last');
 });
