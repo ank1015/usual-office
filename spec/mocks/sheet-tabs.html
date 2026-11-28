@@ -62,6 +62,7 @@
         width: 44px;
       }
       /* The tabs: a strip below the grid, the open sheet's tab raised and green. */
+      .bottom,
       .tabs {
         display: flex;
         align-items: stretch;
@@ -70,6 +71,10 @@
         border-top: 1px solid var(--line);
         background: var(--head);
         height: 36px;
+      }
+      .tabs {
+        padding: 0;
+        border: 0;
       }
       .tabs [role='tab'] {
         font: inherit;
@@ -95,7 +100,7 @@
         border: 1px solid var(--green);
         border-radius: 3px;
       }
-      .tabs .add {
+      .bottom .add {
         font-size: 18px;
         border: none;
         background: transparent;
@@ -136,20 +141,26 @@
       </table>
     </div>
 
-    <!-- The tabs, with "Income" open. -->
-    <div class="tabs" role="tablist" aria-label="Sheets">
-      <button role="tab" aria-selected="true">Income</button>
-      <button role="tab" aria-selected="false">Costs</button>
-      <button role="tab" aria-selected="false">Sheet3</button>
+    <!-- The controls precede the tab list, per the editor chrome mock. -->
+    <div class="bottom">
       <button class="add" aria-label="Add sheet">+</button>
+      <button class="add" aria-label="All sheets" aria-disabled="true">≡</button>
+      <div class="tabs" role="tablist" aria-label="Sheets">
+        <button role="tab" aria-selected="true">Income</button>
+        <button role="tab" aria-selected="false">Costs</button>
+        <button role="tab" aria-selected="false">Sheet3</button>
+      </div>
     </div>
 
     <p class="note">While a tab is renamed (double-click), it is this text box instead:</p>
-    <div class="tabs" role="tablist" aria-label="Sheets, one being renamed">
-      <button role="tab" aria-selected="false">Income</button>
-      <input aria-label="Sheet name" value="Costs" />
-      <button role="tab" aria-selected="false">Sheet3</button>
+    <div class="bottom">
       <button class="add" aria-label="Add sheet">+</button>
+      <button class="add" aria-label="All sheets" aria-disabled="true">≡</button>
+      <div class="tabs" role="tablist" aria-label="Sheets">
+        <button role="tab" aria-selected="false">Income</button>
+        <input aria-label="Sheet name" value="Costs" />
+        <button role="tab" aria-selected="false">Sheet3</button>
+      </div>
     </div>
   </body>
 </html>

@@ -9,7 +9,11 @@ async function newSpreadsheet(page: Page) {
 }
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Sheet' });
-const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' });
+const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting', exact: true });
+const backLink = (page: Page) =>
+  page.getByRole('link', { name: 'Back to the workspace', exact: true });
+const addSheet = (page: Page) => page.getByRole('button', { name: 'Add sheet', exact: true });
+const tabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets', exact: true });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });
 const cellInput = (page: Page) => page.getByRole('textbox', { name: 'Cell input', exact: true });
 const cell = (page: Page, address: string) =>
@@ -28,6 +32,26 @@ async function box(locator: Locator) {
     width: found.width,
     height: found.height,
   };
+}
+
+/** The box of a bar containing both controls, independent of tag and class names. */
+async function rowBox(first: Locator, last: Locator) {
+  await expect(first).toBeVisible();
+  await expect(last).toBeVisible();
+  const end = await last.elementHandle();
+  try {
+    return await first.evaluate((control, other) => {
+      for (let row = control.parentElement; row; row = row.parentElement) {
+        if (row.contains(other) && row.getClientRects().length) {
+          const { top, bottom, right } = row.getBoundingClientRect();
+          return { top, bottom, right };
+        }
+      }
+      throw new Error('The controls are not in a common bar');
+    }, end);
+  } finally {
+    await end.dispose();
+  }
 }
 
 /** The toolbar's controls, in the order SHEETS-CHROME-003 gives them. */
@@ -71,7 +95,7 @@ test('[SHEETS-CHROME-001] the editor fills the window, and only the grid scrolls
   page,
 }) => {
   await newSpreadsheet(page);
-  const heights: Record<number, number> = {};
+  const heights: number[] = [];
   for (const [width, height] of [
     [800, 600],
     [1280, 720],
@@ -79,47 +103,106 @@ test('[SHEETS-CHROME-001] the editor fills the window, and only the grid scrolls
     [1600, 1000],
   ] as const) {
     await page.setViewportSize({ width, height });
-    const back = await box(page.getByRole('link', { name: 'Back to the workspace' }));
+    const header = await rowBox(backLink(page), page.getByRole('status'));
     const bar = await box(toolbar(page));
-    const input = await box(cellInput(page));
+    const formula = await rowBox(nameBox(page), cellInput(page));
     const sheet = await box(grid(page));
-    const add = await box(page.getByRole('button', { name: 'Add sheet' }));
+    const bottom = await rowBox(addSheet(page), tabs(page));
 
-    // Top to bottom: the header, the toolbar, the formula bar, the grid, the bottom bar.
-    expect(back.top).toBeGreaterThanOrEqual(0);
-    expect(back.top).toBeLessThan(48);
-    expect(bar.top).toBeGreaterThanOrEqual(back.bottom);
-    expect(input.top).toBeGreaterThanOrEqual(bar.bottom);
-    expect(sheet.top).toBeGreaterThanOrEqual(input.bottom);
-    expect(add.top).toBeGreaterThanOrEqual(sheet.bottom - 1);
-    // The bottom bar is at the window's bottom: its button is inside the window, near the edge.
-    expect(add.bottom).toBeLessThanOrEqual(height);
-    expect(add.bottom).toBeGreaterThan(height - 48);
+    expect(header.top).toBe(0);
+    expect(bar.top).toBeCloseTo(header.bottom, 0);
+    expect(formula.top).toBeCloseTo(bar.bottom, 0);
+    expect(sheet.top).toBeCloseTo(formula.bottom, 0);
+    expect(bottom.top).toBeCloseTo(sheet.bottom, 0);
+    expect(bottom.bottom).toBe(height);
 
-    // The page itself does not scroll.
-    const extent = await page.evaluate(() => ({
-      scrollHeight: document.documentElement.scrollHeight,
-      scrollWidth: document.documentElement.scrollWidth,
-    }));
+    const extent = await page.evaluate(() => {
+      const root = document.scrollingElement ?? document.documentElement;
+      return { scrollHeight: root.scrollHeight, scrollWidth: root.scrollWidth };
+    });
     expect(extent.scrollHeight).toBeLessThanOrEqual(height);
     expect(extent.scrollWidth).toBeLessThanOrEqual(width);
-    heights[height] = sheet.height;
+    if (width === 1280) heights.push(sheet.height);
   }
-  // The grid takes the height left: 280 pixels more window, 280 pixels more grid.
-  expect(Math.abs((heights[1000] ?? 0) - (heights[720] ?? 0) - 280)).toBeLessThanOrEqual(2);
+  // At the same width, 1000 − 720 = 280 pixels more window means 280 pixels more grid.
+  const [short, tall] = heights;
+  if (short === undefined || tall === undefined) throw new Error('Missing grid measurements');
+  expect(tall - short).toBeCloseTo(280, 0);
+
+  await page.setViewportSize({ width: 800, height: 600 });
+  const sheet = grid(page);
+  const a1 = cell(page, 'A1');
+  const before = await box(a1);
+  const gridBefore = await box(sheet);
+  await sheet.hover();
+  await page.mouse.wheel(120, 160);
+  await expect.poll(async () => (await box(a1)).top).toBeLessThan(before.top);
+  await expect.poll(async () => (await box(a1)).left).toBeLessThan(before.left);
+  expect(await box(sheet)).toEqual(gridBefore);
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });
 
 test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, the status', async ({
   page,
 }) => {
   await newSpreadsheet(page);
-  const back = page.getByRole('link', { name: 'Back to the workspace' });
-  await expect(back.locator('svg, img').first()).toBeVisible();
+  const back = backLink(page);
+  await expect(back).toBeVisible();
+  // Verify the tiled U of Logo A, whether rendered via an image, SVG, or CSS.
+  await expect(async () => {
+    const screenshot = (await back.screenshot()).toString('base64');
+    const tiles = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('No canvas context for the logo check');
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      function color(x: number, y: number) {
+        const i = 4 * (y * image.width + x);
+        const [r = 255, g = 255, b = 255] = data.subarray(i, i + 3);
+        return Math.max(r, g, b) < 70 ? 'ink' : g - r > 40 && g - b > 20 ? 'green' : 'blank';
+      }
+      let left = image.width,
+        top = image.height,
+        right = -1,
+        bottom = -1;
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
+          if (color(x, y) === 'blank') continue;
+          left = Math.min(left, x);
+          top = Math.min(top, y);
+          right = Math.max(right, x);
+          bottom = Math.max(bottom, y);
+        }
+      }
+      if (right <= left || bottom <= top) return [];
+      // The three tile centers of the mock's 20-unit ink bounds are at 2.75, 10, and 17.25.
+      const centers = [2.75 / 20, 10 / 20, 17.25 / 20];
+      return centers.map((y) =>
+        centers.map((x) =>
+          color(Math.round(left + x * (right - left)), Math.round(top + y * (bottom - top))),
+        ),
+      );
+    }, screenshot);
+    expect(tiles, 'the link shows Logo A').toEqual([
+      ['ink', 'blank', 'ink'],
+      ['ink', 'blank', 'ink'],
+      ['ink', 'green', 'ink'],
+    ]);
+  }).toPass({ timeout: 5000 });
   const backAt = await box(back);
   const nameAt = await box(page.getByRole('textbox', { name: 'File name' }));
   const statusAt = await box(page.getByRole('status'));
   expect(backAt.right).toBeLessThanOrEqual(nameAt.left);
   expect(nameAt.right).toBeLessThanOrEqual(statusAt.left);
+  expect(Math.max(backAt.top, nameAt.top, statusAt.top)).toBeLessThan(
+    Math.min(backAt.bottom, nameAt.bottom, statusAt.bottom),
+  );
 
   await back.click();
   await expect(page.getByRole('region', { name: 'New' })).toBeVisible();
@@ -131,7 +214,9 @@ test('[SHEETS-CHROME-003] the toolbar has every control, in order, in one row', 
   await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
   const bar = await box(toolbar(page));
-  let previous = { name: '(the toolbar’s left edge)', right: 0 };
+  let previous = { name: '(the toolbar’s left edge)', right: bar.left };
+  let rowTop = bar.top;
+  let rowBottom = bar.bottom;
   for (const { name, at } of controls(page)) {
     const place = await box(at);
     // In order from the left, without overlapping...
@@ -141,8 +226,11 @@ test('[SHEETS-CHROME-003] the toolbar has every control, in order, in one row', 
     // ...in one row, inside the toolbar...
     expect(place.top, `${name} is in the toolbar's row`).toBeGreaterThanOrEqual(bar.top - 1);
     expect(place.bottom, `${name} is in the toolbar's row`).toBeLessThanOrEqual(bar.bottom + 1);
-    // ...and wholly inside the window.
-    expect(place.right, `${name} is inside the window`).toBeLessThanOrEqual(1280);
+    // The controls share a vertical span, not just the same toolbar box.
+    rowTop = Math.max(rowTop, place.top);
+    rowBottom = Math.min(rowBottom, place.bottom);
+    expect(rowTop, `${name} shares the same row`).toBeLessThan(rowBottom);
+    await expect(at, `${name} is wholly inside the window`).toBeInViewport({ ratio: 1 });
     previous = { name, right: place.right };
   }
   // Hide the toolbar is at its right end.
@@ -165,21 +253,69 @@ test('[SHEETS-CHROME-003] the toolbar has every control, in order, in one row', 
   }
 });
 
+test('[SHEETS-CHROME-003] the toolbar does not wrap or scroll at a narrow width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await newSpreadsheet(page);
+  const [search, ...rest] = controls(page);
+  if (search === undefined) throw new Error('No Search control defined');
+  await expect(search.at).toBeInViewport({ ratio: 1 });
+  const first = await box(search.at);
+  let previousRight = first.right;
+  for (const { name, at } of rest) {
+    // Controls fully clipped off the right need not be exposed to assistive technology.
+    if (!(await at.isVisible())) continue;
+    const place = await box(at);
+    expect(place.left, `${name} follows the controls on the left`).toBeGreaterThanOrEqual(
+      previousRight - 1,
+    );
+    expect(place.top, `${name} does not wrap`).toBeLessThan(first.bottom);
+    expect(place.bottom, `${name} does not wrap`).toBeGreaterThan(first.top);
+    if (place.right <= 800) await expect(at).toBeInViewport({ ratio: 1 });
+    if (place.left >= 800) await expect(at).not.toBeInViewport();
+    previousRight = place.right;
+  }
+  await search.at.hover();
+  await page.mouse.wheel(800, 0);
+  // Allow the wheel event to reach the compositor before reading positions.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await box(search.at)).toEqual(first);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+});
+
 test('[SHEETS-CHROME-003] every control but Hide the toolbar is disabled, and does nothing', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
-  for (const { name, at } of controls(page)) {
+  const actions = controls(page);
+  for (const { name, at } of actions) {
     if (name === 'Hide the toolbar') {
-      await expect(at).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(at).toBeEnabled();
     } else {
       await expect(at, `${name} is disabled`).toHaveAttribute('aria-disabled', 'true');
     }
   }
-  // Playwright clicks a disabled control only when forced (spec/README.md, the checklist).
-  const bold = toolbar(page).getByRole('button', { name: 'Bold', exact: true });
-  await bold.click({ force: true });
-  await expect(bold).toHaveAttribute('aria-pressed', 'false');
+  // A nonempty cell makes unintended changes, e.g. an Undo, observable.
+  await cellInput(page).click();
+  await page.keyboard.type('45');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await expect(cellInput(page)).toHaveValue('45');
+  const before = await toolbar(page).ariaSnapshot();
+  for (const { name, at } of actions) {
+    if (name === 'Hide the toolbar' || name === 'Font size') continue;
+    // Playwright requires force to test activation of an aria-disabled control.
+    await at.click({ force: true });
+    await expect(toolbar(page), `${name} leaves the toolbar unchanged`).toMatchAriaSnapshot(before);
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(cellInput(page)).toHaveValue('45');
+    await expect(cell(page, 'A1')).toHaveText('45');
+  }
 
   const size = toolbar(page).getByRole('textbox', { name: 'Font size', exact: true });
   await size.click({ force: true });
@@ -192,37 +328,42 @@ test('[SHEETS-CHROME-004] Hide the toolbar hides it, Show the toolbar brings it 
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
+  // Use a cell other than the initial selection: resetting to A1 must not pass.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect(cell(page, 'B2')).toHaveAttribute('aria-selected', 'true');
   const barHeight = (await box(toolbar(page))).height;
-  const inputBefore = await box(cellInput(page));
+  const formulaBefore = await rowBox(nameBox(page), cellInput(page));
   const gridBefore = await box(grid(page));
-  const status = await box(page.getByRole('status'));
 
   await toolbar(page).getByRole('button', { name: 'Hide the toolbar' }).click();
   await expect(toolbar(page)).toBeHidden();
   const show = page.getByRole('button', { name: 'Show the toolbar' });
   const showAt = await box(show);
-  // At the header's right end: in the header's row, after the status, near the window's edge.
-  expect(showAt.left).toBeGreaterThanOrEqual(status.right);
-  expect(showAt.top).toBeLessThan(status.bottom);
-  expect(showAt.right).toBeGreaterThan(1280 - 64);
-  // The formula bar moves up by the toolbar's height, and the grid takes that height.
-  const inputAfter = await box(cellInput(page));
-  expect(Math.abs(inputBefore.top - inputAfter.top - barHeight)).toBeLessThanOrEqual(2);
-  const gridAfter = await box(grid(page));
-  expect(Math.abs(gridAfter.height - gridBefore.height - barHeight)).toBeLessThanOrEqual(2);
+  const header = await rowBox(backLink(page), show);
+  expect(showAt.left).toBeGreaterThanOrEqual((await box(page.getByRole('status'))).right);
+  expect(showAt.right).toBeGreaterThan(header.right - 48);
+  expect(showAt.top).toBeLessThan((await box(backLink(page))).bottom);
+  expect(showAt.bottom).toBeGreaterThan((await box(backLink(page))).top);
+  const formulaAfter = await rowBox(nameBox(page), cellInput(page));
+  expect(formulaAfter.top).toBeCloseTo(header.bottom, 0);
+  expect(formulaBefore.top - formulaAfter.top).toBeCloseTo(barHeight, 0);
+  expect((await box(grid(page))).height - gridBefore.height).toBeCloseTo(barHeight, 0);
 
-  // The keyboard is back on the cells: typing goes into A1, the selected cell.
   await page.keyboard.type('7');
   await page.keyboard.press('Enter');
-  await expect(cell(page, 'A1')).toHaveText('7');
+  await expect(cell(page, 'B2')).toHaveText('7');
 
+  // Enter moved the selection to B3; show returns the keyboard to that cell.
+  await expect(cell(page, 'B3')).toHaveAttribute('aria-selected', 'true');
   await show.click();
   await expect(toolbar(page)).toBeVisible();
   await expect(show).toBeHidden();
-  // Enter moved the selection to A2; typing goes there.
+  expect((await rowBox(nameBox(page), cellInput(page))).top).toBeCloseTo(formulaBefore.top, 0);
+  expect((await box(grid(page))).height).toBeCloseTo(gridBefore.height, 0);
   await page.keyboard.type('8');
   await page.keyboard.press('Enter');
-  await expect(cell(page, 'A2')).toHaveText('8');
+  await expect(cell(page, 'B3')).toHaveText('8');
 
   // Not kept: hidden again, then opened again, the toolbar is shown.
   await toolbar(page).getByRole('button', { name: 'Hide the toolbar' }).click();
@@ -260,32 +401,40 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
   await expect(nameBox(page)).toHaveValue('B1');
   await page.keyboard.press('ArrowDown');
   await expect(nameBox(page)).toHaveValue('B2');
-  await page.keyboard.type('12');
+  await page.keyboard.type('=6*2');
   await page.keyboard.press('Enter');
   await expect(nameBox(page)).toHaveValue('B3');
   await page.keyboard.press('ArrowUp');
   await expect(nameBox(page)).toHaveValue('B2');
-  await expect(cellInput(page)).toHaveValue('12');
+  // 6 × 2 = 12 in the grid; the formula bar shows the input, not that result.
+  await expect(cell(page, 'B2')).toHaveText('12');
+  await expect(cellInput(page)).toHaveValue('=6*2');
 });
 
 test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs', async ({
   page,
 }) => {
   await newSpreadsheet(page);
-  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  const list = tabs(page);
   const sheet = await box(grid(page));
-  const add = await box(page.getByRole('button', { name: 'Add sheet' }));
+  const add = await box(addSheet(page));
   const all = page.getByRole('button', { name: 'All sheets' });
   const allAt = await box(all);
-  const tabsAt = await box(tabs);
+  const tabsAt = await box(list);
   for (const part of [add, allAt, tabsAt])
     expect(part.top).toBeGreaterThanOrEqual(sheet.bottom - 1);
   expect(add.right).toBeLessThanOrEqual(allAt.left);
   expect(allAt.right).toBeLessThanOrEqual(tabsAt.left);
+  expect(Math.max(add.top, allAt.top, tabsAt.top)).toBeLessThan(
+    Math.min(add.bottom, allAt.bottom, tabsAt.bottom),
+  );
   await expect(all).toHaveAttribute('aria-disabled', 'true');
   // Add sheet is before the tab list, not in it.
-  await expect(tabs.getByRole('tab')).toHaveText(['Sheet1']);
-  await expect(tabs.getByRole('button', { name: 'Add sheet' })).toHaveCount(0);
+  await expect(list.getByRole('button', { name: 'Add sheet' })).toHaveCount(0);
+  await addSheet(page).click();
+  // Sheet1 already exists, so SHEETS-TABS-002 requires Sheet2, appended and opened.
+  await expect(list.getByRole('tab')).toHaveText(['Sheet1', 'Sheet2']);
+  await expect(list.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('[SHEETS-CHROME-007] the cells show their text in Inter, at 10 points', async ({ page }) => {
@@ -294,15 +443,33 @@ test('[SHEETS-CHROME-007] the cells show their text in Inter, at 10 points', asy
   await page.keyboard.press('Enter');
   const a1 = cell(page, 'A1');
   await expect(a1).toHaveText('Rent');
-  const style = await a1.evaluate((element) => {
-    // The text's own element, where the cell draws it inside itself.
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const text = walker.nextNode();
-    const holder = text?.parentElement ?? element;
-    const { fontFamily, fontSize } = getComputedStyle(holder);
-    return { fontFamily, fontSize };
-  });
-  expect(style.fontFamily).toMatch(/^"?Inter"?(,|$)/);
-  // 10 points is 13⅓ CSS pixels.
-  expect(Math.abs(parseFloat(style.fontSize) - 40 / 3)).toBeLessThan(0.05);
+  await expect
+    .poll(() =>
+      a1.evaluate(async (element) => {
+        // Read the element rendering the text, rather than the gridcell wrapper.
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          if (!text.textContent?.includes('Rent') || !text.parentElement) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          if (!range.getBoundingClientRect().width) continue;
+          const { fontFamily, fontSize } = getComputedStyle(text.parentElement);
+          const family = fontFamily
+            .split(',')[0]
+            ?.trim()
+            .replace(/^["']|["']$/g, '')
+            .toLowerCase();
+          const fonts = await document.fonts.load(`${fontSize} Inter`, 'Rent');
+          // 10 points is 10 × 96 / 72 = 13⅓ CSS pixels.
+          return {
+            family,
+            interLoaded: fonts.some((font) => font.status === 'loaded'),
+            tenPoints: Math.abs(parseFloat(fontSize) - 40 / 3) < 0.05,
+          };
+        }
+        return null;
+      }),
+    )
+    .toEqual({ family: 'inter', interLoaded: true, tenPoints: true });
 });
