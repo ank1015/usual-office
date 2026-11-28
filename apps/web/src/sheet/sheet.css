@@ -426,6 +426,7 @@
 }
 
 .sheet-tabs {
+  position: relative;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -473,6 +474,107 @@
 
 .sheet-tabs input:focus-visible {
   outline: 1px solid var(--accent);
+}
+
+/* The bottom bar: tab colours, dragging tabs, the summary, the tab's menu, deleting. */
+.sheet-tabs [role='tab'] {
+  position: relative;
+  touch-action: none;
+}
+
+.sheet-tabs .tab-color {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+}
+
+.sheet-tabs [role='tab'].dragging {
+  opacity: 0.5;
+}
+
+.sheet-tabs .tab-drop {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.sheet-summary.sheet-tool {
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sheet-popup .sheet-hidden {
+  color: var(--faint, #9aa0a6);
+}
+
+.tab-menu {
+  position-area: none;
+  min-width: 220px;
+  margin: 0;
+}
+
+.tab-colors {
+  position-area: none;
+  margin: 0;
+}
+
+.sheet-dialog {
+  min-width: 360px;
+  padding: 20px 24px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sheet-dialog::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.sheet-dialog p {
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+.sheet-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sheet-dialog-actions button {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.sheet-dialog-actions button:hover {
+  background: var(--hover);
+}
+
+.sheet-dialog-actions .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.sheet-dialog-actions .primary:hover {
+  background: #185a3a;
 }
 
 /* Popups: the toolbar's menus and pickers, and the grid's menu. */
