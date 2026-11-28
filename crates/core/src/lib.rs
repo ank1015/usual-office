@@ -13,6 +13,7 @@ pub mod file;
 pub mod format;
 mod formula;
 pub mod layout;
+pub mod numfmt;
 pub mod op;
 pub mod range;
 mod sheet;

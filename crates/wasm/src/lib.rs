@@ -4,7 +4,7 @@
 //! Values cross as plain JavaScript objects (by serde), and their TypeScript types are generated
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
-use usual_core::{CellRef, Op};
+use usual_core::{CellRef, NumberFormat, Op, Value, numfmt};
 use wasm_bindgen::prelude::*;
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
@@ -150,6 +150,59 @@ pub fn to_a1(row: u32, col: u32) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = fromA1, unchecked_return_type = "CellRef")]
 pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
     to_js(&CellRef::from_a1(address).map_err(error)?)
+}
+
+/// A number as a format shows it (the automatic format for `null`): its text and colour.
+///
+/// # Errors
+///
+/// When the format is not a number format.
+#[wasm_bindgen(js_name = formatNumber, unchecked_return_type = "Shown")]
+pub fn format_number(
+    value: f64,
+    #[wasm_bindgen(unchecked_param_type = "NumberFormat | null")] format: JsValue,
+) -> Result<JsValue, JsValue> {
+    let format: Option<NumberFormat> = serde_wasm_bindgen::from_value(format)?;
+    Ok(to_js(&numfmt::format_number(value, format.as_ref()))?)
+}
+
+/// The pattern a number format shows by: its own, or its kind's; `undefined` for automatic.
+///
+/// # Errors
+///
+/// When the format is not a number format.
+#[wasm_bindgen(js_name = numberFormatPattern)]
+pub fn number_format_pattern(
+    #[wasm_bindgen(unchecked_param_type = "NumberFormat")] format: JsValue,
+) -> Result<Option<String>, JsValue> {
+    let format: NumberFormat = serde_wasm_bindgen::from_value(format)?;
+    Ok(numfmt::pattern_of(&format))
+}
+
+/// Whether a custom number format pattern can be read.
+#[wasm_bindgen(js_name = isValidNumberFormat)]
+pub fn is_valid_number_format(pattern: &str) -> bool {
+    numfmt::is_valid_pattern(pattern)
+}
+
+/// The number format after Increase (`more`) or Decrease decimal places, for a cell of this
+/// format and value; `undefined` when nothing changes.
+///
+/// # Errors
+///
+/// When the format or the value is not one.
+#[wasm_bindgen(js_name = changeDecimals, unchecked_return_type = "NumberFormat | undefined")]
+pub fn change_decimals(
+    #[wasm_bindgen(unchecked_param_type = "NumberFormat | undefined")] format: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Value | undefined")] value: JsValue,
+    more: bool,
+) -> Result<JsValue, JsValue> {
+    let format: Option<NumberFormat> = serde_wasm_bindgen::from_value(format)?;
+    let value: Option<Value> = serde_wasm_bindgen::from_value(value)?;
+    match numfmt::change_decimals(format.as_ref(), value.as_ref(), more) {
+        Some(changed) => Ok(to_js(&changed)?),
+        None => Ok(JsValue::UNDEFINED),
+    }
 }
 
 /// The version of the workbook file this build writes.

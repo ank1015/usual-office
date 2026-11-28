@@ -109,7 +109,7 @@ export function PopupTool({
   popupClassName,
   disabled,
   children,
-}: Omit<ToolProps, 'onClick' | 'pressed'> & {
+}: Omit<ToolProps, 'onClick' | 'pressed' | 'children'> & {
   content?: ReactNode;
   role?: 'menu' | 'dialog';
   popupLabel?: string;

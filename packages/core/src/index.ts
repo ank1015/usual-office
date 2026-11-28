@@ -3,9 +3,13 @@
 // file only loads the module and wraps its calls.
 
 import init, {
+  changeDecimals as wasmChangeDecimals,
   fileVersion,
+  formatNumber as wasmFormatNumber,
   fromA1 as wasmFromA1,
   initSync,
+  isValidNumberFormat as wasmIsValidNumberFormat,
+  numberFormatPattern as wasmNumberFormatPattern,
   toA1 as wasmToA1,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
@@ -15,10 +19,13 @@ import type {
   CellRef,
   CellView,
   FormattedCell,
+  NumberFormat,
   Op,
   Range,
   SheetInfo,
   SheetLayout,
+  Shown,
+  Value,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -44,6 +51,7 @@ export type {
   RowLayout,
   SheetInfo,
   SheetLayout,
+  Shown,
   StackedRotation,
   Value,
   VerticalAlign,
@@ -178,6 +186,33 @@ export function toA1(row: number, col: number): string {
 /** The cell an address such as `B3` names. */
 export function fromA1(address: string): CellRef {
   return call(() => wasmFromA1(address));
+}
+
+/** A number as a number format shows it (the automatic format without one). */
+export function formatNumber(value: number, format?: NumberFormat): Shown {
+  return call(() => wasmFormatNumber(value, format ?? null));
+}
+
+/** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */
+export function numberFormatPattern(format: NumberFormat): string | undefined {
+  return call(() => wasmNumberFormatPattern(format));
+}
+
+/** Whether a custom number format pattern can be read. */
+export function isValidNumberFormat(pattern: string): boolean {
+  return wasmIsValidNumberFormat(pattern);
+}
+
+/**
+ * The number format after Increase (`more`) or Decrease decimal places, for a cell with this
+ * format and value, as Sheets changes it; `undefined` when nothing changes.
+ */
+export function changeDecimals(
+  format: NumberFormat | undefined,
+  value: Value | undefined,
+  more: boolean,
+): NumberFormat | undefined {
+  return call(() => wasmChangeDecimals(format, value, more));
 }
 
 /** The version of the workbook file this build writes. */
