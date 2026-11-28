@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import type { Editor } from '../editor.tsx';
+import { withTypedLink } from '../links/linkUrl.ts';
 import type { Dimension, SelectionKind } from '../gridSelection.ts';
 import { functionNamed, suggestionsFor, type FunctionInfo } from './catalog.ts';
 import type { EditSession } from './editStore.ts';
@@ -135,7 +136,9 @@ export function useCellEditing(
     store.set(undefined);
     const text = closeParentheses(s.text);
     if (text !== s.initial) {
-      editor.apply({ type: 'setCell', sheet: s.origin.sheet, ...cellOf(s), input: text });
+      editor.apply(
+        withTypedLink({ type: 'setCell', sheet: s.origin.sheet, ...cellOf(s), input: text }),
+      );
     }
   }
 

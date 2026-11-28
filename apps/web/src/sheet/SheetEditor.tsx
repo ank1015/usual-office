@@ -7,6 +7,7 @@ import { BottomBar } from './bottom/BottomBar.tsx';
 import { CommentCard } from './comments/CommentCard.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { Grid } from './Grid.tsx';
+import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { Toolbar, ToolbarToggle } from './toolbar/Toolbar.tsx';
@@ -91,6 +92,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         <GridMenu />
         <SheetPanels />
         <CommentCard />
+        <LinkLayer />
       </div>
     </EditorContext>
   );

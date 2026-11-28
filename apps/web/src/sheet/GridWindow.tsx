@@ -15,7 +15,7 @@ import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
 import { FilterMarks } from './filter/FilterMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
-import { useEditor } from './editor.tsx';
+import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
 import { FormulaText } from './formula/FormulaText.tsx';
 import { isFormula } from './formula/tokens.ts';
@@ -32,6 +32,7 @@ import {
 import { GridMerges, type GridPlacement } from './GridMerges.tsx';
 import { contains, type Dimension, mergeAt, mergesIn, type Selection } from './gridSelection.ts';
 import { useGridResize } from './useGridResize.ts';
+import { useLinks } from './links/links.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
 const MAX_ROWS = 1_048_576;
@@ -372,6 +373,7 @@ function GridPane({
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
   const { showFormulas } = useEditor();
+  const links = useLinks();
 
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -432,7 +434,7 @@ function GridPane({
                 aria-colindex={col + 2}
                 aria-label={`${label}${row + 1}`}
                 aria-selected={selected}
-                className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}`}
+                className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''}`}
                 style={{ ...look.box, left, width }}
               >
                 {text ? (
