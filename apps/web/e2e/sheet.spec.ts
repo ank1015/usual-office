@@ -127,6 +127,20 @@ test('editing a cell keeps or drops what was typed', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('');
 });
 
+test('double-clicking a cell still edits its input in the formula bar', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await page.keyboard.type('first\n');
+
+  await cell(page, 'B2').dblclick();
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  await expect(input).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' and more\n');
+  await expect(cell(page, 'B2')).toHaveText('first and more');
+  await expect(cell(page, 'B3')).toHaveAttribute('aria-selected', 'true');
+});
+
 test('a file can be deleted from the workspace', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('textbox', { name: 'File name' }).fill('To delete');

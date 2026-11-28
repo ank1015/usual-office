@@ -1,4 +1,4 @@
-import { type Op, toA1, type Workbook } from '@usual-office/core';
+import { type Op, type Workbook } from '@usual-office/core';
 import { useRef, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
@@ -16,6 +16,7 @@ type Refusal = { operation: Op['type']; message: string };
 export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Workbook }) {
   const [sheets, setSheets] = useState(() => workbook.sheets());
   const [sheet, setSheet] = useState(sheets[0]?.id ?? '');
+  const [layout, setLayout] = useState(() => workbook.layout(sheet));
   const [cells, setCells] = useState(() => workbook.cells(sheet));
   const requestedName = useRef(file.name);
   const [opening, setOpening] = useState(0);
@@ -56,6 +57,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
 
   function openSheet(sheetId: string) {
     setSheet(sheetId);
+    setLayout(workbook.layout(sheetId));
     setCells(workbook.cells(sheetId));
     // A fresh grid selects A1 and takes focus, even when reopening the current tab.
     setOpening((n) => n + 1);
@@ -88,11 +90,12 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
     setError((previous) =>
       op.type === 'addSheet' && previous?.operation === 'renameSheet' ? previous : undefined,
     );
-    if (op.type !== 'setCell') setSheets(workbook.sheets());
+    if (op.type === 'addSheet' || op.type === 'renameSheet') setSheets(workbook.sheets());
+    if (op.type === 'setSheetSize') setLayout(workbook.layout(sheet));
     if (op.type === 'addSheet') {
       openSheet(op.id);
-    } else if (op.type === 'setCell' || op.type === 'renameSheet') {
-      // A rename can rewrite inputs and resolve references on the open sheet.
+    } else {
+      // Re-read computed values as well as inputs: an edit or rename can affect formulas.
       setCells(workbook.cells(sheet));
     }
     save({ content: workbook.toJson() });
@@ -129,8 +132,12 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         key={opening}
         input={cellInput}
         cells={cells}
+        layout={layout}
         onSet={(row, col, input) => apply({ type: 'setCell', sheet, row, col, input })}
-        addressOf={toA1}
+        onClear={(ranges) => apply({ type: 'clearCells', sheet, ranges })}
+        onAppendRows={(rows) =>
+          apply({ type: 'setSheetSize', sheet, rows, columns: layout.columnCount })
+        }
       />
       <footer className="sheet-footer">
         <SheetTabs

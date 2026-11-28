@@ -59,6 +59,15 @@ impl Sheet {
         Ok(())
     }
 
+    pub(crate) fn clear_cells(&mut self, ranges: &[Range]) -> Result<(), Error> {
+        for range in ranges {
+            range.check()?;
+        }
+        self.cells
+            .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        Ok(())
+    }
+
     pub(crate) fn set_format(&mut self, range: Range, mut patch: FormatPatch) -> Result<(), Error> {
         range.check()?;
         patch.normalize()?;

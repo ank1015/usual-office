@@ -66,6 +66,18 @@ fn a_refused_operation_changes_nothing() {
         set(&sheet, usual_core::MAX_ROWS, 0, "x"),
         set(&sheet, 0, usual_core::MAX_COLS, "x"),
         set(&sheet, 0, 0, &"x".repeat(usual_core::MAX_INPUT_LEN + 1)),
+        Op::ClearCells {
+            sheet: "no-such-sheet".into(),
+            ranges: vec![region(0, 0, 0, 0)],
+        },
+        Op::ClearCells {
+            sheet: sheet.clone(),
+            ranges: vec![region(0, 0, 0, 0), region(1, 1, 0, 1)],
+        },
+        Op::ClearCells {
+            sheet: sheet.clone(),
+            ranges: vec![region(0, 0, 0, 0), region(0, 0, MAX_ROWS, 0)],
+        },
         Op::RemoveSheet {
             sheet: sheet.clone(),
         },
@@ -82,6 +94,55 @@ fn a_refused_operation_changes_nothing() {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
     }
+}
+
+#[test]
+fn clearing_ranges_keeps_dimensions_and_formats_and_updates_other_sheets() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    let layout = workbook.layout(&sheet).unwrap();
+    workbook.apply(set(&sheet, 0, 0, "1")).unwrap();
+    workbook.apply(set(&sheet, 1, 1, "2")).unwrap();
+    workbook.apply(set(&sheet, 1, 0, "kept")).unwrap();
+    workbook
+        .apply(Op::SetFormat {
+            sheet: sheet.clone(),
+            range: region(1, 1, 1, 1),
+            format: FormatPatch {
+                bold: Change::Set(true),
+                ..FormatPatch::default()
+            },
+        })
+        .unwrap();
+    let formats = workbook.formats(&sheet).unwrap();
+    workbook
+        .apply(Op::AddSheet {
+            id: "other".into(),
+            name: "Other".into(),
+        })
+        .unwrap();
+    workbook
+        .apply(set("other", 0, 0, "=Sheet1!A1+Sheet1!B2"))
+        .unwrap();
+    assert_eq!(
+        workbook.cells("other").unwrap()[0].value,
+        Value::Number(3.0)
+    );
+    workbook
+        .apply(Op::ClearCells {
+            sheet: sheet.clone(),
+            ranges: vec![region(0, 0, 0, MAX_COLS - 1), region(0, 1, MAX_ROWS - 1, 1)],
+        })
+        .unwrap();
+    let cells = workbook.cells(&sheet).unwrap();
+    assert_eq!(cells.len(), 1);
+    assert_eq!(cells[0].input, "kept");
+    assert_eq!(workbook.layout(&sheet).unwrap(), layout);
+    assert_eq!(workbook.formats(&sheet).unwrap(), formats);
+    assert_eq!(
+        workbook.cells("other").unwrap()[0].value,
+        Value::Number(0.0)
+    );
 }
 
 fn region(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> Range {
