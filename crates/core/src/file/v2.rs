@@ -1,45 +1,38 @@
-//! Version 2 adds sheet properties and the state around each cell's input.
+//! Version 2 adds sheet properties and the state around each cell's input. Version 3 keeps
+//! all of it, and writes it as this version does.
 
 use serde::{Deserialize, Serialize};
 
-use super::{CellV1 as Cell, FORMAT, VERSION, empty_workbook, invalid, read_cells};
+use super::{CellV1 as Cell, empty_workbook, invalid, read_cells};
 use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
     Border, BorderPatch, CellFormat, Change, Error, MergeHow, Op, Range, SheetLayout, Workbook,
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct FileV2 {
-    format: String,
-    version: u32,
+struct FileV2 {
+    #[serde(rename = "format")]
+    _format: String,
+    #[serde(rename = "version")]
+    _version: u32,
     sheets: Vec<SheetV2>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SheetV2 {
-    id: String,
-    name: String,
-    color: Option<String>,
-    hidden: bool,
-    layout: SheetLayout,
-    cells: Vec<Cell>,
-    formats: Vec<Region<CellFormat>>,
-    horizontal: Vec<Region<Border>>,
-    vertical: Vec<Region<Border>>,
-    merges: Vec<Range>,
-}
-
-impl From<&Workbook> for FileV2 {
-    fn from(workbook: &Workbook) -> Self {
-        Self {
-            format: FORMAT.into(),
-            version: VERSION,
-            sheets: workbook.sheets.iter().map(SheetV2::from).collect(),
-        }
-    }
+pub(super) struct SheetV2 {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) color: Option<String>,
+    pub(super) hidden: bool,
+    pub(super) layout: SheetLayout,
+    pub(super) cells: Vec<Cell>,
+    pub(super) formats: Vec<Region<CellFormat>>,
+    pub(super) horizontal: Vec<Region<Border>>,
+    pub(super) vertical: Vec<Region<Border>>,
+    pub(super) merges: Vec<Range>,
 }
 
 impl From<&Sheet> for SheetV2 {
@@ -81,7 +74,9 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     Ok(workbook)
 }
 
-fn read_sheet(
+/// Adds a sheet and everything a version 2 sheet holds. A hidden sheet is hidden by the caller,
+/// once every sheet is in (a workbook always has a visible one).
+pub(super) fn read_sheet(
     workbook: &mut Workbook,
     data: SheetV2,
     hidden: &mut Vec<String>,

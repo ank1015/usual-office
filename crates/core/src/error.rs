@@ -33,6 +33,28 @@ pub enum Error {
     InvalidFile(String),
     /// The file was written by a newer version of the app than this one.
     NewerFile { version: u32 },
+    /// An object's ID (a comment's, table's or chart's) is empty or too long.
+    InvalidId(String),
+    /// An object of this kind (`comment`, `table`, `chart`) has the ID already.
+    DuplicateId { kind: &'static str, id: String },
+    /// No object of this kind (`comment`, `table`, `chart`) has the ID.
+    UnknownObject { kind: &'static str, id: String },
+    /// A link's URL is not one a cell can open: why is said.
+    InvalidLink(&'static str),
+    /// A comment's author, text or time is not valid: why is said.
+    InvalidComment(&'static str),
+    /// A filter, its criteria or a sort is not valid: why is said.
+    InvalidFilter(&'static str),
+    /// The sheet has no filter.
+    NoFilter,
+    /// A table, its range or its columns are not valid, or a change would split one: why is said.
+    InvalidTable(&'static str),
+    /// A table has this name already. Names are compared without case.
+    DuplicateTableName(String),
+    /// A table's name is not one a formula could refer to: why is said.
+    InvalidTableName { name: String, reason: &'static str },
+    /// A chart's spec, anchor or size is not valid: why is said.
+    InvalidChart(&'static str),
 }
 
 impl Error {
@@ -52,6 +74,17 @@ impl Error {
             Self::InputTooLong { .. } => "input_too_long",
             Self::InvalidFile(_) => "invalid_file",
             Self::NewerFile { .. } => "newer_file",
+            Self::InvalidId(_) => "invalid_id",
+            Self::DuplicateId { .. } => "duplicate_id",
+            Self::UnknownObject { .. } => "unknown_object",
+            Self::InvalidLink(_) => "invalid_link",
+            Self::InvalidComment(_) => "invalid_comment",
+            Self::InvalidFilter(_) => "invalid_filter",
+            Self::NoFilter => "no_filter",
+            Self::InvalidTable(_) => "invalid_table",
+            Self::DuplicateTableName(_) => "duplicate_table_name",
+            Self::InvalidTableName { .. } => "invalid_table_name",
+            Self::InvalidChart(_) => "invalid_chart",
         }
     }
 }
@@ -69,7 +102,13 @@ impl fmt::Display for Error {
                 write!(f, "{name:?} is not a sheet name: {reason}")
             }
             Self::LastVisibleSheet => write!(f, "a workbook keeps at least one visible sheet"),
-            Self::InvalidFormat(why) | Self::Bounds(why) => f.write_str(why),
+            Self::InvalidFormat(why)
+            | Self::Bounds(why)
+            | Self::InvalidLink(why)
+            | Self::InvalidComment(why)
+            | Self::InvalidFilter(why)
+            | Self::InvalidTable(why)
+            | Self::InvalidChart(why) => f.write_str(why),
             Self::InvalidMerge => {
                 f.write_str("the operation would change only part of a merged cell")
             }
@@ -93,6 +132,14 @@ impl fmt::Display for Error {
                 "the file is of version {version}, written by a newer app: this one reads up to {}",
                 crate::file::VERSION
             ),
+            Self::InvalidId(id) => write!(f, "{id:?} is not an ID: one is 1 to 256 characters"),
+            Self::DuplicateId { kind, id } => write!(f, "a {kind} has the ID {id:?} already"),
+            Self::UnknownObject { kind, id } => write!(f, "no {kind} has the ID {id:?}"),
+            Self::NoFilter => f.write_str("the sheet has no filter"),
+            Self::DuplicateTableName(name) => write!(f, "a table is named {name:?} already"),
+            Self::InvalidTableName { name, reason } => {
+                write!(f, "{name:?} is not a table name: {reason}")
+            }
         }
     }
 }

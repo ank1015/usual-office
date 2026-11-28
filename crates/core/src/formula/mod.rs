@@ -1,5 +1,6 @@
 //! Parsed formulas and their derived values. Nothing here is part of a workbook's file.
 
+mod detached;
 mod engine;
 mod eval;
 mod parse;
@@ -9,6 +10,7 @@ use std::ops::Range;
 
 use crate::{CellRef, Value};
 
+pub(crate) use detached::evaluate;
 pub(crate) use engine::Formulas;
 pub(crate) use rewrite::moved_input;
 pub use rewrite::translate_formula;

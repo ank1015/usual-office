@@ -130,6 +130,76 @@ impl Workbook {
     pub fn layout(&self, sheet: &str) -> Result<JsValue, JsError> {
         to_js(&self.inner.layout(sheet).map_err(error)?)
     }
+
+    /// The linked cells, in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "CellLink[]")]
+    pub fn links(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.links(sheet).map_err(error)?)
+    }
+
+    /// The comment threads, by cell in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "CommentThread[]")]
+    pub fn comments(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.comments(sheet).map_err(error)?)
+    }
+
+    /// The sheet's filter, or null.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "Filter | null")]
+    pub fn filter(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.filter(sheet).map_err(error)?)
+    }
+
+    /// The rows the sheet's filter hides, in order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = filteredRows)]
+    pub fn filtered_rows(&self, sheet: &str) -> Result<Vec<u32>, JsError> {
+        self.inner.filtered_rows(sheet).map_err(error)
+    }
+
+    /// The tables, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "TableView[]")]
+    pub fn tables(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.tables(sheet).map_err(error)?)
+    }
+
+    /// The charts, bottom to top.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "Chart[]")]
+    pub fn charts(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.charts(sheet).map_err(error)?)
+    }
+
+    /// A chart's labels and series values, read from the cells.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID, or no chart on it has `id`.
+    #[wasm_bindgen(js_name = chartData, unchecked_return_type = "ChartData")]
+    pub fn chart_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.chart_data(sheet, id).map_err(error)?)
+    }
 }
 
 /// A cell's address as people write it, such as `B3`.
