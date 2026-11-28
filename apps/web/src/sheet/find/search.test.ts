@@ -8,6 +8,7 @@ const text = (row: number, col: number, input: string): CellView => ({
   col,
   input,
   value: { type: 'text', value: input.replace(/^'/, '') },
+  display: input.replace(/^'/, ''),
 });
 
 function matcher(options: Partial<Parameters<typeof makeMatcher>[0]>): Matcher {
@@ -19,8 +20,8 @@ function matcher(options: Partial<Parameters<typeof makeMatcher>[0]>): Matcher {
 test('plain finding ignores case and finds numbers by what they show', () => {
   const cells: CellView[] = [
     text(0, 0, 'Apple'),
-    { row: 0, col: 1, input: '1.50', value: { type: 'number', value: 1.5 } },
-    { row: 1, col: 0, input: '=A1', value: { type: 'text', value: 'Apple' } },
+    { row: 0, col: 1, input: '1.50', value: { type: 'number', value: 1.5 }, display: '1.5' },
+    { row: 1, col: 0, input: '=A1', value: { type: 'text', value: 'Apple' }, display: 'Apple' },
   ];
   expect(sheetMatches('s', cells, matcher({ query: 'apple' })).map((m) => m.col)).toEqual([0, 0]);
   expect(sheetMatches('s', cells, matcher({ query: '1.5' }))).toHaveLength(1);
@@ -38,6 +39,7 @@ test('replacing keeps formulas unless searching within them, and $ as typed', ()
     col: 0,
     input: '="cat"',
     value: { type: 'text', value: 'cat' },
+    display: 'cat',
   };
   expect(matcher({ query: 'cat' }).replace(formula, 'dog')).toBeUndefined();
   expect(matcher({ query: 'cat', formulas: true }).replace(formula, 'dog')).toBe('="dog"');

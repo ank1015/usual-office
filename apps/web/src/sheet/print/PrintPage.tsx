@@ -4,7 +4,6 @@ import type { Border, CellView, Range } from '@usual-office/core';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { cellLook } from '../cellStyle.ts';
-import { shownText } from '../find/search.ts';
 import {
   columnWidth,
   contentSize,
@@ -59,7 +58,7 @@ function Content({
   look: ReturnType<typeof cellLook>;
   width: number | undefined;
 }) {
-  const text = cell === undefined ? '' : shownText(cell.value);
+  const text = cell === undefined ? '' : cell.display;
   if (text === '') return null;
   return (
     <span

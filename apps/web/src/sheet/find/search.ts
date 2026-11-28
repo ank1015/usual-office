@@ -46,7 +46,7 @@ export type Matcher = {
 const isFormula = (cell: CellView) => cell.input.startsWith('=');
 
 function subject(cell: CellView, formulas: boolean) {
-  return formulas && isFormula(cell) ? cell.input : shownText(cell.value);
+  return formulas && isFormula(cell) ? cell.input : cell.display;
 }
 
 /**
