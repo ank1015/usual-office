@@ -4,8 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     Border, BorderPatch, BorderPreset, CellRef, CellStyle, ChartAnchor, ChartSpec, ClearMode,
-    ClipboardRange, ColumnType, ConditionalRule, Error, FilterCriteria, FormatPatch, PasteMode,
-    Range, SortKey, TableStyle,
+    ClipboardRange, ColumnType, ConditionalRule, Drawing, Error, FilterCriteria, FormatPatch,
+    PasteMode, PivotTable, Range, Slicer, SortKey, TableStyle,
 };
 
 /// The shape of the merges to make in a range.
@@ -174,6 +174,26 @@ pub enum Op {
     },
     /// Adds a sheet from a sheet clipboard snapshot.
     PasteSheet { id: String, snapshot: String },
+    /// Adds checkbox formatting, or clears it while keeping the cells' inputs.
+    SetCheckboxes {
+        sheet: String,
+        ranges: Vec<Range>,
+        enabled: bool,
+    },
+    /// Toggles the explicit boolean values of standalone checkboxes in the selection.
+    ToggleCheckboxes { sheet: String, ranges: Vec<Range> },
+    /// Adds or updates a picture, shape or text box in the sheet.
+    SetDrawing { sheet: String, drawing: Drawing },
+    /// Removes a drawing from the sheet.
+    RemoveDrawing { sheet: String, id: String },
+    /// Adds or updates a pivot table definition.
+    SetPivotTable { sheet: String, pivot: PivotTable },
+    /// Removes a pivot table and disconnects its slicers.
+    RemovePivotTable { sheet: String, id: String },
+    /// Adds or updates a slicer.
+    SetSlicer { sheet: String, slicer: Slicer },
+    /// Removes a slicer and its filtering effect.
+    RemoveSlicer { sheet: String, id: String },
     /// Sets the width of the given columns in pixels.
     SetColumnWidth {
         sheet: String,

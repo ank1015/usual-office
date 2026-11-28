@@ -481,3 +481,32 @@ fn the_v6_fixture_keeps_home_formats_notes_rules_table_style_and_filter_sort() {
         Err(Error::InvalidFile(_))
     ));
 }
+
+#[test]
+fn the_v7_fixture_preserves_the_insert_objects_and_rejects_the_previous_version_header() {
+    let fixture = include_str!("fixtures/v7.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let sheet = &workbook.sheets()[0].id;
+    assert_eq!(workbook.format(sheet, 0, 5).unwrap().checkbox, Some(true));
+    assert_eq!(workbook.drawings(sheet).unwrap()[0].id, "d1");
+    assert_eq!(
+        workbook.pivot_data(sheet, "p1").unwrap().grand_totals,
+        [Some(42.0)]
+    );
+    assert_eq!(workbook.slicers(sheet).unwrap()[0].pivots, ["p1"]);
+    assert_eq!(
+        workbook.charts(sheet).unwrap()[0].spec.kind,
+        usual_core::ChartKind::Histogram
+    );
+    assert_eq!(
+        file::from_json(&file::to_json(&workbook)).unwrap(),
+        workbook
+    );
+
+    let mut old: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    old["version"] = 6.into();
+    assert!(matches!(
+        file::from_json(&old.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}

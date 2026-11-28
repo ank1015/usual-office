@@ -6,11 +6,11 @@
 //! kind. `duplicateSheet` derives the copies' IDs, deterministically: see [`derive_id`].
 
 mod apply;
-mod chart;
+pub(crate) mod chart;
 mod comment;
 pub(crate) mod filter;
 mod link;
-mod moves;
+pub(crate) mod moves;
 mod sort;
 mod table;
 
@@ -47,6 +47,7 @@ pub(crate) struct Objects {
     pub(crate) tables: Vec<Table>,
     /// In the order they were added, which is also their stacking order: the last on top.
     pub(crate) charts: Vec<Chart>,
+    pub(crate) insert: crate::insert::InsertObjects,
 }
 
 /// The longest ID a comment, table or chart may have.

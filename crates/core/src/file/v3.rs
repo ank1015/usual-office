@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::v2::{self, SheetV2};
 use super::{CellV1 as Cell, FORMAT, VERSION, empty_workbook, invalid};
+use crate::insert::InsertObjects;
 use crate::objects::Table;
 use crate::range::Region;
 use crate::sheet::Sheet;
@@ -49,6 +50,8 @@ struct SheetV3 {
     tables: Vec<Table>,
     /// Bottom to top.
     charts: Vec<Chart>,
+    #[serde(default, skip_serializing_if = "InsertObjects::is_empty")]
+    insert: InsertObjects,
 }
 
 /// What version 3 adds to a sheet.
@@ -60,6 +63,7 @@ struct ObjectsV3 {
     filter: Option<Filter>,
     tables: Vec<Table>,
     charts: Vec<Chart>,
+    insert: InsertObjects,
 }
 
 impl From<&Workbook> for FileV3 {
@@ -110,6 +114,7 @@ impl From<&Sheet> for SheetV3 {
             filter: objects.filter.clone(),
             tables: objects.tables.clone(),
             charts: objects.charts.clone(),
+            insert: objects.insert.clone(),
         }
     }
 }
@@ -127,6 +132,18 @@ impl SheetV3 {
                 .filter
                 .as_ref()
                 .is_some_and(|filter| filter.sort.is_some())
+    }
+
+    fn has_insert_state(&self) -> bool {
+        !self.insert.is_empty()
+            || self
+                .formats
+                .iter()
+                .any(|format| format.value.checkbox.is_some())
+            || self
+                .charts
+                .iter()
+                .any(|chart| chart.spec.has_insert_state())
     }
 
     fn split(self) -> (SheetV2, ObjectsV3) {
@@ -151,6 +168,7 @@ impl SheetV3 {
                 filter: self.filter,
                 tables: self.tables,
                 charts: self.charts,
+                insert: self.insert,
             },
         )
     }
@@ -182,19 +200,77 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
                 file.version
             )));
         }
+        if file.version < 7 && sheet.has_insert_state() {
+            return Err(invalid(format!(
+                "a version {} file cannot hold Insert objects",
+                file.version
+            )));
+        }
         let (sheet, extra) = sheet.split();
         let id = sheet.id.clone();
         v2::read_sheet(&mut workbook, sheet, &mut hidden)?;
         objects.push((id, extra));
     }
     // With every sheet in, as a chart may draw from any.
-    for (id, extra) in objects {
+    let mut insert = Vec::new();
+    for (id, mut extra) in objects {
+        insert.push((id.clone(), std::mem::take(&mut extra.insert)));
         read_objects(&mut workbook, &id, extra, charts)?;
     }
+    read_insert(&mut workbook, insert)?;
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
     Ok(workbook)
+}
+
+fn read_insert(
+    workbook: &mut Workbook,
+    objects: Vec<(String, InsertObjects)>,
+) -> Result<(), Error> {
+    let mut selectors = Vec::new();
+    let mut drawings = std::collections::BTreeSet::new();
+    let mut pivots = std::collections::BTreeSet::new();
+    let mut slicers = std::collections::BTreeSet::new();
+    for (sheet, insert) in objects {
+        for drawing in insert.drawings {
+            if !drawings.insert(drawing.id.clone()) {
+                return Err(invalid("duplicate drawing ID"));
+            }
+            workbook
+                .apply(Op::SetDrawing {
+                    sheet: sheet.clone(),
+                    drawing,
+                })
+                .map_err(invalid)?;
+        }
+        for pivot in insert.pivots {
+            if !pivots.insert(pivot.id.clone()) {
+                return Err(invalid("duplicate pivot table ID"));
+            }
+            workbook
+                .apply(Op::SetPivotTable {
+                    sheet: sheet.clone(),
+                    pivot,
+                })
+                .map_err(invalid)?;
+        }
+        selectors.push((sheet, insert.slicers));
+    }
+    for (sheet, items) in selectors {
+        for slicer in items {
+            if !slicers.insert(slicer.id.clone()) {
+                return Err(invalid("duplicate slicer ID"));
+            }
+            workbook
+                .apply(Op::SetSlicer {
+                    sheet: sheet.clone(),
+                    slicer,
+                })
+                .map_err(invalid)?;
+        }
+    }
+    Ok(())
 }
 
 fn read_objects(

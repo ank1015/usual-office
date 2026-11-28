@@ -13,6 +13,7 @@ pub mod file;
 pub mod format;
 mod formula;
 mod home;
+mod insert;
 pub mod layout;
 pub mod numfmt;
 mod objects;
@@ -32,6 +33,7 @@ pub use format::{
 pub use formula::translate_formula;
 pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
 pub use home::*;
+pub use insert::*;
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,

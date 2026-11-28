@@ -242,11 +242,11 @@ impl Workbook {
                 shift,
             } => self.paste_range(&sheet, at, &source, None, Some(shift)),
             Op::PasteSheet { id, snapshot } => self.paste_sheet(id, &snapshot),
-            op => self.apply_object(op),
+            op => self.apply_insert(op),
         }
     }
 
-    fn home_value(&self, sheet: usize, at: CellRef) -> crate::Value {
+    pub(crate) fn calculated_value_at(&self, sheet: usize, at: CellRef) -> crate::Value {
         self.formulas
             .spilled(crate::formula::Place { sheet, at })
             .unwrap_or_else(|| self.value_at(sheet, at))

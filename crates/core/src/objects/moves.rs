@@ -197,6 +197,7 @@ impl Objects {
             filter,
             tables,
             charts,
+            insert: self.insert.moved(change),
         })
     }
 
@@ -224,6 +225,7 @@ impl Objects {
 
     /// Keeps charts' anchors on a sheet of these bounds.
     pub(crate) fn clamp_anchors(&mut self, bounds: Range) {
+        self.insert.clip(bounds);
         for chart in &mut self.charts {
             chart.anchor.row = chart.anchor.row.min(bounds.end_row);
             chart.anchor.col = chart.anchor.col.min(bounds.end_col);
@@ -350,6 +352,14 @@ impl Workbook {
                     chart.spec.labels = None;
                 }
                 chart.spec.series.retain_mut(|s| edit(&mut s.range));
+                if let Some(options) = &mut chart.spec.insert_options {
+                    if let Some(data) = &mut options.bubble_sizes
+                        && !edit(data)
+                    {
+                        options.bubble_sizes = None;
+                    }
+                    options.hierarchy.retain_mut(&edit);
+                }
             }
         }
     }
@@ -405,6 +415,7 @@ impl Workbook {
             unique("chart", &chart.id)?;
             redirect(chart, from, copy);
         }
+        self.duplicate_insert_objects(data, copy, &mut objects)?;
         Ok(objects)
     }
 }
@@ -441,6 +452,12 @@ fn redirect(chart: &mut Chart, from: &str, to: &str) {
         .labels
         .iter_mut()
         .chain(chart.spec.series.iter_mut().map(|s| &mut s.range));
+    let ranges = ranges.chain(chart.spec.insert_options.iter_mut().flat_map(|options| {
+        options
+            .bubble_sizes
+            .iter_mut()
+            .chain(options.hierarchy.iter_mut())
+    }));
     for data in ranges {
         if data.sheet == from {
             to.clone_into(&mut data.sheet);

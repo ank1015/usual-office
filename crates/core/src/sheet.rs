@@ -70,6 +70,7 @@ impl Sheet {
         }
         self.cells
             .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        self.objects.insert.clear_pictures(ranges);
         // Clearing a cell takes its link off, as in Sheets.
         self.objects
             .links
