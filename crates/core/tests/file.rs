@@ -544,3 +544,49 @@ fn the_v8_fixture_preserves_layout_names_and_calculation_mode() {
     );
     assert_eq!(previous.calculation_mode(), CalculationMode::Automatic);
 }
+
+#[test]
+fn the_v9_fixture_keeps_validation_and_outline_visibility_separate() {
+    use usual_core::CellRef;
+
+    let fixture = include_str!("fixtures/v9.json");
+    let mut workbook = file::from_json(fixture).unwrap();
+    assert_eq!(workbook.outline_groups("sheet-1").unwrap()[0].id, "budget");
+    let at = CellRef { row: 0, col: 1 };
+    assert!(
+        !workbook
+            .validate_cell_input("sheet-1", at, "-1")
+            .unwrap()
+            .valid
+    );
+    assert_eq!(
+        workbook.cell("sheet-1", 0, 1).unwrap().unwrap().input,
+        "retained invalid input"
+    );
+    let expanded = Op::SetOutlineCollapsed {
+        sheet: "sheet-1".into(),
+        id: "budget".into(),
+        collapsed: false,
+    };
+    workbook.apply(expanded).unwrap();
+    assert_eq!(
+        workbook
+            .layout("sheet-1")
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| row.row)
+            .collect::<Vec<_>>(),
+        [2]
+    );
+    assert_eq!(
+        file::from_json(&file::to_json(&workbook)).unwrap(),
+        workbook
+    );
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(8);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}

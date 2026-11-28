@@ -423,7 +423,10 @@ impl Workbook {
             sheet.name.clone()
         };
         let objects = self.duplicated_objects(sheet, &id)?;
-        source.apply(Op::RenameSheet { sheet: from, name })?;
+        source.apply(Op::RenameSheet {
+            sheet: from.clone(),
+            name,
+        })?;
         let mut copy = source.sheets.remove(0);
         let table_renames = copy
             .objects
@@ -436,6 +439,7 @@ impl Workbook {
                 new: after.name.clone(),
             })
             .collect::<Vec<_>>();
+        copy.rebind_validation_source(&from, &id);
         copy.id = id;
         copy.objects = objects;
         self.sheets.push(copy);

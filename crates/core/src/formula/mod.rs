@@ -19,9 +19,10 @@ pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
+pub(crate) use names::renamed_qualifiers;
 pub use names::{CalculationMode, DefinedName};
-pub(crate) use rewrite::moved_input;
 pub use rewrite::translate_formula;
+pub(crate) use rewrite::{moved_input, removed_sheet};
 pub(crate) use structured::Rename;
 use structured::TableRef;
 

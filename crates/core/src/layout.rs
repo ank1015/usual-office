@@ -1,6 +1,6 @@
 //! Sheet size, sparse dimension overrides, and frozen panes.
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,7 @@ pub(crate) struct Axis {
     pub(crate) count: u32,
     pub(crate) frozen: u32,
     overrides: BTreeMap<u32, Dimension>,
+    outline_hidden: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -74,6 +75,7 @@ impl Axis {
             count,
             frozen: 0,
             overrides: BTreeMap::new(),
+            outline_hidden: Vec::new(),
         }
     }
 
@@ -157,18 +159,55 @@ impl Axis {
     }
 
     pub(crate) fn is_hidden(&self, index: u32) -> bool {
-        self.overrides.get(&index).is_some_and(|dim| dim.hidden)
+        self.is_outline_hidden(index) || self.overrides.get(&index).is_some_and(|dim| dim.hidden)
+    }
+
+    pub(crate) fn set_outline_hidden(&mut self, mut spans: Vec<(u32, u32)>) {
+        spans.sort_unstable();
+        self.outline_hidden.clear();
+        for (start, end) in spans {
+            if let Some(last) = self.outline_hidden.last_mut()
+                && start <= last.1 + 1
+            {
+                last.1 = last.1.max(end);
+            } else {
+                self.outline_hidden.push((start, end));
+            }
+        }
+    }
+
+    fn is_outline_hidden(&self, index: u32) -> bool {
+        let span = self.outline_hidden.partition_point(|&(_, end)| end < index);
+        self.outline_hidden
+            .get(span)
+            .is_some_and(|&(start, _)| start <= index)
+    }
+
+    fn described(&self, outline: bool) -> Cow<'_, BTreeMap<u32, Dimension>> {
+        if !outline || self.outline_hidden.is_empty() {
+            return Cow::Borrowed(&self.overrides);
+        }
+        let mut entries = self.overrides.clone();
+        for &(start, end) in &self.outline_hidden {
+            for index in start..=end {
+                entries.entry(index).or_default().hidden = true;
+            }
+        }
+        Cow::Owned(entries)
     }
 
     pub(crate) fn visible_pixels(&self, index: u32, default: u32) -> Option<f64> {
+        if self.is_outline_hidden(index) {
+            return None;
+        }
         match self.overrides.get(&index) {
             Some(dim) if dim.hidden => None,
             dim => Some(f64::from(dim.and_then(|d| d.pixels).unwrap_or(default))),
         }
     }
 
-    pub(crate) fn rows(&self) -> Vec<RowLayout> {
-        self.overrides
+    pub(crate) fn rows(&self, outline: bool) -> Vec<RowLayout> {
+        self.described(outline)
             .iter()
             .map(|(&row, dim)| RowLayout {
                 row,
@@ -178,8 +217,8 @@ impl Axis {
             .collect()
     }
 
-    pub(crate) fn columns(&self) -> Vec<ColumnLayout> {
-        self.overrides
+    pub(crate) fn columns(&self, outline: bool) -> Vec<ColumnLayout> {
+        self.described(outline)
             .iter()
             .map(|(&col, dim)| ColumnLayout {
                 col,

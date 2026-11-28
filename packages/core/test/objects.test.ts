@@ -253,7 +253,7 @@ describe('charts', () => {
 
 describe('the file', () => {
   test('keeps every object in the current workbook format', () => {
-    expect(workbookFileVersion()).toBe(8);
+    expect(workbookFileVersion()).toBe(9);
     using workbook = filled([['a', '1']]);
     workbook.apply({ type: 'setLink', sheet, row: 0, col: 0, url: 'example.com' });
     workbook.apply({

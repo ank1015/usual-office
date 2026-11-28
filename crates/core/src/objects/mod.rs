@@ -29,7 +29,7 @@ pub use filter::{
 };
 pub use link::CellLink;
 pub(crate) use link::check_url;
-pub use sort::SortKey;
+pub use sort::{DataSortKey, DataSortOptions, DataSortOrder, SortKey};
 pub use table::{ColumnType, DropdownOption, TableColumnView, TableStyle, TableView};
 pub(crate) use table::{Table, check_table_name, column_names};
 

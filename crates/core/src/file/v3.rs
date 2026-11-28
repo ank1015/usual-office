@@ -12,7 +12,8 @@ use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule,
-    DefinedName, Error, Filter, Op, PageLayout, Range, SheetLayout, Workbook,
+    DataValidation, DefinedName, Error, Filter, Op, OutlineGroup, PageLayout, Range, SheetLayout,
+    Workbook,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -70,6 +71,15 @@ struct SheetV3 {
         skip_serializing_if = "Option::is_none"
     )]
     page_layout: Option<PageLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data: Option<SheetDataV9>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetDataV9 {
+    outlines: Vec<OutlineGroup>,
+    validation: Vec<Region<DataValidation>>,
 }
 
 /// What version 3 adds to a sheet.
@@ -138,6 +148,12 @@ impl From<&Sheet> for SheetV3 {
             insert: objects.insert.clone(),
             page_layout: (sheet.page_layout != PageLayout::default())
                 .then(|| sheet.page_layout.clone()),
+            data: (!sheet.outlines.is_empty() || !sheet.validation.0.is_empty()).then(|| {
+                SheetDataV9 {
+                    outlines: sheet.outlines.clone(),
+                    validation: sheet.validation.0.clone(),
+                }
+            }),
         }
     }
 }
@@ -222,9 +238,15 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
             "this workbook version cannot hold Page Layout or Formulas settings",
         ));
     }
+    if file.version < 9 && file.sheets.iter().any(|sheet| sheet.data.is_some()) {
+        return Err(invalid(
+            "this workbook version cannot hold validation rules or outlines",
+        ));
+    }
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
+    let mut data = Vec::new();
     for mut sheet in file.sheets {
         if file.version < 6 && sheet.has_home_state() {
             return Err(invalid(format!(
@@ -239,11 +261,15 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
             )));
         }
         let page_layout = sheet.page_layout.take();
+        let data_state = sheet.data.take();
         let (sheet, extra) = sheet.split();
         let id = sheet.id.clone();
         v2::read_sheet(&mut workbook, sheet, &mut hidden)?;
         if let Some(layout) = page_layout {
             read_page_layout(&mut workbook, &id, layout)?;
+        }
+        if let Some(state) = data_state {
+            data.push((id.clone(), state));
         }
         objects.push((id, extra));
     }
@@ -254,6 +280,25 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
         read_objects(&mut workbook, &id, extra, charts)?;
     }
     read_insert(&mut workbook, insert)?;
+    for (sheet, state) in data {
+        for group in state.outlines {
+            workbook
+                .apply(Op::AddOutlineGroup {
+                    sheet: sheet.clone(),
+                    group,
+                })
+                .map_err(invalid)?;
+        }
+        for Region { range, value } in state.validation {
+            workbook
+                .apply(Op::SetDataValidation {
+                    sheet: sheet.clone(),
+                    range,
+                    rule: Some(value),
+                })
+                .map_err(invalid)?;
+        }
+    }
     let mut names = std::collections::BTreeSet::new();
     for definition in file.defined_names {
         if !names.insert(definition.id.clone()) {

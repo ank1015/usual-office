@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::border::LineEdit;
+use crate::data::ValidationRegions;
 use crate::layout::{Axis, DEFAULT_COLS, DEFAULT_ROWS, MAX_FROZEN};
 use crate::objects::Objects;
 use crate::range::Regions;
@@ -24,6 +25,8 @@ pub(crate) struct Sheet {
     pub(crate) merges: Vec<Range>,
     pub(crate) rows: Axis,
     pub(crate) page_layout: PageLayout,
+    pub(crate) outlines: Vec<crate::OutlineGroup>,
+    pub(crate) validation: ValidationRegions,
     pub(crate) columns: Axis,
     /// Links, comments, the filter, tables and charts.
     pub(crate) objects: Objects,
@@ -43,6 +46,8 @@ impl Sheet {
             merges: Vec::new(),
             rows: Axis::new(DEFAULT_ROWS),
             page_layout: PageLayout::default(),
+            outlines: Vec::new(),
+            validation: ValidationRegions::default(),
             columns: Axis::new(DEFAULT_COLS),
             objects: Objects::default(),
         }
@@ -202,6 +207,8 @@ impl Sheet {
         if shrink {
             let bounds = self.bounds();
             self.page_layout.clip(bounds);
+            self.clip_outline();
+            self.validation.clip(bounds);
             self.cells.retain(|&at, _| bounds.has(at));
             self.objects.clip(bounds);
             self.formats.clip(bounds);
@@ -275,11 +282,17 @@ impl Sheet {
     }
 
     pub(crate) fn layout(&self) -> SheetLayout {
+        self.describe_layout(true)
+    }
+    pub(crate) fn manual_layout(&self) -> SheetLayout {
+        self.describe_layout(false)
+    }
+    fn describe_layout(&self, outline: bool) -> SheetLayout {
         SheetLayout {
             row_count: self.rows.count,
             column_count: self.columns.count,
-            rows: self.rows.rows(),
-            columns: self.columns.columns(),
+            rows: self.rows.rows(outline),
+            columns: self.columns.columns(outline),
             frozen_rows: self.rows.frozen,
             frozen_columns: self.columns.frozen,
         }

@@ -5,7 +5,8 @@
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
 use usual_core::{
-    CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, Value, numfmt,
+    CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
+    Value, numfmt,
 };
 use wasm_bindgen::prelude::*;
 
@@ -378,6 +379,114 @@ impl Workbook {
     #[wasm_bindgen(js_name = calculationMode, unchecked_return_type = "CalculationMode")]
     pub fn calculation_mode(&self) -> Result<JsValue, JsError> {
         to_js(&self.inner.calculation_mode())
+    }
+
+    /// The worksheet's row and column outline groups.
+    ///
+    /// # Errors
+    /// When the sheet does not exist.
+    #[wasm_bindgen(js_name = outlineGroups, unchecked_return_type = "OutlineGroup[]")]
+    pub fn outline_groups(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.outline_groups(sheet).map_err(error)?)
+    }
+
+    /// The validation rule that applies to a cell.
+    ///
+    /// # Errors
+    /// When the worksheet or address is invalid.
+    #[wasm_bindgen(js_name = dataValidation, unchecked_return_type = "DataValidation | null")]
+    pub fn data_validation(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "CellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at: CellRef = serde_wasm_bindgen::from_value(at)?;
+        Ok(to_js(
+            &self.inner.data_validation(sheet, at).map_err(error)?,
+        )?)
+    }
+
+    /// Checks a prospective input against the cell's validation rule.
+    ///
+    /// # Errors
+    /// When the worksheet, address or input is invalid.
+    #[wasm_bindgen(js_name = validateCellInput, unchecked_return_type = "ValidationResult")]
+    pub fn validate_cell_input(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "CellRef")] at: JsValue,
+        input: &str,
+    ) -> Result<JsValue, JsValue> {
+        let at: CellRef = serde_wasm_bindgen::from_value(at)?;
+        Ok(to_js(
+            &self
+                .inner
+                .validate_cell_input(sheet, at, input)
+                .map_err(error)?,
+        )?)
+    }
+
+    /// Preview of a delimiter split, including the first occupied destination.
+    ///
+    /// # Errors
+    /// When the range, delimiters or output cells are invalid.
+    #[wasm_bindgen(js_name = splitTextPreview, unchecked_return_type = "SplitTextPreview")]
+    pub fn split_text_preview(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] range: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "SplitDelimiter[]")] delimiters: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let range: Range = serde_wasm_bindgen::from_value(range)?;
+        let delimiters: Vec<SplitDelimiter> = serde_wasm_bindgen::from_value(delimiters)?;
+        Ok(to_js(
+            &self
+                .inner
+                .split_text_preview(sheet, range, &delimiters)
+                .map_err(error)?,
+        )?)
+    }
+
+    /// Writes Flash Fill can learn from the destination's examples.
+    ///
+    /// # Errors
+    /// When the range, destination or examples are invalid.
+    #[wasm_bindgen(js_name = flashFillPreview, unchecked_return_type = "DataWrite[]")]
+    pub fn flash_fill_preview(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] source: JsValue,
+        output_column: u32,
+    ) -> Result<JsValue, JsValue> {
+        let source: Range = serde_wasm_bindgen::from_value(source)?;
+        Ok(to_js(
+            &self
+                .inner
+                .flash_fill_preview(sheet, source, output_column)
+                .map_err(error)?,
+        )?)
+    }
+
+    /// Rows that Remove Duplicates would remove from the selected range.
+    ///
+    /// # Errors
+    /// When the worksheet, range or columns are invalid.
+    #[wasm_bindgen(js_name = duplicateRows, unchecked_return_type = "number[]")]
+    pub fn duplicate_rows(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] range: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number[]")] columns: JsValue,
+        has_header: bool,
+    ) -> Result<JsValue, JsValue> {
+        let range: Range = serde_wasm_bindgen::from_value(range)?;
+        let columns: Vec<u32> = serde_wasm_bindgen::from_value(columns)?;
+        Ok(to_js(
+            &self
+                .inner
+                .duplicate_rows(sheet, range, &columns, has_header)
+                .map_err(error)?,
+        )?)
     }
 
     /// The sheet's slicers.

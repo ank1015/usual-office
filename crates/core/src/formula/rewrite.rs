@@ -323,7 +323,7 @@ fn rewrite(
     Some(output)
 }
 
-pub(super) fn removed_sheet(input: &str, name: &str, local: bool) -> Option<String> {
+pub(crate) fn removed_sheet(input: &str, name: &str, local: bool) -> Option<String> {
     let name = name.to_lowercase();
     rewrite(input, |sheet, _| {
         if sheet.map_or(local, |sheet| sheet == name) {
