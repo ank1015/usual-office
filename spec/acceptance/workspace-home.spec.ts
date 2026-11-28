@@ -80,8 +80,10 @@ test('[WORKSPACE-HOME-002] New spreadsheet makes and opens one; the others do no
 }) => {
   await page.goto('/');
   const start = page.getByRole('region', { name: 'New' });
-  await start.getByRole('button', { name: 'New document' }).click();
-  await start.getByRole('button', { name: 'New presentation' }).click();
+  // They are disabled (aria-disabled), and Playwright would wait for them to be enabled: a
+  // person's click lands anyway, so these click without waiting. It must do nothing.
+  await start.getByRole('button', { name: 'New document' }).click({ force: true });
+  await start.getByRole('button', { name: 'New presentation' }).click({ force: true });
   await expect(start).toBeVisible();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
 
