@@ -107,8 +107,8 @@ pull request, and leave it as it is.
 - Commit messages: a short line saying what the change does, then why, if it is not obvious.
 - Fill in every section of the template (`.github/pull_request_template.md`). The most
   important is "Decisions made": what the task left open and you settled.
-- Keep it small: under about 400 changed lines, not counting tests and generated files. Larger
-  work is a sequence of pull requests.
+- One spec change per pull request, and nothing it does not ask for. How large that is, is
+  the spec's to keep in check: the spec writer cuts work into small spec changes.
 - `pnpm check:full` passes before you open it. CI runs it again, and deploys a preview of the
   app, whose address it posts on the pull request.
 
