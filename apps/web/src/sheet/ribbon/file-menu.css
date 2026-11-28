@@ -1,0 +1,44 @@
+/* The File menu (spec/reference/excel/23): 260px wide under the File tab, the saved line on a
+   pale green band at its top. */
+
+.x-menu.x-file-menu {
+  width: 260px;
+  padding-top: 4px;
+}
+
+.x-file-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0 0 8px;
+  padding: 0 12px;
+  background: #f2fcf3;
+  color: var(--x-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.x-file-info {
+  display: grid;
+  gap: 6px;
+  min-width: 240px;
+  margin: 0;
+  padding: 4px 12px 8px;
+}
+
+.x-file-info div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+}
+
+.x-file-info dt {
+  color: var(--x-text-3);
+}
+
+.x-file-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

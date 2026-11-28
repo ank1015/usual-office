@@ -8,7 +8,7 @@ import { useEditor } from '../editor.tsx';
 import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
 import { DataRibbon } from './DataRibbon.tsx';
-import { fileMenu } from './FileMenu.tsx';
+import { useFileMenu } from './FileMenu.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
 import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
@@ -34,6 +34,7 @@ export function WorkbookRibbon() {
   const [moved, setMoved] = useState(false);
   const file = useDropdown();
   const options = useDropdown();
+  const fileEntries = useFileMenu(file.open);
   const index = Math.max(
     0,
     TABS.findIndex((t) => t.name === active),
@@ -91,7 +92,7 @@ export function WorkbookRibbon() {
           <span data-text="File">File</span>
         </button>
         <Dropdown state={file} label="File" className="x-file-menu">
-          {() => <MenuEntries entries={fileMenu(editor)} />}
+          {() => <MenuEntries entries={fileEntries()} />}
         </Dropdown>
         <div className="x-tabs" role="tablist" aria-label="Workbook commands">
           {TABS.map(({ name }, at) => (
