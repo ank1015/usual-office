@@ -216,15 +216,19 @@
 }
 
 .grid {
+  --row-header-width: 44px;
+  --column-header-height: 22px;
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scroll-padding: var(--column-header-height) 0 0 var(--row-header-width);
   outline: none;
 }
 
 .grid table {
   border-collapse: collapse;
-  table-layout: fixed;
+  /* Keep default column widths without clipping labels that need more room. */
+  width: max-content;
   font-size: 13px;
 }
 
@@ -239,6 +243,8 @@
 
 .grid thead th {
   top: 0;
+  min-width: 100px;
+  height: var(--column-header-height);
 }
 
 .grid tbody th {
@@ -248,6 +254,7 @@
 .grid th.corner {
   left: 0;
   z-index: 2;
+  min-width: var(--row-header-width);
 }
 
 .grid td {
@@ -306,9 +313,12 @@
 }
 
 .sheet-tabs [role='tab'] {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 6px;
   height: 32px;
-  padding: 0 14px;
+  padding: 0 10px 0 14px;
   border: 0;
   border-radius: 0 0 4px 4px;
   background: transparent;

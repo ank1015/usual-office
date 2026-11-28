@@ -7,8 +7,6 @@ import { SheetIcon } from './SheetIcon.tsx';
 // drawing only what is in view is for when it is needed.
 const ROWS = 100;
 const COLS = 26;
-const COLUMN_WIDTH = 100;
-const ROW_HEADER_WIDTH = 44;
 
 type Props = {
   input: RefObject<HTMLInputElement | null>;
@@ -39,6 +37,11 @@ const MOVES: Record<string, [number, number]> = {
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
 };
+
+function revealCell(cell: HTMLTableCellElement | null) {
+  // Reveal the selection without moving the keyboard away from the formula bar.
+  cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
 /**
  * The cells, driven by a keyboard: arrows move, typing or Enter edits, Enter and Tab keep what
@@ -136,12 +139,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
         // A click on the grid must not take the focus from the input.
         onMouseDown={(e) => e.preventDefault()}
       >
-        {/* An explicit width keeps the columns from squeezing into the viewport. */}
-        <table style={{ width: ROW_HEADER_WIDTH + COLS * COLUMN_WIDTH }}>
-          <colgroup>
-            <col style={{ width: ROW_HEADER_WIDTH }} />
-            <col span={COLS} style={{ width: COLUMN_WIDTH }} />
-          </colgroup>
+        <table>
           <thead>
             <tr>
               <th className="corner" />
@@ -165,6 +163,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                   return (
                     <td
                       key={col}
+                      ref={isSelected ? revealCell : undefined}
                       role="gridcell"
                       aria-label={addressOf(row, col)}
                       aria-selected={isSelected}

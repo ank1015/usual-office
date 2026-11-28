@@ -51,20 +51,11 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
         aria-label="All sheets"
         aria-disabled="true"
         disabled
+        onPointerDown={(e) => e.preventDefault()}
       >
         <SheetIcon name="list" />
       </button>
-      <div
-        ref={strip}
-        className="sheet-tabs"
-        role="tablist"
-        aria-label="Sheets"
-        onMouseDown={(e) => {
-          // Blurring here would replace the input with a narrower tab, moving the clicked tab
-          // before it receives the click. Finish the rename in the click handler instead.
-          if (renaming !== undefined && e.target instanceof HTMLButtonElement) e.preventDefault();
-        }}
-      >
+      <div ref={strip} className="sheet-tabs" role="tablist" aria-label="Sheets">
         {sheets.map(({ id, name }) =>
           id === renaming ? (
             <input
@@ -91,10 +82,15 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
               type="button"
               role="tab"
               aria-selected={id === active}
+              onMouseDown={(e) => {
+                // Blurring would replace the rename input and move this tab before the click.
+                if (renaming !== undefined) e.preventDefault();
+              }}
               onClick={() => activate(() => onOpen(id))}
               onDoubleClick={() => setRenaming(id)}
             >
               {name}
+              <SheetIcon name="caret" size={10} />
             </button>
           ),
         )}

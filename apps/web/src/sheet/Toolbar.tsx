@@ -25,6 +25,8 @@ function DisabledTool({
       aria-pressed={pressed}
       aria-disabled="true"
       disabled
+      // Disabled controls still blur the current input on pointer down unless prevented.
+      onPointerDown={(e) => e.preventDefault()}
     >
       {icon === undefined ? null : <SheetIcon name={icon} />}
       {children}
@@ -76,7 +78,13 @@ export function Toolbar({ onHide }: { onHide: () => void }) {
       <span className="tool-divider" />
       <div className="font-size-tools" role="group" aria-label="Font size">
         <DisabledTool label="Decrease font size" icon="minus" />
-        <input aria-label="Font size" aria-disabled="true" value="10" disabled />
+        <input
+          aria-label="Font size"
+          aria-disabled="true"
+          value="10"
+          disabled
+          onPointerDown={(e) => e.preventDefault()}
+        />
         <DisabledTool label="Increase font size" icon="plus" />
       </div>
       <span className="tool-divider" />

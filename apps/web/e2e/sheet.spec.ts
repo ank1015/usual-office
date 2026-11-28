@@ -32,6 +32,63 @@ test('what is typed goes into the cells, as fast as it is typed', async ({ page 
   await expect(cell(page, 'B3')).toHaveText('TRUE');
 });
 
+test('keyboard navigation reveals cells beyond the grid viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+
+  for (let col = 0; col < 13; col++) await page.keyboard.press('ArrowRight');
+  const n1 = cell(page, 'N1');
+  await expect(n1).toHaveAttribute('aria-selected', 'true');
+  await expect(n1).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type('42');
+  await page.keyboard.press('Enter');
+  await expect(n1).toHaveText('42');
+  await expect(n1).toBeInViewport({ ratio: 1 });
+
+  for (let row = 0; row < 30; row++) await page.keyboard.press('ArrowDown');
+  const n32 = cell(page, 'N32');
+  await expect(n32).toHaveAttribute('aria-selected', 'true');
+  await expect(n32).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
+});
+
+test('a label wider than the default column remains readable', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+  await page.keyboard.type('Monthly budget');
+  await page.keyboard.press('Enter');
+
+  const a1 = cell(page, 'A1');
+  await expect(a1).toHaveText('Monthly budget');
+  await expect(a1).toBeInViewport({ ratio: 1 });
+  const clipped = await a1.evaluate(async (element) => {
+    await document.fonts.ready;
+    return element.scrollWidth > element.clientWidth;
+  });
+  expect(clipped).toBe(false);
+});
+
+test('disabled editor controls leave the keyboard with the selected cell', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  const disabledControls = [
+    page.getByRole('button', { name: 'Bold', exact: true }),
+    page.getByRole('textbox', { name: 'Font size', exact: true }),
+    page.getByRole('button', { name: 'All sheets', exact: true }),
+  ];
+  for (const [i, control] of disabledControls.entries()) {
+    const selected = cell(page, `B${i + 4}`);
+    await selected.click();
+    await expect(control).toBeDisabled();
+    await control.click({ force: true });
+    await expect(input).toBeFocused();
+    await page.keyboard.type('42');
+    await page.keyboard.press('Enter');
+    await expect(selected).toHaveText('42');
+  }
+});
+
 test('a spreadsheet is still there after a reload', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('textbox', { name: 'File name' }).fill('Budget');
