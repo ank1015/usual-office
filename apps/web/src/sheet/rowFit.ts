@@ -78,7 +78,7 @@ export function rowSizes(
   formats: Map<string, CellFormat>,
   cellAt: (row: number, col: number) => CellView | undefined,
   merges: Range[],
-): [number, number | undefined][] {
+): [number, number | undefined, boolean | undefined][] {
   const set = new Map<number, RowLayout>(layout.rows.map((row) => [row.row, row]));
   const widths = new Map(layout.columns.map(({ col, width }) => [col, width]));
   const fitted = new Map<number, number>();
@@ -86,6 +86,7 @@ export function rowSizes(
     if (format.wrap !== 'wrap' && (format.rotation ?? 0) === 0) continue;
     const [row = 0, col = 0] = key.split(':').map(Number);
     const own = set.get(row);
+    // A height set, or a hidden row, is kept as it is.
     if (own?.height !== undefined || own?.hidden === true) continue;
     // Sheets does not fit rows to merged cells.
     if (mergeAt(merges, row, col) !== undefined) continue;
@@ -95,10 +96,12 @@ export function rowSizes(
     const height = needed(text, format, widths.get(col) ?? DEFAULT_COLUMN_WIDTH);
     if (height > Math.max(DEFAULT_ROW_HEIGHT, fitted.get(row) ?? 0)) fitted.set(row, height);
   }
-  if (fitted.size === 0) return layout.rows.map(({ row, height }) => [row, height]);
-  const sizes = new Map<number, number | undefined>(
-    layout.rows.map(({ row, height }) => [row, height]),
+  const given = layout.rows.map(
+    ({ row, height, hidden }) =>
+      [row, height, hidden] as [number, number | undefined, boolean | undefined],
   );
-  for (const [row, height] of fitted) sizes.set(row, height);
-  return [...sizes].toSorted(([a], [b]) => a - b);
+  if (fitted.size === 0) return given;
+  const sizes = new Map(given.map((entry) => [entry[0], entry]));
+  for (const [row, height] of fitted) sizes.set(row, [row, height, sizes.get(row)?.[2]]);
+  return [...sizes.values()].toSorted(([a], [b]) => a - b);
 }

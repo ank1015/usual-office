@@ -1,0 +1,197 @@
+.print-view[open] {
+  display: flex;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font-size: 13px;
+  background: white;
+}
+
+.print-preview {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  padding: 32px 24px;
+  overflow: auto;
+  background: #f1f3f4;
+}
+
+.print-sheet {
+  flex: none;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+}
+
+.print-empty {
+  margin: auto;
+  color: var(--muted);
+}
+
+.print-settings {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 340px;
+  border-left: 1px solid var(--line);
+}
+
+.print-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.print-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.print-fields {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 20px 20px;
+}
+
+.print-field {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.print-field:last-child {
+  border-bottom: 0;
+}
+
+.print-field-label {
+  margin-bottom: 10px;
+  font-weight: 500;
+}
+
+.print-field select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #c7c9c8;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: white;
+}
+
+.print-field select:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.print-radios {
+  display: flex;
+  gap: 20px;
+}
+
+.print-radios label,
+.print-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A page as printed. Its sizes are the paper's, in CSS pixels. */
+.print-page {
+  overflow: hidden;
+  background: white;
+  color: #000;
+  font-family: Inter, system-ui, sans-serif;
+  print-color-adjust: exact;
+}
+
+.print-area {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.print-cells {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+.print-cells.print-gridlines {
+  box-shadow: -1px -1px 0 #c0c0c0;
+}
+
+.print-cell {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-size: 10pt;
+  line-height: 20px;
+}
+
+.print-cell.print-gridlines {
+  border-right: 1px solid #c0c0c0;
+  border-bottom: 1px solid #c0c0c0;
+}
+
+.print-cell.print-gridlines.print-open {
+  border-right-color: transparent;
+}
+
+.print-cell.print-error {
+  background: #fce8e6;
+  color: #a50e0e;
+}
+
+.print-cell span {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  padding-inline: 4px;
+}
+
+.print-cell .print-label {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+}
+
+.print-border {
+  position: absolute;
+  z-index: 2;
+  height: 0;
+  width: 0;
+}
+
+.print-root {
+  display: none;
+}
+
+@media print {
+  body > :not(.print-root) {
+    display: none !important;
+  }
+
+  .print-root {
+    display: block;
+  }
+
+  .print-root .print-page {
+    break-after: page;
+  }
+
+  .print-root .print-page:last-child {
+    break-after: auto;
+  }
+}

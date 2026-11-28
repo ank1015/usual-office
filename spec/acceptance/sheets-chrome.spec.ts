@@ -437,7 +437,6 @@ test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs',
   expect(Math.max(add.top, allAt.top, tabsAt.top)).toBeLessThan(
     Math.min(add.bottom, allAt.bottom, tabsAt.bottom),
   );
-  await expect(all).toHaveAttribute('aria-disabled', 'true');
   // Add sheet is before the tab list, not in it.
   await expect(list.getByRole('button', { name: 'Add sheet' })).toHaveCount(0);
   await addSheet(page).click();

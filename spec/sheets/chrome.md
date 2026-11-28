@@ -69,8 +69,7 @@ When the selected cell changes, the name box holds the new one's address. What t
 
 ### SHEETS-CHROME-006: The bottom bar
 
-Below the grid, from the left: the button "Add sheet", a button named "All sheets", disabled
-(`aria-disabled="true"`), and the tab list "Sheets" (`spec/sheets/tabs.md`). "Add sheet" is before
+Below the grid, from the left: the button "Add sheet", a button named "All sheets" (the list of every sheet), and the tab list "Sheets" (`spec/sheets/tabs.md`). "Add sheet" is before
 the tabs, not inside the tab list, and does what SHEETS-TABS-002 says.
 
 ### SHEETS-CHROME-007: The cells' text

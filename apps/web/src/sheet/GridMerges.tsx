@@ -1,11 +1,18 @@
 // Merged cells, drawn over the grid: each as one cell with its top-left's content and format,
 // and no lines inside. The grid leaves out the cells a merge covers.
 
-import { type CellFormat, type CellView, type Range, toA1, type Value } from '@usual-office/core';
+import {
+  type CellFormat,
+  type CellRef,
+  type CellView,
+  type Range,
+  toA1,
+  type Value,
+} from '@usual-office/core';
 
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
-import { mergesIn, type Selection } from './gridSelection.ts';
+import { mergesIn } from './gridSelection.ts';
 import './cellFormat.css';
 
 /**
@@ -34,7 +41,8 @@ export function rangeBox({ rows, cols, left, top }: GridPlacement, range: Range)
 
 type Props = GridPlacement & {
   merges: Range[];
-  selection: Selection;
+  ranges: Range[];
+  active: CellRef;
   editing: string | undefined;
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
@@ -43,15 +51,14 @@ type Props = GridPlacement & {
 
 export function GridMerges({
   merges,
-  selection,
+  ranges,
+  active,
   editing,
   cellAt,
   formatAt,
   display,
   ...at
 }: Props) {
-  const { active, prior, last } = selection;
-  const ranges = [...prior, last];
   return mergesIn(merges, at.window).map((merge) => {
     const { startRow: row, startCol: col } = merge;
     const value = cellAt(row, col)?.value;

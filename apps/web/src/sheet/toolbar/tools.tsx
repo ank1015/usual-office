@@ -158,12 +158,11 @@ export function PopupTool({
           popover="auto"
           onToggle={(e) => {
             if (e.newState === 'open') {
-              // The checked item first; else the first item. (A selector list would give
-              // whichever comes first in the popup.)
-              const opened = e.currentTarget;
+              // The chosen item first, as Sheets opens a menu on it; else the first one.
+              const el = e.currentTarget;
               const first =
-                opened.querySelector<HTMLElement>('[aria-checked="true"]') ??
-                opened.querySelector<HTMLElement>(
+                el.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ??
+                el.querySelector<HTMLElement>(
                   '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
                 );
               first?.focus();

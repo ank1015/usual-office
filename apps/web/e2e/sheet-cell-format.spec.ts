@@ -469,3 +469,71 @@ test('merging horizontally and vertically', async ({ page }) => {
   await expect(cell(page, 'B3')).toHaveCount(0);
   expect(await box(cell(page, 'C2'))).toMatchObject({ width: 100, height: 42 });
 });
+
+/** Opens a workbook with this layout, through Upload. */
+async function openLayout(page: Page, layout: Record<string, unknown>) {
+  await page.setViewportSize({ width: 1400, height: 820 });
+  await page.goto('/');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const sheet = {
+    id: 'sheet-1',
+    name: 'Sheet1',
+    color: null,
+    hidden: false,
+    layout: { rowCount: 1000, columnCount: 26, rows: [], columns: [], ...layout },
+    cells: [],
+    formats: [],
+    horizontal: [],
+    vertical: [],
+    merges: [],
+  };
+  const file = { format: 'usual-office/workbook', version: 2, sheets: [sheet] };
+  await (
+    await chooser
+  ).setFiles({
+    name: 'Layout.usheet',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await page.getByRole('link', { name: 'Layout', exact: true }).click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+}
+
+test('merged cells and borders in frozen rows and over hidden rows', async ({ page }) => {
+  await openLayout(page, { frozenRows: 2, frozenColumns: 0, rows: [{ row: 5, hidden: true }] });
+  // In the frozen rows.
+  await select(page, 'A1:B2');
+  await tool(page, 'Merge cells').click();
+  await expect(cell(page, 'B2')).toHaveCount(0);
+  expect(await box(cell(page, 'A1'))).toMatchObject({ width: 200, height: 42 });
+  // Over a hidden row, which takes no space in the merged cell.
+  await select(page, 'A5:B7');
+  await tool(page, 'Merge cells').click();
+  expect(await box(cell(page, 'A5'))).toMatchObject({ width: 200, height: 42 });
+  await page.keyboard.press('ArrowDown');
+  await expect(nameBox(page)).toHaveValue('A8');
+  await page.keyboard.press('ArrowUp');
+  await expect(nameBox(page)).toHaveValue('A5');
+
+  await select(page, 'D1:D3');
+  await tool(page, 'Borders').click();
+  await page
+    .getByRole('dialog', { name: 'Borders' })
+    .getByRole('button', { name: 'All borders' })
+    .click();
+  await page.keyboard.press('Escape');
+  await select(page, 'H40');
+  const d1 = await box(cell(page, 'D1'));
+  const frozenLine = () => pixel(page, d1.x + 50, d1.y + d1.height - 1);
+  await expect.poll(frozenLine).toBe('#000000');
+  // Scrolled down, the frozen rows keep their merged cell and borders.
+  await page.getByRole('grid', { name: 'Sheet' }).evaluate((el) => el.scrollTo(0, 400));
+  await expect(cell(page, 'A5')).toHaveCount(0);
+  await expect.poll(frozenLine).toBe('#000000');
+  await expect(cell(page, 'A1')).toBeVisible();
+  await reload(page);
+  await expect(cell(page, 'B2')).toHaveCount(0);
+  await page.getByRole('grid', { name: 'Sheet' }).evaluate((el) => el.scrollTo(0, 0));
+  expect(await box(cell(page, 'A5'))).toMatchObject({ width: 200, height: 42 });
+});

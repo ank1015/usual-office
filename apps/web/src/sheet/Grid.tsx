@@ -2,21 +2,26 @@ import { type CellRef, type Range, toA1 } from '@usual-office/core';
 import {
   type KeyboardEvent,
   type PointerEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 
+import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import {
   clamp,
   COLUMN_HEADER,
   DEFAULT_COLUMN_WIDTH,
   DEFAULT_ROW_HEIGHT,
+  frozenArea,
   GridAxis,
+  type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
+import { fitSize, resizeOps, resizeTargets } from './gridFit.ts';
 import {
   across,
   between,
@@ -34,6 +39,7 @@ import {
   topLeft,
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
+import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
 import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
@@ -83,19 +89,21 @@ export function Grid() {
       new GridAxis(
         columnCount,
         DEFAULT_COLUMN_WIDTH,
-        layout.columns.map(({ col, width }) => [col, width]),
+        layout.columns.map(({ col, width, hidden }) => [col, width, hidden]),
       ),
     [columnCount, layout.columns],
   );
   const viewport = useGridViewport(rows.total, cols.total);
   const [editing, setEditing] = useState<string>();
   const [nameDraft, setNameDraft] = useState<string>();
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
   const { active, last, prior } = selection;
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
+  useImperativeHandle(editor.goToCell, () => go);
 
   function focusCells() {
     input.current?.focus({ preventScroll: true });
@@ -108,12 +116,38 @@ export function Grid() {
     setEditing(undefined);
   }
 
+  /** The frozen rows and columns, as the view is now. */
+  function frozenNow(view = viewport.read()) {
+    return frozenArea(rows, cols, layout.frozenRows, layout.frozenColumns, {
+      width: view.x.size,
+      height: view.y.size,
+    });
+  }
+
+  /** Scrolls a cell into the view. A frozen row or column is always in view; any other is
+   * brought into the part that scrolls, not behind the frozen ones. */
   function reveal(at: CellRef, top?: number) {
-    const { x, y } = viewport.read();
-    viewport.scrollTo(
-      cols.reveal(at.col, x.logical, Math.max(0, x.size - ROW_HEADER)),
-      rows.reveal(at.row, top ?? y.logical, Math.max(0, y.size - COLUMN_HEADER)),
-    );
+    const view = viewport.read();
+    const { x, y } = view;
+    const frozen = frozenNow(view);
+    const left =
+      at.col < frozen.columns
+        ? x.logical
+        : cols.reveal(
+            at.col,
+            x.logical + frozen.fullWidth,
+            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth),
+          ) - frozen.fullWidth;
+    const start = top ?? y.logical;
+    const down =
+      at.row < frozen.rows
+        ? start
+        : rows.reveal(
+            at.row,
+            start + frozen.fullHeight,
+            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight),
+          ) - frozen.fullHeight;
+    viewport.scrollTo(left, down);
   }
 
   function go(at: CellRef, top?: number) {
@@ -148,20 +182,30 @@ export function Grid() {
     }
   }
 
+  /** Moves along an axis, past hidden rows and columns; stays when all that way are hidden. */
   function step(from: CellRef, axis: Dimension, delta: number): CellRef {
-    return {
-      ...from,
-      [axis]: clamp(from[axis] + delta, 0, (axis === 'row' ? rowCount : columnCount) - 1),
-    };
+    const along = axis === 'row' ? rows : cols;
+    const direction = delta < 0 ? -1 : 1;
+    return { ...from, [axis]: along.nearestShown(from[axis] + delta, direction) };
+  }
+
+  /** A cell reached by a jump, moved off hidden rows and columns the way it went. */
+  function shownCell(at: CellRef, direction: 1 | -1 = 1): CellRef {
+    return { row: rows.nearestShown(at.row, direction), col: cols.nearestShown(at.col, direction) };
   }
 
   function page(delta: number) {
-    const { y } = viewport.read();
-    const { first, count } = rows.wholeRows(y.logical, Math.max(0, y.size - COLUMN_HEADER));
+    const view = viewport.read();
+    const { y } = view;
+    const frozen = frozenNow(view).fullHeight;
+    const { first, count } = rows.wholeRows(
+      y.logical + frozen,
+      Math.max(0, y.size - COLUMN_HEADER - frozen),
+    );
     const next = step(active, 'row', delta * count);
     const top =
-      count === 0 ? y.logical : rows.offset(clamp(first + delta * count, 0, rowCount - 1));
-    go(next, Math.min(top, y.logicalMax));
+      count === 0 ? y.logical : rows.offset(clamp(first + delta * count, 0, rowCount - 1)) - frozen;
+    go(next, clamp(top, 0, y.logicalMax));
   }
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -190,17 +234,20 @@ export function Grid() {
       e.preventDefault();
       const [axis, delta] = move;
       const jump = (from: CellRef) =>
-        data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount);
+        shownCell(
+          data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount),
+          delta < 0 ? -1 : 1,
+        );
       if (e.shiftKey) {
         setSelection(extendOver(axis, ctrl ? jump : (from) => step(from, axis, delta)));
         reveal(active);
       } else go(ctrl ? jump(active) : leave(active, axis, delta));
     } else if (e.key === 'Home') {
       e.preventDefault();
-      go(ctrl ? ORIGIN : { row: active.row, col: 0 });
+      go(shownCell(ctrl ? ORIGIN : { row: active.row, col: 0 }));
     } else if (ctrl && e.key === 'End') {
       e.preventDefault();
-      go(data.end);
+      go(shownCell(data.end, -1));
     } else if (e.key === 'PageDown' || e.key === 'PageUp') {
       e.preventDefault();
       page(e.key === 'PageDown' ? 1 : -1);
@@ -249,15 +296,24 @@ export function Grid() {
     const grid = viewport.ref.current;
     if (!grid) return;
     const rect = grid.getBoundingClientRect();
-    const { x, y } = viewport.read();
-    const left = clientX - rect.left;
-    const top = clientY - rect.top;
+    const view = viewport.read();
+    const { x, y } = view;
+    const left = clientX - rect.left - grid.clientLeft;
+    const top = clientY - rect.top - grid.clientTop;
     if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
     const inRowHeader = left < ROW_HEADER;
     const inColHeader = top < COLUMN_HEADER;
     if (inRowHeader && inColHeader) return;
-    const col = inRowHeader ? 0 : cols.at(x.logical + left - ROW_HEADER);
-    const row = inColHeader ? 0 : rows.at(y.logical + top - COLUMN_HEADER);
+    // The frozen rows and columns do not scroll.
+    const frozen = frozenNow(view);
+    const inBodyX = left - ROW_HEADER;
+    const inBodyY = top - COLUMN_HEADER;
+    const col = inRowHeader
+      ? cols.nearestShown(0)
+      : cols.at(inBodyX < frozen.width ? inBodyX : x.logical + inBodyX);
+    const row = inColHeader
+      ? rows.nearestShown(0)
+      : rows.at(inBodyY < frozen.height ? inBodyY : y.logical + inBodyY);
     if (row >= rowCount || col >= columnCount) return;
     const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
     return { at: { row, col }, kind };
@@ -333,7 +389,62 @@ export function Grid() {
     drag.current = undefined;
   }
 
+  const frozenTop = rows.offset(Math.min(layout.frozenRows, rowCount));
+  const frozenLeft = cols.offset(Math.min(layout.frozenColumns, columnCount));
   const all = between(ORIGIN, { row: rowCount - 1, col: columnCount - 1 });
+
+  function onResize(axis: Dimension, index: number, size: number) {
+    commit();
+    editor.apply(
+      resizeOps(sheet, axis, resizeTargets(axis, index, ranges, rowCount, columnCount), size),
+    );
+    focusCells();
+  }
+
+  function onFit(axis: Dimension, index: number) {
+    commit();
+    const content = {
+      cells,
+      formatAt: (row: number, col: number) => formats.get(cellKey(row, col)),
+      merges: editor.view.merges,
+      columnWidth: (col: number) => cols.size(col),
+    };
+    // Each row or column is fitted to its own contents.
+    const ops = resizeTargets(axis, index, ranges, rowCount, columnCount).flatMap(([start, end]) =>
+      Array.from({ length: end - start + 1 }, (_, i) =>
+        resizeOps(sheet, axis, [[start + i, start + i]], fitSize(axis, start + i, content)),
+      ).flat(),
+    );
+    editor.apply(ops);
+    focusCells();
+  }
+
+  function onShow(axis: Dimension, run: HiddenRun) {
+    commit();
+    editor.apply({
+      type: axis === 'col' ? 'showColumns' : 'showRows',
+      sheet,
+      start: run.start,
+      end: run.end,
+    });
+    focusCells();
+  }
+
+  function onFreeze(axis: Dimension, count: number) {
+    commit();
+    const applied = editor.apply({
+      type: 'freeze',
+      sheet,
+      rows: axis === 'row' ? count : layout.frozenRows,
+      columns: axis === 'col' ? count : layout.frozenColumns,
+    });
+    // What is frozen starts at the first row or column: the rest scrolls on from right after it.
+    if (applied) {
+      const { x, y } = viewport.read();
+      viewport.scrollTo(axis === 'col' ? 0 : x.logical, axis === 'row' ? 0 : y.logical);
+    }
+    focusCells();
+  }
 
   return (
     <>
@@ -357,6 +468,7 @@ export function Grid() {
           value={editing ?? current?.input ?? ''}
           onChange={(e) => setEditing(e.currentTarget.value)}
           onKeyDown={onKey}
+          {...clipboardEvents(editor, editing !== undefined)}
         />
       </div>
       <div
@@ -366,7 +478,7 @@ export function Grid() {
         aria-label="Sheet"
         aria-rowcount={rowCount + 1}
         aria-colcount={columnCount + 1}
-        style={{ scrollPadding: `${COLUMN_HEADER}px 0 0 ${ROW_HEADER}px` }}
+        style={{ scrollPadding: `${COLUMN_HEADER + frozenTop}px 0 0 ${ROW_HEADER + frozenLeft}px` }}
         onScroll={viewport.sync}
         onPointerDown={startDrag}
         onPointerMove={updateDrag}
@@ -378,6 +490,25 @@ export function Grid() {
           e.preventDefault();
           const target = hit(e.clientX, e.clientY);
           if (target === undefined) return;
+          if (target.kind !== 'cell') {
+            const { kind, at } = target;
+            // Right-clicking a header outside the selected columns (rows) selects it first.
+            const selected = ranges.some((r) =>
+              kind === 'row'
+                ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+            );
+            if (!selected) {
+              commit();
+              setSelection({
+                active: at,
+                prior: [],
+                last: across(between(at, at), kind, rowCount, columnCount),
+              });
+            }
+            setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+            return;
+          }
           // Right-clicking outside the selection selects the cell first, as Sheets does.
           if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
             commit();
@@ -404,6 +535,12 @@ export function Grid() {
           editing={editing}
           merges={merges}
           borders={editor.view.borders}
+          frozenRows={layout.frozenRows}
+          frozenColumns={layout.frozenColumns}
+          onResize={onResize}
+          onFit={onFit}
+          onShow={onShow}
+          onFreeze={onFreeze}
           onSelectAll={() => {
             commit();
             setSelection({ active: ORIGIN, prior: [], last: all });
@@ -416,6 +553,13 @@ export function Grid() {
           }}
         />
       </div>
+      {headerMenu === undefined ? null : (
+        <HeaderMenu
+          at={headerMenu}
+          axis={headerMenu.axis}
+          onClose={() => setHeaderMenu(undefined)}
+        />
+      )}
     </>
   );
 }

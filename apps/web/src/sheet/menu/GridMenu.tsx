@@ -1,7 +1,7 @@
 // The grid's right-click menu, opened where the pointer was. Its items come from the features
 // that do them (clipboardItems, rowColumnItems, insertItems).
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import type { Shortcut } from '../shortcuts.ts';
@@ -15,18 +15,20 @@ import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
 function Entries({ entries, close }: { entries: MenuEntry[]; close: () => void }) {
+  // The submenu open, by its item's label.
+  const [open, setOpen] = useState<string>();
   return entries.map((entry, i) =>
     entry === 'divider' ? (
       <MenuDivider key={`divider-${i}`} />
-    ) : (
+    ) : entry.submenu === undefined ? (
       <button
         key={entry.label}
         type="button"
         role="menuitem"
         tabIndex={-1}
-        aria-haspopup={entry.submenu === undefined ? undefined : 'menu'}
         aria-disabled={entry.run === undefined ? 'true' : undefined}
         onPointerDown={(e) => e.preventDefault()}
+        onPointerEnter={() => setOpen(undefined)}
         onClick={() => {
           if (entry.run === undefined) return;
           close();
@@ -35,13 +37,113 @@ function Entries({ entries, close }: { entries: MenuEntry[]; close: () => void }
       >
         <span className="menu-text">{entry.label}</span>
         {entry.shortcut === undefined ? null : <span className="menu-key">{entry.shortcut}</span>}
-        {entry.submenu === undefined ? null : (
-          <span className="menu-key">
-            <SheetIcon name="caret" size={10} />
-          </span>
-        )}
       </button>
+    ) : (
+      <Submenu
+        key={entry.label}
+        label={entry.label}
+        entries={entry.submenu}
+        open={open === entry.label}
+        setOpen={(shown) => setOpen(shown ? entry.label : undefined)}
+        close={close}
+      />
     ),
+  );
+}
+
+/** An item that opens more items beside it: on hover, on click, or with the right arrow. */
+function Submenu({
+  label,
+  entries,
+  open,
+  setOpen,
+  close,
+}: {
+  label: string;
+  entries: MenuEntry[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  close: () => void;
+}) {
+  const item = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const off = !entries.some((e) => e !== 'divider' && e.run !== undefined);
+
+  useLayoutEffect(() => {
+    const el = popup.current;
+    const at = item.current?.getBoundingClientRect();
+    if (el === null || at === undefined) return;
+    if (!open) {
+      if (el.matches(':popover-open')) el.hidePopover();
+      return;
+    }
+    el.showPopover();
+    // Beside the item, on the right when it fits, else on the left.
+    const { width, height } = el.getBoundingClientRect();
+    const right = at.right + width + 4 <= innerWidth;
+    el.style.left = `${right ? at.right : Math.max(4, at.left - width)}px`;
+    el.style.top = `${Math.max(4, Math.min(at.top - 6, innerHeight - height - 4))}px`;
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={item}
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-disabled={off ? 'true' : undefined}
+        onPointerDown={(e) => e.preventDefault()}
+        onPointerEnter={() => setOpen(!off)}
+        onClick={() => setOpen(!off)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' || off) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+          requestAnimationFrame(() =>
+            popup.current
+              ?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+              ?.focus(),
+          );
+        }}
+      >
+        <span className="menu-text">{label}</span>
+        <span className="menu-key">
+          <SheetIcon name="caret" size={10} />
+        </span>
+      </button>
+      <div
+        ref={popup}
+        className="sheet-popup grid-menu"
+        role="menu"
+        aria-label={label}
+        popover="manual"
+        onKeyDown={(e) => {
+          // Its own items only: the menu around it moves among its own.
+          e.stopPropagation();
+          const items = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>(
+              '[role="menuitem"]:not([aria-disabled="true"])',
+            ),
+          );
+          const i = items.findIndex((el) => el === document.activeElement);
+          if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setOpen(false);
+            item.current?.focus();
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const next = (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+            items[next]?.focus();
+          }
+        }}
+      >
+        {open ? <Entries entries={entries} close={close} /> : null}
+      </div>
+    </>
   );
 }
 
@@ -63,6 +165,9 @@ export function GridMenu() {
 
   if (at === undefined) return null;
   const close = () => {
+    for (const open of menu.current?.querySelectorAll<HTMLElement>(':popover-open') ?? []) {
+      open.hidePopover();
+    }
     menu.current?.hidePopover();
     editor.setContextMenu(undefined);
     editor.focusGrid();
