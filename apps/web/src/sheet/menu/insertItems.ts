@@ -1,8 +1,9 @@
 // Links and comments, from the grid's menu.
 
 import type { Editor } from '../editor.tsx';
+import { openLinkBox } from '../links/links.ts';
 import type { MenuEntry } from './entries.ts';
 
-export function insertItems(_editor: Editor): MenuEntry[] {
-  return [{ label: 'Insert link' }, { label: 'Comment' }];
+export function insertItems(editor: Editor): MenuEntry[] {
+  return [{ label: 'Insert link', run: () => openLinkBox(editor) }, { label: 'Comment' }];
 }

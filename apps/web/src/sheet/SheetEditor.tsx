@@ -6,6 +6,7 @@ import { type SheetFile, updateFile } from '../storage.ts';
 import { BottomBar } from './bottom/BottomBar.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { Grid } from './Grid.tsx';
+import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { Toolbar, ToolbarToggle } from './toolbar/Toolbar.tsx';
@@ -89,6 +90,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         <BottomBar />
         <GridMenu />
         <SheetPanels />
+        <LinkLayer />
       </div>
     </EditorContext>
   );

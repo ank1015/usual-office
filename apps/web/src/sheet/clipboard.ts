@@ -19,6 +19,8 @@ import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { Editor } from './editor.tsx';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
+import { clearedLinks } from './links/links.ts';
+import { withTypedLink } from './links/linkUrl.ts';
 
 /** What paste puts: everything, or one of Paste special's choices. */
 export type PasteMode = 'all' | 'values' | 'format' | 'transposed' | 'widths' | 'noBorders';
@@ -40,6 +42,8 @@ export type Copied = {
   cols: number;
   cells: { row: number; col: number; input: string; value: Value }[];
   formats: { row: number; col: number; format: CellFormat }[];
+  /** The cells' links: pasted with the cells, as in Sheets. */
+  links?: { row: number; col: number; url: string }[];
   /** Lines above (`horizontal`) and left of (`vertical`) a cell, rows and columns + 1 included. */
   borders: { horizontal: Edge[]; vertical: Edge[] };
   widths: number[];
@@ -323,6 +327,10 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     .formats(sheet)
     .filter((f) => inside(range, f.row, f.col))
     .map(at);
+  const links = workbook
+    .links(sheet)
+    .filter((l) => inside(range, l.row, l.col))
+    .map(at);
   const lines = { ...range, endRow: range.endRow + 1, endCol: range.endCol + 1 };
   const horizontal = view.borders.horizontal
     .filter((e) => inside({ ...lines, endCol: range.endCol }, e.row, e.col))
@@ -349,6 +357,7 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     cols,
     cells,
     formats,
+    links,
     borders: { horizontal, vertical },
     widths,
     text: toTsv(grid),
@@ -435,7 +444,13 @@ function tileOps(
       } else {
         input = cell.input;
       }
-      ops.push({ type: 'setCell', sheet, row: to.row, col: to.col, input });
+      const set = { type: 'setCell', sheet, row: to.row, col: to.col, input } as const;
+      // Text from another app that is an address is made a link, as typing it does.
+      ops.push(...(mode === 'typed' ? withTypedLink(set) : [set]));
+    }
+    for (const link of mode === 'values' ? [] : (c.links ?? [])) {
+      const to = place(link.row, link.col);
+      ops.push({ type: 'setLink', sheet, row: to.row, col: to.col, url: link.url });
     }
   }
   if (mode !== 'values' && mode !== 'typed') {
@@ -720,12 +735,13 @@ export function pasteKept(editor: Editor, mode: PasteMode) {
 /** Clears the format and borders of every selected range. */
 export function clearFormatting(editor: Editor) {
   const { sheet } = editor;
-  editor.apply(
-    editor.ranges.flatMap((range): Op[] => [
+  editor.apply([
+    ...editor.ranges.flatMap((range): Op[] => [
       { type: 'clearFormat', sheet, range },
       { type: 'setBorders', sheet, range, borders: NO_BORDERS },
     ]),
-  );
+    ...clearedLinks(editor, editor.ranges),
+  ]);
 }
 
 // ─── Paint format ────────────────────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ import { type CellFormat, type CellRef, type CellView, type Range, toA1 } from '
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
 import { mergesIn } from './gridSelection.ts';
+import { useLinks } from './links/links.ts';
 import './cellFormat.css';
 
 /**
@@ -52,6 +53,7 @@ export function GridMerges({
   display,
   ...at
 }: Props) {
+  const links = useLinks();
   return mergesIn(merges, at.window).map((merge) => {
     const { startRow: row, startCol: col } = merge;
     const cell = cellAt(row, col);
@@ -82,7 +84,7 @@ export function GridMerges({
           aria-selected={selected}
           aria-rowspan={merge.endRow - row + 1}
           aria-colspan={merge.endCol - col + 1}
-          className={`grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}`}
+          className={`grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`}
           style={{ ...look.box, ...box }}
         >
           {text ? (
