@@ -233,17 +233,87 @@
   isolation: isolate;
 }
 
+/* The stage's layers, bottom to top: the main pane; the strip under the frozen rows (row
+   headers, left pane); the add-rows bar; the frozen rows' band (top pane, row headers, corner
+   pane); the column headers; the guides (dividers, resize line). */
+.grid-pane-main {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
 .grid-column-headers {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
+  display: flex;
   background: var(--head);
 }
 
+.grid-frozen-headers {
+  position: sticky;
+  left: 46px;
+  z-index: 3; /* over the scrolled headers and their handles and arrows */
+  flex: none;
+  height: 100%;
+  overflow: clip;
+  background: var(--head);
+}
+
+.grid-band {
+  position: sticky;
+  top: 21px;
+  z-index: 5;
+  display: flex;
+  overflow: clip;
+}
+
+.grid-pane-top {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.grid-side {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+
+.grid-side > *,
+.grid-band > * {
+  pointer-events: auto;
+}
+
+.grid-row-headers {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: 46px;
+  height: 100%;
+}
+
+.grid-pane-corner,
+.grid-pane-left {
+  position: sticky;
+  left: 46px;
+  z-index: 1;
+  flex: none;
+  height: 100%;
+  overflow: clip;
+}
+
 .grid-row,
+.grid-header-row,
 .grid-end {
   position: absolute;
   inset-inline: 0;
+}
+
+.grid-end {
+  z-index: 4;
 }
 
 .grid-header,
@@ -276,15 +346,129 @@
   top: 0;
 }
 
-.grid-row-header,
 .grid-corner {
   position: sticky;
   left: 0;
-  z-index: 1;
+  z-index: 4;
+  flex: none;
 }
 
 .grid-row-header {
-  z-index: 3;
+  width: 100%;
+}
+
+/* A header's edge: drag to resize, double-click to fit. */
+.grid-resize {
+  position: absolute;
+  z-index: 1;
+}
+
+.grid-resize-col {
+  top: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.grid-resize-row {
+  left: 0;
+  width: 100%;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.grid-resize:hover::after,
+.grid-resize[data-dragging='true']::after {
+  position: absolute;
+  content: '';
+  background: #5f6368;
+}
+
+.grid-resize-col:hover::after,
+.grid-resize-col[data-dragging='true']::after {
+  inset: 3px 2px 3px 3px;
+}
+
+.grid-resize-row:hover::after,
+.grid-resize-row[data-dragging='true']::after {
+  inset: 3px 8px 2px 8px;
+}
+
+/* The arrows on the headers beside hidden rows or columns. */
+.grid-unhide {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #5f6368;
+  cursor: pointer;
+}
+
+.grid-unhide svg {
+  fill: currentColor;
+}
+
+.grid-unhide:hover {
+  background: #dadce0;
+  color: #202124;
+}
+
+.grid-unhide-col {
+  top: 5px;
+  width: 22px;
+  height: 11px;
+}
+
+.grid-unhide-row {
+  right: 4px;
+  width: 11px;
+  height: 22px;
+}
+
+.grid-guides {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.grid-divider,
+.grid-freeze-handle,
+.grid-resize-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.grid-divider,
+.grid-freeze-handle {
+  background: #c4c7c5;
+}
+
+.grid-freeze-handle {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.grid-freeze-handle:hover,
+.grid-freeze-handle[data-dragging='true'] {
+  background: #9aa0a6;
+}
+
+.grid-divider-moving {
+  background: #9aa0a6;
+  opacity: 0.8;
+}
+
+.grid-resize-guide {
+  background: #5f6368;
 }
 
 .grid-corner {
