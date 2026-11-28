@@ -161,11 +161,7 @@ impl Workbook {
                 sheet,
                 rows,
                 columns,
-            } => {
-                self.prune_cells(&sheet, |s| s.resize(rows, columns))?;
-                self.refresh_pivot_sources();
-                Ok(())
-            }
+            } => self.resize_sheet(&sheet, rows, columns),
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
@@ -472,7 +468,15 @@ impl Workbook {
         );
         self.refresh_pivot_sources();
         self.forget_chart_ranges(id);
+        self.forget_component_bindings(id);
         self.formulas.sheets_changed(&self.sheets);
+        Ok(())
+    }
+
+    fn resize_sheet(&mut self, sheet: &str, rows: u32, columns: u32) -> Result<(), Error> {
+        self.prune_cells(sheet, |s| s.resize(rows, columns))?;
+        self.refresh_pivot_sources();
+        self.clip_component_bindings(sheet);
         Ok(())
     }
 

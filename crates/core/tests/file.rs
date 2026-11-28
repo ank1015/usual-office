@@ -770,3 +770,44 @@ fn the_v13_fixture_keeps_turned_drawings_and_the_pivot_s_shown_values_and_order(
         Err(Error::InvalidFile(_))
     ));
 }
+
+#[test]
+fn the_v14_fixture_keeps_components_bindings_and_fallback() {
+    use usual_core::{ComponentPlacement, ImageFormat, Range};
+
+    let fixture = include_str!("fixtures/v14.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let components = workbook.components("sheet-1").unwrap();
+    assert_eq!(components.len(), 1);
+    let component = &components[0];
+    assert_eq!(component.id, "kpi-1");
+    assert_eq!(component.title, "Revenue KPI");
+    assert_eq!(
+        component.placement,
+        ComponentPlacement::InRange {
+            range: Range {
+                start_row: 0,
+                start_col: 3,
+                end_row: 5,
+                end_col: 6,
+            }
+        }
+    );
+    assert_eq!(component.bindings.len(), 1);
+    assert_eq!(component.bindings[0].name, "metrics");
+    let fallback = component.fallback.as_ref().unwrap();
+    assert_eq!(fallback.alt_text, "Revenue KPI summary card");
+    let image = fallback.image.as_ref().unwrap();
+    assert_eq!(image.format, ImageFormat::Png);
+    assert!(!image.bytes.is_empty());
+
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(13);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}

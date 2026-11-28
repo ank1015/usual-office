@@ -1,6 +1,7 @@
 //! Document operations and derived data for the Insert ribbon.
 
 mod chart;
+mod component;
 mod drawing;
 mod pivot;
 
@@ -14,6 +15,10 @@ use crate::{CellRef, Change, Error, FormatPatch, Op, Range, Value, Workbook};
 pub use chart::{
     BoxSummary, ChartBin, ChartLine, ChartOptions, ChartPreset, HierarchyNode, InsertChartData,
     ParetoPoint, WaterfallPoint, insert_chart_catalog,
+};
+pub use component::{
+    Component, ComponentBinding, ComponentFallback, ComponentImage, ComponentPlacement,
+    MAX_COMPONENT_BINDINGS, MAX_COMPONENT_HTML_BYTES, MAX_COMPONENT_LIBS, MAX_COMPONENT_TITLE_LEN,
 };
 pub use drawing::{
     Drawing, DrawingContent, DrawingPlacement, DrawingStyle, ImageFormat, ShapePreset,
@@ -33,11 +38,16 @@ pub(crate) struct InsertObjects {
     pub(crate) pivots: Vec<PivotTable>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) slicers: Vec<Slicer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) components: Vec<Component>,
 }
 
 impl InsertObjects {
     pub(crate) fn is_empty(&self) -> bool {
-        self.drawings.is_empty() && self.pivots.is_empty() && self.slicers.is_empty()
+        self.drawings.is_empty()
+            && self.pivots.is_empty()
+            && self.slicers.is_empty()
+            && self.components.is_empty()
     }
 
     /// Whether they hold what only version 13 of the file writes.
@@ -45,6 +55,11 @@ impl InsertObjects {
         self.drawings.iter().any(Drawing::is_v13)
             || self.pivots.iter().any(PivotTable::is_v13)
             || self.slicers.iter().any(|slicer| slicer.table.is_some())
+    }
+
+    /// Whether they hold what only version 14 of the file writes.
+    pub(crate) fn is_v14(&self) -> bool {
+        !self.components.is_empty()
     }
 }
 
@@ -94,6 +109,18 @@ impl Workbook {
             Op::RemovePivotTable { sheet, id } => self.remove_pivot(&sheet, &id),
             Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, slicer),
             Op::RemoveSlicer { sheet, id } => self.remove_slicer(&sheet, &id),
+            Op::SetComponent { sheet, component } => self.set_component(&sheet, component),
+            Op::MoveComponent {
+                sheet,
+                id,
+                placement,
+            } => self.move_component(&sheet, &id, placement),
+            Op::SetComponentFallback {
+                sheet,
+                id,
+                fallback,
+            } => self.set_component_fallback(&sheet, &id, fallback),
+            Op::RemoveComponent { sheet, id } => self.remove_component(&sheet, &id),
             op => self.apply_page_layout(op),
         }
     }
@@ -235,6 +262,11 @@ impl InsertObjects {
         for slicer in &mut next.slicers {
             drawing::shift_anchor(&mut slicer.anchor, change);
         }
+        next.components = next
+            .components
+            .into_iter()
+            .filter_map(|component| component.moved(change))
+            .collect();
         next
     }
 
@@ -247,6 +279,8 @@ impl InsertObjects {
         for slicer in &mut self.slicers {
             drawing::clamp_anchor(&mut slicer.anchor, bounds);
         }
+        self.components
+            .retain_mut(|component| component.clip(bounds));
     }
 
     pub(crate) fn relocate_pictures(&mut self, moved: impl Fn(CellRef) -> Option<CellRef>) {
@@ -335,6 +369,16 @@ impl Workbook {
             }
         }
         objects.insert.slicers = slicers;
+        for component in &mut objects.insert.components {
+            component.id = claim("component", &component.id, &|insert, id| {
+                insert.components.iter().any(|c| c.id == id)
+            })?;
+            for binding in &mut component.bindings {
+                if binding.source.sheet == source.id {
+                    copy.clone_into(&mut binding.source.sheet);
+                }
+            }
+        }
         Ok(())
     }
 }

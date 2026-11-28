@@ -65,6 +65,8 @@ pub enum Error {
     DataValidationFailed,
     /// A chart's spec, anchor or size is not valid: why is said.
     InvalidChart(&'static str),
+    /// A component's title, placement, HTML, bindings, libraries or fallback is not valid: why is said.
+    InvalidComponent(&'static str),
 }
 
 impl Error {
@@ -100,6 +102,7 @@ impl Error {
             Self::InvalidData(_) => "invalid_data",
             Self::DataValidationFailed => "data_validation_failed",
             Self::InvalidChart(_) => "invalid_chart",
+            Self::InvalidComponent(_) => "invalid_component",
         }
     }
 }
@@ -126,7 +129,8 @@ impl fmt::Display for Error {
             | Self::InvalidTable(why)
             | Self::InvalidDefinedName(why)
             | Self::InvalidData(why)
-            | Self::InvalidChart(why) => f.write_str(why),
+            | Self::InvalidChart(why)
+            | Self::InvalidComponent(why) => f.write_str(why),
             Self::DataValidationFailed => {
                 f.write_str("the cell input does not satisfy its validation rule")
             }

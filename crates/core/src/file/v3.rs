@@ -361,6 +361,12 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
             file.version
         )));
     }
+    if file.version < 14 && file.sheets.iter().any(|sheet| sheet.insert.is_v14()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold components",
+            file.version
+        )));
+    }
     Ok(())
 }
 
@@ -418,6 +424,7 @@ fn read_insert(
     let mut drawings = std::collections::BTreeSet::new();
     let mut pivots = std::collections::BTreeSet::new();
     let mut slicers = std::collections::BTreeSet::new();
+    let mut components = std::collections::BTreeSet::new();
     for (sheet, insert) in objects {
         for drawing in insert.drawings {
             if !drawings.insert(drawing.id.clone()) {
@@ -438,6 +445,17 @@ fn read_insert(
                 .apply(Op::SetPivotTable {
                     sheet: sheet.clone(),
                     pivot,
+                })
+                .map_err(invalid)?;
+        }
+        for component in insert.components {
+            if !components.insert(component.id.clone()) {
+                return Err(invalid("duplicate component ID"));
+            }
+            workbook
+                .apply(Op::SetComponent {
+                    sheet: sheet.clone(),
+                    component,
                 })
                 .map_err(invalid)?;
         }

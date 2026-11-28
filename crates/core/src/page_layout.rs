@@ -815,6 +815,10 @@ fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
             DrawingPlacement::OverCells { anchor, .. } => include(anchor.row, anchor.col),
         }
     }
+    for component in &sheet.objects.insert.components {
+        let range = component.placement.range();
+        include(range.end_row, range.end_col);
+    }
     for chart in &sheet.objects.charts {
         include(chart.anchor.row, chart.anchor.col);
     }

@@ -131,6 +131,7 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
         .chain(refused_slicer_and_drawing_moves(&sheet))
+        .chain(refused_component_operations(&sheet))
         .chain(refused_data_operations(&sheet))
         .chain(refused_outline_and_split_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
@@ -709,6 +710,7 @@ fn every_error_has_a_code_and_a_message() {
         Error::UnknownSheet("x".into()),
         Error::LastVisibleSheet,
         Error::NewerFile { version: 9 },
+        Error::InvalidComponent("bad"),
     ];
     for error in errors {
         assert!(!error.code().is_empty());
@@ -1590,4 +1592,247 @@ fn structural_validation_changes_rewrite_qualified_references() {
             .unwrap()
             .valid
     );
+}
+
+fn refused_component_operations(sheet: &str) -> Vec<Op> {
+    use usual_core::{
+        Component, ComponentBinding, ComponentFallback, ComponentImage, ComponentPlacement,
+        DataRange, ImageFormat, MAX_COMPONENT_HTML_BYTES,
+    };
+    let binding = |name: &str, target: &str, r: usual_core::Range| ComponentBinding {
+        name: name.into(),
+        source: DataRange {
+            sheet: target.into(),
+            range: r,
+        },
+    };
+    let base = |id: &str| Component {
+        id: id.into(),
+        title: "Card".into(),
+        placement: ComponentPlacement::InRange {
+            range: region(0, 0, 2, 2),
+        },
+        html: "<p>hi</p>".into(),
+        bindings: Vec::new(),
+        libs: Vec::new(),
+        fallback: None,
+    };
+    let set_comp = |component| Op::SetComponent {
+        sheet: sheet.into(),
+        component,
+    };
+    vec![
+        Op::SetComponent {
+            sheet: "missing".into(),
+            component: base("c1"),
+        },
+        set_comp(base("")),
+        set_comp(Component {
+            title: "   ".into(),
+            ..base("c1")
+        }),
+        set_comp(Component {
+            placement: ComponentPlacement::InRange {
+                range: region(3, 0, 1, 2),
+            },
+            ..base("c1")
+        }),
+        set_comp(Component {
+            placement: ComponentPlacement::InRange {
+                range: region(0, 0, 0, 100),
+            },
+            ..base("c1")
+        }),
+        set_comp(Component {
+            html: "a".repeat(MAX_COMPONENT_HTML_BYTES + 1),
+            ..base("c1")
+        }),
+        set_comp(Component {
+            bindings: vec![binding("1bad", sheet, region(0, 0, 0, 0))],
+            ..base("c1")
+        }),
+        set_comp(Component {
+            bindings: vec![
+                binding("sales", sheet, region(0, 0, 0, 0)),
+                binding("sales", sheet, region(1, 0, 1, 0)),
+            ],
+            ..base("c1")
+        }),
+        set_comp(Component {
+            bindings: vec![binding("sales", "no-sheet", region(0, 0, 0, 0))],
+            ..base("c1")
+        }),
+        set_comp(Component {
+            libs: vec!["bad lib".into()],
+            ..base("c1")
+        }),
+        set_comp(Component {
+            fallback: Some(ComponentFallback {
+                alt_text: "bad".into(),
+                image: Some(ComponentImage {
+                    format: ImageFormat::Png,
+                    bytes: b"not a png".to_vec(),
+                }),
+            }),
+            ..base("c1")
+        }),
+        Op::MoveComponent {
+            sheet: sheet.into(),
+            id: "nope".into(),
+            placement: ComponentPlacement::InRange {
+                range: region(0, 0, 1, 1),
+            },
+        },
+        Op::SetComponentFallback {
+            sheet: sheet.into(),
+            id: "nope".into(),
+            fallback: None,
+        },
+        Op::RemoveComponent {
+            sheet: sheet.into(),
+            id: "nope".into(),
+        },
+    ]
+}
+
+fn sample_component(s1: &str) -> usual_core::Component {
+    use usual_core::{
+        Component, ComponentBinding, ComponentFallback, ComponentPlacement, DataRange,
+    };
+    let bind = |name: &str, sheet: &str, range| ComponentBinding {
+        name: name.into(),
+        source: DataRange {
+            sheet: sheet.into(),
+            range,
+        },
+    };
+    Component {
+        id: "dash-1".into(),
+        title: "Dashboard".into(),
+        placement: ComponentPlacement::InRange {
+            range: region(2, 2, 5, 5),
+        },
+        html: "<div>hello</div>".into(),
+        bindings: vec![
+            bind("local", s1, region(1, 0, 3, 1)),
+            bind("remote", "s2", region(0, 0, 2, 2)),
+        ],
+        libs: vec!["d3".into()],
+        fallback: Some(ComponentFallback {
+            alt_text: "Dashboard fallback".into(),
+            image: None,
+        }),
+    }
+}
+
+#[test]
+fn components_follow_row_moves_and_updates() {
+    use usual_core::{ComponentFallback, ComponentPlacement};
+
+    let mut workbook = Workbook::new();
+    let s1 = first_sheet(&workbook);
+    workbook
+        .apply(Op::AddSheet {
+            id: "s2".into(),
+            name: "Data".into(),
+        })
+        .unwrap();
+    let comp = sample_component(&s1);
+    workbook
+        .apply(Op::SetComponent {
+            sheet: s1.clone(),
+            component: comp.clone(),
+        })
+        .unwrap();
+    assert!(matches!(
+        workbook.apply(Op::SetComponent {
+            sheet: "s2".into(),
+            component: comp,
+        }),
+        Err(Error::DuplicateId {
+            kind: "component",
+            ..
+        })
+    ));
+
+    workbook
+        .apply(Op::InsertRows {
+            sheet: s1.clone(),
+            at: 0,
+            count: 2,
+        })
+        .unwrap();
+    let items = workbook.components(&s1).unwrap();
+    assert_eq!(
+        items[0].placement,
+        ComponentPlacement::InRange {
+            range: region(4, 2, 7, 5)
+        }
+    );
+    assert_eq!(items[0].bindings[0].source.range, region(3, 0, 5, 1));
+    assert_eq!(items[0].bindings[1].source.range, region(0, 0, 2, 2));
+
+    workbook
+        .apply(Op::MoveComponent {
+            sheet: s1.clone(),
+            id: "dash-1".into(),
+            placement: ComponentPlacement::InRange {
+                range: region(1, 1, 3, 3),
+            },
+        })
+        .unwrap();
+    workbook
+        .apply(Op::SetComponentFallback {
+            sheet: s1.clone(),
+            id: "dash-1".into(),
+            fallback: Some(ComponentFallback {
+                alt_text: "Updated".into(),
+                image: None,
+            }),
+        })
+        .unwrap();
+    let updated = &workbook.components(&s1).unwrap()[0];
+    assert_eq!(updated.fallback.as_ref().unwrap().alt_text, "Updated");
+
+    workbook
+        .apply(Op::DeleteRows {
+            sheet: s1.clone(),
+            start: 1,
+            end: 3,
+        })
+        .unwrap();
+    assert!(workbook.components(&s1).unwrap().is_empty());
+}
+
+#[test]
+fn components_follow_sheet_duplication_and_removal() {
+    let mut workbook = Workbook::new();
+    let s1 = first_sheet(&workbook);
+    for op in [
+        Op::AddSheet {
+            id: "s2".into(),
+            name: "Data".into(),
+        },
+        Op::SetComponent {
+            sheet: s1.clone(),
+            component: sample_component(&s1),
+        },
+        Op::DuplicateSheet {
+            sheet: s1.clone(),
+            id: "s1-copy".into(),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let copied = workbook.components("s1-copy").unwrap();
+    assert_eq!(copied.len(), 1);
+    assert_ne!(copied[0].id, "dash-1");
+    assert_eq!(copied[0].bindings[0].source.sheet, "s1-copy");
+    assert_eq!(copied[0].bindings[1].source.sheet, "s2");
+
+    workbook
+        .apply(Op::RemoveSheet { sheet: "s2".into() })
+        .unwrap();
+    assert_eq!(workbook.components(&s1).unwrap()[0].bindings.len(), 1);
+    assert_eq!(workbook.components("s1-copy").unwrap()[0].bindings.len(), 1);
 }
