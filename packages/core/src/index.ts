@@ -7,6 +7,7 @@ import init, {
   fromA1 as wasmFromA1,
   initSync,
   toA1 as wasmToA1,
+  translateFormula as wasmTranslateFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 import type {
@@ -32,9 +33,11 @@ export type {
   CellView,
   Change,
   ColumnLayout,
+  DeleteShift,
   FormattedCell,
   FormatPatch,
   HorizontalAlign,
+  InsertShift,
   MergeHow,
   NumberFormat,
   NumberFormatKind,
@@ -178,6 +181,15 @@ export function toA1(row: number, col: number): string {
 /** The cell an address such as `B3` names. */
 export function fromA1(address: string): CellRef {
   return call(() => wasmFromA1(address));
+}
+
+/**
+ * A cell's input as it is when copied `rows` down and `cols` right (negative: up, left): a
+ * formula's relative references move by as much, its `$` parts stay, and a reference moved off
+ * the sheet becomes `#REF!`. Any other input comes back as it is. The offsets are whole numbers.
+ */
+export function translateFormula(input: string, rows: number, cols: number): string {
+  return wasmTranslateFormula(input, rows, cols);
 }
 
 /** The version of the workbook file this build writes. */

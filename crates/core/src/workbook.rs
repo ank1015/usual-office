@@ -3,12 +3,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
-use crate::formula::{Formulas, Place};
+use crate::formula::{Formulas, Place, moved_input};
 use crate::layout::AxisEdit;
 use crate::sheet::Sheet;
+use crate::structure::{Move, Shift};
 use crate::{
-    BorderLines, CellFormat, CellRef, Error, FormattedCell, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Op,
-    Range, SheetLayout, Value,
+    BorderLines, CellFormat, CellRef, DeleteShift, Error, FormattedCell, InsertShift, MAX_COLS,
+    MAX_INPUT_LEN, MAX_ROWS, Op, Range, SheetLayout, Value,
 };
 
 /// A workbook. It always has at least one visible sheet.
@@ -168,7 +169,151 @@ impl Workbook {
             }
             Op::MoveSheet { sheet, to } => self.move_sheet(&sheet, to as usize),
             Op::DuplicateSheet { sheet, id } => self.duplicate_sheet(&sheet, id),
+            op => self.apply_structural(op),
         }
+    }
+
+    /// Inserting and deleting rows, columns and cells.
+    fn apply_structural(&mut self, op: Op) -> Result<(), Error> {
+        match op {
+            Op::InsertRows { sheet, at, count } => self.insert_lines(&sheet, false, at, count),
+            Op::InsertColumns { sheet, at, count } => self.insert_lines(&sheet, true, at, count),
+            Op::DeleteRows { sheet, start, end } => self.delete_lines(&sheet, false, start, end),
+            Op::DeleteColumns { sheet, start, end } => self.delete_lines(&sheet, true, start, end),
+            Op::InsertCells {
+                sheet,
+                range,
+                shift,
+            } => self.shift_cells(&sheet, range, shift == InsertShift::Right, true),
+            Op::DeleteCells {
+                sheet,
+                range,
+                shift,
+            } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
+            _ => unreachable!("only structural operations come here"),
+        }
+    }
+
+    fn insert_lines(&mut self, id: &str, columns: bool, at: u32, count: u32) -> Result<(), Error> {
+        let sheet = self.sheet(id)?;
+        let (have, limit) = if columns {
+            (sheet.columns.count, MAX_COLS)
+        } else {
+            (sheet.rows.count, MAX_ROWS)
+        };
+        if count == 0 || at > have || count > limit - have {
+            return Err(Error::Bounds(
+                "insert at least one row or column, at most up to the sheet's end and the engine limits",
+            ));
+        }
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift: Shift::Insert { at, count },
+                band: None,
+            },
+        )
+    }
+
+    fn delete_lines(&mut self, id: &str, columns: bool, start: u32, end: u32) -> Result<(), Error> {
+        let sheet = self.sheet(id)?;
+        let have = if columns {
+            sheet.columns.count
+        } else {
+            sheet.rows.count
+        };
+        if start > end || end >= have {
+            return Err(Error::Bounds(
+                "the rows or columns to delete must be on the sheet, the first before the last",
+            ));
+        }
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift: Shift::Delete { start, end },
+                band: None,
+            },
+        )
+    }
+
+    /// Inserts (or deletes) the cells of a range, the others moving down or up (with `columns`,
+    /// right or left).
+    fn shift_cells(
+        &mut self,
+        id: &str,
+        range: Range,
+        columns: bool,
+        insert: bool,
+    ) -> Result<(), Error> {
+        range.check()?;
+        if !self.sheet(id)?.bounds().contains(range) {
+            return Err(Error::Bounds("the cells must be on the sheet"));
+        }
+        let (start, end, band) = if columns {
+            (
+                range.start_col,
+                range.end_col,
+                (range.start_row, range.end_row),
+            )
+        } else {
+            (
+                range.start_row,
+                range.end_row,
+                (range.start_col, range.end_col),
+            )
+        };
+        let shift = if insert {
+            Shift::Insert {
+                at: start,
+                count: end - start + 1,
+            }
+        } else {
+            Shift::Delete { start, end }
+        };
+        self.restructure(
+            id,
+            Move {
+                columns,
+                shift,
+                band: Some(band),
+            },
+        )
+    }
+
+    /// Moves a sheet's contents, and rewrites the references to it in every sheet's formulas.
+    fn restructure(&mut self, id: &str, change: Move) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
+        let name = self.sheets[index].name.to_lowercase();
+        let mut changes = Vec::new();
+        for (sheet, data) in self.sheets.iter().enumerate() {
+            for (&at, input) in data.cells.iter().filter(|(_, s)| s.starts_with('=')) {
+                let refers = |named: Option<&str>| named.map_or(sheet == index, |n| n == name);
+                if let Some(rewritten) = moved_input(input, change, refers) {
+                    let len = rewritten.chars().count();
+                    if len > MAX_INPUT_LEN {
+                        return Err(Error::InputTooLong { len });
+                    }
+                    changes.push((sheet, at, rewritten));
+                }
+            }
+        }
+        // Checks its own refusals before it changes anything.
+        self.sheets[index].restructure(change)?;
+        for (sheet, at, input) in changes {
+            let at = if sheet == index {
+                match change.cell(at) {
+                    Some(at) => at,
+                    None => continue,
+                }
+            } else {
+                at
+            };
+            self.sheets[sheet].cells.insert(at, input);
+        }
+        self.formulas.sheets_changed(&self.sheets);
+        Ok(())
     }
 
     fn set_cell(&mut self, id: &str, row: u32, col: u32, input: String) -> Result<(), Error> {

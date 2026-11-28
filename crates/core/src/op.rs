@@ -154,6 +154,71 @@ pub enum Op {
     },
     /// Makes a visible copy of a sheet directly after it.
     DuplicateSheet { sheet: String, id: String },
+    /// Inserts `count` empty rows before row `at` (`at` may be the row count: after the last).
+    /// Everything below moves down, and formulas in every sheet are rewritten to follow.
+    InsertRows {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        at: u32,
+        #[serde(deserialize_with = "whole_number")]
+        count: u32,
+    },
+    /// Inserts `count` empty columns before column `at`, as `InsertRows` does rows.
+    InsertColumns {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        at: u32,
+        #[serde(deserialize_with = "whole_number")]
+        count: u32,
+    },
+    /// Deletes the rows from `start` to `end` with all they hold; the rows below move up. A
+    /// reference to a deleted cell becomes `#REF!`. A sheet keeps at least one row.
+    DeleteRows {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+    },
+    /// Deletes the columns from `start` to `end`, as `DeleteRows` does rows.
+    DeleteColumns {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+    },
+    /// Inserts empty cells in the range, pushing the cells there and below it (or right of it)
+    /// down (or right). The sheet grows to keep what is pushed.
+    InsertCells {
+        sheet: String,
+        range: Range,
+        shift: InsertShift,
+    },
+    /// Deletes the cells in the range, pulling the cells below it (or right of it) up (or left).
+    DeleteCells {
+        sheet: String,
+        range: Range,
+        shift: DeleteShift,
+    },
+}
+
+/// Which way inserted cells push the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum InsertShift {
+    Down,
+    Right,
+}
+
+/// Which way the cells after deleted ones move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum DeleteShift {
+    Up,
+    Left,
 }
 
 // A number from JavaScript can be fractional or negative even though the operation wants a

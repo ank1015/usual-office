@@ -89,6 +89,36 @@ fn a_refused_operation_changes_nothing() {
             id: "s2".into(),
             name: "sheet1".into(),
         },
+        Op::InsertRows {
+            sheet: sheet.clone(),
+            at: 0,
+            count: 0,
+        },
+        Op::InsertColumns {
+            sheet: sheet.clone(),
+            at: 0,
+            count: MAX_COLS,
+        },
+        Op::DeleteRows {
+            sheet: sheet.clone(),
+            start: 0,
+            end: 1000,
+        },
+        Op::DeleteColumns {
+            sheet: "no-such-sheet".into(),
+            start: 0,
+            end: 0,
+        },
+        Op::InsertCells {
+            sheet: sheet.clone(),
+            range: region(0, 26, 0, 26),
+            shift: usual_core::InsertShift::Down,
+        },
+        Op::DeleteCells {
+            sheet: sheet.clone(),
+            range: region(1, 0, 0, 0),
+            shift: usual_core::DeleteShift::Up,
+        },
     ];
     for op in refused {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");

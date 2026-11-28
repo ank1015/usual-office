@@ -3,12 +3,15 @@
 mod engine;
 mod eval;
 mod parse;
+mod rewrite;
 
 use std::ops::Range;
 
 use crate::{CellRef, Value};
 
 pub(crate) use engine::Formulas;
+pub(crate) use rewrite::moved_input;
+pub use rewrite::translate_formula;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
