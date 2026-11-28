@@ -23,7 +23,7 @@ A cell's format has these attributes, each one set or not:
 | `fontFamily`                                   | a font's name                                                                                                                                                                                                                                                          |
 | `fontSize`                                     | in points, 1 to 400                                                                                                                                                                                                                                                    |
 | `bold`, `italic`, `strikethrough`, `underline` | `true` or `false`                                                                                                                                                                                                                                                      |
-| `textColor`, `fillColor`                       | `#rrggbb`, lowercase                                                                                                                                                                                                                                                   |
+| `textColor`, `fillColor`                       | `#rrggbb` (taken in either case, kept and read back in lowercase)                                                                                                                                                                                                      |
 | `horizontalAlign`                              | `left`, `center`, `right`                                                                                                                                                                                                                                              |
 | `verticalAlign`                                | `top`, `middle`, `bottom`                                                                                                                                                                                                                                              |
 | `wrap`                                         | `overflow`, `wrap`, `clip`                                                                                                                                                                                                                                             |
@@ -73,7 +73,7 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 - `{ type: 'setColumnWidth', sheet, start, end, width }` and
   `{ type: 'setRowHeight', sheet, start, end, height }` set columns `start` to `end`'s width, and
-  rows' height, in pixels, from 2 to 2000. Without one, a column is 100 pixels wide and a row 21
+  rows' height, in pixels, from 2 to 2000 (others refused with `out_of_bounds`). Without one, a column is 100 pixels wide and a row 21
   high, as in Google Sheets.
 - `{ type: 'hideColumns' | 'showColumns' | 'hideRows' | 'showRows', sheet, start, end }` hide and
   show them.
