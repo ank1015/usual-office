@@ -41,6 +41,8 @@ pub enum Op {
     RenameSheet { sheet: String, name: String },
     /// Removes a sheet and its contents, unless it is the only visible sheet.
     RemoveSheet { sheet: String },
+    /// Empties the inputs in all of the ranges as one change, leaving their layout and formats.
+    ClearCells { sheet: String, ranges: Vec<Range> },
     /// Sets or unsets the given format attributes and leaves the rest alone.
     SetFormat {
         sheet: String,

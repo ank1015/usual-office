@@ -81,6 +81,9 @@ impl Workbook {
                 col,
                 input,
             } => self.set_cell(&sheet, row, col, input),
+            Op::ClearCells { sheet, ranges } => {
+                self.prune_cells(&sheet, |s| s.clear_cells(&ranges))
+            }
             Op::SetFormat {
                 sheet,
                 range,
@@ -145,13 +148,7 @@ impl Workbook {
             } => self.prune_cells(&sheet, |s| s.resize(rows, columns)),
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
-            Op::RemoveSheet { sheet } => {
-                let index = self.sheet_index(&sheet)?;
-                self.check_visible_remains(index)?;
-                self.sheets.remove(index);
-                self.formulas.sheets_changed(&self.sheets);
-                Ok(())
-            }
+            Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
             Op::SetSheetColor { sheet, mut color } => {
                 if let Some(color) = &mut color {
                     normalize_color(color)?;
@@ -186,7 +183,7 @@ impl Workbook {
         Ok(())
     }
 
-    /// A merge or shrink can erase a batch of inputs, invalidating cross-sheet references too.
+    /// Removing a batch of inputs invalidates cross-sheet references too.
     fn prune_cells(
         &mut self,
         id: &str,
@@ -222,6 +219,14 @@ impl Workbook {
             self.sheets[index].name = name;
             self.formulas.sheets_changed(&self.sheets);
         }
+        Ok(())
+    }
+
+    fn remove_sheet(&mut self, id: &str) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
+        self.check_visible_remains(index)?;
+        self.sheets.remove(index);
+        self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
 

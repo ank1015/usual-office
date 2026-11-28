@@ -61,11 +61,65 @@ test('a label wider than the default column remains readable', async ({ page }) 
   const a1 = cell(page, 'A1');
   await expect(a1).toHaveText('Monthly budget');
   await expect(a1).toBeInViewport({ ratio: 1 });
-  const clipped = await a1.evaluate(async (element) => {
-    await document.fonts.ready;
-    return element.scrollWidth > element.clientWidth;
-  });
-  expect(clipped).toBe(false);
+  const label = () =>
+    a1.evaluate(async (element) => {
+      await document.fonts.ready;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const text = walker.nextNode();
+      if (!text?.parentElement) throw new Error('The label has no rendered text container');
+      const container = text.parentElement;
+      return {
+        clipped: container.scrollWidth > container.clientWidth,
+        right: container.getBoundingClientRect().right,
+      };
+    });
+  const a1Box = await a1.boundingBox();
+  if (!a1Box) throw new Error('A1 is not shown');
+  expect(a1Box.width).toBe(100);
+  const inEmptySpace = await label();
+  expect(inEmptySpace.clipped).toBe(false);
+  expect(inEmptySpace.right).toBeGreaterThan(a1Box.x + a1Box.width);
+
+  await cell(page, 'B1').click();
+  await page.keyboard.type('Next\n');
+  await expect(cell(page, 'B1')).toHaveText('Next');
+  const blocked = await label();
+  expect(blocked.clipped).toBe(true);
+  expect(blocked.right).toBeLessThanOrEqual(a1Box.x + a1Box.width);
+});
+
+test('clicking a partially visible cell reveals it without scrolling during a range drag', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+  const sheet = page.getByRole('grid', { name: 'Sheet', exact: true });
+  const m1 = cell(page, 'M1');
+  const l2 = cell(page, 'L2');
+  const name = page.getByRole('textbox', { name: 'Name box', exact: true });
+  await expect(m1).toBeInViewport();
+  await expect(l2).toBeInViewport({ ratio: 1 });
+  const m1Box = await m1.boundingBox();
+  const l2Box = await l2.boundingBox();
+  if (!m1Box || !l2Box) throw new Error('The drag endpoints are not shown');
+  const right = await sheet.evaluate((el) => el.getBoundingClientRect().left + el.clientWidth);
+  const start = { x: right - 2, y: m1Box.y + m1Box.height / 2 };
+  expect(start.x).toBeGreaterThan(m1Box.x);
+  expect(right).toBeLessThan(m1Box.x + m1Box.width);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await expect(name).toHaveValue('M1');
+  expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
+  await page.mouse.move(l2Box.x + l2Box.width / 2, l2Box.y + l2Box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(name).toHaveValue('L1:M2');
+  expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
+
+  await page.mouse.click(start.x, start.y);
+  await expect(name).toHaveValue('M1');
+  await expect(m1).toBeInViewport({ ratio: 1 });
+  expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(m1Box.x + m1Box.width - right);
 });
 
 test('disabled editor controls leave the keyboard with the selected cell', async ({ page }) => {
@@ -125,6 +179,20 @@ test('editing a cell keeps or drops what was typed', async ({ page }) => {
   await page.keyboard.press('Delete');
   await expect(cell(page, 'A1')).toHaveText('');
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('');
+});
+
+test('double-clicking a cell still edits its input in the formula bar', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await page.keyboard.type('first\n');
+
+  await cell(page, 'B2').dblclick();
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  await expect(input).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' and more\n');
+  await expect(cell(page, 'B2')).toHaveText('first and more');
+  await expect(cell(page, 'B3')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('a file can be deleted from the workspace', async ({ page }) => {

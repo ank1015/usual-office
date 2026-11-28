@@ -188,6 +188,7 @@
 }
 
 .name-box input {
+  min-width: 0;
   width: 60px;
   padding: 0;
   border: 0;
@@ -216,77 +217,195 @@
 }
 
 .grid {
-  --row-header-width: 44px;
-  --column-header-height: 22px;
+  --cell-line: #e8e8e8;
+  --head: #f8f9f8;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  scroll-padding: var(--column-header-height) 0 0 var(--row-header-width);
+  overflow-anchor: none;
   outline: none;
 }
 
-.grid table {
-  border-collapse: collapse;
-  /* Keep default column widths without clipping labels that need more room. */
-  width: max-content;
-  font-size: 13px;
+.grid-stage {
+  position: relative;
+  min-width: 100%;
+  overflow: clip;
+  isolation: isolate;
 }
 
-.grid th {
+.grid-column-headers {
   position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--head);
+}
+
+.grid-row,
+.grid-end {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.grid-header,
+.grid-corner {
+  height: 100%;
   background: var(--head);
   color: var(--muted);
-  font-weight: normal;
-  border: 1px solid var(--line);
+  border: 0;
+  border-right: 1px solid var(--cell-line);
+  border-bottom: 1px solid var(--cell-line);
+  user-select: none;
+}
+
+.grid-header {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.grid-header[data-on='true'],
+.grid-corner:hover {
+  background: #dfeee5;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.grid-column-header {
+  position: absolute;
+  top: 0;
+}
+
+.grid-row-header,
+.grid-corner {
+  position: sticky;
+  left: 0;
   z-index: 1;
 }
 
-.grid thead th {
+.grid-row-header {
+  z-index: 3;
+}
+
+.grid-corner {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+}
+
+.grid-corner:focus-visible {
+  outline-offset: -2px;
+}
+
+.grid-cell {
+  position: absolute;
   top: 0;
-  min-width: 100px;
-  height: var(--column-header-height);
+  height: 100%;
+  border-right: 1px solid var(--cell-line);
+  border-bottom: 1px solid var(--cell-line);
+  font-size: 10pt;
+  line-height: 20px;
+  background: white;
+  user-select: none;
 }
 
-.grid tbody th {
-  left: 0;
-}
-
-.grid th.corner {
-  left: 0;
-  z-index: 2;
-  min-width: var(--row-header-width);
-}
-
-.grid td {
-  border: 1px solid var(--line);
-  height: 24px;
-  padding: 0 4px;
+.grid-cell span {
+  display: block;
+  height: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 10pt;
 }
 
-.grid td.number {
+/* Labels can use empty space to the right without resizing cells or stealing pointer hits. */
+.grid-cell .grid-label {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  width: max-content;
+  pointer-events: none;
+}
+
+.grid-cell.number {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.grid td.bool {
+.grid-cell.bool {
   text-align: center;
 }
 
-.grid td[aria-selected='true'] {
+.grid-cell.formula-error {
+  background: #fce8e6;
+  color: #a50e0e;
+}
+
+.grid-cell[aria-selected='true'] {
+  background: #edf3f0;
+}
+
+.grid-cell.editing[aria-selected='true'] {
+  background: #e6f4ea;
+}
+
+.grid-cell[aria-selected='true']::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0 -1px -1px 0;
+  pointer-events: none;
+  content: '';
+  border: solid var(--accent);
+  border-width: var(--edge-top, 0) var(--edge-right, 0) var(--edge-bottom, 0) var(--edge-left, 0);
+}
+
+.grid-cell.edge-top {
+  --edge-top: 2px;
+}
+.grid-cell.edge-right {
+  --edge-right: 2px;
+}
+.grid-cell.edge-bottom {
+  --edge-bottom: 2px;
+}
+.grid-cell.edge-left {
+  --edge-left: 2px;
+}
+
+.grid-cell.active-cell {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.grid td.editing {
-  background: #e6f4ea;
+.append-rows {
+  position: sticky;
+  left: 0;
+  display: flex;
+  width: max-content;
+  height: 100%;
+  align-items: center;
+  gap: 8px;
 }
 
-.grid td.formula-error {
-  background: #fce8e6;
-  color: #a50e0e;
+.append-rows button {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.append-rows button:not([aria-disabled='true']):hover {
+  background: var(--accent-soft);
+}
+
+.append-rows button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.append-rows input {
+  width: 80px;
+  font: inherit;
 }
 
 .sheet-footer {

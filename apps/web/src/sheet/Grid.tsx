@@ -1,123 +1,317 @@
-import type { CellView, Value } from '@usual-office/core';
-import { type KeyboardEvent, type RefObject, useEffect, useMemo, useState } from 'react';
+import {
+  type CellRef,
+  type CellView,
+  type Range,
+  type SheetLayout,
+  toA1,
+} from '@usual-office/core';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
+import {
+  clamp,
+  COLUMN_HEADER,
+  DEFAULT_COLUMN_WIDTH,
+  DEFAULT_ROW_HEIGHT,
+  GridAxis,
+  ROW_HEADER,
+} from './gridGeometry.ts';
+import {
+  across,
+  between,
+  contains,
+  type Dimension,
+  extend,
+  indexCells,
+  parseSelection,
+  type SelectionKind,
+  single,
+} from './gridSelection.ts';
+import { GridWindow } from './GridWindow.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
+import { useGridViewport } from './useGridViewport.ts';
 
-// What is drawn: the top-left of the sheet. The sheet itself is far larger (see usual-core);
-// drawing only what is in view is for when it is needed.
-const ROWS = 100;
-const COLS = 26;
+const ORIGIN = { row: 0, col: 0 };
+const MOVES: Record<string, [Dimension, number]> = {
+  ArrowUp: ['row', -1],
+  ArrowDown: ['row', 1],
+  ArrowLeft: ['col', -1],
+  ArrowRight: ['col', 1],
+};
 
 type Props = {
   input: RefObject<HTMLInputElement | null>;
+  layout: SheetLayout;
   cells: CellView[];
   onSet: (row: number, col: number, input: string) => void;
-  addressOf: (row: number, col: number) => string;
+  onClear: (ranges: Range[]) => void;
+  onAppendRows: (rows: number) => void;
 };
 
-type At = { row: number; col: number };
+type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
 
-function display(value: Value): string {
-  switch (value.type) {
-    case 'number':
-      return String(value.value);
-    case 'bool':
-      return value.value ? 'TRUE' : 'FALSE';
-    case 'empty':
-      return '';
-    case 'error':
-    case 'text':
-      return value.value;
-  }
+function address(range: Range) {
+  const first = toA1(range.startRow, range.startCol);
+  if (range.startRow === range.endRow && range.startCol === range.endCol) return first;
+  return `${first}:${toA1(range.endRow, range.endCol)}`;
 }
 
-const MOVES: Record<string, [number, number]> = {
-  ArrowUp: [-1, 0],
-  ArrowDown: [1, 0],
-  ArrowLeft: [0, -1],
-  ArrowRight: [0, 1],
-};
+/** The formula bar keeps the keyboard even when typing edits a cell. Mounting another cell input
+ * at the start of editing would lose the keys typed before it could take focus. */
+export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Props) {
+  const { rowCount, columnCount } = layout;
+  const rows = useMemo(
+    () =>
+      new GridAxis(
+        rowCount,
+        DEFAULT_ROW_HEIGHT,
+        layout.rows.map(({ row, height }) => [row, height]),
+      ),
+    [rowCount, layout.rows],
+  );
+  const cols = useMemo(
+    () =>
+      new GridAxis(
+        columnCount,
+        DEFAULT_COLUMN_WIDTH,
+        layout.columns.map(({ col, width }) => [col, width]),
+      ),
+    [columnCount, layout.columns],
+  );
+  const viewport = useGridViewport(rows.total, cols.total);
+  const [selection, setSelection] = useState(() => single(ORIGIN));
+  const [editing, setEditing] = useState<string>();
+  const [nameDraft, setNameDraft] = useState<string>();
+  const drag = useRef<Drag>(undefined);
+  const { active, last, prior } = selection;
+  const ranges = [...prior, last];
+  const data = useMemo(() => indexCells(cells), [cells]);
+  const current = data.get(active.row, active.col);
 
-function revealCell(cell: HTMLTableCellElement | null) {
-  // Reveal the selection without moving the keyboard away from the formula bar.
-  cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
+  useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
 
-/**
- * The cells, driven by a keyboard: arrows move, typing or Enter edits, Enter and Tab keep what
- * was typed, Escape drops it, Delete empties the cell.
- *
- * Every key goes to one input, the formula bar's, which keeps the focus all the time. A cell
- * shows what is being typed into it, but never has an input of its own: an input that appeared
- * when editing began would miss the keys typed before it took the focus, as fast typing (an
- * agent's, a test's) does.
- */
-export function Grid({ input, cells, onSet, addressOf }: Props) {
-  const [selected, setSelected] = useState<At>({ row: 0, col: 0 });
-  const [editing, setEditing] = useState<string | undefined>();
-
-  const byPlace = useMemo(() => new Map(cells.map((c) => [`${c.row}:${c.col}`, c])), [cells]);
-  const current = byPlace.get(`${selected.row}:${selected.col}`);
-
-  // The sheet takes the keyboard when it opens, so that typing goes into A1.
-  useEffect(() => input.current?.focus(), [input]);
-
-  function move(drow: number, dcol: number) {
-    setSelected(({ row, col }) => ({
-      row: Math.min(ROWS - 1, Math.max(0, row + drow)),
-      col: Math.min(COLS - 1, Math.max(0, col + dcol)),
-    }));
+  function focusCells() {
+    input.current?.focus({ preventScroll: true });
   }
 
   function commit() {
     if (editing !== undefined && editing !== (current?.input ?? '')) {
-      onSet(selected.row, selected.col, editing);
+      onSet(active.row, active.col, editing);
     }
     setEditing(undefined);
   }
 
+  function reveal(at: CellRef, top?: number) {
+    const { x, y } = viewport.read();
+    viewport.scrollTo(
+      cols.reveal(at.col, x.logical, Math.max(0, x.size - ROW_HEADER)),
+      rows.reveal(at.row, top ?? y.logical, Math.max(0, y.size - COLUMN_HEADER)),
+    );
+  }
+
+  function go(at: CellRef, top?: number) {
+    setSelection(single(at));
+    reveal(at, top);
+  }
+
+  function step(from: CellRef, axis: Dimension, delta: number): CellRef {
+    return {
+      ...from,
+      [axis]: clamp(from[axis] + delta, 0, (axis === 'row' ? rowCount : columnCount) - 1),
+    };
+  }
+
+  function page(delta: number) {
+    const { y } = viewport.read();
+    const { first, count } = rows.wholeRows(y.logical, Math.max(0, y.size - COLUMN_HEADER));
+    const next = step(active, 'row', delta * count);
+    const top =
+      count === 0 ? y.logical : rows.offset(clamp(first + delta * count, 0, rowCount - 1));
+    go(next, Math.min(top, y.logicalMax));
+  }
+
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
       commit();
-      return move(e.shiftKey ? -1 : 1, 0);
+      return go(step(active, 'row', e.shiftKey ? -1 : 1));
     }
     if (e.key === 'Tab') {
       e.preventDefault();
       commit();
-      return move(0, e.shiftKey ? -1 : 1);
+      return go(step(active, 'col', e.shiftKey ? -1 : 1));
     }
     if (e.key === 'Escape') {
       e.preventDefault();
       return setEditing(undefined);
     }
-    if (editing !== undefined) return; // The input edits, as inputs do.
+    if (editing !== undefined) return;
 
-    const delta = MOVES[e.key];
-    if (delta !== undefined) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const move = MOVES[e.key];
+    if (move !== undefined) {
       e.preventDefault();
-      move(...delta);
+      const [axis, delta] = move;
+      const advance = (from: CellRef) =>
+        ctrl
+          ? data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount)
+          : step(from, axis, delta);
+      if (e.shiftKey) {
+        setSelection(extend(selection, axis, advance));
+        reveal(active);
+      } else go(advance(active));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      go(ctrl ? ORIGIN : { row: active.row, col: 0 });
+    } else if (ctrl && e.key === 'End') {
+      e.preventDefault();
+      go(data.end);
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      page(e.key === 'PageDown' ? 1 : -1);
+    } else if (ctrl && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      setSelection({ active, prior: [], last: all });
+    } else if (e.key === ' ' && (ctrl || e.shiftKey)) {
+      e.preventDefault();
+      setSelection({
+        ...selection,
+        last: across(last, ctrl ? 'col' : 'row', rowCount, columnCount),
+      });
     } else if (e.key === 'F2') {
       e.preventDefault();
       setEditing(current?.input ?? '');
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      if (current !== undefined) onSet(selected.row, selected.col, '');
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Typing replaces what the cell had: the input is emptied, and the key, not prevented,
-      // then goes into it.
+      if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
+        onClear(ranges);
+      }
+    } else if (e.key.length === 1 && !ctrl && !e.altKey) {
+      // Let the key go into an empty formula input, replacing the old contents.
       e.currentTarget.value = '';
       setEditing('');
     }
   }
 
-  const address = addressOf(selected.row, selected.col);
+  function onNameKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    if (e.key === 'Enter') {
+      const range = parseSelection(e.currentTarget.value, rowCount, columnCount);
+      if (range) {
+        commit();
+        const at = { row: range.startRow, col: range.startCol };
+        setSelection({ active: at, prior: [], last: range });
+        reveal(at);
+      }
+    }
+    setNameDraft(undefined);
+    focusCells();
+  }
+
+  function hit(clientX: number, clientY: number) {
+    const grid = viewport.ref.current;
+    if (!grid) return;
+    const rect = grid.getBoundingClientRect();
+    const { x, y } = viewport.read();
+    const left = clientX - rect.left;
+    const top = clientY - rect.top;
+    if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
+    const inRowHeader = left < ROW_HEADER;
+    const inColHeader = top < COLUMN_HEADER;
+    if (inRowHeader && inColHeader) return;
+    const col = inRowHeader ? 0 : cols.at(x.logical + left - ROW_HEADER);
+    const row = inColHeader ? 0 : rows.at(y.logical + top - COLUMN_HEADER);
+    if (row >= rowCount || col >= columnCount) return;
+    const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
+    return { at: { row, col }, kind };
+  }
+
+  function startDrag(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const target = hit(e.clientX, e.clientY);
+    if (!target) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = {
+      pointer: e.pointerId,
+      kind: target.kind,
+      clickToReveal: target.kind === 'cell' && !e.shiftKey ? target.at : undefined,
+    };
+    const at = e.shiftKey ? active : target.at;
+    const add = target.kind === 'cell' && (e.ctrlKey || e.metaKey);
+    if (
+      target.kind !== 'cell' ||
+      at.row !== active.row ||
+      at.col !== active.col ||
+      e.shiftKey ||
+      add
+    )
+      commit();
+    setSelection({
+      active: at,
+      prior: add ? ranges : [],
+      last: across(between(at, target.at), target.kind, rowCount, columnCount),
+    });
+    focusCells();
+  }
+
+  function updateDrag(e: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (gesture?.pointer !== e.pointerId) return;
+    const target = hit(e.clientX, e.clientY);
+    const click = gesture.clickToReveal;
+    if (
+      click &&
+      (target?.kind !== 'cell' || click.row !== target.at.row || click.col !== target.at.col)
+    ) {
+      gesture.clickToReveal = undefined;
+    }
+    if (target?.kind !== gesture.kind) return;
+    const next = across(between(active, target.at), target.kind, rowCount, columnCount);
+    if (
+      next.startRow === last.startRow &&
+      next.startCol === last.startCol &&
+      next.endRow === last.endRow &&
+      next.endCol === last.endCol
+    )
+      return;
+    commit();
+    setSelection({ ...selection, last: next });
+  }
+
+  function endDrag(e: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (gesture?.pointer !== e.pointerId) return;
+    updateDrag(e);
+    // Scrolling at pointerdown would shift the cells the pointer is about to drag across.
+    if (gesture.clickToReveal) reveal(gesture.clickToReveal);
+    drag.current = undefined;
+  }
+
+  const all = between(ORIGIN, { row: rowCount - 1, col: columnCount - 1 });
+
   return (
     <>
       <div className="formula">
         <div className="name-box">
-          <input aria-label="Name box" value={address} readOnly />
+          <input
+            aria-label="Name box"
+            value={nameDraft ?? address(last)}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setNameDraft(e.currentTarget.value)}
+            onBlur={() => setNameDraft(undefined)}
+            onKeyDown={onNameKey}
+          />
           <SheetIcon name="caret" size={10} />
         </div>
         <span className="formula-fx">fx</span>
@@ -131,62 +325,45 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
         />
       </div>
       <div
+        ref={viewport.ref}
         className="grid"
         role="grid"
         aria-label="Sheet"
-        aria-rowcount={ROWS}
-        aria-colcount={COLS}
-        // A click on the grid must not take the focus from the input.
-        onMouseDown={(e) => e.preventDefault()}
+        aria-rowcount={rowCount + 1}
+        aria-colcount={columnCount + 1}
+        style={{ scrollPadding: `${COLUMN_HEADER}px 0 0 ${ROW_HEADER}px` }}
+        onScroll={viewport.sync}
+        onPointerDown={startDrag}
+        onPointerMove={updateDrag}
+        onPointerUp={endDrag}
+        onLostPointerCapture={() => {
+          drag.current = undefined;
+        }}
+        onDoubleClick={(e) => {
+          const target = hit(e.clientX, e.clientY);
+          if (target?.kind === 'cell')
+            setEditing(data.get(target.at.row, target.at.col)?.input ?? '');
+        }}
       >
-        <table>
-          <thead>
-            <tr>
-              <th className="corner" />
-              {Array.from({ length: COLS }, (_header, col) => (
-                <th key={col} scope="col">
-                  {addressOf(0, col).replace(/\d+$/, '')}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: ROWS }, (_row, row) => (
-              <tr key={row}>
-                <th scope="row">{row + 1}</th>
-                {Array.from({ length: COLS }, (_cell, col) => {
-                  const cell = byPlace.get(`${row}:${col}`);
-                  const value = cell?.value;
-                  const valueStyle = value?.type === 'error' ? 'formula-error' : value?.type;
-                  const isSelected = row === selected.row && col === selected.col;
-                  const shown = isSelected && editing !== undefined;
-                  return (
-                    <td
-                      key={col}
-                      ref={isSelected ? revealCell : undefined}
-                      role="gridcell"
-                      aria-label={addressOf(row, col)}
-                      aria-selected={isSelected}
-                      className={shown ? 'editing' : valueStyle}
-                      onClick={() => {
-                        if (!isSelected) commit();
-                        setSelected({ row, col });
-                        input.current?.focus();
-                      }}
-                      onDoubleClick={() => {
-                        setSelected({ row, col });
-                        setEditing(cell?.input ?? '');
-                        input.current?.focus();
-                      }}
-                    >
-                      {shown ? editing : value === undefined ? null : display(value)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <GridWindow
+          rows={rows}
+          cols={cols}
+          viewport={viewport}
+          selection={selection}
+          cellAt={data.get}
+          nextInputColumn={data.nextInputColumn}
+          editing={editing}
+          onSelectAll={() => {
+            commit();
+            setSelection({ active: ORIGIN, prior: [], last: all });
+            focusCells();
+          }}
+          onAppendRows={(size) => {
+            commit();
+            onAppendRows(size);
+            focusCells();
+          }}
+        />
       </div>
     </>
   );
