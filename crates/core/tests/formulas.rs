@@ -174,3 +174,41 @@ fn numeric_text_is_coerced_as_a_computed_argument_but_not_as_a_reference() {
     assert_eq!(value(&workbook, FIRST, "A2"), Value::Number(0.0));
     assert_eq!(value(&workbook, FIRST, "A3"), Value::Number(0.5));
 }
+
+#[test]
+fn open_ended_ranges_omit_one_bound_on_a_row_or_column() {
+    let mut workbook = Workbook::new();
+    add(&mut workbook, "totals", "Totals");
+    for (address, input) in [("A1", "100"), ("A2", "2"), ("A3", "3"), ("B3", "7")] {
+        set(&mut workbook, FIRST, address, input);
+    }
+    set(&mut workbook, FIRST, "C1", "=SUM(A2:A)");
+    set(&mut workbook, FIRST, "C2", "=SUM(Sheet1!A2:A)");
+    set(&mut workbook, "totals", "A1", "=SUM(Sheet1!$A$2:$B)");
+    set(&mut workbook, "totals", "A2", "=SUM(Sheet1!B3:3)");
+    set(&mut workbook, "totals", "A3", "=SUM(Sheet1!A:A2)");
+    assert_eq!(value(&workbook, FIRST, "C1"), Value::Number(5.0));
+    assert_eq!(value(&workbook, FIRST, "C2"), Value::Number(5.0));
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(12.0));
+    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(7.0));
+    assert_eq!(value(&workbook, "totals", "A3"), Value::Number(102.0));
+
+    set(&mut workbook, FIRST, "A1048576", "4");
+    set(&mut workbook, FIRST, "XFD3", "8");
+    assert_eq!(value(&workbook, FIRST, "C1"), Value::Number(9.0));
+    assert_eq!(value(&workbook, FIRST, "C2"), Value::Number(9.0));
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(16.0));
+    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(15.0));
+    assert_eq!(value(&workbook, "totals", "A3"), Value::Number(102.0));
+
+    set(&mut workbook, "totals", "A4", "=SUM(Sheet1!A1048577:A)");
+    assert_eq!(
+        value(&workbook, "totals", "A4"),
+        Value::Error(FormulaError::Reference)
+    );
+    set(&mut workbook, "totals", "A5", "=Sheet1!A2:A");
+    assert_eq!(
+        value(&workbook, "totals", "A5"),
+        Value::Error(FormulaError::Value)
+    );
+}

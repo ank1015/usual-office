@@ -295,31 +295,40 @@ impl End {
         None
     }
 
-    fn area(self, other: Self, sheet: Option<usize>) -> Option<Area> {
-        let (row1, col1, row2, col2) = match (self, other) {
-            (Self::Cell(r1, c1), Self::Cell(r2, c2)) => (r1, c1, r2, c2),
-            (Self::Row(r1), Self::Row(r2)) => (r1, 1, r2, MAX_COLS),
-            (Self::Column(c1), Self::Column(c2)) => (1, c1, MAX_ROWS, c2),
-            _ => return None,
-        };
-        if row1.min(row2) == 0
-            || row1.max(row2) > MAX_ROWS
-            || col1.min(col2) == 0
-            || col1.max(col2) > MAX_COLS
-        {
+    fn position(self, edge_row: u32, edge_col: u32) -> (u32, u32) {
+        match self {
+            Self::Cell(row, col) => (row, col),
+            Self::Row(row) => (row, edge_col),
+            Self::Column(col) => (edge_row, col),
+        }
+    }
+
+    fn reference_to(self, other: Self, sheet: Option<usize>) -> Option<Expr> {
+        if matches!(
+            (self, other),
+            (Self::Row(_), Self::Column(_)) | (Self::Column(_), Self::Row(_))
+        ) {
             return None;
         }
-        Some(Area {
-            sheet: sheet?,
-            first: CellRef {
-                row: row1.min(row2) - 1,
-                col: col1.min(col2) - 1,
-            },
-            last: CellRef {
-                row: row1.max(row2) - 1,
-                col: col1.max(col2) - 1,
-            },
-        })
+        // An omitted coordinate reaches that edge of the sheet (e.g. A2:A ends at the last row).
+        let (row1, col1) = self.position(1, 1);
+        let (row2, col2) = other.position(MAX_ROWS, MAX_COLS);
+        let (top, bottom) = (row1.min(row2), row1.max(row2));
+        let (left, right) = (col1.min(col2), col1.max(col2));
+        let area = sheet
+            .filter(|_| top != 0 && bottom <= MAX_ROWS && left != 0 && right <= MAX_COLS)
+            .map(|sheet| Area {
+                sheet,
+                first: CellRef {
+                    row: top - 1,
+                    col: left - 1,
+                },
+                last: CellRef {
+                    row: bottom - 1,
+                    col: right - 1,
+                },
+            });
+        Some(Expr::Reference(area))
     }
 }
 
@@ -440,7 +449,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
             }
             Kind::Word => {
                 if let Some(end @ End::Cell(..)) = End::parse(text) {
-                    Some(Expr::Reference(end.area(end, Some(self.local_sheet))))
+                    end.reference_to(end, Some(self.local_sheet))
                 } else if text.contains('$') {
                     None
                 } else {
@@ -468,7 +477,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
         if self.next_is(Kind::Colon) {
             self.range(first, sheet)
         } else if matches!(first, End::Cell(..)) {
-            Some(Expr::Reference(first.area(first, sheet)))
+            first.reference_to(first, sheet)
         } else {
             None
         }
@@ -482,13 +491,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
 
     fn range(&mut self, first: End, sheet: Option<usize>) -> Option<Expr> {
         self.tokens.next(); // ':'
-        let last = self.endpoint()?;
-        match (first, last) {
-            (End::Cell(..), End::Cell(..))
-            | (End::Row(..), End::Row(..))
-            | (End::Column(..), End::Column(..)) => Some(Expr::Reference(first.area(last, sheet))),
-            _ => None,
-        }
+        first.reference_to(self.endpoint()?, sheet)
     }
 }
 
