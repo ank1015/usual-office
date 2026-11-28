@@ -78,10 +78,13 @@ test('a file can be deleted from the workspace', async ({ page }) => {
   await page.goto('/');
 
   await page.getByRole('button', { name: 'More actions for To delete' }).click();
-  page.once('dialog', (dialog) => void dialog.accept());
   await page
     .getByRole('menu', { name: 'Actions for To delete' })
     .getByRole('menuitem', { name: 'Delete' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Delete To delete?' })
+    .getByRole('button', { name: 'Delete' })
     .click();
   await expect(page.getByRole('link', { name: 'To delete' })).toHaveCount(0);
 });
@@ -197,4 +200,24 @@ test('a saved workbook does not hide a failed rename, which can be resubmitted',
   await page.reload();
   await expect(name).toHaveValue('Budget');
   await expect(cell(page, 'A1')).toHaveText('Stored in the workbook');
+});
+
+test('a stored cell edit leaves a failed title dirty until it is explicitly saved', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await abortNextFileWrite(page);
+  const title = page.getByRole('textbox', { name: 'File name' });
+  await title.fill('Keep this title');
+  await title.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await cell(page, 'A1').click();
+  await page.keyboard.type('keep this cell\n');
+  await expect(cell(page, 'A1')).toHaveText('keep this cell');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await title.press('Enter');
+  await saved(page);
+  await page.reload();
+  await expect(title).toHaveValue('Keep this title');
+  await expect(cell(page, 'A1')).toHaveText('keep this cell');
 });

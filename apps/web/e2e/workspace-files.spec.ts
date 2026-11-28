@@ -84,11 +84,12 @@ test('a newer workbook stays unchanged, even if renamed, until deleted', async (
   expect(readFileSync(await download.path()).equals(bytes)).toBe(true);
 
   await page.getByRole('link', { name: 'Back to files' }).click();
-  page.once('dialog', (dialog) => void dialog.dismiss());
   await actions(page, 'Renamed.usheet', 'Delete');
+  const confirmation = page.getByRole('dialog', { name: 'Delete Renamed.usheet?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('link', { name: 'Renamed.usheet', exact: true })).toBeVisible();
-  page.once('dialog', (dialog) => void dialog.accept());
   await actions(page, 'Renamed.usheet', 'Delete');
+  await confirmation.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('link', { name: 'Renamed.usheet', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('No files yet')).toBeVisible();

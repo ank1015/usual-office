@@ -19,8 +19,6 @@ export function kindOf(file: FileRecord): Kind {
   return 'other files';
 }
 
-export const lastOpened = (file: FileRecord) => file.lastOpenedAt ?? file.updatedAt;
-
 const encoder = new TextEncoder();
 
 export function sizeOf(file: FileRecord): string {

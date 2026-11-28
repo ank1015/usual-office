@@ -4,69 +4,126 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { downloadFile, importFile } from '../file/transfer.ts';
 import { navigate } from '../route.ts';
 import {
+  addFiles,
+  copyFile,
+  createSpreadsheet,
   deleteFile,
   type FileRecord,
+  isUpgradeBlocked,
   keepStorage,
+  lastOpened,
   listFiles,
-  putFile,
-  putFiles,
-  readFile,
   updateFile,
 } from '../storage.ts';
-import { kindOf, lastOpened } from './files.ts';
-import { FileTable } from './FileTable.tsx';
-import { Icon } from './Icons.tsx';
-import { Menu } from './Menu.tsx';
+import { Artwork } from './Artwork.tsx';
+import { FileList, type Sort, type View } from './FileList.tsx';
+import { kindOf } from './files.ts';
+import { MenuButton } from './MenuButton.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import './workspace.css';
 
-const kinds = [
+const VIEW_KEY = 'usual-office.workspace.view';
+const NEW_KINDS = [
+  { label: 'Spreadsheet', icon: 'sheet' },
+  { label: 'Document', icon: 'doc' },
+  { label: 'Presentation', icon: 'slides' },
+] as const;
+
+const KINDS = [
   ['all', 'All kinds'],
   ['spreadsheets', 'Spreadsheets'],
   ['documents', 'Documents'],
   ['presentations', 'Presentations'],
   ['other files', 'Other files'],
 ] as const;
-const sorts = [
-  ['last opened', 'Last opened'],
-  ['name', 'Name'],
-] as const;
-const compareName = (a: FileRecord, b: FileRecord) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'accent' }) || a.id.localeCompare(b.id);
 
-async function createSheet() {
-  using workbook = Workbook.create();
-  const now = Date.now();
-  const id = crypto.randomUUID();
-  await putFile({
-    id,
-    kind: 'sheet',
-    name: 'Untitled spreadsheet',
-    createdAt: now,
-    updatedAt: now,
-    lastOpenedAt: now,
-    content: workbook.toJson(),
-  });
-  navigate({ page: 'sheet', id });
-  await keepStorage();
+function DeleteDialog({
+  file,
+  onDelete,
+  onClose,
+}: {
+  file: FileRecord;
+  onDelete: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    dialog.current?.showModal();
+    cancel.current?.focus();
+  }, []);
+
+  async function confirm() {
+    setDeleting(true);
+    setError(undefined);
+    try {
+      await onDelete();
+      dialog.current?.close();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="delete-dialog"
+      aria-labelledby="delete-file-title"
+      onClose={onClose}
+      onCancel={(e) => {
+        if (deleting) e.preventDefault();
+      }}
+    >
+      <h2 id="delete-file-title">Delete {file.name}?</h2>
+      <p>This file cannot be brought back.</p>
+      {error !== undefined && <p role="alert">{error}</p>}
+      <div className="dialog-buttons">
+        <button
+          ref={cancel}
+          type="button"
+          disabled={deleting}
+          onClick={() => dialog.current?.close()}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="confirm-delete"
+          disabled={deleting}
+          onClick={() => void confirm()}
+        >
+          Delete
+        </button>
+      </div>
+    </dialog>
+  );
 }
 
 /** Every file of the workspace, and making new ones. */
-export function Workspace() {
+export function Workspace({ blocked }: { blocked: boolean }) {
   const [files, setFiles] = useState<FileRecord[]>();
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<(typeof kinds)[number]>(kinds[0]);
-  const [sort, setSort] = useState<(typeof sorts)[number]>(sorts[0]);
-  const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>(KINDS[0]);
+  const [sort, setSort] = useState<Sort>('last opened');
+  const [view, setView] = useState<View>(() =>
+    localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list',
+  );
+  const [toDelete, setToDelete] = useState<FileRecord>();
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string>();
+
   const picker = useRef<HTMLInputElement>(null);
-  const report = useCallback((cause: unknown) => {
-    setError(cause instanceof Error ? cause.message : String(cause));
+  const [status, setStatus] = useState('');
+  const add = useCallback((added: FileRecord[]) => {
+    const ids = new Set(added.map(({ id }) => id));
+    setFiles((current) => [...added, ...(current ?? []).filter(({ id }) => !ids.has(id))]);
   }, []);
 
-  const add = useCallback((added: FileRecord[]) => {
-    const ids = new Set(added.map((file) => file.id));
-    setFiles((current) => [...added, ...(current ?? []).filter((file) => !ids.has(file.id))]);
+  const report = useCallback((cause: unknown) => {
+    setError(cause instanceof Error ? cause.message : String(cause));
   }, []);
 
   useEffect(() => {
@@ -86,13 +143,15 @@ export function Workspace() {
 
   const upload = useCallback(
     (chosen: File[]) => {
-      if (chosen.length === 0) return;
+      if (chosen.length === 0 || isUpgradeBlocked()) return;
+      setError(undefined);
       setStatus('');
-      setError('');
       async function storeUploads() {
         const now = Date.now();
         const added = await Promise.all(chosen.map((file) => importFile(file, now)));
-        await putFiles(added);
+        // Don't queue a batch after the upgrade alert tells the user to close other tabs.
+        if (isUpgradeBlocked()) return;
+        await addFiles(added);
         add(added);
         setStatus(
           chosen.length === 1 ? `Uploaded ${chosen[0]?.name}` : `${chosen.length} files uploaded`,
@@ -105,77 +164,139 @@ export function Workspace() {
   );
   const dragging = useFileDrop(upload);
 
-  async function copy(id: string) {
-    const current = await readFile(id);
-    const now = Date.now();
-    const duplicate = {
-      ...current,
-      id: crypto.randomUUID(),
-      name: `Copy of ${current.name}`,
-      createdAt: now,
-      updatedAt: now,
-      lastOpenedAt: now,
-    };
-    await putFile(duplicate);
+  async function createSheet() {
+    setCreating(true);
+    setError(undefined);
+    try {
+      using workbook = Workbook.create();
+      const file = await createSpreadsheet(workbook.toJson());
+      void keepStorage().catch(report);
+      navigate({ page: 'sheet', id: file.id });
+    } catch (cause) {
+      report(cause);
+      setCreating(false);
+    }
+  }
+
+  async function rename(file: FileRecord, name: string) {
+    const renamed = await updateFile(file.id, { name });
+    setFiles((now) => now?.map((entry) => (entry.id === file.id ? renamed : entry)));
+  }
+
+  async function copy(file: FileRecord) {
+    const duplicate = await copyFile(file.id);
     add([duplicate]);
   }
 
-  async function rename(id: string, name: string) {
-    add([await updateFile(id, { name })]);
-  }
-
   async function remove(file: FileRecord) {
-    if (!window.confirm(`Delete "${file.name}"? It cannot be brought back.`)) return;
     await deleteFile(file.id);
-    setFiles((now) => now?.filter((item) => item.id !== file.id));
+    setFiles((now) => now?.filter(({ id }) => id !== file.id));
   }
 
+  const locale = navigator.language;
+  const lower = query.toLocaleLowerCase(locale);
+  const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
   const listed = files
     ?.filter(
       (file) =>
         (kind[0] === 'all' || kindOf(file) === kind[0]) &&
-        file.name.toLowerCase().includes(query.toLowerCase()),
+        file.name.toLocaleLowerCase(locale).includes(lower),
     )
-    .toSorted(
-      sort[0] === 'last opened'
-        ? (a, b) => lastOpened(b) - lastOpened(a) || compareName(a, b)
-        : compareName,
+    .toSorted((a, b) =>
+      sort === 'name'
+        ? collator.compare(a.name, b.name)
+        : lastOpened(b) - lastOpened(a) || (b.openSequence ?? 0) - (a.openSequence ?? 0),
     );
 
   return (
     <div className="workspace">
-      <header className="bar">
-        <h1>Usual Office</h1>
-        <input
-          type="search"
-          aria-label="Search files"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
-        />
-        <button type="button" className="primary" onClick={() => void createSheet().catch(report)}>
-          New spreadsheet
-        </button>
+      <header className="workspace-header">
+        <h1>
+          <img src="/icon.svg" width="24" height="24" alt="" />
+          Usual Office
+        </h1>
+        <label className="file-search">
+          <Artwork name="search" size={18} />
+          <input
+            type="search"
+            aria-label="Search files"
+            placeholder="Search"
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+          />
+        </label>
       </header>
+
+      <section className="workspace-new" aria-label="New">
+        <h2>New</h2>
+        <div className="new-files">
+          {NEW_KINDS.map(({ label, icon }) => (
+            <button
+              key={icon}
+              type="button"
+              className="new-file"
+              aria-label={`New ${label.toLowerCase()}`}
+              aria-disabled={icon === 'sheet' ? undefined : true}
+              disabled={icon === 'sheet' && (blocked || creating)}
+              onClick={icon === 'sheet' ? () => void createSheet() : undefined}
+            >
+              <span>
+                <Artwork name={icon} size={36} />
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <main>
         <div className="files-head">
           <h2>Files</h2>
-          <Menu
-            name="Kind"
-            label={`Kind: ${kind[0]}`}
-            items={kinds.map((choice) => ({ label: choice[1], run: () => setKind(choice) }))}
-          >
-            {kind[1]}
-            <Icon name="caret" />
-          </Menu>
-          <Menu
-            name="Sort"
-            label={`Sort: ${sort[0]}`}
-            items={sorts.map((choice) => ({ label: choice[1], run: () => setSort(choice) }))}
-          >
-            {sort[1]}
-            <Icon name="caret" />
-          </Menu>
+          {listed !== undefined && (files?.length !== 0 || query !== '' || kind[0] !== 'all') && (
+            <>
+              <MenuButton
+                label={`Kind: ${kind[0]}`}
+                menuLabel="Kind"
+                className="toolbar-button"
+                items={KINDS.map((choice) => ({ label: choice[1], action: () => setKind(choice) }))}
+              >
+                {kind[1]}
+                <Artwork name="caret" size={16} />
+              </MenuButton>
+              <MenuButton
+                label={`Sort: ${sort}`}
+                menuLabel="Sort"
+                className="toolbar-button"
+                items={[
+                  { label: 'Last opened', action: () => setSort('last opened') },
+                  { label: 'Name', action: () => setSort('name') },
+                ]}
+              >
+                {sort === 'last opened' ? 'Last opened' : 'Name'}
+                <Artwork name="caret" size={16} />
+              </MenuButton>
+              <span className="view-separator" aria-hidden="true" />
+              {(['list', 'grid'] as const).map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  className="icon-button"
+                  aria-label={choice === 'list' ? 'List view' : 'Grid view'}
+                  aria-pressed={view === choice}
+                  onClick={() => {
+                    setView(choice);
+                    try {
+                      localStorage.setItem(VIEW_KEY, choice);
+                    } catch (cause) {
+                      report(cause);
+                    }
+                  }}
+                >
+                  <Artwork name={choice === 'list' ? 'list' : 'tiles'} size={18} />
+                </button>
+              ))}
+            </>
+          )}
           <input
             type="file"
             ref={picker}
@@ -187,35 +308,48 @@ export function Workspace() {
             }}
           />
           <button type="button" className="upload" onClick={() => picker.current?.click()}>
-            <Icon name="upload" />
+            <Artwork name="upload" size={16} />
             Upload
           </button>
         </div>
-        {error && (
+        {error !== undefined && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
         {listed === undefined ? null : listed.length === 0 ? (
-          <p className="empty">{files?.length === 0 ? 'No files yet' : 'No files match'}</p>
+          <p className="empty">
+            {files?.length === 0 && query === '' && kind[0] === 'all'
+              ? 'No files yet'
+              : 'No files match'}
+          </p>
         ) : (
-          <FileTable
+          <FileList
             files={listed}
-            onRename={(id, name) => void rename(id, name).catch(report)}
-            onCopy={(id) => void copy(id).catch(report)}
-            onDownload={(id) => void downloadFile(id).catch(report)}
-            onDelete={(file) => void remove(file).catch(report)}
+            view={view}
+            sort={sort}
+            actions={{
+              rename: (file, name) => void rename(file, name).catch(report),
+              copy: (file) => void copy(file).catch(report),
+              download: (file) => void downloadFile(file.id).catch(report),
+              remove: setToDelete,
+            }}
           />
         )}
       </main>
+      {toDelete !== undefined && (
+        <DeleteDialog
+          file={toDelete}
+          onDelete={() => remove(toDelete)}
+          onClose={() => setToDelete(undefined)}
+        />
+      )}
       {dragging && (
         <div
           className="drop"
           popover="manual"
           aria-hidden="true"
-          ref={(node) => {
-            node?.showPopover();
-          }}
+          ref={(node) => node?.showPopover()}
         >
           Drop to upload
         </div>
