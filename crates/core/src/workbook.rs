@@ -96,7 +96,7 @@ impl Workbook {
                 row,
                 col,
                 input,
-            } => self.set_cell(&sheet, row, col, input),
+            } => self.edit_with_validation(&sheet, row, col, input),
             Op::ClearCells { sheet, ranges } => {
                 self.prune_cells(&sheet, |s| s.clear_cells(&ranges))
             }
@@ -320,6 +320,7 @@ impl Workbook {
         }
         let rule_changes = self.rule_formulas_after_move(index, &name, change)?;
         let names = self.names_after_move(id, &name, change)?;
+        let validation = self.validations_after_move(index, change)?;
         // Each checks its own refusals before it changes anything.
         let source_tables = self.sheets[index]
             .objects
@@ -329,9 +330,16 @@ impl Workbook {
             .collect::<Vec<_>>();
         let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
+        if change.band.is_some() && matches!(change.shift, Shift::Insert { .. }) {
+            for part in &validation[index].0 {
+                self.sheets[index].rows.grow(part.range.end_row + 1);
+                self.sheets[index].columns.grow(part.range.end_col + 1);
+            }
+        }
         self.objects_restructured(index, objects, change);
         self.move_pivot_sources(id, change, &source_tables);
         self.update_name_references(names);
+        self.restore_moved_validations(validation);
         for (sheet, id, input) in rule_changes {
             if let Some(rule) = self.sheets[sheet]
                 .objects
@@ -439,11 +447,13 @@ impl Workbook {
                 self.formulas
                     .renamed_inputs(&self.sheets, &self.sheets[index].name, &name)?;
             let names = self.names_after_sheet_rename(&self.sheets[index].name, &name)?;
+            let validation = self.validations_after_rename(&self.sheets[index].name, &name)?;
             for (place, input) in changes {
                 self.sheets[place.sheet].cells.insert(place.at, input);
             }
             self.sheets[index].name = name;
             self.update_name_references(names);
+            self.restore_moved_validations(validation);
             self.formulas.sheets_changed(&self.sheets);
         }
         Ok(())
@@ -452,8 +462,10 @@ impl Workbook {
     fn remove_sheet(&mut self, id: &str) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
+        let validation = self.validations_after_removal(index)?;
         let removed = self.sheets.remove(index);
         self.update_names_for_removed_sheet(id, &removed.name);
+        self.restore_moved_validations(validation);
         self.disconnect_pivots(
             &removed
                 .objects
@@ -502,6 +514,7 @@ impl Workbook {
         let mut copy = self.sheets[index].clone();
         // Links, comments, the filter, tables and charts are copied, with derived IDs.
         copy.objects = self.duplicated_objects(&self.sheets[index], &id)?;
+        copy.rebind_validation_source(source, &id);
         copy.id = id;
         copy.name = name;
         copy.hidden = false;

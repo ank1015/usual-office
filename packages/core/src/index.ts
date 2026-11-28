@@ -60,6 +60,12 @@ import type {
   PageLayout,
   PrintPage,
   PrintPlanRequest,
+  DataValidation,
+  DataWrite,
+  OutlineGroup,
+  SplitDelimiter,
+  SplitTextPreview,
+  ValidationResult,
   ShapePreset,
   Slicer,
 } from '../wasm/usual_wasm.js';
@@ -189,6 +195,25 @@ export type {
   PrintPlanRequest,
   PrintScope,
   PrintColor,
+  DataAxis,
+  DataSortKey,
+  DataSortOptions,
+  DataSortOrder,
+  DataValidation,
+  DataWrite,
+  OutlineGroup,
+  SplitDelimiter,
+  SplitTextPreview,
+  ValidationResult,
+  ValidationAlert,
+  ValidationAlertStyle,
+  ValidationBound,
+  ValidationComparison,
+  ValidationCriteria,
+  ValidationList,
+  ValidationMessage,
+  ValidationOperator,
+  ValidationRangeSource,
 } from '../wasm/usual_wasm.js';
 
 let loading: Promise<void> | undefined;
@@ -387,6 +412,36 @@ export class Workbook implements Disposable {
   /** When the workbook recalculates formulas. */
   calculationMode(): CalculationMode {
     return call(() => this.#inner.calculationMode());
+  }
+
+  /** The worksheet's saved outline groups. */
+  outlineGroups(sheet: string): OutlineGroup[] {
+    return call(() => this.#inner.outlineGroups(sheet));
+  }
+
+  /** The validation rule interpreted at the cell. */
+  dataValidation(sheet: string, at: CellRef): DataValidation | null {
+    return call(() => this.#inner.dataValidation(sheet, at));
+  }
+
+  /** Checks a prospective input without changing the workbook. */
+  validateCellInput(sheet: string, at: CellRef, input: string): ValidationResult {
+    return call(() => this.#inner.validateCellInput(sheet, at, input));
+  }
+
+  /** The cell writes and any occupied destination of a split. */
+  splitTextPreview(sheet: string, range: Range, delimiters: SplitDelimiter[]): SplitTextPreview {
+    return call(() => this.#inner.splitTextPreview(sheet, range, delimiters));
+  }
+
+  /** Values inferred from the existing examples in a destination column. */
+  flashFillPreview(sheet: string, source: Range, outputColumn: number): DataWrite[] {
+    return call(() => this.#inner.flashFillPreview(sheet, source, outputColumn));
+  }
+
+  /** Later rows that match a previous row's displayed values. */
+  duplicateRows(sheet: string, range: Range, columns: number[], hasHeader: boolean): number[] {
+    return call(() => this.#inner.duplicateRows(sheet, range, columns, hasHeader));
   }
 
   /** The sheet's slicers. */

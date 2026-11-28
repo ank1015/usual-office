@@ -225,12 +225,16 @@ impl InsertObjects {
         }
     }
 
-    pub(crate) fn sort_pictures(&mut self, moved: impl Fn(CellRef) -> CellRef) {
-        for drawing in &mut self.drawings {
+    pub(crate) fn relocate_pictures(&mut self, moved: impl Fn(CellRef) -> Option<CellRef>) {
+        self.drawings.retain_mut(|drawing| {
             if let DrawingPlacement::InCell { cell } = &mut drawing.placement {
-                *cell = moved(*cell);
+                let Some(destination) = moved(*cell) else {
+                    return false;
+                };
+                *cell = destination;
             }
-        }
+            true
+        });
     }
 
     pub(crate) fn clear_pictures(&mut self, ranges: &[Range]) {

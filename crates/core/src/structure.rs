@@ -302,6 +302,7 @@ impl Sheet {
         }
         let bounds = self.bounds();
         self.page_layout.restructure(change, bounds, areas);
+        self.move_outline(change);
         self.formats.clip(bounds);
         self.horizontal.clip(self.horizontal_bounds());
         self.vertical.clip(self.vertical_bounds());

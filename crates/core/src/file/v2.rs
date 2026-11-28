@@ -42,7 +42,7 @@ impl From<&Sheet> for SheetV2 {
             name: sheet.name.clone(),
             color: sheet.color.clone(),
             hidden: sheet.hidden,
-            layout: sheet.layout(),
+            layout: sheet.manual_layout(),
             cells: sheet
                 .cells
                 .iter()

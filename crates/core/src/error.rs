@@ -59,6 +59,10 @@ pub enum Error {
     InvalidDefinedName(&'static str),
     /// A defined name or table already uses this name.
     DuplicateDefinedName(String),
+    /// A Data tab transformation or rule is invalid.
+    InvalidData(&'static str),
+    /// A direct edit failed a blocking worksheet validation rule.
+    DataValidationFailed,
     /// A chart's spec, anchor or size is not valid: why is said.
     InvalidChart(&'static str),
 }
@@ -93,6 +97,8 @@ impl Error {
             Self::InvalidTableName { .. } => "invalid_table_name",
             Self::InvalidDefinedName(_) => "invalid_defined_name",
             Self::DuplicateDefinedName(_) => "duplicate_defined_name",
+            Self::InvalidData(_) => "invalid_data",
+            Self::DataValidationFailed => "data_validation_failed",
             Self::InvalidChart(_) => "invalid_chart",
         }
     }
@@ -119,7 +125,11 @@ impl fmt::Display for Error {
             | Self::InvalidFilter(why)
             | Self::InvalidTable(why)
             | Self::InvalidDefinedName(why)
+            | Self::InvalidData(why)
             | Self::InvalidChart(why) => f.write_str(why),
+            Self::DataValidationFailed => {
+                f.write_str("the cell input does not satisfy its validation rule")
+            }
             Self::InvalidMerge => {
                 f.write_str("the operation would change only part of a merged cell")
             }

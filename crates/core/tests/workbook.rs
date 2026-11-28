@@ -130,6 +130,7 @@ fn a_refused_operation_changes_nothing() {
         .into_iter()
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
+        .chain(refused_data_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
@@ -1130,5 +1131,224 @@ fn removing_a_names_home_sheet_invalidates_its_local_references() {
     assert_eq!(
         workbook.cell(&sheet, 0, 2).unwrap().unwrap().value,
         Value::Error(FormulaError::Reference)
+    );
+}
+
+fn refused_data_operations(sheet: &str) -> Vec<Op> {
+    use usual_core::{
+        DataAxis, DataSortOptions, DataValidation, OutlineGroup, SplitDelimiter, ValidationCriteria,
+    };
+    vec![
+        Op::SortData {
+            sheet: sheet.into(),
+            range: region(0, 0, 1, 1),
+            options: DataSortOptions {
+                axis: DataAxis::Rows,
+                keys: vec![],
+                has_header: false,
+                case_sensitive: false,
+            },
+        },
+        Op::RemoveDuplicates {
+            sheet: sheet.into(),
+            range: region(0, 0, 1, 1),
+            columns: vec![3],
+            has_header: false,
+        },
+        Op::SetDataValidation {
+            sheet: sheet.into(),
+            range: region(0, 0, 0, 0),
+            rule: Some(DataValidation {
+                criteria: ValidationCriteria::Custom {
+                    formula: "invalid".into(),
+                },
+                ignore_blank: true,
+                input_message: None,
+                error_alert: None,
+            }),
+        },
+        Op::SplitTextToColumns {
+            sheet: sheet.into(),
+            range: region(0, 0, 0, 1),
+            delimiters: vec![SplitDelimiter::Comma],
+            overwrite: true,
+        },
+        Op::FlashFill {
+            sheet: sheet.into(),
+            source: region(0, 0, 1, 0),
+            output_column: 1,
+        },
+        Op::AddOutlineGroup {
+            sheet: sheet.into(),
+            group: OutlineGroup {
+                id: String::new(),
+                axis: DataAxis::Rows,
+                start: 1,
+                end: 4,
+                collapsed: false,
+            },
+        },
+        Op::RemoveOutlineGroup {
+            sheet: sheet.into(),
+            id: "absent".into(),
+        },
+        Op::SetOutlineCollapsed {
+            sheet: sheet.into(),
+            id: "absent".into(),
+            collapsed: true,
+        },
+        Op::SetOutlineLevel {
+            sheet: sheet.into(),
+            axis: DataAxis::Columns,
+            level: 0,
+        },
+    ]
+}
+
+#[test]
+fn duplicate_removal_shrinks_a_table_and_preserves_cells_below_it() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    let area = region(0, 0, 3, 1);
+    for op in [
+        set(&sheet, 0, 0, "SKU"),
+        set(&sheet, 1, 0, "12"),
+        set(&sheet, 2, 0, "12"),
+        set(&sheet, 3, 0, "90"),
+        set(&sheet, 3, 1, "=A4+1"),
+        set(&sheet, 4, 0, "outside"),
+        Op::AddTable {
+            sheet: sheet.clone(),
+            id: "stock".into(),
+            name: "Stock".into(),
+            range: area,
+            has_header: true,
+        },
+        Op::RemoveDuplicates {
+            sheet: sheet.clone(),
+            range: area,
+            columns: vec![0],
+            has_header: true,
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    assert_eq!(
+        workbook.tables(&sheet).unwrap()[0].range,
+        region(0, 0, 2, 1)
+    );
+    let formula = workbook.cell(&sheet, 2, 1).unwrap().unwrap();
+    assert_eq!(formula.input, "=A3+1");
+    assert_eq!(formula.value, Value::Number(91.0));
+    assert_eq!(
+        workbook.cell(&sheet, 4, 0).unwrap().unwrap().input,
+        "outside"
+    );
+}
+
+#[test]
+fn validation_references_move_and_keep_their_relative_origin_after_a_partial_clear() {
+    use usual_core::{
+        CellRef, DataValidation, ValidationAlert, ValidationAlertStyle, ValidationCriteria,
+    };
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        set(&sheet, 1, 0, "5"),
+        Op::SetDataValidation {
+            sheet: sheet.clone(),
+            range: region(0, 1, 4, 1),
+            rule: Some(DataValidation {
+                criteria: ValidationCriteria::Custom {
+                    formula: "=B1>A1".into(),
+                },
+                ignore_blank: true,
+                input_message: None,
+                error_alert: Some(ValidationAlert {
+                    style: ValidationAlertStyle::Blocking,
+                    message: None,
+                }),
+            }),
+        },
+        Op::SetDataValidation {
+            sheet: sheet.clone(),
+            range: region(0, 1, 0, 1),
+            rule: None,
+        },
+        Op::InsertRows {
+            sheet: sheet.clone(),
+            at: 0,
+            count: 1,
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let at = CellRef { row: 2, col: 1 };
+    let rule = workbook.data_validation(&sheet, at).unwrap().unwrap();
+    assert_eq!(
+        rule.criteria,
+        ValidationCriteria::Custom {
+            formula: "=B3>A3".into()
+        }
+    );
+    let before = workbook.clone();
+    assert_eq!(
+        workbook.apply(set(&sheet, 2, 1, "3")),
+        Err(Error::DataValidationFailed)
+    );
+    assert_eq!(workbook, before);
+    workbook.apply(set(&sheet, 2, 1, "6")).unwrap();
+    assert_eq!(workbook.cell(&sheet, 2, 1).unwrap().unwrap().input, "6");
+}
+
+#[test]
+fn structural_validation_changes_rewrite_qualified_references() {
+    use usual_core::{CellRef, DataValidation, ValidationCriteria};
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::AddSheet {
+            id: "limits".into(),
+            name: "Limits".into(),
+        },
+        set("limits", 0, 0, "8"),
+        Op::SetDataValidation {
+            sheet: sheet.clone(),
+            range: region(0, 1, 3, 1),
+            rule: Some(DataValidation {
+                criteria: ValidationCriteria::Custom {
+                    formula: "=B1>Limits!$A$1".into(),
+                },
+                ignore_blank: false,
+                input_message: None,
+                error_alert: None,
+            }),
+        },
+        Op::RenameSheet {
+            sheet: "limits".into(),
+            name: "Budget Limits".into(),
+        },
+        Op::InsertRows {
+            sheet: "limits".into(),
+            at: 0,
+            count: 1,
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let at = CellRef { row: 2, col: 1 };
+    let rule = workbook.data_validation(&sheet, at).unwrap().unwrap();
+    assert_eq!(
+        rule.criteria,
+        ValidationCriteria::Custom {
+            formula: "=B3>'Budget Limits'!$A$2".into()
+        }
+    );
+    assert!(!workbook.validate_cell_input(&sheet, at, "5").unwrap().valid);
+    assert!(
+        workbook
+            .validate_cell_input(&sheet, at, "10")
+            .unwrap()
+            .valid
     );
 }

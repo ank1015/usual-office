@@ -226,6 +226,59 @@ pub enum Op {
     CalculateWorkbook,
     /// Recalculates only the target sheet.
     CalculateSheet { sheet: String },
+    /// Sorts cells with row or column orientation and value or appearance keys.
+    SortData {
+        sheet: String,
+        range: Range,
+        options: crate::DataSortOptions,
+    },
+    /// Removes duplicate rows within a rectangle.
+    RemoveDuplicates {
+        sheet: String,
+        range: Range,
+        columns: Vec<u32>,
+        has_header: bool,
+    },
+    /// Sets or clears an input rule for a rectangle.
+    SetDataValidation {
+        sheet: String,
+        range: Range,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        rule: Option<crate::DataValidation>,
+    },
+    /// Splits values in one column at delimiters.
+    SplitTextToColumns {
+        sheet: String,
+        range: Range,
+        delimiters: Vec<crate::SplitDelimiter>,
+        overwrite: bool,
+    },
+    /// Fills empty destination cells using examples and adjacent source text.
+    FlashFill {
+        sheet: String,
+        source: Range,
+        output_column: u32,
+    },
+    /// Adds a worksheet row or column group.
+    AddOutlineGroup {
+        sheet: String,
+        group: crate::OutlineGroup,
+    },
+    /// Removes one outline group.
+    RemoveOutlineGroup { sheet: String, id: String },
+    /// Collapses or expands one outline group.
+    SetOutlineCollapsed {
+        sheet: String,
+        id: String,
+        collapsed: bool,
+    },
+    /// Sets the visible nested outline level for an axis.
+    SetOutlineLevel {
+        sheet: String,
+        axis: crate::DataAxis,
+        level: u8,
+    },
     /// Sets the width of the given columns in pixels.
     SetColumnWidth {
         sheet: String,

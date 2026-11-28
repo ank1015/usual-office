@@ -243,7 +243,7 @@ impl Workbook {
                 self.formulas.calculate(&self.sheets, Some(index));
                 Ok(())
             }
-            op => self.apply_object(op),
+            op => self.apply_data(op),
         }
     }
 
@@ -310,6 +310,7 @@ impl Workbook {
 
     fn rename_defined_name(&mut self, old: &str, new: &str) -> Result<(), Error> {
         let rename = |input: &str| rename_bare(input, old, new);
+        let validation = self.validations_after_reference_rewrite(rename)?;
         let changes = self
             .sheets
             .iter_mut()
@@ -366,6 +367,7 @@ impl Workbook {
         for (input, next) in edits {
             *input = next;
         }
+        self.restore_moved_validations(validation);
         Ok(())
     }
 
@@ -447,33 +449,15 @@ impl Workbook {
         old: &str,
         new: &str,
     ) -> Result<Vec<Option<String>>, Error> {
-        let old = old.to_lowercase();
-        let written = if new.chars().all(name_char) {
-            new.to_owned()
-        } else {
-            format!("'{}'", new.replace('\'', "''"))
-        };
         self.formulas
             .names
             .values()
             .map(|definition| {
-                let input = &definition.refers_to;
-                let formula = Formula::parse(input, 0, |name| find_sheet(&self.sheets, name));
-                let mut rewritten = String::new();
-                let mut start = 0;
-                for (span, name) in formula.names {
-                    if name == old {
-                        rewritten.push_str(&input[start..span.start]);
-                        rewritten.push_str(&written);
-                        start = span.end;
-                    }
+                let change = renamed_qualifiers(&definition.refers_to, &self.sheets, old, new);
+                if let Some(input) = &change {
+                    checked_length(input)?;
                 }
-                if start == 0 {
-                    return Ok(None);
-                }
-                rewritten.push_str(&input[start..]);
-                checked_length(&rewritten)?;
-                Ok(Some(rewritten))
+                Ok(change)
             })
             .collect()
     }
@@ -502,4 +486,33 @@ impl Workbook {
             }
         }
     }
+}
+
+pub(crate) fn renamed_qualifiers(
+    input: &str,
+    sheets: &[Sheet],
+    old: &str,
+    new: &str,
+) -> Option<String> {
+    let old = old.to_lowercase();
+    let written = if new.chars().all(name_char) {
+        new.to_owned()
+    } else {
+        format!("'{}'", new.replace('\'', "''"))
+    };
+    let formula = Formula::parse(input, 0, |name| find_sheet(sheets, name));
+    let mut rewritten = String::new();
+    let mut start = 0;
+    for (span, name) in formula.names {
+        if name == old {
+            rewritten.push_str(&input[start..span.start]);
+            rewritten.push_str(&written);
+            start = span.end;
+        }
+    }
+    if start == 0 {
+        return None;
+    }
+    rewritten.push_str(&input[start..]);
+    Some(rewritten)
 }
