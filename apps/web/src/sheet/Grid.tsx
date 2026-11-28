@@ -21,6 +21,9 @@ function display(value: Value): string {
       return String(value.value);
     case 'bool':
       return value.value ? 'TRUE' : 'FALSE';
+    case 'empty':
+      return '';
+    case 'error':
     case 'text':
       return value.value;
   }
@@ -143,6 +146,8 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                 <th scope="row">{row + 1}</th>
                 {Array.from({ length: COLS }, (_cell, col) => {
                   const cell = byPlace.get(`${row}:${col}`);
+                  const value = cell?.value;
+                  const valueStyle = value?.type === 'error' ? 'formula-error' : value?.type;
                   const isSelected = row === selected.row && col === selected.col;
                   const shown = isSelected && editing !== undefined;
                   return (
@@ -151,7 +156,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                       role="gridcell"
                       aria-label={addressOf(row, col)}
                       aria-selected={isSelected}
-                      className={shown ? 'editing' : cell?.value.type}
+                      className={shown ? 'editing' : valueStyle}
                       onClick={() => {
                         if (!isSelected) commit();
                         setSelected({ row, col });
@@ -163,7 +168,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                         input.current?.focus();
                       }}
                     >
-                      {shown ? editing : cell === undefined ? null : display(cell.value)}
+                      {shown ? editing : value === undefined ? null : display(value)}
                     </td>
                   );
                 })}

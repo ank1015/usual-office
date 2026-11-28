@@ -106,6 +106,34 @@ test('leaving a sheet name edit by clicking another tab opens that sheet', async
   await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2', 'Sheet3']);
 });
 
+test('renaming the open sheet refreshes formulas without reopening it', async ({ page }) => {
+  await newSpreadsheet(page);
+  const bar = page.getByRole('textbox', { name: 'Cell input' });
+  for (const [address, input] of [
+    ['A1', '2'],
+    ['A2', '=Sheet1!A1*21'],
+    ['D2', '=Spending!A1+1'],
+  ] as const) {
+    await cell(page, address).click();
+    await bar.fill(input);
+    await bar.press('Enter');
+  }
+  await expect(cell(page, 'A2')).toHaveText('42');
+  await expect(cell(page, 'D2')).toHaveText('#REF!');
+
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
+  const name = tabs.getByRole('textbox', { name: 'Sheet name' });
+  await name.fill('Spending');
+  await name.press('Enter');
+  await expect(tabs.getByRole('tab', { name: 'Spending', selected: true })).toBeVisible();
+  // Spending!A1 now gives 2, so the previously missing reference gives 2 + 1.
+  await expect.soft(cell(page, 'D2')).toHaveText('3');
+  await cell(page, 'A2').click();
+  await expect(bar).toHaveValue('=Spending!A1*21');
+  await expect(cell(page, 'A2')).toHaveText('42');
+});
+
 test('adding a sheet while leaving an invalid rename still shows the refusal', async ({ page }) => {
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Sheets' });

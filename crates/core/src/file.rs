@@ -107,7 +107,7 @@ fn read_v1(json: serde_json::Value) -> Result<Workbook, Error> {
     }
     // Built from nothing by the same operations a person's edits are, so that it is checked
     // as they are.
-    let mut workbook = Workbook { sheets: Vec::new() };
+    let mut workbook = Workbook::without_sheets();
     let invalid = |e: Error| Error::InvalidFile(e.to_string());
     for sheet in file.sheets {
         workbook
