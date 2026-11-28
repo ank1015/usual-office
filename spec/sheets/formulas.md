@@ -46,6 +46,9 @@ Parentheses group. Text used as a number is a number when it reads as one (`="2"
 - Another sheet's: `Sheet2!A1`, `Sheet2!A1:B3`; a name with anything but letters, digits and `_`
   is in single quotes: `'My costs'!A1` (a quote inside doubled). Sheet names are matched without
   case.
+- A formula whose answer is a range of more than one cell (`=A1:A2`, not inside a function that
+  takes a range) gives `#VALUE!`; spilling it into the cells below, as Google Sheets does, is a
+  later change. A one-cell range (`=A1:A1`) gives that cell's value.
 - An empty cell is nothing: `=A9` (A9 empty) gives `{ type: 'empty' }`; used as a number it is 0
   (`=A9+1` is 1), as text it is `""` (`=A9&"x"` is `x`).
 - A reference past the last row or column, or to a sheet there is no such, gives `#REF!`.
@@ -55,8 +58,11 @@ Parentheses group. Text used as a number is a number when it reads as one (`="2"
 When a cell changes, every formula that depends on it, directly or through other formulas, on
 its sheet or another, gives its new value at once: after `apply` returns.
 
+A formula refers to a sheet by its name: a reference gives what the sheet of that name has, now.
 Renaming a sheet changes the formulas that refer to it, so that they refer to its new name: their
-inputs are rewritten (`=Costs!A1` becomes `=Spending!A1`), and their values are unchanged.
+inputs are rewritten (`=Costs!A1` becomes `=Spending!A1`), and what those references give is
+unchanged. A reference that was already to the new name, which no sheet had (and so gave
+`#REF!`), now gives what the renamed sheet has, as any reference to that name would.
 Removing a sheet leaves the formulas that referred to it as they were written, giving `#REF!`. Adding a
 sheet whose name a formula refers to (a formula that gave `#REF!` for it) gives that formula its
 value.
@@ -70,6 +76,10 @@ value.
   holding `=B1` and `B1` holding `=A1`: both give `#REF!`).
 - `#N/A`: `=NA()`.
 - `#NUM!`: a number that cannot be (`=SQRT(-1)` is later; `=10^400`, too large, is now).
+
+**Only the references a formula works out count.** A reference in a branch of `IF` that is not
+taken is not worked out: it gives no error, even to a sheet there is no such or to the cell the
+formula is in (`=IF(FALSE, Nowhere!A1, 1)` and, in A1, `=IF(FALSE, A1, 1)` are both 1).
 
 An error in a value a formula uses gives that error (`=A1+1`, A1 giving `#DIV/0!`, gives
 `#DIV/0!`), except where a function does not use it: `=IF(TRUE, 1, 1/0)` is 1.
@@ -104,5 +114,7 @@ typed, in the formula bar.
 ### SHEETS-FORMULA-008: Kept, and fast
 
 A workbook's file keeps formulas as their inputs; values are worked out again when it is opened,
-and are the same. A sheet with a chain of 10,000 formulas, each the one before plus 1, is worked
-out right (the last gives 10,000, with no stack overflow), within 2 seconds in the engine.
+and are the same. The budget, measured in the engine's acceptance test (Node, the engine
+as `pnpm check` builds it): on a new workbook, setting A1 to 1 and A2 to A10000 each to the cell
+above plus 1 (`=A1+1`, `=A2+1`, …), one `apply` each, then setting A1 to 11, takes under 2
+seconds in all; A10000 then gives 10,010, with no stack overflow.
