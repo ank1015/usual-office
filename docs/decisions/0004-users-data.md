@@ -18,4 +18,5 @@ has them. So both places they are kept are versioned, and never broken:
 **Not chosen.** An unversioned format "until it settles": the first person to use it has a file
 of that format.
 
-**What it means.** Changes to either are reviewed by a person (`.github/CODEOWNERS`).
+**What it means.** Either changes only when a requirement needs it, with its upgrade tested
+(0008).

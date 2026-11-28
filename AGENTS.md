@@ -85,14 +85,21 @@ fail), `boundaries.json`. These are the ones no tool checks, with why:
   edits from many people merging, documents with code of their own in them, elements with a
   stable identity.
 
-## What needs a person
+## What only the spec may ask for
 
-`.github/CODEOWNERS` lists what a person must review: the rules themselves, the checks, CI,
-dependencies, the file format, the browser storage, the decisions, deployment.
+No person reviews a pull request (`docs/decisions/0008-no-person-reviews.md`). So:
+
+- **The file format, the browser storage and deployment change only when a requirement of the
+  spec change needs it**, and a change to the format or to storage comes with its upgrade,
+  tested: every earlier version still opens.
+- **The rules and the checks are not changed by an implementation**: `AGENTS.md` and the
+  folders', `scripts/`, the lint and type configuration, CI, `boundaries.json`,
+  `docs/decisions/`. Whoever writes the spec changes them, on `main`.
+- **A new dependency** is added to `boundaries.json` and said, with why, in the pull request.
 
 Never weaken a check to make it pass: no deleting or skipping tests, no disabling a lint rule, no
 widening a type to `any`, no catching an error to drop it. If a check is wrong, say why in the
-pull request, and leave it to a person.
+pull request, and leave it as it is.
 
 ## Making a pull request
 

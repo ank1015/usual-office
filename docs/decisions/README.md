@@ -12,6 +12,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0005 | [Offline first](0005-offline-first.md)                                     |
 | 0006 | [How work is checked](0006-checks.md)                                      |
 | 0007 | [Deployed to Cloudflare, with a preview per pull request](0007-deploy.md)  |
+| 0008 | [No person reviews a pull request](0008-no-person-reviews.md)              |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
