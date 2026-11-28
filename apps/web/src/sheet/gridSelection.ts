@@ -108,5 +108,16 @@ export function indexCells(cells: CellView[]) {
     return { ...from, [axis]: values[next] ?? edge };
   }
 
-  return { get: (row: number, col: number) => byPlace.get(keyOf(row, col)), end, jump };
+  function nextInputColumn(row: number, col: number) {
+    const values = byRow.get(row);
+    if (!values) return;
+    return values[lowerBound(values.length, (i) => (values[i] ?? Infinity) > col)];
+  }
+
+  return {
+    get: (row: number, col: number) => byPlace.get(keyOf(row, col)),
+    end,
+    jump,
+    nextInputColumn,
+  };
 }

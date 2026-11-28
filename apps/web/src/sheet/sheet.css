@@ -230,12 +230,13 @@
   position: relative;
   min-width: 100%;
   overflow: clip;
+  isolation: isolate;
 }
 
 .grid-column-headers {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
   background: var(--head);
 }
 
@@ -282,6 +283,10 @@
   z-index: 1;
 }
 
+.grid-row-header {
+  z-index: 3;
+}
+
 .grid-corner {
   display: block;
   padding: 0;
@@ -312,6 +317,15 @@
   text-overflow: ellipsis;
 }
 
+/* Labels can use empty space to the right without resizing cells or stealing pointer hits. */
+.grid-cell .grid-label {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  width: max-content;
+  pointer-events: none;
+}
+
 .grid-cell.number {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -336,6 +350,7 @@
 
 .grid-cell[aria-selected='true']::after {
   position: absolute;
+  z-index: 2;
   inset: 0 -1px -1px 0;
   pointer-events: none;
   content: '';

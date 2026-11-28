@@ -14,6 +14,7 @@ type Props = {
   viewport: ReturnType<typeof useGridViewport>;
   selection: Selection;
   cellAt: (row: number, col: number) => CellView | undefined;
+  nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   onSelectAll: () => void;
   onAppendRows: (rows: number) => void;
@@ -60,6 +61,7 @@ export function GridWindow({
   viewport,
   selection,
   cellAt,
+  nextInputColumn,
   editing,
   onSelectAll,
   onAppendRows,
@@ -78,6 +80,14 @@ export function GridWindow({
   const count = /^\d+$/.test(addCount) ? Number(addCount) : 0;
   const addRows =
     count >= 1 && count <= MAX_ROWS_TO_ADD ? Math.min(count, MAX_ROWS - rows.count) : 0;
+
+  function labelWidth(row: number, col: number, offset: number) {
+    let stop = nextInputColumn(row, col) ?? cols.count;
+    if (row === active.row && col < active.col && editing !== undefined) {
+      stop = Math.min(stop, active.col);
+    }
+    return cols.offset(stop) - offset - 1;
+  }
 
   return (
     <div
@@ -128,13 +138,17 @@ export function GridWindow({
           >
             {row + 1}
           </div>
-          {renderedCols.map(({ index: col, left, size: width, label }) => {
+          {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
             const value = cellAt(row, col)?.value;
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col);
             const text = shown ? editing : value === undefined ? undefined : display(value);
+            const maxWidth =
+              !shown && value?.type === 'text' && text
+                ? labelWidth(row, col, colOffset)
+                : undefined;
             return (
               <div
                 key={col}
@@ -146,7 +160,12 @@ export function GridWindow({
                 style={{ left, width }}
               >
                 {text ? (
-                  <span style={{ paddingInline: Math.min(4, (width - 1) / 2) }}>{text}</span>
+                  <span
+                    className={maxWidth === undefined ? undefined : 'grid-label'}
+                    style={{ maxWidth, paddingInline: Math.min(4, (width - 1) / 2) }}
+                  >
+                    {text}
+                  </span>
                 ) : null}
               </div>
             );

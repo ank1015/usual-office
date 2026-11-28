@@ -55,7 +55,7 @@ type Props = {
   onAppendRows: (rows: number) => void;
 };
 
-type Drag = { pointer: number; kind: SelectionKind };
+type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
 
 function address(range: Range) {
   const first = toA1(range.startRow, range.startCol);
@@ -242,7 +242,11 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
     if (!target) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointer: e.pointerId, kind: target.kind };
+    drag.current = {
+      pointer: e.pointerId,
+      kind: target.kind,
+      clickToReveal: target.kind === 'cell' && !e.shiftKey ? target.at : undefined,
+    };
     const at = e.shiftKey ? active : target.at;
     const add = target.kind === 'cell' && (e.ctrlKey || e.metaKey);
     if (
@@ -265,6 +269,13 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
     const target = hit(e.clientX, e.clientY);
+    const click = gesture.clickToReveal;
+    if (
+      click &&
+      (target?.kind !== 'cell' || click.row !== target.at.row || click.col !== target.at.col)
+    ) {
+      gesture.clickToReveal = undefined;
+    }
     if (target?.kind !== gesture.kind) return;
     const next = across(between(active, target.at), target.kind, rowCount, columnCount);
     if (
@@ -276,6 +287,15 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
       return;
     commit();
     setSelection({ ...selection, last: next });
+  }
+
+  function endDrag(e: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (gesture?.pointer !== e.pointerId) return;
+    updateDrag(e);
+    // Scrolling at pointerdown would shift the cells the pointer is about to drag across.
+    if (gesture.clickToReveal) reveal(gesture.clickToReveal);
+    drag.current = undefined;
   }
 
   const all = between(ORIGIN, { row: rowCount - 1, col: columnCount - 1 });
@@ -315,6 +335,7 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
         onScroll={viewport.sync}
         onPointerDown={startDrag}
         onPointerMove={updateDrag}
+        onPointerUp={endDrag}
         onLostPointerCapture={() => {
           drag.current = undefined;
         }}
@@ -330,6 +351,7 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
           viewport={viewport}
           selection={selection}
           cellAt={data.get}
+          nextInputColumn={data.nextInputColumn}
           editing={editing}
           onSelectAll={() => {
             commit();
