@@ -36,10 +36,7 @@
           "name": "Sales",
           "range": { "startRow": 0, "startCol": 0, "endRow": 2, "endCol": 1 },
           "hasHeader": true,
-          "columns": [
-            { "columnType": { "type": "auto" } },
-            { "columnType": { "type": "auto" } }
-          ],
+          "columns": [{ "columnType": { "type": "auto" } }, { "columnType": { "type": "auto" } }],
           "style": {}
         }
       ],

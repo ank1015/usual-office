@@ -348,29 +348,29 @@ function FilterButton({
         <Icon icon="filter" size={14} />
       </button>
       <Apart>
-      <Dropdown
-        state={state}
-        label={`${label} filter`}
-        role="dialog"
-        className="insert-filter-menu"
-      >
-        {() =>
-          filter === undefined ? null : (
-            <FilterChoices
-              values={fieldValues(editor, pivot, filter.field)}
-              selected={filter.selected}
-              onDone={(selected) => {
-                state.close();
-                if (selected !== undefined)
-                  update({
-                    ...pivot,
-                    filters: pivot.filters.map((f, i) => (i === index ? { ...f, selected } : f)),
-                  });
-              }}
-            />
-          )
-        }
-      </Dropdown>
+        <Dropdown
+          state={state}
+          label={`${label} filter`}
+          role="dialog"
+          className="insert-filter-menu"
+        >
+          {() =>
+            filter === undefined ? null : (
+              <FilterChoices
+                values={fieldValues(editor, pivot, filter.field)}
+                selected={filter.selected}
+                onDone={(selected) => {
+                  state.close();
+                  if (selected !== undefined)
+                    update({
+                      ...pivot,
+                      filters: pivot.filters.map((f, i) => (i === index ? { ...f, selected } : f)),
+                    });
+                }}
+              />
+            )
+          }
+        </Dropdown>
       </Apart>
     </>
   );

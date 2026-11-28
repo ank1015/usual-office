@@ -136,7 +136,13 @@ function ValueFieldSettings({
       ) : (
         <div role="tabpanel" aria-label="Show Values As">
           <RibbonField label="Show values as">
-            <select value={showAs} onChange={(e) => setShowAs(e.target.value as PivotShowAs)}>
+            <select
+              value={showAs}
+              onChange={(e) => {
+                const chosen = SHOW_AS.find((o) => o.value === e.target.value);
+                if (chosen !== undefined) setShowAs(chosen.value);
+              }}
+            >
               {SHOW_AS.map(({ value, label }) => (
                 <option key={value} value={value}>
                   {label}
