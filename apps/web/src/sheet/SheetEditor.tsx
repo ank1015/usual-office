@@ -1,90 +1,54 @@
-import { type CellView, type Op, type SheetInfo, toA1, Workbook } from '@usual-office/core';
-import { useEffect, useRef, useState } from 'react';
+import { type Op, toA1, type Workbook } from '@usual-office/core';
+import { useRef, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
-import { getFile, markOpened, updateFile } from '../storage.ts';
+import { type SheetFile, updateFile } from '../storage.ts';
 import { Grid } from './Grid.tsx';
 import { SheetTabs } from './SheetTabs.tsx';
 
-type Loaded = { name: string; workbook: Workbook };
 type Status = 'saved' | 'saving' | 'failed';
+type SaveField = 'name' | 'content';
 type Refusal = { operation: Op['type']; message: string };
 
 /** A spreadsheet: loaded from storage, changed by operations, and saved after each one. */
-export function SheetEditor({ id }: { id: string }) {
-  const [loaded, setLoaded] = useState<Loaded | string>();
-  const [cells, setCells] = useState<CellView[]>([]);
-  const [sheets, setSheets] = useState<SheetInfo[]>([]);
-  const [sheet, setSheet] = useState('');
+export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Workbook }) {
+  const [sheets, setSheets] = useState(() => workbook.sheets());
+  const [sheet, setSheet] = useState(sheets[0]?.id ?? '');
+  const [cells, setCells] = useState(() => workbook.cells(sheet));
+  const requestedName = useRef(file.name);
   const [opening, setOpening] = useState(0);
   const cellInput = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<Status>('saved');
+  const [fields, setFields] = useState<Record<SaveField, Status>>({
+    name: 'saved',
+    content: 'saved',
+  });
   const [error, setError] = useState<Refusal>();
   const saves = useRef(Promise.resolve());
-  const pendingTitle = useRef<{ name: string } | undefined>(undefined);
-
-  useEffect(() => {
-    let workbook: Workbook | undefined;
-    let cancelled = false;
-    async function load() {
-      const file = await getFile(id);
-      if (cancelled) return;
-      if (file === undefined) throw new Error('There is no such file.');
-      workbook = Workbook.fromJson(file.content);
-      const listed = workbook.sheets();
-      const first = listed[0]?.id ?? '';
-      const contents = workbook.cells(first);
-      await markOpened(id);
-      if (cancelled) return;
-      setSheets(listed);
-      setSheet(first);
-      setCells(contents);
-      setLoaded({ name: file.name, workbook });
-    }
-    void load().catch((cause: unknown) => {
-      if (!cancelled) setLoaded(cause instanceof Error ? cause.message : String(cause));
-    });
-    return () => {
-      cancelled = true;
-      workbook?.free();
-    };
-  }, [id]);
-
-  if (loaded === undefined) return null;
-  if (typeof loaded === 'string') {
-    return (
-      <div className="missing">
-        <p role="alert">{loaded}</p>
-        <a href={hrefOf({ page: 'workspace' })}>Back to the workspace</a>
-      </div>
-    );
-  }
-  const { name: fileName, workbook } = loaded;
+  const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
+  const statuses = Object.values(fields);
+  const message = statuses.includes('failed')
+    ? 'Not saved'
+    : statuses.includes('saving')
+      ? 'Saving…'
+      : 'All changes saved';
 
   /** Saves, one save after another, so that the last change is the one kept. */
-  function save(name?: string) {
-    if (name !== undefined) {
-      setLoaded({ name, workbook });
-      pendingTitle.current = { name };
-    }
-    const title = pendingTitle.current;
-    const snapshot = { content: workbook.toJson(), updatedAt: Date.now() };
-    setStatus('saving');
+  function save(changes: { name: string } | { content: string }) {
+    const field = 'name' in changes ? 'name' : 'content';
+    const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
+    setField('saving');
     const finish = (result: Status) => {
-      if (saves.current === saving) setStatus(result);
+      // A newer snapshot can supersede this one, but only for the same field.
+      if (latest.current[field] === saving) setField(result);
     };
     const saving = saves.current
-      .then(async () => {
-        // A failed title save stays pending until it, or a newer rename, reaches storage.
-        const rename = pendingTitle.current === title ? title : undefined;
-        await updateFile(id, { ...snapshot, ...rename });
-        if (pendingTitle.current === rename) pendingTitle.current = undefined;
-      })
+      .then(() => updateFile(file.id, changes))
       .then(
         () => finish('saved'),
         () => finish('failed'),
       );
     saves.current = saving;
+    latest.current[field] = saving;
   }
 
   function openSheet(sheetId: string) {
@@ -118,7 +82,7 @@ export function SheetEditor({ id }: { id: string }) {
       setSheets(workbook.sheets());
       if (op.type === 'addSheet') openSheet(op.id);
     }
-    save();
+    save({ content: workbook.toJson() });
   }
 
   return (
@@ -130,17 +94,20 @@ export function SheetEditor({ id }: { id: string }) {
         <input
           className="title"
           aria-label="File name"
-          defaultValue={fileName}
+          defaultValue={file.name}
           onBlur={(e) => {
             const name = e.currentTarget.value.trim();
-            if (name !== '' && name !== fileName) save(name);
+            if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
+              requestedName.current = name;
+              save({ name });
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
         <span role="status" className="status">
-          {status === 'saved' ? 'All changes saved' : status === 'saving' ? 'Saving…' : 'Not saved'}
+          {message}
         </span>
       </header>
       {error === undefined ? null : (

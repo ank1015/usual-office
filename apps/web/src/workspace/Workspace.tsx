@@ -1,12 +1,15 @@
 import { Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { downloadFile, importFile } from '../file/transfer.ts';
 import { navigate } from '../route.ts';
 import {
+  addFiles,
   copyFile,
   createSpreadsheet,
   deleteFile,
   type FileRecord,
+  isUpgradeBlocked,
   keepStorage,
   lastOpened,
   listFiles,
@@ -14,7 +17,9 @@ import {
 } from '../storage.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type Sort, type View } from './FileList.tsx';
+import { kindOf } from './files.ts';
 import { MenuButton } from './MenuButton.tsx';
+import { useFileDrop } from './useFileDrop.ts';
 import './workspace.css';
 
 const VIEW_KEY = 'usual-office.workspace.view';
@@ -22,6 +27,14 @@ const NEW_KINDS = [
   { label: 'Spreadsheet', icon: 'sheet' },
   { label: 'Document', icon: 'doc' },
   { label: 'Presentation', icon: 'slides' },
+] as const;
+
+const KINDS = [
+  ['all', 'All kinds'],
+  ['spreadsheets', 'Spreadsheets'],
+  ['documents', 'Documents'],
+  ['presentations', 'Presentations'],
+  ['other files', 'Other files'],
 ] as const;
 
 function DeleteDialog({
@@ -93,6 +106,7 @@ function DeleteDialog({
 export function Workspace({ blocked }: { blocked: boolean }) {
   const [files, setFiles] = useState<FileRecord[]>();
   const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>(KINDS[0]);
   const [sort, setSort] = useState<Sort>('last opened');
   const [view, setView] = useState<View>(() =>
     localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list',
@@ -100,6 +114,13 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   const [toDelete, setToDelete] = useState<FileRecord>();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
+
+  const picker = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState('');
+  const add = useCallback((added: FileRecord[]) => {
+    const ids = new Set(added.map(({ id }) => id));
+    setFiles((current) => [...added, ...(current ?? []).filter(({ id }) => !ids.has(id))]);
+  }, []);
 
   const report = useCallback((cause: unknown) => {
     setError(cause instanceof Error ? cause.message : String(cause));
@@ -109,7 +130,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
     let live = true;
     void listFiles().then(
       (listed) => {
-        if (live) setFiles(listed);
+        if (live) add(listed);
       },
       (cause: unknown) => {
         if (live) report(cause);
@@ -118,7 +139,30 @@ export function Workspace({ blocked }: { blocked: boolean }) {
     return () => {
       live = false;
     };
-  }, [report]);
+  }, [add, report]);
+
+  const upload = useCallback(
+    (chosen: File[]) => {
+      if (chosen.length === 0 || isUpgradeBlocked()) return;
+      setError(undefined);
+      setStatus('');
+      async function storeUploads() {
+        const now = Date.now();
+        const added = await Promise.all(chosen.map((file) => importFile(file, now)));
+        // Don't queue a batch after the upgrade alert tells the user to close other tabs.
+        if (isUpgradeBlocked()) return;
+        await addFiles(added);
+        add(added);
+        setStatus(
+          chosen.length === 1 ? `Uploaded ${chosen[0]?.name}` : `${chosen.length} files uploaded`,
+        );
+        await keepStorage();
+      }
+      void storeUploads().catch(report);
+    },
+    [add, report],
+  );
+  const dragging = useFileDrop(upload);
 
   async function createSheet() {
     setCreating(true);
@@ -135,13 +179,13 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   }
 
   async function rename(file: FileRecord, name: string) {
-    const renamed = await updateFile(file.id, { name, updatedAt: Date.now() });
+    const renamed = await updateFile(file.id, { name });
     setFiles((now) => now?.map((entry) => (entry.id === file.id ? renamed : entry)));
   }
 
   async function copy(file: FileRecord) {
     const duplicate = await copyFile(file.id);
-    setFiles((now) => [duplicate, ...(now ?? [])]);
+    add([duplicate]);
   }
 
   async function remove(file: FileRecord) {
@@ -153,7 +197,11 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   const lower = query.toLocaleLowerCase(locale);
   const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
   const listed = files
-    ?.filter(({ name }) => name.toLocaleLowerCase(locale).includes(lower))
+    ?.filter(
+      (file) =>
+        (kind[0] === 'all' || kindOf(file) === kind[0]) &&
+        file.name.toLocaleLowerCase(locale).includes(lower),
+    )
     .toSorted((a, b) =>
       sort === 'name'
         ? collator.compare(a.name, b.name)
@@ -204,12 +252,21 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       <main>
         <div className="files-head">
           <h2>Files</h2>
-          {listed !== undefined && (files?.length !== 0 || query !== '') && (
+          {listed !== undefined && (files?.length !== 0 || query !== '' || kind[0] !== 'all') && (
             <>
+              <MenuButton
+                label={`Kind: ${kind[0]}`}
+                menuLabel="Kind"
+                className="toolbar-button"
+                items={KINDS.map((choice) => ({ label: choice[1], action: () => setKind(choice) }))}
+              >
+                {kind[1]}
+                <Artwork name="caret" size={16} />
+              </MenuButton>
               <MenuButton
                 label={`Sort: ${sort}`}
                 menuLabel="Sort"
-                className="sort-button"
+                className="toolbar-button"
                 items={[
                   { label: 'Last opened', action: () => setSort('last opened') },
                   { label: 'Name', action: () => setSort('name') },
@@ -240,6 +297,20 @@ export function Workspace({ blocked }: { blocked: boolean }) {
               ))}
             </>
           )}
+          <input
+            type="file"
+            ref={picker}
+            multiple
+            hidden
+            onChange={(e) => {
+              upload(Array.from(e.currentTarget.files ?? []));
+              e.currentTarget.value = '';
+            }}
+          />
+          <button type="button" className="upload" onClick={() => picker.current?.click()}>
+            <Artwork name="upload" size={16} />
+            Upload
+          </button>
         </div>
         {error !== undefined && (
           <p className="error" role="alert">
@@ -247,7 +318,11 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           </p>
         )}
         {listed === undefined ? null : listed.length === 0 ? (
-          <p className="empty">{query === '' ? 'No files yet' : 'No files match'}</p>
+          <p className="empty">
+            {files?.length === 0 && query === '' && kind[0] === 'all'
+              ? 'No files yet'
+              : 'No files match'}
+          </p>
         ) : (
           <FileList
             files={listed}
@@ -256,6 +331,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             actions={{
               rename: (file, name) => void rename(file, name).catch(report),
               copy: (file) => void copy(file).catch(report),
+              download: (file) => void downloadFile(file.id).catch(report),
               remove: setToDelete,
             }}
           />
@@ -268,6 +344,19 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           onClose={() => setToDelete(undefined)}
         />
       )}
+      {dragging && (
+        <div
+          className="drop"
+          popover="manual"
+          aria-hidden="true"
+          ref={(node) => node?.showPopover()}
+        >
+          Drop to upload
+        </div>
+      )}
+      <div className="toast" role="status">
+        {status}
+      </div>
     </div>
   );
 }

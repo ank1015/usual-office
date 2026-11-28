@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { SheetEditor } from './sheet/SheetEditor.tsx';
+import { FilePage } from './file/FilePage.tsx';
 import { useRoute } from './route.ts';
 import { isUpgradeBlocked, subscribeToUpgrade } from './storage.ts';
 import { Workspace } from './workspace/Workspace.tsx';
@@ -12,15 +12,15 @@ export function App() {
     <>
       {blocked && (
         <p role="alert" className="error">
-          Close or reload other Usual Office tabs and installed app windows to finish updating. This
-          page will continue automatically.
+          Close other Usual Office tabs and installed app windows, or reload them, to finish
+          updating. This page will continue automatically.
         </p>
       )}
-      {route.page === 'sheet' ? (
-        // Keyed, so that opening another file starts its editor afresh.
-        <SheetEditor key={route.id} id={route.id} />
-      ) : (
+      {route.page === 'workspace' ? (
         <Workspace blocked={blocked} />
+      ) : (
+        // Keyed, so that opening another file starts its editor afresh.
+        <FilePage key={route.id} id={route.id} />
       )}
     </>
   );

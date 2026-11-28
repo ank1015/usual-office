@@ -3,15 +3,24 @@ import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 import { hrefOf, navigate } from '../route.ts';
 import { type FileRecord, lastOpened } from '../storage.ts';
 import { Artwork } from './Artwork.tsx';
-import { fileSize, localDay, openDates, subscribeToLocalDay } from './display.ts';
+import { localDay, openDates, subscribeToLocalDay } from './display.ts';
+import { type Kind, kindOf, sizeOf } from './files.ts';
 import { MenuButton } from './MenuButton.tsx';
 
 export type View = 'list' | 'grid';
 export type Sort = 'last opened' | 'name';
 
+const icons = {
+  spreadsheets: 'sheet',
+  documents: 'doc',
+  presentations: 'slides',
+  'other files': 'other',
+} as const satisfies Record<Kind, string>;
+
 type Actions = {
   rename: (file: FileRecord, name: string) => void;
   copy: (file: FileRecord) => void;
+  download: (file: FileRecord) => void;
   remove: (file: FileRecord) => void;
 };
 
@@ -33,7 +42,8 @@ function FileEntry({
 }) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
-  const route = { page: 'sheet', id: file.id } as const;
+  const route = { page: file.kind === 'sheet' ? 'sheet' : 'file', id: file.id } as const;
+  const icon = icons[kindOf(file)];
   const name = renaming ? (
     <input
       ref={selectName}
@@ -73,6 +83,7 @@ function FileEntry({
         { label: 'Open', action: () => navigate(route) },
         { label: 'Rename', action: () => setRenaming(true) },
         { label: 'Make a copy', action: () => actions.copy(file) },
+        { label: 'Download', action: () => actions.download(file) },
         { label: 'Delete', action: () => actions.remove(file), danger: true },
       ]}
     >
@@ -84,10 +95,18 @@ function FileEntry({
     return (
       <li className="file-tile">
         <div className="thumbnail">
-          <Artwork name="thumb-sheet" size={160} height={106} />
+          {icon === 'sheet' || icon === 'doc' ? (
+            <Artwork
+              name={icon === 'sheet' ? 'thumb-sheet' : 'thumb-doc'}
+              size={160}
+              height={106}
+            />
+          ) : (
+            <Artwork name={icon} size={48} />
+          )}
         </div>
         <div className="tile-details">
-          <Artwork name={file.kind} size={18} />
+          <Artwork name={icon} size={18} />
           <div>
             {name}
             <small>{date}</small>
@@ -102,12 +121,12 @@ function FileEntry({
     <tr>
       <td>
         <div className="row-name">
-          <Artwork name={file.kind} />
+          <Artwork name={icon} />
           {name}
         </div>
       </td>
       <td className="file-detail">{date} </td>
-      <td className="file-detail">{fileSize(file.content)} </td>
+      <td className="file-detail">{sizeOf(file)} </td>
       <td className="file-actions">{menu}</td>
     </tr>
   );

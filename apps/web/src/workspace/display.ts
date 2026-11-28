@@ -49,10 +49,3 @@ export function openDates(now: Date, locales?: string | readonly string[]) {
   }
   return { group, format };
 }
-
-export function fileSize(content: string): string {
-  const bytes = new Blob([content]).size;
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-}

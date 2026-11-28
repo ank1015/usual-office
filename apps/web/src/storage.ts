@@ -2,11 +2,8 @@
 // there is a cloud copy nothing else has it. The database's shape is versioned like the
 // engine's file (DB_VERSION and `upgrade`): a change to it needs an upgrade test for older data.
 
-export type FileKind = 'sheet';
-
-export type FileRecord = {
+type Metadata = {
   id: string;
-  kind: FileKind;
   name: string;
   /** Milliseconds since the epoch. */
   createdAt: number;
@@ -15,14 +12,18 @@ export type FileRecord = {
   lastOpenedAt?: number;
   /** Orders opens that land in the same clock tick. */
   openSequence?: number;
-  /** The document's file, as the engine writes it. */
-  content: string;
 };
+
+/** The document's file, as the engine writes it, or the original uploaded file. */
+export type SheetFile = Metadata & { kind: 'sheet'; content: string };
+export type UploadFile = Metadata & { kind: 'upload'; content: File };
+export type FileRecord = SheetFile | UploadFile;
 
 const DB_NAME = 'usual-office';
 const DB_VERSION = 3;
 const FILES = 'files';
 const OPEN_SEQUENCE = 'openSequence';
+const RECENT_STORES = [FILES, OPEN_SEQUENCE];
 
 let opening: Promise<IDBDatabase> | undefined;
 let upgradeBlocked = false;
@@ -43,29 +44,17 @@ function setUpgradeBlocked(blocked: boolean) {
   for (const listener of upgradeListeners) listener();
 }
 
-function upgrade(db: IDBDatabase, from: number, tx: IDBTransaction): void {
+function upgrade(db: IDBDatabase, from: number): void {
   if (from < 1) db.createObjectStore(FILES, { keyPath: 'id' });
+  // V1 spreadsheets and V2 spreadsheets/uploads stay in place. Records without
+  // lastOpenedAt or an open sequence are readable without rewriting their content.
   if (from < 3) db.createObjectStore(OPEN_SEQUENCE, { autoIncrement: true });
-  if (from === 1) {
-    const request = tx.objectStore(FILES).openCursor();
-    request.addEventListener('success', () => {
-      const cursor = request.result;
-      if (cursor === null) return;
-      const file = cursor.value as FileRecord;
-      cursor.update({ ...file, lastOpenedAt: lastOpened(file) });
-      cursor.continue();
-    });
-  }
 }
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.addEventListener('upgradeneeded', (event) => {
-      const tx = request.transaction;
-      if (tx === null) throw new Error('Database upgrade requires a transaction');
-      upgrade(request.result, event.oldVersion, tx);
-    });
+    request.addEventListener('upgradeneeded', (event) => upgrade(request.result, event.oldVersion));
     // Keep this request pending so closing the other tab lets it finish without a retry.
     request.addEventListener('blocked', () => setUpgradeBlocked(true));
     request.addEventListener('success', () => {
@@ -78,6 +67,7 @@ function open(): Promise<IDBDatabase> {
       resolve(db);
     });
     request.addEventListener('error', () => {
+      opening = undefined;
       setUpgradeBlocked(false);
       reject(request.error);
     });
@@ -87,15 +77,14 @@ function open(): Promise<IDBDatabase> {
 
 async function run<T>(
   mode: IDBTransactionMode,
-  fn: (tx: IDBTransaction) => IDBRequest<T>,
+  fn: (tx: IDBTransaction) => () => T,
   stores = [FILES],
 ) {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(stores, mode);
-    const request = fn(tx);
-    tx.addEventListener('complete', () => resolve(request.result));
-    tx.addEventListener('error', () => reject(tx.error));
+    const result = fn(tx);
+    tx.addEventListener('complete', () => resolve(result()));
     tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
   });
 }
@@ -105,41 +94,63 @@ export function lastOpened(file: FileRecord): number {
 }
 
 export function listFiles(): Promise<FileRecord[]> {
-  return run('readonly', (tx) => tx.objectStore(FILES).getAll());
+  return run('readonly', (tx) => {
+    const request = tx.objectStore(FILES).getAll();
+    return () => request.result;
+  });
 }
 
-export function getFile(id: string): Promise<FileRecord | undefined> {
-  return run('readonly', (tx) => tx.objectStore(FILES).get(id));
-}
-
-async function withFile(
-  id: string,
-  write: (file: FileRecord, tx: IDBTransaction) => void,
-  stores?: string[],
-): Promise<FileRecord> {
-  const file = await run<FileRecord | undefined>(
-    'readwrite',
-    (tx) => {
-      const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
-      request.addEventListener('success', () => {
-        if (request.result !== undefined) write(request.result, tx);
-      });
-      return request;
-    },
-    stores,
-  );
+function found<T>(file: T | undefined): T {
   if (file === undefined) throw new Error('There is no such file.');
   return file;
 }
 
-type FileChanges = Partial<Pick<FileRecord, 'name' | 'content' | 'updatedAt'>>;
+export async function readFile(id: string): Promise<FileRecord> {
+  return found(
+    await run('readonly', (tx) => {
+      const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
+      return () => request.result;
+    }),
+  );
+}
 
-/** Updates just the given fields, without replacing metadata from another tab or reviving a deletion. */
-export function updateFile(id: string, changes: FileChanges): Promise<FileRecord> {
-  return withFile(id, (file, tx) => {
-    Object.assign(file, { lastOpenedAt: lastOpened(file) }, changes);
-    tx.objectStore(FILES).put(file);
+/** Read and write in one transaction so another tab's save cannot be lost. */
+function changeFile<T>(
+  id: string,
+  change: (file: FileRecord, tx: IDBTransaction) => T,
+  stores?: string[],
+) {
+  return run(
+    'readwrite',
+    (tx) => {
+      let result: T | undefined;
+      const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
+      request.addEventListener('success', () => {
+        if (request.result !== undefined) result = change(request.result, tx);
+      });
+      return () => result;
+    },
+    stores,
+  );
+}
+
+export async function updateFile(
+  id: string,
+  changes: { name?: string; content?: string },
+): Promise<FileRecord> {
+  const result = await changeFile(id, (current, tx) => {
+    if (changes.content !== undefined) {
+      if (current.kind !== 'sheet') return 'not a spreadsheet' as const;
+      current.content = changes.content;
+    }
+    current.lastOpenedAt ??= current.updatedAt;
+    current.updatedAt = Date.now();
+    if (changes.name !== undefined) current.name = changes.name;
+    tx.objectStore(FILES).put(current);
+    return current;
   });
+  if (result === 'not a spreadsheet') throw new Error('Only spreadsheets can be edited.');
+  return found(result);
 }
 
 // Generate the tie-breaker in the same transaction as the file write, across tabs. Deleting
@@ -156,40 +167,71 @@ function writeOpened(tx: IDBTransaction, file: FileRecord, isNew: boolean) {
     if (isNew) files.add(file);
     else files.put(file);
   });
-  return key;
 }
 
-export async function markOpened(id: string): Promise<void> {
-  await withFile(id, (file, tx) => writeOpened(tx, file, false), [FILES, OPEN_SEQUENCE]);
+export function openFile(id: string): Promise<FileRecord | undefined> {
+  return changeFile(
+    id,
+    (file, tx) => {
+      writeOpened(tx, file, false);
+      return file;
+    },
+    RECENT_STORES,
+  );
 }
 
-function newFile(kind: FileKind, name: string, content: string): FileRecord {
+export async function createSpreadsheet(content: string): Promise<SheetFile> {
   const now = Date.now();
-  return { id: crypto.randomUUID(), kind, name, content, createdAt: now, updatedAt: now };
-}
-
-export async function createSpreadsheet(content: string): Promise<FileRecord> {
-  const file = newFile('sheet', 'Untitled spreadsheet', content);
-  await run('readwrite', (tx) => writeOpened(tx, file, true), [FILES, OPEN_SEQUENCE]);
+  const file: SheetFile = {
+    id: crypto.randomUUID(),
+    kind: 'sheet',
+    name: 'Untitled spreadsheet',
+    content,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await addFiles([file]);
   return file;
 }
 
 export async function copyFile(id: string): Promise<FileRecord> {
-  let copy: FileRecord | undefined;
-  await withFile(
-    id,
-    (source, tx) => {
-      copy = newFile(source.kind, `Copy of ${source.name}`, source.content);
-      writeOpened(tx, copy, true);
-    },
-    [FILES, OPEN_SEQUENCE],
+  return found(
+    await changeFile(
+      id,
+      (source, tx) => {
+        const now = Date.now();
+        const copy = {
+          ...source,
+          id: crypto.randomUUID(),
+          name: `Copy of ${source.name}`,
+          createdAt: now,
+          updatedAt: now,
+        };
+        writeOpened(tx, copy, true);
+        return copy;
+      },
+      RECENT_STORES,
+    ),
   );
-  if (copy === undefined) throw new Error('The file was not copied.');
-  return copy;
+}
+
+/** Adds a new batch atomically, marking each file as opened. */
+export async function addFiles(files: readonly FileRecord[]): Promise<void> {
+  await run(
+    'readwrite',
+    (tx) => {
+      for (const file of files) writeOpened(tx, file, true);
+      return () => undefined;
+    },
+    RECENT_STORES,
+  );
 }
 
 export async function deleteFile(id: string): Promise<void> {
-  await run('readwrite', (tx) => tx.objectStore(FILES).delete(id));
+  await run('readwrite', (tx) => {
+    tx.objectStore(FILES).delete(id);
+    return () => undefined;
+  });
 }
 
 /**

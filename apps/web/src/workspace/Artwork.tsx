@@ -8,6 +8,9 @@ const icons = [
   'tiles',
   'caret',
   'thumb-sheet',
+  'thumb-doc',
+  'other',
+  'upload',
 ] as const;
 
 export function Artwork({

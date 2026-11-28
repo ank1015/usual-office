@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, type Page, test } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
@@ -92,7 +94,7 @@ test('a blocked database upgrade explains how to unblock it and recovers without
     });
   });
   await page.goto('/');
-  await expect(page.getByRole('alert')).toContainText('Close or reload other Usual Office tabs');
+  await expect(page.getByRole('alert')).toContainText('Close other Usual Office tabs');
   await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeDisabled();
   await oldTab.close();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -200,4 +202,52 @@ test('file actions open below their button when there is room', async ({ page })
   expect(panel.x + panel.width).toBeCloseTo(button.x + button.width, 0);
   await trigger.click();
   await expect(popup).toHaveCount(0);
+});
+
+test('a stored version 2 upload survives the upgrade and downloads its original bytes', async ({
+  page,
+}) => {
+  const bytes = [0, 13, 10, 36, 250, 255];
+  await page.goto('/manifest.webmanifest');
+  await page.evaluate(async (data) => {
+    const request = indexedDB.open('usual-office', 2);
+    request.addEventListener('upgradeneeded', () => {
+      const files = request.result.createObjectStore('files', { keyPath: 'id' });
+      files.add({
+        id: 'notes',
+        kind: 'upload',
+        name: 'Notes.txt',
+        createdAt: 1,
+        updatedAt: 2,
+        lastOpenedAt: 1,
+        content: new File([Uint8Array.from(data)], 'Notes.txt', { type: 'text/plain' }),
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      request.addEventListener('success', () => {
+        request.result.close();
+        resolve();
+      });
+      request.addEventListener('error', () => reject(request.error));
+    });
+  }, bytes);
+
+  await page.goto('/');
+  const file = page.getByRole('link', { name: 'Notes.txt', exact: true });
+  await expect(file).toHaveAttribute('href', '#/file/notes');
+  await expect(page.getByRole('row').filter({ has: file })).toContainText('6 B');
+  await page.getByRole('button', { name: 'Kind: all' }).click();
+  await page
+    .getByRole('menu', { name: 'Kind' })
+    .getByRole('menuitem', { name: 'Documents' })
+    .click();
+  await expect(file).toBeVisible();
+  await page.getByRole('button', { name: 'Grid view' }).click();
+  await page.getByRole('list', { name: 'Files' }).getByRole('link', { name: 'Notes.txt' }).click();
+  await expect(page.getByRole('heading', { name: "Notes.txt can't be opened yet" })).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('Notes.txt');
+  expect(readFileSync(await download.path())).toEqual(Buffer.from(bytes));
 });
