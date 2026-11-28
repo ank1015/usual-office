@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::{BorderPatch, Error, FormatPatch, Range};
+use crate::{
+    BorderPatch, ChartAnchor, ChartSpec, ColumnType, Error, FilterCriteria, FormatPatch, Range,
+    SortKey, TableStyle,
+};
 
 /// The shape of the merges to make in a range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +204,136 @@ pub enum Op {
         range: Range,
         shift: DeleteShift,
     },
+    /// Makes the whole cell a link to `url`, or, with `url` null, takes its link off. With
+    /// `text`, the cell's input becomes that text too, as Sheets' Insert link does. A link
+    /// goes when its cell is emptied or cleared, and moves with it.
+    SetLink {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        row: u32,
+        #[serde(deserialize_with = "whole_number")]
+        col: u32,
+        #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
+        url: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        text: Option<String>,
+    },
+    /// Starts a comment thread at a cell, `id` its first message's and the thread's.
+    AddComment {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        row: u32,
+        #[serde(deserialize_with = "whole_number")]
+        col: u32,
+        id: String,
+        author: String,
+        text: String,
+        /// Milliseconds since 1970.
+        at: f64,
+    },
+    /// Adds a reply to a thread. A resolved thread is reopened.
+    ReplyComment {
+        thread: String,
+        id: String,
+        author: String,
+        text: String,
+        /// Milliseconds since 1970.
+        at: f64,
+    },
+    /// Changes a comment's text, noting when (`at`, milliseconds since 1970).
+    EditComment { id: String, text: String, at: f64 },
+    /// Deletes a reply, or, given a thread's ID (its first message's), the whole thread.
+    DeleteComment { id: String },
+    /// Resolves a thread, or reopens it.
+    ResolveThread { thread: String, resolved: bool },
+    /// Puts a filter on the sheet's range (its first row the header), replacing the sheet's
+    /// filter but keeping the criteria of the columns still in it; null takes the filter off.
+    SetFilter {
+        sheet: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "Range | null"))]
+        range: Option<Range>,
+    },
+    /// Sets the criteria of one column of the sheet's filter (a column of the sheet, in the
+    /// filter's range), or clears them with null.
+    SetFilterCriteria {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        column: u32,
+        #[cfg_attr(feature = "tsify", tsify(type = "FilterCriteria | null"))]
+        criteria: Option<FilterCriteria>,
+    },
+    /// Sorts the rows of a range by the keys, as one change: each row's inputs, formats, side
+    /// borders, links and comments move with it, and a moved formula's relative references
+    /// move as if it were copied there. With `hasHeader`, the first row stays.
+    SortRange {
+        sheet: String,
+        range: Range,
+        keys: Vec<SortKey>,
+        has_header: bool,
+    },
+    /// Sorts the sheet's filter range below its header by one column.
+    SortFilter {
+        sheet: String,
+        #[serde(deserialize_with = "whole_number")]
+        column: u32,
+        ascending: bool,
+    },
+    /// Makes a range a table. Its name is unique among the workbook's tables, without case.
+    /// With `hasHeader`, the first row's cells name the columns.
+    AddTable {
+        sheet: String,
+        id: String,
+        range: Range,
+        name: String,
+        has_header: bool,
+    },
+    /// Turns a table back into a range, leaving its cells as they are.
+    RemoveTable { table: String },
+    /// Renames a table.
+    RenameTable { table: String, name: String },
+    /// Gives a table another range on its sheet. Columns still in it keep their names and
+    /// types; new ones have none.
+    ResizeTable { table: String, range: Range },
+    /// Sets a table column's name, or type, or both (`column` is its place in the table, from
+    /// 0). With a header, the name is typed into the column's header cell.
+    SetTableColumn {
+        table: String,
+        #[serde(deserialize_with = "whole_number")]
+        column: u32,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        column_type: Option<ColumnType>,
+    },
+    /// Sets how a table looks.
+    SetTableStyle { table: String, style: TableStyle },
+    /// Puts a chart over the sheet, on top of the others.
+    AddChart {
+        sheet: String,
+        id: String,
+        spec: ChartSpec,
+        anchor: ChartAnchor,
+        #[serde(deserialize_with = "whole_number")]
+        width: u32,
+        #[serde(deserialize_with = "whole_number")]
+        height: u32,
+    },
+    /// Replaces a chart's spec.
+    UpdateChart { chart: String, spec: ChartSpec },
+    /// Moves and resizes a chart on its sheet.
+    MoveChart {
+        chart: String,
+        anchor: ChartAnchor,
+        #[serde(deserialize_with = "whole_number")]
+        width: u32,
+        #[serde(deserialize_with = "whole_number")]
+        height: u32,
+    },
+    /// Removes a chart.
+    RemoveChart { chart: String },
 }
 
 /// Which way inserted cells push the others.

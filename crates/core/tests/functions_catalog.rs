@@ -25,7 +25,7 @@ const LIBRARY: [(FunctionCategory, &str); 9] = [
     (
         FunctionCategory::Text,
         "CONCATENATE CONCAT TEXTJOIN LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN SUBSTITUTE \
-         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE SPLIT",
+         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE HYPERLINK SPLIT",
     ),
     (
         FunctionCategory::Lookup,

@@ -21,7 +21,10 @@ use crate::sheet::Sheet;
 use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Value};
 
 use super::eval::{Answer, Array, Evaluation, Step};
+use super::parse::{Kind, tokenize};
+use super::structured::{Rename, TableRef, rewrite_token};
 use super::{Area, Expr, Formula, Place, name_char};
+use crate::objects::column_names;
 
 /// The time volatile functions see, given by the app: the engine has no clock of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -47,6 +50,8 @@ struct Computed {
     spilled: bool,
     /// The references indexed for it: those written, and those it computed when last evaluated.
     deps: Vec<Area>,
+    /// Where it links to, made by `HYPERLINK`.
+    link: Option<String>,
 }
 
 impl Computed {
@@ -285,6 +290,42 @@ impl Book<'_> {
         Area { last, ..area }
     }
 
+    /// The cells a table reference names for a formula at `place`, and all of its table.
+    /// No table of the name is `#NAME?`.
+    pub(super) fn table_area(
+        &self,
+        reference: &TableRef,
+        place: Place,
+    ) -> Result<(Area, Area), FormulaError> {
+        let (sheet, table) = self
+            .sheets
+            .iter()
+            .enumerate()
+            .find_map(|(i, s)| {
+                s.objects
+                    .tables
+                    .iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(&reference.table))
+                    .map(|t| (i, t))
+            })
+            .ok_or(FormulaError::Name)?;
+        let names = column_names(table, |at| self.value(Place { sheet, at }));
+        let area = reference.area(sheet, table, &names, place.at)?;
+        let range = table.range;
+        let whole = Area {
+            sheet,
+            first: CellRef {
+                row: range.start_row,
+                col: range.start_col,
+            },
+            last: CellRef {
+                row: range.end_row,
+                col: range.end_col,
+            },
+        };
+        Ok((area, whole))
+    }
+
     pub(super) fn sheet_named(&self, name: &str) -> Option<usize> {
         let name = name.to_lowercase();
         self.sheets
@@ -330,6 +371,25 @@ impl Formulas {
     pub(crate) fn inherited_format(&self, sheets: &[Sheet], place: Place) -> Option<NumberFormat> {
         let computed = self.cells.get(&place)?;
         super::auto_format::inherited(&computed.formula, sheets)
+    }
+
+    /// The cells of a sheet whose formulas link somewhere (`HYPERLINK`), with the address.
+    pub(crate) fn links(&self, sheet: usize) -> Vec<(CellRef, String)> {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        let last = Place {
+            sheet,
+            at: CellRef {
+                row: u32::MAX,
+                col: u32::MAX,
+            },
+        };
+        self.cells
+            .range(first..=last)
+            .filter_map(|(place, computed)| computed.link.clone().map(|url| (place.at, url)))
+            .collect()
     }
 
     /// The value an array spills into a cell with no input.
@@ -479,6 +539,61 @@ impl Formulas {
         Ok(changes)
     }
 
+    /// The inputs of formulas that refer to a renamed table or column, rewritten to the new
+    /// name. One that would grow past what a cell holds is left as it is.
+    pub(crate) fn renamed_table_inputs(
+        &self,
+        sheets: &[Sheet],
+        change: &Rename,
+    ) -> Vec<(Place, String)> {
+        let mut changes = Vec::new();
+        for (&place, computed) in &self.cells {
+            if !computed.formula.names_tables() {
+                continue;
+            }
+            let input = &sheets[place.sheet].cells[&place.at];
+            let Some(tokens) = tokenize(input) else {
+                continue;
+            };
+            let mut rewritten = String::new();
+            let mut start = 0;
+            for (i, token) in tokens.iter().enumerate() {
+                let bare = token.kind == Kind::Word
+                    && !tokens.get(i + 1).is_some_and(|t| t.kind == Kind::Open);
+                if token.kind != Kind::Structured && !bare {
+                    continue;
+                }
+                if let Some(text) = rewrite_token(&input[token.span.clone()], change) {
+                    rewritten.push_str(&input[start..token.span.start]);
+                    rewritten.push_str(&text);
+                    start = token.span.end;
+                }
+            }
+            if start != 0 {
+                rewritten.push_str(&input[start..]);
+                if rewritten.chars().count() <= MAX_INPUT_LEN {
+                    changes.push((place, rewritten));
+                }
+            }
+        }
+        changes
+    }
+
+    /// After a table was added, removed, resized or retyped: what names tables is worked out
+    /// again.
+    pub(crate) fn tables_changed(&mut self, sheets: &[Sheet]) {
+        let seeds: Vec<Place> = self
+            .cells
+            .iter()
+            .filter(|(_, computed)| computed.formula.names_tables())
+            .map(|(&place, _)| place)
+            .collect();
+        if !seeds.is_empty() {
+            let dirty = self.affected(&seeds, &[]);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
     fn insert(&mut self, place: Place, input: &str, resolve: impl Fn(&str) -> Option<usize>) {
         let formula = Formula::parse(input, place.sheet, resolve);
         let mut deps: Vec<Area> = formula.references().collect();
@@ -499,6 +614,7 @@ impl Formulas {
                 array: None,
                 spilled: false,
                 deps,
+                link: None,
             },
         );
     }
@@ -590,16 +706,52 @@ impl Formulas {
         }
     }
 
+    /// The clock's time as a serial number, local time; day 0 without a clock.
+    fn now(&self) -> f64 {
+        self.clock.map_or(0.0, |clock| {
+            clock.unix_ms / 86_400_000.0 + clock.utc_offset_minutes / 1440.0 + 25_569.0
+        })
+    }
+
+    /// What random numbers start from: the clock and the count of recalculations.
+    fn seed(&self) -> u64 {
+        self.clock
+            .map_or(0, |clock| clock.unix_ms.to_bits())
+            .wrapping_add(self.generation.wrapping_mul(0xD1B5_4A32_D192_ED03))
+    }
+
+    /// The value of a formula kept in no cell, as if it were at `place`, from the cells' current
+    /// values. Every kept formula is worked out already, so it waits for none.
+    pub(super) fn evaluate_alone(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+    ) -> Value {
+        let (pending, open, reads) = (BTreeSet::new(), BTreeMap::new(), Reads::default());
+        let book = Book {
+            sheets,
+            cells: &self.cells,
+            anchors: &self.anchors,
+            pending: &pending,
+            open: &open,
+            reads: &reads,
+            now: self.now(),
+        };
+        let mut evaluation = Evaluation::new(formula, place, self.seed());
+        loop {
+            match evaluation.run(formula, &book) {
+                Step::Read(source) => evaluation.cycle(source),
+                Step::Done(Answer::Value(value)) => return value,
+                Step::Done(Answer::Array(array)) => return array.values[0].clone(),
+            }
+        }
+    }
+
     /// Works out the dirty formulas. Gives the regions whose spilled values changed.
     fn pass(&mut self, sheets: &[Sheet], mut dirty: BTreeSet<Place>) -> Vec<Area> {
         let mut changed = Vec::new();
-        let now = self.clock.map_or(0.0, |clock| {
-            clock.unix_ms / 86_400_000.0 + clock.utc_offset_minutes / 1440.0 + 25_569.0
-        });
-        let seed = self
-            .clock
-            .map_or(0, |clock| clock.unix_ms.to_bits())
-            .wrapping_add(self.generation.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let (now, seed) = (self.now(), self.seed());
         let mut walk = Walk::default();
         let reads = Reads::default();
         while let Some(&root) = dirty.first() {
@@ -630,12 +782,14 @@ impl Formulas {
                     Step::Done(answer) => {
                         let place = frame.place;
                         let read = frame.eval.read_areas().to_vec();
+                        let link = frame.eval.link().map(str::to_owned);
                         let cyclic = walk.finish();
                         let answer = if cyclic {
                             Answer::Value(Value::Error(FormulaError::Reference))
                         } else {
                             answer
                         };
+                        self.cells.get_mut(&place).expect("evaluated formula").link = link;
                         if let Some(region) = self.store(sheets, place, answer, read) {
                             changed.push(region);
                         }
@@ -656,10 +810,7 @@ impl Formulas {
         read: Vec<Area>,
     ) -> Option<Area> {
         let computed = &self.cells[&place];
-        let dynamic = computed
-            .formula
-            .calls()
-            .any(|f| f.spec().is_some_and(|spec| spec.dynamic));
+        let dynamic = computed.formula.computes_references();
         if dynamic {
             let old = computed.deps.clone();
             let mut deps: Vec<Area> = computed.formula.references().chain(read).collect();

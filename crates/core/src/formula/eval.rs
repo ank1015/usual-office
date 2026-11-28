@@ -140,6 +140,8 @@ pub(super) struct Evaluation {
     read: Option<Vec<Area>>,
     array_mode: bool,
     random: Random,
+    /// The address the last `HYPERLINK` worked out gave: the cell is a link to it.
+    link: Option<String>,
 }
 
 impl Evaluation {
@@ -150,12 +152,10 @@ impl Evaluation {
             tasks: vec![Task::Root(written), Task::Enter(formula.root)],
             operands: Vec::new(),
             cyclic: Vec::new(),
-            read: formula
-                .calls()
-                .any(|f| f.spec().is_some_and(|spec| spec.dynamic))
-                .then(Vec::new),
+            read: formula.computes_references().then(Vec::new),
             array_mode: false,
             random: Random::new(seed, place),
+            link: None,
         }
     }
 
@@ -165,6 +165,10 @@ impl Evaluation {
     }
 
     /// What the formula read, when its references are computed.
+    pub(super) fn link(&self) -> Option<&str> {
+        self.link.as_deref()
+    }
+
     pub(super) fn read_areas(&self) -> &[Area] {
         self.read.as_deref().unwrap_or_default()
     }
@@ -202,7 +206,7 @@ impl Evaluation {
     pub(super) fn run(&mut self, formula: &Formula, book: &Book) -> Step {
         while let Some(task) = self.tasks.pop() {
             match task {
-                Task::Enter(node) => self.enter(formula, node),
+                Task::Enter(node) => self.enter(formula, node, book),
                 Task::Ensure { slot, cursor } => {
                     let Operand::Ref(area) = self.operands[slot] else {
                         continue;
@@ -438,11 +442,21 @@ impl Evaluation {
         self.push_operand(result);
     }
 
-    fn enter(&mut self, formula: &Formula, node: Node) {
+    fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
             Expr::Literal(value) => self.push(Ok(value.clone())),
             Expr::Reference(None) => self.push(Err(Code::Reference)),
             Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),
+            Expr::Table(reference) => match book.table_area(reference, self.place) {
+                Ok((area, table)) => {
+                    // The whole table counts as read: its header names the columns.
+                    if let Some(read) = &mut self.read {
+                        read.push(table);
+                    }
+                    self.operands.push(Operand::Ref(area));
+                }
+                Err(code) => self.push(Err(code)),
+            },
             Expr::Array(rows) => {
                 self.tasks.push(Task::Array(node, self.operands.len()));
                 for &item in rows.iter().flatten().rev() {
@@ -714,6 +728,7 @@ impl Evaluation {
             place: self.place,
             array_mode: self.array_mode,
             random: &mut self.random,
+            link: &mut self.link,
         })
     }
 

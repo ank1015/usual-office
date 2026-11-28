@@ -235,6 +235,8 @@ pub(super) struct Call<'a, 'b> {
     pub(super) place: Place,
     pub(super) array_mode: bool,
     pub(super) random: &'a mut Random,
+    /// Where the cell links to, set by `HYPERLINK`.
+    pub(super) link: &'a mut Option<String>,
 }
 
 impl Call<'_, '_> {
@@ -604,6 +606,7 @@ static SPECS: &[Spec] = &[
     spec(Text, "TEXT", 2, 2, "ss", text::text, "TEXT(number, format)", "Converts a number into text according to a specified format."),
     spec(Text, "CHAR", 1, 1, "s", text::char, "CHAR(table_number)", "Converts a number into a character according to the current Unicode table."),
     spec(Text, "CODE", 1, 1, "s", text::code, "CODE(string)", "Returns the numeric Unicode map value of the first character in the string provided."),
+    spec(Text, "HYPERLINK", 1, 2, "ss", text::hyperlink, "HYPERLINK(url, [link_label])", "Creates a hyperlink inside a cell."),
     spec(Text, "SPLIT", 2, 4, "ssss", text::split, "SPLIT(text, delimiter, [split_by_each], [remove_empty_text])", "Divides text around a specified character or string, and puts each fragment into a separate cell in the row."),
     // Lookup
     spec(Lookup, "VLOOKUP", 3, 4, "srss", lookup::vlookup, "VLOOKUP(search_key, range, index, [is_sorted])", "Vertical lookup. Searches down the first column of a range for a key and returns the value of a specified cell in the row found."),

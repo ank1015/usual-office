@@ -1,22 +1,27 @@
 //! Parsed formulas and their derived values. Nothing here is part of a workbook's file.
 
 mod auto_format;
+mod detached;
 mod engine;
 mod eval;
 mod functions;
 mod parse;
 mod rewrite;
+mod structured;
 
 use std::ops::Range;
 
 use crate::{CellRef, Value};
 
+pub(crate) use detached::evaluate;
 pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub(crate) use rewrite::moved_input;
 pub use rewrite::translate_formula;
+pub(crate) use structured::Rename;
+use structured::TableRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
@@ -72,6 +77,8 @@ enum Expr {
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
+    /// A table reference (`Table1[Column]`), found by the table's name when worked out.
+    Table(Box<TableRef>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -106,6 +113,21 @@ struct Formula {
 }
 
 impl Formula {
+    /// Whether what it reads is known only by working it out: it computes references
+    /// (`INDIRECT`, `OFFSET`) or names tables, which can move.
+    fn computes_references(&self) -> bool {
+        self.nodes.iter().any(|node| match node {
+            Expr::Call(function, _) => function.spec().is_some_and(|spec| spec.dynamic),
+            Expr::Table(_) => true,
+            _ => false,
+        })
+    }
+
+    /// Whether it names a table.
+    fn names_tables(&self) -> bool {
+        self.nodes.iter().any(|node| matches!(node, Expr::Table(_)))
+    }
+
     /// The functions the formula calls, in any branch.
     fn calls(&self) -> impl Iterator<Item = Function> + '_ {
         self.nodes.iter().filter_map(|node| match node {

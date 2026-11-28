@@ -247,6 +247,18 @@ pub(super) fn code(c: &mut Call) -> Result<Operand> {
     num(f64::from(u32::from(first)))
 }
 
+pub(super) fn hyperlink(c: &mut Call) -> Result<Operand> {
+    let url = c.text(0)?;
+    // Only an address a link may open makes the cell a link (not `javascript:`).
+    if crate::objects::check_url(&url).is_ok() {
+        *c.link = Some(url.clone());
+    }
+    if c.has(1) {
+        return val(Ok(c.value(1)));
+    }
+    txt(Ok(url))
+}
+
 pub(super) fn split(c: &mut Call) -> Result<Operand> {
     let text = c.text(0)?;
     let delimiter = c.text(1)?;

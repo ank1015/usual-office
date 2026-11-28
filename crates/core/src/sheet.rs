@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::border::LineEdit;
 use crate::layout::{Axis, DEFAULT_COLS, DEFAULT_ROWS, MAX_FROZEN};
+use crate::objects::Objects;
 use crate::range::Regions;
 use crate::{
     Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
@@ -23,6 +24,8 @@ pub(crate) struct Sheet {
     pub(crate) merges: Vec<Range>,
     pub(crate) rows: Axis,
     pub(crate) columns: Axis,
+    /// Links, comments, the filter, tables and charts.
+    pub(crate) objects: Objects,
 }
 
 impl Sheet {
@@ -39,6 +42,7 @@ impl Sheet {
             merges: Vec::new(),
             rows: Axis::new(DEFAULT_ROWS),
             columns: Axis::new(DEFAULT_COLS),
+            objects: Objects::default(),
         }
     }
 
@@ -52,6 +56,7 @@ impl Sheet {
         }
         if input.trim().is_empty() {
             self.cells.remove(&at);
+            self.objects.links.remove(&at);
         } else {
             self.grow_to(at.row, at.col);
             self.cells.insert(at, input);
@@ -64,6 +69,10 @@ impl Sheet {
             range.check()?;
         }
         self.cells
+            .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        // Clearing a cell takes its link off, as in Sheets.
+        self.objects
+            .links
             .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
         Ok(())
     }
@@ -190,6 +199,7 @@ impl Sheet {
         if shrink {
             let bounds = self.bounds();
             self.cells.retain(|&at, _| bounds.has(at));
+            self.objects.clip(bounds);
             self.formats.clip(bounds);
             self.horizontal.clip(self.horizontal_bounds());
             self.vertical.clip(self.vertical_bounds());

@@ -18,9 +18,14 @@ import init, {
 import type {
   BorderLines,
   CellFormat,
+  CellLink,
   CellRef,
   CellView,
   Clock,
+  Chart,
+  ChartData,
+  CommentThread,
+  Filter,
   FormattedCell,
   FunctionInfo,
   NumberFormat,
@@ -29,6 +34,7 @@ import type {
   SheetInfo,
   SheetLayout,
   Shown,
+  TableView,
   Value,
 } from '../wasm/usual_wasm.js';
 
@@ -39,18 +45,37 @@ export type {
   BorderPatch,
   BorderStyle,
   CellFormat,
+  CellLink,
   CellRef,
   CellView,
   Change,
   Clock,
+  Chart,
+  ChartAnchor,
+  ChartData,
+  ChartKind,
+  ChartSeries,
+  ChartSpec,
+  ColorFilter,
+  ColorTarget,
+  ColumnFilter,
   ColumnLayout,
+  ColumnType,
+  Comment,
+  CommentThread,
+  Condition,
+  DataRange,
   DeleteShift,
+  DropdownOption,
+  Filter,
+  FilterCriteria,
   FormattedCell,
   FormatPatch,
   FunctionCategory,
   FunctionInfo,
   HorizontalAlign,
   InsertShift,
+  LegendPosition,
   MergeHow,
   NumberFormat,
   NumberFormatKind,
@@ -58,10 +83,17 @@ export type {
   Range,
   Rotation,
   RowLayout,
+  SeriesData,
+  SeriesKind,
   SheetInfo,
   SheetLayout,
   Shown,
+  SortKey,
+  Stacking,
   StackedRotation,
+  TableColumnView,
+  TableStyle,
+  TableView,
   Value,
   VerticalAlign,
   Wrap,
@@ -188,6 +220,44 @@ export class Workbook implements Disposable {
   /** The sheet size, row and column overrides, and frozen counts. */
   layout(sheet: string): SheetLayout {
     return call(() => this.#inner.layout(sheet));
+  }
+
+  /** The linked cells (`setLink`), in row and then column order. */
+  links(sheet: string): CellLink[] {
+    return call(() => this.#inner.links(sheet));
+  }
+
+  /** The comment threads, by cell in row and then column order, then as they were added. */
+  comments(sheet: string): CommentThread[] {
+    return call(() => this.#inner.comments(sheet));
+  }
+
+  /** The sheet's filter, or null when it has none. */
+  filter(sheet: string): Filter | null {
+    return call(() => this.#inner.filter(sheet));
+  }
+
+  /**
+   * The rows the sheet's filter hides, in order, from the cells' current values. Rows hidden by
+   * hand are in `layout`, not here.
+   */
+  filteredRows(sheet: string): number[] {
+    return Array.from(call(() => this.#inner.filteredRows(sheet)));
+  }
+
+  /** The tables, in the order they were added, with their columns' names and types. */
+  tables(sheet: string): TableView[] {
+    return call(() => this.#inner.tables(sheet));
+  }
+
+  /** The charts floating over the sheet, bottom to top. */
+  charts(sheet: string): Chart[] {
+    return call(() => this.#inner.charts(sheet));
+  }
+
+  /** A chart's labels and series values, read from the cells, ready to draw. */
+  chartData(sheet: string, id: string): ChartData {
+    return call(() => this.#inner.chartData(sheet, id));
   }
 
   /** The workbook's file, at the current version. */

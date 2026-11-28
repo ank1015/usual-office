@@ -4,11 +4,13 @@ use std::ops::Range;
 
 use crate::{CellRef, FormulaError, MAX_COLS, MAX_ROWS, Value};
 
-use super::{Area, Binary, Expr, Formula, Function, Node, Unary, name_char};
+use super::{Area, Binary, Expr, Formula, Function, Node, TableRef, Unary, name_char};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Number,
+    /// A table reference with brackets, such as `Table1[Column]`.
+    Structured,
     /// An error value written as a literal, such as `#REF!`.
     Error,
     Word,
@@ -131,7 +133,14 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
         return Some((K::Number, number_len(text)));
     }
     if word_char(first) {
-        return Some((K::Word, text.find(|c| !word_char(c)).unwrap_or(text.len())));
+        let end = text.find(|c| !word_char(c)).unwrap_or(text.len());
+        if text[end..].starts_with('[') {
+            return Some((
+                K::Structured,
+                end + super::structured::bracket_len(&text[end..])?,
+            ));
+        }
+        return Some((K::Word, end));
     }
     let kind = match first {
         '(' => K::Open,
@@ -478,6 +487,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 };
                 Some(Expr::Literal(value))
             }
+            Kind::Structured => TableRef::parse(text).map(|t| Expr::Table(Box::new(t))),
             Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
             Kind::Text => Some(Expr::Literal(Value::Text(
                 text[1..text.len() - 1].replace("\"\"", "\""),
@@ -494,7 +504,8 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 } else if text.contains('$') {
                     None
                 } else {
-                    Some(Expr::Literal(Value::Error(FormulaError::Name)))
+                    // A name that is not a cell: a table's, or `#NAME?` when worked out.
+                    Some(Expr::Table(Box::new(TableRef::bare(text))))
                 }
             }
             _ => None,

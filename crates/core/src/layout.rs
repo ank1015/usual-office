@@ -156,6 +156,10 @@ impl Axis {
         Ok(())
     }
 
+    pub(crate) fn is_hidden(&self, index: u32) -> bool {
+        self.overrides.get(&index).is_some_and(|dim| dim.hidden)
+    }
+
     pub(crate) fn rows(&self) -> Vec<RowLayout> {
         self.overrides
             .iter()

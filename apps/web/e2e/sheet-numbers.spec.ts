@@ -247,9 +247,10 @@ test('formula results show in their cell’s format', async ({ page }) => {
   await page.keyboard.type('$10');
   await page.keyboard.press('Tab');
   await page.keyboard.type('=A1*3\n');
-  await expect(cell(page, 'B1')).toHaveText('30');
-  await cell(page, 'B1').click();
-  await tool(page, 'Format as currency').click();
+  // With no format of its own, the result takes A1's currency, as in Sheets.
   await expect(cell(page, 'B1')).toHaveText('$30.00');
+  await cell(page, 'B1').click();
+  await tool(page, 'Format as percent').click();
+  await expect(cell(page, 'B1')).toHaveText('3000.00%');
   await expect(formulaBar(page)).toHaveValue('=A1*3');
 });

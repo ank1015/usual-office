@@ -1,0 +1,275 @@
+//! Version 3 adds what a sheet holds besides its cells: links, comment threads, its filter,
+//! tables and charts. A sheet is otherwise written as in version 2.
+
+use serde::{Deserialize, Serialize};
+
+use super::v2::{self, SheetV2};
+use super::{CellV1 as Cell, FORMAT, VERSION, empty_workbook, invalid};
+use crate::objects::Table;
+use crate::range::Region;
+use crate::sheet::Sheet;
+use crate::{
+    Border, CellFormat, CellLink, Chart, CommentThread, Error, Filter, Op, Range, SheetLayout,
+    Workbook,
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileV3 {
+    format: String,
+    version: u32,
+    sheets: Vec<SheetV3>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetV3 {
+    id: String,
+    name: String,
+    color: Option<String>,
+    hidden: bool,
+    layout: SheetLayout,
+    cells: Vec<Cell>,
+    formats: Vec<Region<CellFormat>>,
+    horizontal: Vec<Region<Border>>,
+    vertical: Vec<Region<Border>>,
+    merges: Vec<Range>,
+    /// In row and then column order.
+    links: Vec<CellLink>,
+    /// In the order they were added.
+    comments: Vec<CommentThread>,
+    filter: Option<Filter>,
+    /// In the order they were added.
+    tables: Vec<Table>,
+    /// Bottom to top.
+    charts: Vec<Chart>,
+}
+
+/// What version 3 adds to a sheet.
+struct ObjectsV3 {
+    links: Vec<CellLink>,
+    comments: Vec<CommentThread>,
+    filter: Option<Filter>,
+    tables: Vec<Table>,
+    charts: Vec<Chart>,
+}
+
+impl From<&Workbook> for FileV3 {
+    fn from(workbook: &Workbook) -> Self {
+        Self {
+            format: FORMAT.into(),
+            version: VERSION,
+            sheets: workbook.sheets.iter().map(SheetV3::from).collect(),
+        }
+    }
+}
+
+impl From<&Sheet> for SheetV3 {
+    fn from(sheet: &Sheet) -> Self {
+        let base = SheetV2::from(sheet);
+        let objects = &sheet.objects;
+        Self {
+            id: base.id,
+            name: base.name,
+            color: base.color,
+            hidden: base.hidden,
+            layout: base.layout,
+            cells: base.cells,
+            formats: base.formats,
+            horizontal: base.horizontal,
+            vertical: base.vertical,
+            merges: base.merges,
+            links: objects
+                .links
+                .iter()
+                .map(|(at, url)| CellLink {
+                    row: at.row,
+                    col: at.col,
+                    url: url.clone(),
+                })
+                .collect(),
+            comments: objects.comments.clone(),
+            filter: objects.filter.clone(),
+            tables: objects.tables.clone(),
+            charts: objects.charts.clone(),
+        }
+    }
+}
+
+impl SheetV3 {
+    fn split(self) -> (SheetV2, ObjectsV3) {
+        (
+            SheetV2 {
+                id: self.id,
+                name: self.name,
+                color: self.color,
+                hidden: self.hidden,
+                layout: self.layout,
+                cells: self.cells,
+                formats: self.formats,
+                horizontal: self.horizontal,
+                vertical: self.vertical,
+                merges: self.merges,
+            },
+            ObjectsV3 {
+                links: self.links,
+                comments: self.comments,
+                filter: self.filter,
+                tables: self.tables,
+                charts: self.charts,
+            },
+        )
+    }
+}
+
+pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
+    let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
+    let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    let mut hidden = Vec::new();
+    let mut objects = Vec::new();
+    for sheet in file.sheets {
+        let (sheet, extra) = sheet.split();
+        let id = sheet.id.clone();
+        v2::read_sheet(&mut workbook, sheet, &mut hidden)?;
+        objects.push((id, extra));
+    }
+    // With every sheet in, as a chart may draw from any.
+    for (id, extra) in objects {
+        read_objects(&mut workbook, &id, extra)?;
+    }
+    for sheet in hidden {
+        workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
+    }
+    Ok(workbook)
+}
+
+fn read_objects(workbook: &mut Workbook, id: &str, objects: ObjectsV3) -> Result<(), Error> {
+    let sheet = || id.to_owned();
+    let mut ops = Vec::new();
+    for link in objects.links {
+        ops.push(Op::SetLink {
+            sheet: sheet(),
+            row: link.row,
+            col: link.col,
+            url: Some(link.url),
+            text: None,
+        });
+    }
+    for thread in objects.comments {
+        read_thread(&mut ops, id, thread)?;
+    }
+    if let Some(filter) = objects.filter {
+        ops.push(Op::SetFilter {
+            sheet: sheet(),
+            range: Some(filter.range),
+        });
+        for column in filter.criteria {
+            ops.push(Op::SetFilterCriteria {
+                sheet: sheet(),
+                column: column.column,
+                criteria: Some(column.criteria),
+            });
+        }
+    }
+    for table in objects.tables {
+        read_table(&mut ops, id, table)?;
+    }
+    for chart in objects.charts {
+        ops.push(Op::AddChart {
+            sheet: sheet(),
+            id: chart.id,
+            spec: chart.spec,
+            anchor: chart.anchor,
+            width: chart.width,
+            height: chart.height,
+        });
+    }
+    for op in ops {
+        workbook.apply(op).map_err(invalid)?;
+    }
+    Ok(())
+}
+
+fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<(), Error> {
+    let mut messages = thread.messages.into_iter();
+    let first = messages
+        .next()
+        .ok_or_else(|| invalid("a comment thread has no message"))?;
+    if first.id != thread.id {
+        return Err(invalid("a comment thread's ID is not its first message's"));
+    }
+    let mut edits = Vec::new();
+    let mut note_edit = |id: &str, text: &str, edited: Option<f64>| {
+        if let Some(at) = edited {
+            edits.push(Op::EditComment {
+                id: id.to_owned(),
+                text: text.to_owned(),
+                at,
+            });
+        }
+    };
+    note_edit(&first.id, &first.text, first.edited_at);
+    ops.push(Op::AddComment {
+        sheet: sheet.to_owned(),
+        row: thread.row,
+        col: thread.col,
+        id: first.id,
+        author: first.author,
+        text: first.text,
+        at: first.at,
+    });
+    for reply in messages {
+        note_edit(&reply.id, &reply.text, reply.edited_at);
+        ops.push(Op::ReplyComment {
+            thread: thread.id.clone(),
+            id: reply.id,
+            author: reply.author,
+            text: reply.text,
+            at: reply.at,
+        });
+    }
+    ops.extend(edits);
+    // Last: a reply reopens a thread.
+    if thread.resolved {
+        ops.push(Op::ResolveThread {
+            thread: thread.id,
+            resolved: true,
+        });
+    }
+    Ok(())
+}
+
+fn read_table(ops: &mut Vec<Op>, sheet: &str, table: Table) -> Result<(), Error> {
+    let width = table.range.end_col.checked_sub(table.range.start_col);
+    if width.map(|w| w as usize + 1) != Some(table.columns.len()) {
+        return Err(invalid(
+            "a table has not one column for each of its range's",
+        ));
+    }
+    ops.push(Op::AddTable {
+        sheet: sheet.to_owned(),
+        id: table.id.clone(),
+        range: table.range,
+        name: table.name,
+        has_header: table.has_header,
+    });
+    for (column, data) in (0..).zip(table.columns) {
+        // With a header, the header cell names the column: setting a name would type it there.
+        if table.has_header && data.name.is_some() {
+            return Err(invalid(
+                "a column of a table with a header has a name of its own",
+            ));
+        }
+        ops.push(Op::SetTableColumn {
+            table: table.id.clone(),
+            column,
+            name: data.name,
+            column_type: Some(data.column_type),
+        });
+    }
+    ops.push(Op::SetTableStyle {
+        table: table.id,
+        style: table.style,
+    });
+    Ok(())
+}
