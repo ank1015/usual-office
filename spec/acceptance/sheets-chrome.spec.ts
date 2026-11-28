@@ -55,12 +55,13 @@ async function rowBox(first: Locator, last: Locator) {
 }
 
 /** The toolbar's controls, in the order SHEETS-CHROME-003 gives them. */
-function controls(page: Page): { name: string; at: Locator }[] {
+function controls(page: Page, includeHidden = false): { name: string; at: Locator }[] {
   const bar = toolbar(page);
-  const size = bar.getByRole('group', { name: 'Font size', exact: true });
+  const named = (name: string) => ({ name, exact: true, includeHidden });
+  const size = bar.getByRole('group', named('Font size'));
   const button = (name: string) => ({
     name,
-    at: bar.getByRole('button', { name, exact: true }),
+    at: bar.getByRole('button', named(name)),
   });
   return [
     ...['Search', 'Undo', 'Redo', 'Print', 'Paint format', 'Zoom'].map(button),
@@ -72,9 +73,9 @@ function controls(page: Page): { name: string; at: Locator }[] {
       'More formats',
       'Font',
     ].map(button),
-    { name: 'Decrease font size', at: size.getByRole('button', { name: 'Decrease font size' }) },
-    { name: 'Font size', at: size.getByRole('textbox', { name: 'Font size', exact: true }) },
-    { name: 'Increase font size', at: size.getByRole('button', { name: 'Increase font size' }) },
+    { name: 'Decrease font size', at: size.getByRole('button', named('Decrease font size')) },
+    { name: 'Font size', at: size.getByRole('textbox', named('Font size')) },
+    { name: 'Increase font size', at: size.getByRole('button', named('Increase font size')) },
     ...['Bold', 'Italic', 'Strikethrough', 'Text color', 'Fill color', 'Borders'].map(button),
     ...['Merge cells', 'Horizontal align', 'Vertical align', 'Text wrapping', 'Text rotation'].map(
       button,
@@ -91,7 +92,7 @@ function controls(page: Page): { name: string; at: Locator }[] {
   ];
 }
 
-test('[SHEETS-CHROME-001] the editor fills the window, and only the grid scrolls', async ({
+test('[SHEETS-CHROME-001] the editor fills the window and the grid scrolls without moving the page', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -140,6 +141,48 @@ test('[SHEETS-CHROME-001] the editor fills the window, and only the grid scrolls
   await expect.poll(async () => (await box(a1)).left).toBeLessThan(before.left);
   expect(await box(sheet)).toEqual(gridBefore);
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
+});
+
+test('[SHEETS-CHROME-001] overflow scrolls the tab list, not the bottom bar or page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await newSpreadsheet(page);
+  const add = addSheet(page);
+  const list = tabs(page);
+  const first = list.getByRole('tab', { name: 'Sheet1', exact: true });
+  await expect(first).toBeInViewport({ ratio: 1 });
+
+  // Sheet1 already exists: 19 additions append Sheet2 through Sheet20. Together their
+  // labels and tab padding take more room than the bottom bar has at 800 CSS pixels.
+  for (let n = 2; n <= 20; n++) {
+    await add.click();
+    await expect(list.getByRole('tab', { name: `Sheet${n}`, exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  }
+  const last = list.getByRole('tab', { name: 'Sheet20', exact: true });
+  // Check automatic reveal before any locator action can scroll the new tab into view.
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(first).not.toBeInViewport({ ratio: 1 });
+  const addBefore = await box(add);
+  const listBefore = await box(list);
+  const gridBefore = await box(grid(page));
+
+  await list.hover();
+  await page.mouse.wheel(-4000, 0);
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(last).not.toBeInViewport({ ratio: 1 });
+  // The tab contents move, but neither the bar's controls nor the page move with them.
+  expect(await box(add), 'Add sheet stays fixed while the tabs scroll').toEqual(addBefore);
+  await expect(add).toBeInViewport({ ratio: 1 });
+  expect(await box(list)).toEqual(listBefore);
+  expect(await box(grid(page))).toEqual(gridBefore);
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
+
+  await first.click();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
 });
 
 test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, the status', async ({
@@ -258,14 +301,13 @@ test('[SHEETS-CHROME-003] the toolbar does not wrap or scroll at a narrow width'
 }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await newSpreadsheet(page);
-  const [search, ...rest] = controls(page);
+  const [search, ...rest] = controls(page, true);
   if (search === undefined) throw new Error('No Search control defined');
   await expect(search.at).toBeInViewport({ ratio: 1 });
   const first = await box(search.at);
   let previousRight = first.right;
   for (const { name, at } of rest) {
-    // Controls fully clipped off the right need not be exposed to assistive technology.
-    if (!(await at.isVisible())) continue;
+    // Role lookups include controls clipped off the right and hidden from assistive technology.
     const place = await box(at);
     expect(place.left, `${name} follows the controls on the left`).toBeGreaterThanOrEqual(
       previousRight - 1,
@@ -273,7 +315,11 @@ test('[SHEETS-CHROME-003] the toolbar does not wrap or scroll at a narrow width'
     expect(place.top, `${name} does not wrap`).toBeLessThan(first.bottom);
     expect(place.bottom, `${name} does not wrap`).toBeGreaterThan(first.top);
     if (place.right <= 800) await expect(at).toBeInViewport({ ratio: 1 });
-    if (place.left >= 800) await expect(at).not.toBeInViewport();
+    else if (place.left >= 800) await expect(at).not.toBeInViewport();
+    else {
+      await expect(at).toBeInViewport();
+      await expect(at).not.toBeInViewport({ ratio: 1 });
+    }
     previousRight = place.right;
   }
   await search.at.hover();

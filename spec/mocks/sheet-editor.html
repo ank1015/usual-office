@@ -311,6 +311,19 @@
         gap: 4px;
         border-top: 1px solid var(--line);
       }
+      .bottom > .tool {
+        flex: none;
+      }
+      .tab-strip {
+        display: flex;
+        min-width: 0;
+        gap: 2px;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+      .tab-strip .tab {
+        flex: none;
+      }
       .tab {
         height: 32px;
         padding: 0 10px 0 14px;
@@ -1263,7 +1276,7 @@
         <button class="tool" aria-label="All sheets" aria-disabled="true">
           <svg width="18" height="18"><use href="#i-list" /></svg>
         </button>
-        <div role="tablist" aria-label="Sheets" style="display: flex; gap: 2px">
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
           <button class="tab" role="tab" aria-selected="true">
             Budget<svg class="caret"><use href="#i-caret" /></svg>
           </button>
@@ -1724,7 +1737,7 @@
         <button class="tool" aria-label="All sheets">
           <svg width="18" height="18"><use href="#i-list" /></svg>
         </button>
-        <div role="tablist" aria-label="Sheets" style="display: flex; gap: 2px">
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
           <button class="tab" role="tab" aria-selected="false">
             Budget<svg class="caret"><use href="#i-caret" /></svg>
           </button>
@@ -1968,7 +1981,7 @@
         <button class="tool" aria-label="All sheets" aria-disabled="true">
           <svg width="18" height="18"><use href="#i-list" /></svg>
         </button>
-        <div role="tablist" aria-label="Sheets" style="display: flex; gap: 2px">
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
           <button class="tab" role="tab" aria-selected="true">
             Budget<svg class="caret"><use href="#i-caret" /></svg>
           </button>
