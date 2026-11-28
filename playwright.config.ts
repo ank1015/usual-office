@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// PREVIEW_PORT lets several checkouts test their own builds at once.
+const port = Number(process.env['PREVIEW_PORT'] ?? 4173);
+
 // The app as it ships: built, served by `vite preview`, in Chromium. No retries: a test that
 // passes only sometimes is a bug to fix, not to hide.
 export default defineConfig({
@@ -8,7 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: `http://localhost:${port}`,
     trace: 'retain-on-failure',
   },
   projects: [
@@ -24,8 +27,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm --filter @usual-office/web preview',
-    url: 'http://localhost:4173',
+    command: `pnpm --filter @usual-office/web preview --port ${port} --strictPort`,
+    url: `http://localhost:${port}`,
     reuseExistingServer: !process.env['CI'],
   },
 });
