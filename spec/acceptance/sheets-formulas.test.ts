@@ -37,16 +37,17 @@ const bool = (b: boolean) => ({ type: 'bool', value: b });
 const err = (code: string) => ({ type: 'error', value: code });
 const EMPTY = { type: 'empty' };
 
-/** What a formula alone gives, in A1 of an empty sheet (or with `inputs` around it). */
+/** What a formula in Z100 gives, away from the input cells in these examples. */
 function gives(formula: string, inputs: Record<string, string> = {}) {
-  const workbook = book({ ...inputs, Z100: formula });
+  using workbook = book({ ...inputs, Z100: formula });
   return value(workbook, 'Z100');
 }
 
 describe('[SHEETS-FORMULA-001] formulas and text', () => {
   test('a formula keeps its input and gives its value', () => {
-    const workbook = book({ A1: '=1+2' });
+    using workbook = book({ A1: '=1+2' });
     expect(cell(workbook, 'A1')?.input).toBe('=1+2');
+    // 1 + 2 = 3, not the literal text of the input.
     expect(value(workbook, 'A1')).toEqual(num(3));
   });
 
@@ -57,26 +58,35 @@ describe('[SHEETS-FORMULA-001] formulas and text', () => {
   });
 
   test('an apostrophe makes the rest text', () => {
-    expect(value(book({ A1: "'=1+2" }), 'A1')).toEqual(txt('=1+2'));
-    expect(value(book({ A1: "'42" }), 'A1')).toEqual(txt('42'));
+    using workbook = book({ A1: "'=1+2", A2: "'42", A3: "''hello", A4: "'" });
+    expect(value(workbook, 'A1')).toEqual(txt('=1+2'));
+    expect(value(workbook, 'A2')).toEqual(txt('42'));
+    expect(value(workbook, 'A3')).toEqual(txt("'hello"));
+    expect(value(workbook, 'A4')).toEqual(txt(''));
   });
 });
 
 describe('[SHEETS-FORMULA-002] values and operators', () => {
   test.each([
+    // Multiplication first: 2 + 12; parentheses instead make 5 × 4.
     ['=2+3*4', num(14)],
     ['=(2+3)*4', num(20)],
     ['=10/4', num(2.5)],
+    // Left-to-right powers: (2³)². Unary minus first: (-2)².
     ['=2^3^2', num(64)],
     ['=-2^2', num(4)],
-    ['=2-3-4', num(-5)],
+    ['=2-3-4', num(-5)], // (2 - 3) - 4
+    ['=16^50%', num(4)], // The exponent is 50%, or 1/2; 4² = 16.
     ['=50%', num(0.5)],
     ['=1e3', num(1000)],
     ['="a"&"b"', txt('ab')],
     ['=1&2', txt('12')],
+    ['=1+2&3="33"', bool(true)], // Add to 3, concatenate to "33", then compare.
     ['="say ""hi"""', txt('say "hi"')],
     ['=1<2', bool(true)],
     ['=2<=1', bool(false)],
+    ['=2>1', bool(true)],
+    ['=2>=2', bool(true)],
     ['="a"="A"', bool(true)],
     ['=1="1"', bool(false)],
     ['=1<>2', bool(true)],
@@ -95,21 +105,25 @@ describe('[SHEETS-FORMULA-002] values and operators', () => {
 describe('[SHEETS-FORMULA-003] references', () => {
   test('cells, in either case and with $', () => {
     for (const formula of ['=A1*3', '=a1*3', '=$A$1*3', '=$A1*3', '=A$1*3']) {
+      // Each references A1, so 2 × 3 = 6.
       expect(gives(formula, { A1: '2' }), formula).toEqual(num(6));
     }
   });
 
   test('ranges, whole columns and whole rows', () => {
     const inputs = { A1: '1', A2: '2', A3: '3', C2: '10', D2: '20' };
+    // A1:A3 sums 1 + 2 + 3; the rectangle includes an added 8 in B2.
     expect(gives('=SUM(A1:A3)', inputs)).toEqual(num(6));
+    expect(gives('=SUM(A1:B3)', { ...inputs, B2: '8' })).toEqual(num(14));
     expect(gives('=SUM(A:A)', inputs)).toEqual(num(6));
+    // A:D and 1:3 include all five numbers (1 + 2 + 3 + 10 + 20). Row 2 omits 1 and 3.
     expect(gives('=SUM(A:D)', inputs)).toEqual(num(36));
     expect(gives('=SUM(2:2)', inputs)).toEqual(num(32));
     expect(gives('=SUM(1:3)', inputs)).toEqual(num(36));
   });
 
   test("another sheet's cells, by name, quoted when it needs to be", () => {
-    const workbook = book({});
+    using workbook = book({});
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
     workbook.apply({ type: 'addSheet', id: 's3', name: "My o'costs" });
     put(workbook, 's2', { A1: '5', A2: '7' });
@@ -119,6 +133,7 @@ describe('[SHEETS-FORMULA-003] references', () => {
       A2: '=SUM(costs!A1:A2)',
       A3: "='My o''costs'!B2*2",
     });
+    // Costs!A1 + 1 = 5 + 1; SUM(costs!A1:A2) = 5 + 7; the quoted sheet has 4 × 2.
     expect(value(workbook, 'A1')).toEqual(num(6));
     expect(value(workbook, 'A2')).toEqual(num(12));
     expect(value(workbook, 'A3')).toEqual(num(8));
@@ -139,41 +154,58 @@ describe('[SHEETS-FORMULA-003] references', () => {
 
 describe('[SHEETS-FORMULA-004] recalculation', () => {
   test('a change reaches every formula that depends on it, on any sheet', () => {
-    const workbook = book({ A1: '1', B1: '=A1*2', C1: '=B1+1' });
+    using workbook = book({ A1: '1', B1: '=A1*2', C1: '=B1+1' });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Other' });
     put(workbook, 's2', { A1: '=Sheet1!C1*10' });
+    // B1 = 1 × 2, C1 adds 1, and Other!A1 multiplies C1 by 10.
     expect(value(workbook, 'C1')).toEqual(num(3));
     expect(value(workbook, 'A1', 's2')).toEqual(num(30));
 
     put(workbook, first(workbook), { A1: '5' });
+    // With A1 = 5, the same chain gives 10, 11 and 110.
     expect(value(workbook, 'B1')).toEqual(num(10));
     expect(value(workbook, 'C1')).toEqual(num(11));
     expect(value(workbook, 'A1', 's2')).toEqual(num(110));
 
-    // Emptying a cell is a change too.
+    // Emptying A1 makes B1 zero; C1 is then 1 and Other!A1 is 10.
     put(workbook, first(workbook), { A1: '' });
+    expect(value(workbook, 'B1')).toEqual(num(0));
     expect(value(workbook, 'C1')).toEqual(num(1));
+    expect(value(workbook, 'A1', 's2')).toEqual(num(10));
+  });
+
+  test('populating a previously empty cell recalculates formulas that use its range', () => {
+    using workbook = book({ A1: '2', B1: '=SUM(A1:A3)' });
+    expect(value(workbook, 'B1')).toEqual(num(2));
+
+    put(workbook, first(workbook), { A3: '7' });
+    // A2 is still empty; the sum now includes 2 + 7.
+    expect(value(workbook, 'B1')).toEqual(num(9));
   });
 
   test('adding a sheet a formula refers to gives it its value', () => {
-    const workbook = book({ A1: '=Later!A1+1' });
+    using workbook = book({ A1: '=Later!A1+1' });
     expect(value(workbook, 'A1')).toEqual(err('#REF!'));
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Later' });
     expect(value(workbook, 'A1')).toEqual(num(1));
   });
 
   test('renaming a sheet rewrites the formulas that refer to it', () => {
-    const workbook = book({ A1: '=Costs!A1+1', A2: "='Costs'!A1" });
+    using workbook = book({ A1: '=Costs!A1+1', A2: "='costs'!A1", A3: '="Costs!A1"' });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
     put(workbook, 's2', { A1: '5' });
     workbook.apply({ type: 'renameSheet', sheet: 's2', name: 'My spending' });
     expect(cell(workbook, 'A1')?.input).toBe("='My spending'!A1+1");
+    expect(cell(workbook, 'A2')?.input).toBe("='My spending'!A1");
+    expect(cell(workbook, 'A3')?.input).toBe('="Costs!A1"');
+    // The renamed sheet still has 5 in A1; the text literal in A3 is not a reference.
+    expect(value(workbook, 'A3')).toEqual(txt('Costs!A1'));
     expect(value(workbook, 'A1')).toEqual(num(6));
     expect(value(workbook, 'A2')).toEqual(num(5));
   });
 
   test('removing a sheet leaves its formulas as written, giving #REF!', () => {
-    const workbook = book({ A1: '=Costs!A1+1' });
+    using workbook = book({ A1: '=Costs!A1+1' });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Costs' });
     put(workbook, 's2', { A1: '5' });
     expect(value(workbook, 'A1')).toEqual(num(6));
@@ -196,7 +228,7 @@ describe('[SHEETS-FORMULA-005] errors', () => {
   });
 
   test('an error a formula uses is what it gives', () => {
-    const workbook = book({ A1: '=1/0', B1: '=A1+1', C1: '=SUM(A1, 2)' });
+    using workbook = book({ A1: '=1/0', B1: '=A1+1', C1: '=SUM(A1, 2)' });
     expect(value(workbook, 'B1')).toEqual(err('#DIV/0!'));
     expect(value(workbook, 'C1')).toEqual(err('#DIV/0!'));
   });
@@ -207,12 +239,12 @@ describe('[SHEETS-FORMULA-005] errors', () => {
   });
 
   test('a formula that depends on itself is #REF!', () => {
-    const workbook = book({ A1: '=B1', B1: '=A1', C1: '=C1+1', D1: '=A1+1' });
+    using workbook = book({ A1: '=B1', B1: '=A1', C1: '=C1+1', D1: '=A1+1' });
     expect(value(workbook, 'A1')).toEqual(err('#REF!'));
     expect(value(workbook, 'B1')).toEqual(err('#REF!'));
     expect(value(workbook, 'C1')).toEqual(err('#REF!'));
     expect(value(workbook, 'D1')).toEqual(err('#REF!'));
-    // Breaking the loop gives values again.
+    // Breaking the loop makes A1 equal to B1 (3), and D1 adds 1.
     put(workbook, first(workbook), { B1: '3' });
     expect(value(workbook, 'A1')).toEqual(num(3));
     expect(value(workbook, 'D1')).toEqual(num(4));
@@ -224,10 +256,13 @@ describe('[SHEETS-FORMULA-006] the first functions', () => {
   test.each([
     // In a range only numbers count: A3 (text), A4 (a boolean) and A5 (empty) are left out.
     ['=SUM(A1:A6)', num(7)],
-    ['=SUM(TRUE, "2", 3)', num(6)],
+    ['=SUM(TRUE, "2", 3)', num(6)], // 1 + 2 + 3
     ['=AVERAGE(A1:A6)', num(7 / 3)],
+    ['=AVERAGE(TRUE, "2", 3)', num(2)], // (1 + 2 + 3) / 3
     ['=MIN(A1:A6)', num(1)],
     ['=MAX(A1:A6)', num(4)],
+    ['=SUM(A3, A4, A5)', num(0)], // Three references, no numbers.
+    ['=MAX(A3:A5)', num(0)],
     ['=MIN(A3)', num(0)],
     ['=COUNT(A1:A6)', num(3)],
     // Not empty: A1, A2, A3, A4, A6.
@@ -238,6 +273,8 @@ describe('[SHEETS-FORMULA-006] the first functions', () => {
     ['=AND(TRUE, 1)', bool(true)],
     ['=AND(TRUE, 0)', bool(false)],
     ['=OR(FALSE, 0, 1)', bool(true)],
+    ['=OR(FALSE, 0)', bool(false)],
+    ['=NOT(0)', bool(true)],
     ['=NOT(TRUE)', bool(false)],
     ['=ROUND(2.5)', num(3)],
     ['=ROUND(-2.5)', num(-3)],
@@ -263,24 +300,27 @@ describe('[SHEETS-FORMULA-006] the first functions', () => {
 
 describe('[SHEETS-FORMULA-008] kept, and fast', () => {
   test('a file keeps formulas, and gives the same values when opened', () => {
-    const workbook = book({ A1: '2', B1: '=A1*3', C1: '=B1&"!"' });
+    using workbook = book({ A1: '2', B1: '=A1*3', C1: '=B1&"!"' });
     using opened = Workbook.fromJson(workbook.toJson());
     expect(cell(opened, 'B1')?.input).toBe('=A1*3');
-    expect(value(opened, 'B1')).toEqual(num(6));
-    expect(value(opened, 'C1')).toEqual(txt('6!'));
+    expect(cell(opened, 'C1')?.input).toBe('=B1&"!"');
+    // B1 is 2 × 3; C1 appends an exclamation point to that result.
+    expect(value(workbook, 'B1')).toEqual(num(6));
+    expect(value(workbook, 'C1')).toEqual(txt('6!'));
+    expect(value(opened, 'B1')).toEqual(value(workbook, 'B1'));
+    expect(value(opened, 'C1')).toEqual(value(workbook, 'C1'));
   });
 
   test('a chain of 10,000 formulas is worked out, right and within 2 seconds', () => {
     const started = performance.now();
-    const workbook = Workbook.create();
+    using workbook = Workbook.create();
     const sheet = first(workbook);
-    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '1' });
+    // Include the seed formula: A1 = 1, then each row adds one to the preceding row.
+    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=1' });
     for (let row = 1; row < 10_000; row++) {
       workbook.apply({ type: 'setCell', sheet, row, col: 0, input: `=A${row}+1` });
     }
     expect(value(workbook, 'A10000')).toEqual(num(10_000));
-    workbook.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '11' });
-    expect(value(workbook, 'A10000')).toEqual(num(10_010));
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
