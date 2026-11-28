@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::cell::is_decimal;
-use crate::workbook::Sheet;
+use crate::sheet::Sheet;
 use crate::{FormulaError as Code, Value};
 
 use super::{Area, Binary, Expr, Formula, Function, Node, Place, Unary};

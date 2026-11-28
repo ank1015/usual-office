@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::workbook::Sheet;
+use crate::sheet::Sheet;
 use crate::{Error, FormulaError, MAX_INPUT_LEN, Value};
 
 use super::eval::{Evaluation, Step};

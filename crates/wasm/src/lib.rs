@@ -48,10 +48,10 @@ impl Workbook {
     pub fn apply(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Op")] op: JsValue,
-    ) -> Result<(), JsError> {
-        let op: Op = serde_wasm_bindgen::from_value(op)
-            .map_err(|e| JsError::new(&format!("not an operation: {e}")))?;
-        self.inner.apply(op).map_err(error)
+    ) -> Result<(), JsValue> {
+        let op: Op = serde_wasm_bindgen::from_value(op)?;
+        self.inner.apply(op).map_err(error)?;
+        Ok(())
     }
 
     /// The sheets, in order.
@@ -72,6 +72,63 @@ impl Workbook {
     #[wasm_bindgen(unchecked_return_type = "CellView[]")]
     pub fn cells(&self, sheet: &str) -> Result<JsValue, JsError> {
         to_js(&self.inner.cells(sheet).map_err(error)?)
+    }
+
+    /// One cell's format.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID, or the coordinate is outside the engine limits.
+    #[wasm_bindgen(unchecked_return_type = "CellFormat")]
+    pub fn format(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "CellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at: CellRef = serde_wasm_bindgen::from_value(at)?;
+        Ok(to_js(
+            &self.inner.format(sheet, at.row, at.col).map_err(error)?,
+        )?)
+    }
+
+    /// The formatted cells, in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "FormattedCell[]")]
+    pub fn formats(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.formats(sheet).map_err(error)?)
+    }
+
+    /// The marked border lines, horizontal and vertical.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "BorderLines")]
+    pub fn borders(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.borders(sheet).map_err(error)?)
+    }
+
+    /// The merged ranges, in top-left cell order.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "Range[]")]
+    pub fn merges(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.merges(sheet).map_err(error)?)
+    }
+
+    /// The sheet size, row and column overrides, and frozen counts.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "SheetLayout")]
+    pub fn layout(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.layout(sheet).map_err(error)?)
     }
 }
 

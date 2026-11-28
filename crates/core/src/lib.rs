@@ -6,14 +6,26 @@
 //! else mutates one, so what a person does in the app, what an agent does through the API, and
 //! what a test does are the same calls.
 
+pub mod border;
 pub mod cell;
 pub mod error;
 pub mod file;
+pub mod format;
 mod formula;
+pub mod layout;
 pub mod op;
+pub mod range;
+mod sheet;
 pub mod workbook;
 
+pub use border::{Border, BorderEdge, BorderLines, BorderPatch, BorderStyle};
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use error::Error;
-pub use op::Op;
+pub use format::{
+    CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
+    NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
+};
+pub use layout::{ColumnLayout, RowLayout, SheetLayout};
+pub use op::{MergeHow, Op};
+pub use range::Range;
 pub use workbook::{CellView, SheetInfo, Workbook};

@@ -16,20 +16,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Op, Workbook};
 
+mod v2;
+
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
 /// The version of the file this app writes.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileV1 {
-    format: String,
-    version: u32,
+    #[serde(rename = "format")]
+    _format: String,
+    #[serde(rename = "version")]
+    _version: u32,
     sheets: Vec<SheetV1>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SheetV1 {
     id: String,
@@ -51,28 +55,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    let file = FileV1 {
-        format: FORMAT.into(),
-        version: VERSION,
-        sheets: workbook
-            .sheets
-            .iter()
-            .map(|sheet| SheetV1 {
-                id: sheet.id.clone(),
-                name: sheet.name.clone(),
-                cells: sheet
-                    .cells
-                    .iter()
-                    .map(|(at, input)| CellV1 {
-                        row: at.row,
-                        col: at.col,
-                        input: input.clone(),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    };
-    serde_json::to_string(&file).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v2::FileV2::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -94,6 +77,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         .ok_or_else(|| Error::InvalidFile("it has no version".into()))?;
     match version {
         1 => read_v1(header),
+        2 => v2::read(header),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
@@ -102,13 +86,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
 fn read_v1(json: serde_json::Value) -> Result<Workbook, Error> {
     let file: FileV1 =
         serde_json::from_value(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
-    if file.sheets.is_empty() {
-        return Err(Error::InvalidFile("it has no sheet".into()));
-    }
-    // Built from nothing by the same operations a person's edits are, so that it is checked
-    // as they are.
-    let mut workbook = Workbook::without_sheets();
-    let invalid = |e: Error| Error::InvalidFile(e.to_string());
+    let mut workbook = empty_workbook(file.sheets.is_empty())?;
     for sheet in file.sheets {
         workbook
             .apply(Op::AddSheet {
@@ -116,16 +94,34 @@ fn read_v1(json: serde_json::Value) -> Result<Workbook, Error> {
                 name: sheet.name,
             })
             .map_err(invalid)?;
-        for cell in sheet.cells {
-            workbook
-                .apply(Op::SetCell {
-                    sheet: sheet.id.clone(),
-                    row: cell.row,
-                    col: cell.col,
-                    input: cell.input,
-                })
-                .map_err(invalid)?;
-        }
+        read_cells(&mut workbook, &sheet.id, sheet.cells)?;
     }
     Ok(workbook)
+}
+
+fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
+    if empty {
+        return Err(Error::InvalidFile("it has no sheet".into()));
+    }
+    // Built from nothing by the same operations a person's edits are, so that it is checked
+    // as they are.
+    Ok(Workbook::without_sheets())
+}
+
+fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<CellV1>) -> Result<(), Error> {
+    for cell in cells {
+        workbook
+            .apply(Op::SetCell {
+                sheet: id.to_owned(),
+                row: cell.row,
+                col: cell.col,
+                input: cell.input,
+            })
+            .map_err(invalid)?;
+    }
+    Ok(())
+}
+
+fn invalid(why: impl std::fmt::Display) -> Error {
+    Error::InvalidFile(why.to_string())
 }

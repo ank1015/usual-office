@@ -1,6 +1,6 @@
 //! Engine cases for reference indexing and evaluation, beyond the acceptance tests.
 
-use usual_core::{CellRef, FormulaError, Op, Value, Workbook};
+use usual_core::{CellRef, FormulaError, MergeHow, Op, Range, Value, Workbook};
 
 const FIRST: &str = "sheet-1";
 
@@ -211,4 +211,74 @@ fn open_ended_ranges_omit_one_bound_on_a_row_or_column() {
         value(&workbook, "totals", "A5"),
         Value::Error(FormulaError::Value)
     );
+}
+
+#[test]
+fn copying_and_moving_sheets_rebind_formulas_without_changing_inputs() {
+    let mut workbook = Workbook::new();
+    add(&mut workbook, "totals", "Totals");
+    set(&mut workbook, FIRST, "A1", "5");
+    set(&mut workbook, FIRST, "A2", "=A1+1");
+    set(&mut workbook, FIRST, "A3", "=Sheet1!A1");
+    set(&mut workbook, "totals", "A1", "=Sheet1!A2");
+
+    workbook
+        .apply(Op::DuplicateSheet {
+            sheet: FIRST.into(),
+            id: "copy".into(),
+        })
+        .unwrap();
+    set(&mut workbook, "copy", "A1", "9");
+    assert_eq!(value(&workbook, "copy", "A2"), Value::Number(10.0));
+    assert_eq!(value(&workbook, "copy", "A3"), Value::Number(5.0));
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(6.0));
+
+    workbook
+        .apply(Op::MoveSheet {
+            sheet: FIRST.into(),
+            to: 2,
+        })
+        .unwrap();
+    set(&mut workbook, FIRST, "A1", "7");
+    assert_eq!(value(&workbook, "copy", "A2"), Value::Number(10.0));
+    assert_eq!(value(&workbook, "copy", "A3"), Value::Number(7.0));
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(8.0));
+    assert_eq!(workbook.cells("copy").unwrap()[2].input, "=Sheet1!A1");
+}
+
+#[test]
+fn merging_and_shrinking_recalculate_formulas_that_read_removed_cells() {
+    let mut workbook = Workbook::new();
+    add(&mut workbook, "totals", "Totals");
+    set(&mut workbook, FIRST, "A1", "1");
+    set(&mut workbook, FIRST, "B1", "=A1+2");
+    set(&mut workbook, FIRST, "A2", "=A1+3");
+    set(&mut workbook, "totals", "A1", "=SUM(Sheet1!B1)");
+    set(&mut workbook, "totals", "A2", "=SUM(Sheet1!A2)");
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(3.0));
+    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(4.0));
+
+    workbook
+        .apply(Op::Merge {
+            sheet: FIRST.into(),
+            range: Range {
+                start_row: 0,
+                start_col: 0,
+                end_row: 0,
+                end_col: 1,
+            },
+            how: MergeHow::All,
+        })
+        .unwrap();
+    assert_eq!(value(&workbook, "totals", "A1"), Value::Number(0.0));
+    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(4.0));
+    workbook
+        .apply(Op::SetSheetSize {
+            sheet: FIRST.into(),
+            rows: 1,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(0.0));
+    assert_eq!(workbook.cells(FIRST).unwrap().len(), 1);
 }

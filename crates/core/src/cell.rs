@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
-/// Rows in a sheet: the same as Excel's, so that any workbook it opens fits.
+/// Maximum rows in a sheet: the same as Excel's, so that any workbook it opens fits.
 pub const MAX_ROWS: u32 = 1_048_576;
-/// Columns in a sheet (A to XFD): the same as Excel's.
+/// Maximum columns in a sheet (A to XFD): the same as Excel's.
 pub const MAX_COLS: u32 = 16_384;
 /// Characters in one cell's input: the same as Excel's.
 pub const MAX_INPUT_LEN: usize = 32_767;
@@ -15,7 +15,9 @@ pub const MAX_INPUT_LEN: usize = 32_767;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CellRef {
+    #[serde(deserialize_with = "crate::op::whole_number")]
     pub row: u32,
+    #[serde(deserialize_with = "crate::op::whole_number")]
     pub col: u32,
 }
 
