@@ -41,6 +41,12 @@ requirement it proves: `test('[SHEETS-TABS-002] the Add sheet button adds Sheet2
 They are written with the requirement, before anything implements it, so they fail until it
 is done. They find things only by role and name, and wait only for conditions.
 
+What the engine does (formulas, the document model) is tested through the engine itself, which
+is faster and exact: `acceptance/<area>.test.ts`, vitest tests of `@usual-office/core` (the
+same API the app and agents use), run by `pnpm check`. Their names start with the requirement's
+ID in the same way. A requirement about the engine says what its API does, by the names in
+`packages/core`, which is the engine's boundary.
+
 ## Stored data
 
 A spec change whose requirements cannot be met without changing what is stored (the engine's
