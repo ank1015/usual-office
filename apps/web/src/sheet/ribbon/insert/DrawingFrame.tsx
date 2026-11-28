@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -91,6 +92,9 @@ export function DrawingFrame({
   const frame = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>(undefined);
+  /** What has been typed in the text, until it is kept. */
+  const draft = useRef<string | undefined>(undefined);
+  const saveRef = useRef<() => void>(() => {});
   const [preview, setPreview] = useState<Look>();
   const menu = useObjectMenu();
   const placement = drawing.placement;
@@ -113,6 +117,7 @@ export function DrawingFrame({
       const el = text.current;
       if (el === null) return;
       el.focus({ preventScroll: true });
+      draft.current = el.innerText;
       const range = document.createRange();
       range.selectNodeContents(el);
       range.collapse(false);
@@ -257,12 +262,25 @@ export function DrawingFrame({
     else move(placementOf(next.box));
   }
 
-  function commitText() {
-    const el = text.current;
-    if (typing === undefined || el === null || content.type === 'picture') return;
-    const typed = el.innerText.replace(/\n$/, '');
-    stopEditingText();
+  /** Keeps what was typed, once. */
+  function saveText() {
+    const typed = draft.current?.replace(/\n$/, '');
+    draft.current = undefined;
+    if (typed === undefined || content.type === 'picture') return;
     if (typed !== (content.text ?? '')) set({ content: { ...content, text: typed } });
+  }
+  useLayoutEffect(() => {
+    saveRef.current = saveText;
+  });
+  // However typing stops (a press on the cells unmounts the text first), what was typed is kept.
+  useEffect(() => {
+    if (typing === undefined) return;
+    return () => saveRef.current();
+  }, [typing]);
+
+  function commitText() {
+    saveText();
+    stopEditingText();
   }
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
@@ -476,6 +494,7 @@ export function DrawingFrame({
               contentEditable="plaintext-only"
               suppressContentEditableWarning
               onPointerDown={(e) => e.stopPropagation()}
+              onInput={(e) => (draft.current = e.currentTarget.innerText)}
               onBlur={commitText}
             >
               {textOf + typing.typed}

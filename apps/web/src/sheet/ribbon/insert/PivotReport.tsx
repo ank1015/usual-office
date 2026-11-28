@@ -17,7 +17,7 @@ import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx'
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { type Point } from './geometry.ts';
 import { selectPivot, useObjects } from './objectStore.ts';
-import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
+import { Apart, ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { readPivotData } from './pivot/data.ts';
 import { layoutReport, labelText, type ReportCell } from './pivot/layout.ts';
 import { pivotName, sourceOf } from './pivot/model.ts';
@@ -306,9 +306,11 @@ function ReportMenuButton({ label, entries }: { label: string; entries: () => Me
       >
         <Icon icon="chevron-down" size={12} />
       </button>
-      <Dropdown state={state} label={label}>
-        {() => <MenuEntries entries={entries()} />}
-      </Dropdown>
+      <Apart>
+        <Dropdown state={state} label={label}>
+          {() => <MenuEntries entries={entries()} />}
+        </Dropdown>
+      </Apart>
     </>
   );
 }
@@ -345,6 +347,7 @@ function FilterButton({
       >
         <Icon icon="filter" size={14} />
       </button>
+      <Apart>
       <Dropdown
         state={state}
         label={`${label} filter`}
@@ -368,6 +371,7 @@ function FilterButton({
           )
         }
       </Dropdown>
+      </Apart>
     </>
   );
 }

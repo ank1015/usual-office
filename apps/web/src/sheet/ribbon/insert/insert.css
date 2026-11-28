@@ -737,3 +737,7 @@
 .grid[data-direction='rtl'] :is(.insert-drawing, .insert-pivot, .insert-slicer) {
   scale: -1 1;
 }
+
+.insert-apart {
+  display: contents;
+}
