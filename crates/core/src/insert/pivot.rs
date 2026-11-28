@@ -39,12 +39,51 @@ pub enum PivotAggregate {
     VariancePopulation,
 }
 
+/// Excel's Show Values As: a measure's numbers as they are, or as a fraction of a total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PivotShowAs {
+    /// No Calculation.
+    #[default]
+    Normal,
+    PercentOfGrandTotal,
+    PercentOfColumnTotal,
+    PercentOfRowTotal,
+}
+
+impl PivotShowAs {
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PivotMeasure {
     pub field: u32,
     pub aggregate: PivotAggregate,
+    #[serde(default, skip_serializing_if = "PivotShowAs::is_normal")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub show_as: PivotShowAs,
+    /// Value Field Settings' Custom Name; without it, Excel's "Sum of Sales".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name: Option<String>,
+}
+
+/// How the row items are ordered, among those with the same outer item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PivotSort {
+    /// By this measure's totals (an index into the measures); without it, by the labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub measure: Option<u32>,
+    pub descending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +105,38 @@ pub struct PivotTable {
     pub columns: Vec<u32>,
     pub measures: Vec<PivotMeasure>,
     pub filters: Vec<PivotFilter>,
+    /// Without it, the row items are in Excel's order: by label, ascending, (blank) last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub sort: Option<PivotSort>,
+}
+
+impl PivotTable {
+    /// Whether it holds what only version 13 of the file writes.
+    pub(crate) fn is_v13(&self) -> bool {
+        self.sort.is_some()
+            || self
+                .measures
+                .iter()
+                .any(|measure| !measure.show_as.is_normal() || measure.name.is_some())
+    }
+}
+
+/// A line of the report's rows in Excel's compact layout: an outer item with its subtotals,
+/// then the items inside it, one level deeper.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct PivotRowItem {
+    /// 0 for the first row field's items.
+    pub depth: u32,
+    pub label: Value,
+    /// As a row of `PivotData::values`: for each column group, each measure.
+    pub values: Vec<Option<f64>>,
+    /// For each measure, the item's total across the columns.
+    pub totals: Vec<Option<f64>>,
+    /// An item of the last row field, with nothing inside it.
+    pub leaf: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,7 +144,13 @@ pub struct PivotTable {
 #[serde(deny_unknown_fields)]
 pub struct Slicer {
     pub id: String,
+    /// The pivot tables it filters; empty when it filters a table.
     pub pivots: Vec<String>,
+    /// The table whose rows it filters, as Excel's table slicer; then `field` is the table's
+    /// column, and `pivots` is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub table: Option<String>,
     pub field: u32,
     pub selected: Vec<Value>,
     pub anchor: ChartAnchor,
@@ -93,6 +170,8 @@ pub struct PivotData {
     pub row_totals: Vec<Vec<Option<f64>>>,
     pub column_totals: Vec<Vec<Option<f64>>>,
     pub grand_totals: Vec<Option<f64>>,
+    /// The rows in display order with each outer item's subtotals; empty without row fields.
+    pub row_items: Vec<PivotRowItem>,
 }
 
 fn invalid(message: &'static str) -> Error {
@@ -210,6 +289,26 @@ impl Workbook {
         for filter in &pivot.filters {
             valid_values(&filter.selected)?;
         }
+        // Excel's limit for a value field's name.
+        if pivot.measures.iter().any(|measure| {
+            measure
+                .name
+                .as_ref()
+                .is_some_and(|name| name.trim().is_empty() || name.chars().count() > 255)
+        }) {
+            return Err(invalid(
+                "a value field's name must have 1 to 255 characters",
+            ));
+        }
+        if pivot
+            .sort
+            .and_then(|sort| sort.measure)
+            .is_some_and(|measure| measure as usize >= pivot.measures.len())
+        {
+            return Err(invalid(
+                "a pivot table is sorted by a value it does not have",
+            ));
+        }
         for slicer in self.sheets.iter().flat_map(|s| &s.objects.insert.slicers) {
             if slicer.pivots.contains(&pivot.id) {
                 let field_fits = source
@@ -254,7 +353,7 @@ impl Workbook {
         for sheet in &mut self.sheets {
             sheet.objects.insert.slicers.retain_mut(|slicer| {
                 slicer.pivots.retain(|id| !removed.contains(id));
-                !slicer.pivots.is_empty()
+                slicer.table.is_some() || !slicer.pivots.is_empty()
             });
         }
     }
@@ -289,6 +388,43 @@ impl Workbook {
         valid_values(&slicer.selected)?;
         slicer.pivots.sort();
         slicer.pivots.dedup();
+        if let Some(table) = &slicer.table {
+            if !slicer.pivots.is_empty() {
+                return Err(invalid(
+                    "a slicer filters pivot tables or a table, not both",
+                ));
+            }
+            let (_, range, _) = self
+                .slicer_table(table)
+                .ok_or_else(|| unknown("table", table))?;
+            if slicer.field > range.end_col - range.start_col {
+                return Err(invalid("a slicer's field is outside its table"));
+            }
+        } else {
+            self.check_pivot_slicer(&slicer)?;
+        }
+        let items = &mut self.sheets[index].objects.insert.slicers;
+        if let Some(before) = items.iter_mut().find(|s| s.id == slicer.id) {
+            *before = slicer;
+        } else {
+            items.push(slicer);
+        }
+        Ok(())
+    }
+
+    /// The sheet, range and header of the table a slicer filters.
+    pub(crate) fn slicer_table(&self, table: &str) -> Option<(usize, Range, bool)> {
+        self.sheets.iter().enumerate().find_map(|(index, sheet)| {
+            sheet
+                .objects
+                .tables
+                .iter()
+                .find(|t| t.id == table)
+                .map(|t| (index, t.range, t.has_header))
+        })
+    }
+
+    fn check_pivot_slicer(&self, slicer: &Slicer) -> Result<(), Error> {
         let mut sources = slicer.pivots.iter().map(|id| {
             self.pivot(id)
                 .map(|p| &p.source)
@@ -296,7 +432,7 @@ impl Workbook {
         });
         let source = sources
             .next()
-            .ok_or_else(|| invalid("a slicer needs at least one pivot table"))??;
+            .ok_or_else(|| invalid("a slicer needs a pivot table or a table"))??;
         let fields = self
             .pivot_source(source)?
             .map_or(0, |source| source.fields.len());
@@ -309,12 +445,6 @@ impl Workbook {
                     "a slicer can only connect to pivot tables with the same source",
                 ));
             }
-        }
-        let items = &mut self.sheets[index].objects.insert.slicers;
-        if let Some(before) = items.iter_mut().find(|s| s.id == slicer.id) {
-            *before = slicer;
-        } else {
-            items.push(slicer);
         }
         Ok(())
     }
@@ -361,6 +491,27 @@ impl Workbook {
             .iter()
             .find(|s| s.id == id)
             .ok_or_else(|| unknown("slicer", id))?;
+        if let Some(table) = &slicer.table {
+            let Some((sheet, range, header)) = self.slicer_table(table) else {
+                return Ok(Vec::new());
+            };
+            let source = Source {
+                sheet,
+                range: Range {
+                    start_col: range.start_col + slicer.field,
+                    end_col: range.start_col + slicer.field,
+                    ..range
+                },
+                header,
+                fields: Vec::new(),
+            };
+            source.check_size()?;
+            let mut found = BTreeMap::new();
+            for (_, value) in self.column_values(&source) {
+                found.entry(key(&value)).or_insert(value);
+            }
+            return Ok(found.into_values().collect());
+        }
         let Some(pivot) = slicer.pivots.first().and_then(|id| self.pivot(id)) else {
             return Ok(Vec::new());
         };
@@ -382,6 +533,51 @@ impl Workbook {
             found.entry(key(&value)).or_insert(value);
         }
         Ok(found.into_values().collect())
+    }
+
+    /// The data rows of a one-column source, with their values.
+    fn column_values<'a>(&'a self, source: &'a Source) -> impl Iterator<Item = (u32, Value)> + 'a {
+        let first = source.range.start_row + u32::from(source.header);
+        (first..=source.range.end_row).map(move |row| {
+            let at = CellRef {
+                row,
+                col: source.range.start_col,
+            };
+            (row, self.calculated_value_at(source.sheet, at))
+        })
+    }
+
+    /// The rows of a sheet's tables that their slicers' selections hide: a row is hidden when
+    /// its value in a slicer's column is not selected. Added to the rows its filter hides.
+    pub(crate) fn slicer_hidden_rows(&self, sheet: usize) -> BTreeSet<u32> {
+        let mut hidden = BTreeSet::new();
+        for slicer in self.sheets.iter().flat_map(|s| &s.objects.insert.slicers) {
+            let Some(table) = &slicer.table else { continue };
+            let Some((at, range, header)) = self.slicer_table(table) else {
+                continue;
+            };
+            if at != sheet || slicer.selected.is_empty() {
+                continue;
+            }
+            let chosen = slicer.selected.iter().map(key).collect::<BTreeSet<_>>();
+            let col = range.start_col + slicer.field;
+            let source = Source {
+                sheet,
+                range: Range {
+                    start_col: col,
+                    end_col: col,
+                    ..range
+                },
+                header,
+                fields: Vec::new(),
+            };
+            hidden.extend(
+                self.column_values(&source)
+                    .filter(|(_, value)| !chosen.contains(&key(value)))
+                    .map(|(row, _)| row),
+            );
+        }
+        hidden
     }
 
     /// The report with current source values and slicer selections applied.
@@ -461,13 +657,15 @@ fn fields_fit(pivot: &PivotTable, field_count: usize) -> bool {
         .all(|field| (field as usize) < field_count)
 }
 
+/// A value as it is grouped and ordered: Excel's order, numbers, text, booleans, errors, then
+/// (blank) last.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
-    Empty,
     Number(u64),
     Text(String),
     Boolean(bool),
     Error(String),
+    Empty,
 }
 
 fn key(value: &Value) -> Key {
@@ -543,22 +741,136 @@ impl Measure {
 
 type GroupKey = Vec<Key>;
 type Groups = BTreeMap<GroupKey, (Vec<Value>, Vec<Measure>)>;
+type Pairs = BTreeMap<(GroupKey, GroupKey), Vec<Measure>>;
 
 #[derive(Default)]
 struct Report {
+    /// The groups of every row field: the leaves of the rows.
     rows: Groups,
     columns: Groups,
-    by_pair: BTreeMap<(GroupKey, GroupKey), Vec<Measure>>,
+    by_pair: Pairs,
     overall: Vec<Measure>,
+    /// The groups of the first one, two… row fields: the outer items, with their subtotals.
+    prefixes: Groups,
+    prefix_pairs: Pairs,
 }
 
-fn group(groups: &mut Groups, fields: &[u32], value: &impl Fn(u32) -> Value, n: usize) -> GroupKey {
+fn group(groups: &mut Groups, fields: &[u32], value: &impl Fn(u32) -> Value) -> GroupKey {
     let values = fields.iter().map(|&field| value(field)).collect::<Vec<_>>();
     let key = values.iter().map(key).collect::<Vec<_>>();
-    groups
-        .entry(key.clone())
-        .or_insert_with(|| (values, vec![Measure::default(); n]));
+    groups.entry(key.clone()).or_insert((values, Vec::new()));
     key
+}
+
+fn add(measures: &mut Vec<Measure>, values: &[Value]) {
+    measures.resize_with(values.len(), Measure::default);
+    for (measure, value) in measures.iter_mut().zip(values) {
+        measure.push(value);
+    }
+}
+
+/// A row's place among its siblings: by label (ascending or not, but (blank) always last), or
+/// by one measure's total (missing ones last), then by label.
+fn sibling_order(
+    sort: Option<PivotSort>,
+    a: (&Key, Option<f64>),
+    b: (&Key, Option<f64>),
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let descending = sort.is_some_and(|sort| sort.descending);
+    let by_label = || match (a.0, b.0) {
+        (Key::Empty, Key::Empty) => Ordering::Equal,
+        (Key::Empty, _) => Ordering::Greater,
+        (_, Key::Empty) => Ordering::Less,
+        (x, y) if descending => y.cmp(x),
+        (x, y) => x.cmp(y),
+    };
+    if sort.and_then(|sort| sort.measure).is_none() {
+        return by_label();
+    }
+    let by_value = match (a.1, b.1) {
+        (Some(x), Some(y)) if descending => y.total_cmp(&x),
+        (Some(x), Some(y)) => x.total_cmp(&y),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    };
+    by_value.then_with(|| match (a.0, b.0) {
+        (Key::Empty, Key::Empty) => Ordering::Equal,
+        (Key::Empty, _) => Ordering::Greater,
+        (_, Key::Empty) => Ordering::Less,
+        (x, y) => x.cmp(y),
+    })
+}
+
+fn ratio(value: Option<f64>, of: Option<f64>) -> Option<f64> {
+    match (value, of) {
+        (Some(value), Some(of)) if of != 0.0 => Some(value / of).filter(|n| n.is_finite()),
+        _ => None,
+    }
+}
+
+/// The report's numbers as its measures show them (Show Values As).
+struct Shown<'a> {
+    pivot: &'a PivotTable,
+    grand: Vec<Option<f64>>,
+    /// For each column group, each measure's total, as computed.
+    column_totals: Vec<Vec<Option<f64>>>,
+}
+
+impl Shown<'_> {
+    fn result(&self, measures: &[Measure], i: usize) -> Option<f64> {
+        measures
+            .get(i)
+            .and_then(|measure| measure.result(self.pivot.measures[i].aggregate))
+    }
+
+    /// One number, with the totals of its row and its column.
+    fn show(
+        &self,
+        i: usize,
+        value: Option<f64>,
+        row: Option<f64>,
+        column: Option<f64>,
+    ) -> Option<f64> {
+        match self.pivot.measures[i].show_as {
+            PivotShowAs::Normal => value,
+            PivotShowAs::PercentOfGrandTotal => ratio(value, self.grand[i]),
+            PivotShowAs::PercentOfColumnTotal => ratio(value, column),
+            PivotShowAs::PercentOfRowTotal => ratio(value, row),
+        }
+    }
+
+    /// A row's values (each column group's measures) and its totals.
+    fn line(
+        &self,
+        pairs: &Pairs,
+        columns: &[&GroupKey],
+        row: &GroupKey,
+        measures: &[Measure],
+    ) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
+        let n = self.pivot.measures.len();
+        let totals = (0..n).map(|i| self.result(measures, i)).collect::<Vec<_>>();
+        let values = columns
+            .iter()
+            .enumerate()
+            .flat_map(|(c, &col)| {
+                let cell = pairs
+                    .get(&(row.clone(), col.clone()))
+                    .map_or(&[][..], Vec::as_slice);
+                (0..n)
+                    .map(|i| {
+                        let column = self.column_totals[c][i];
+                        self.show(i, self.result(cell, i), totals[i], column)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let shown = (0..n)
+            .map(|i| self.show(i, totals[i], totals[i], self.grand[i]))
+            .collect();
+        (values, shown)
+    }
 }
 
 impl Report {
@@ -570,78 +882,153 @@ impl Report {
     }
 
     fn push(&mut self, pivot: &PivotTable, value: impl Fn(u32) -> Value) {
-        let n = pivot.measures.len();
-        let row = group(&mut self.rows, &pivot.rows, &value, n);
-        let col = group(&mut self.columns, &pivot.columns, &value, n);
-        let row_totals = &mut self.rows.get_mut(&row).expect("just inserted").1;
-        let col_totals = &mut self.columns.get_mut(&col).expect("just inserted").1;
-        let measures = self
-            .by_pair
-            .entry((row, col))
-            .or_insert_with(|| vec![Measure::default(); n]);
-        self.overall.resize_with(n, Measure::default);
-        for (i, measure) in pivot.measures.iter().enumerate() {
-            let value = value(measure.field);
-            for accumulator in [
-                &mut measures[i],
-                &mut row_totals[i],
-                &mut col_totals[i],
-                &mut self.overall[i],
-            ] {
-                accumulator.push(&value);
-            }
+        let measured = pivot
+            .measures
+            .iter()
+            .map(|measure| value(measure.field))
+            .collect::<Vec<_>>();
+        let row = group(&mut self.rows, &pivot.rows, &value);
+        let col = group(&mut self.columns, &pivot.columns, &value);
+        add(
+            &mut self.rows.get_mut(&row).expect("just inserted").1,
+            &measured,
+        );
+        add(
+            &mut self.columns.get_mut(&col).expect("just inserted").1,
+            &measured,
+        );
+        add(
+            self.by_pair.entry((row.clone(), col.clone())).or_default(),
+            &measured,
+        );
+        add(&mut self.overall, &measured);
+        if row.is_empty() {
+            return;
+        }
+        let labels = &self.rows[&row].0;
+        for len in 1..=row.len() {
+            let prefix = row[..len].to_vec();
+            let entry = self
+                .prefixes
+                .entry(prefix.clone())
+                .or_insert_with(|| (labels[..len].to_vec(), Vec::new()));
+            add(&mut entry.1, &measured);
+            add(
+                self.prefix_pairs.entry((prefix, col.clone())).or_default(),
+                &measured,
+            );
         }
     }
 
-    fn finish(self, pivot: &PivotTable, fields: Vec<String>) -> PivotData {
-        let total = |measures: &[Measure]| {
-            pivot
-                .measures
-                .iter()
-                .enumerate()
-                .map(|(i, spec)| {
-                    measures
-                        .get(i)
-                        .and_then(|measure| measure.result(spec.aggregate))
-                })
-                .collect::<Vec<_>>()
+    /// The row prefixes in display order: each outer item, then what is inside it.
+    fn row_order(&self, pivot: &PivotTable, shown: &Shown) -> Vec<GroupKey> {
+        let mut children: BTreeMap<&[Key], Vec<&GroupKey>> = BTreeMap::new();
+        for prefix in self.prefixes.keys() {
+            children
+                .entry(&prefix[..prefix.len() - 1])
+                .or_default()
+                .push(prefix);
+        }
+        let sort = pivot.sort;
+        let sort_value = |prefix: &GroupKey| {
+            sort.and_then(|sort| sort.measure)
+                .and_then(|measure| shown.result(&self.prefixes[prefix].1, measure as usize))
         };
-        let values = self
-            .rows
-            .keys()
-            .map(|row| {
-                self.columns
-                    .keys()
-                    .flat_map(|col| {
-                        let measures = self
-                            .by_pair
-                            .get(&(row.clone(), col.clone()))
-                            .map_or(&[][..], Vec::as_slice);
-                        total(measures)
-                    })
+        for items in children.values_mut() {
+            items.sort_by(|a, b| {
+                sibling_order(
+                    sort,
+                    (a.last().expect("a prefix"), sort_value(a)),
+                    (b.last().expect("a prefix"), sort_value(b)),
+                )
+            });
+        }
+        let mut order = Vec::with_capacity(self.prefixes.len());
+        let mut stack = children
+            .get(&[][..])
+            .map(|items| items.iter().rev().copied().collect::<Vec<_>>())
+            .unwrap_or_default();
+        while let Some(prefix) = stack.pop() {
+            order.push(prefix.clone());
+            if let Some(items) = children.get(&prefix[..]) {
+                stack.extend(items.iter().rev().copied());
+            }
+        }
+        order
+    }
+
+    fn finish(self, pivot: &PivotTable, fields: Vec<String>) -> PivotData {
+        let n = pivot.measures.len();
+        let mut shown = Shown {
+            pivot,
+            grand: Vec::new(),
+            column_totals: Vec::new(),
+        };
+        shown.grand = (0..n).map(|i| shown.result(&self.overall, i)).collect();
+        shown.column_totals = self
+            .columns
+            .values()
+            .map(|(_, measures)| (0..n).map(|i| shown.result(measures, i)).collect())
+            .collect();
+        let columns = self.columns.keys().collect::<Vec<_>>();
+        let order = self.row_order(pivot, &shown);
+        let row_items = order
+            .iter()
+            .map(|prefix| {
+                let (labels, measures) = &self.prefixes[prefix];
+                let (values, totals) = shown.line(&self.prefix_pairs, &columns, prefix, measures);
+                PivotRowItem {
+                    depth: u32::try_from(prefix.len() - 1).unwrap_or(u32::MAX),
+                    label: labels.last().cloned().unwrap_or(Value::Empty),
+                    values,
+                    totals,
+                    leaf: prefix.len() == pivot.rows.len(),
+                }
+            })
+            .collect();
+        let leaves = if pivot.rows.is_empty() {
+            self.rows.keys().cloned().collect::<Vec<_>>()
+        } else {
+            order
+                .into_iter()
+                .filter(|prefix| prefix.len() == pivot.rows.len())
+                .collect()
+        };
+        let mut values = Vec::with_capacity(leaves.len());
+        let mut row_totals = Vec::with_capacity(leaves.len());
+        let mut row_labels = Vec::with_capacity(leaves.len());
+        for leaf in &leaves {
+            let (labels, measures) = &self.rows[leaf];
+            let (line, totals) = shown.line(&self.by_pair, &columns, leaf, measures);
+            values.push(line);
+            row_totals.push(totals);
+            row_labels.push(labels.clone());
+        }
+        let column_totals = shown
+            .column_totals
+            .iter()
+            .map(|totals| {
+                (0..n)
+                    .map(|i| shown.show(i, totals[i], shown.grand[i], totals[i]))
                     .collect()
             })
             .collect();
+        let grand_totals = (0..n)
+            .map(|i| shown.show(i, shown.grand[i], shown.grand[i], shown.grand[i]))
+            .collect();
         PivotData {
             fields,
-            values,
-            row_totals: self
-                .rows
-                .values()
-                .map(|(_, measures)| total(measures))
-                .collect(),
-            column_totals: self
-                .columns
-                .values()
-                .map(|(_, measures)| total(measures))
-                .collect(),
-            row_labels: self.rows.into_values().map(|(labels, _)| labels).collect(),
+            row_labels,
             column_labels: self
                 .columns
                 .into_values()
                 .map(|(labels, _)| labels)
                 .collect(),
-            grand_totals: total(&self.overall),
+            values,
+            row_totals,
+            column_totals,
+            grand_totals,
+            row_items,
         }
     }
 }
@@ -650,14 +1037,33 @@ fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>) {
     for axis in [&mut pivot.rows, &mut pivot.columns] {
         *axis = axis.iter().filter_map(|&field| map(field)).collect();
     }
+    // The sort follows its measure to its new place, and goes with it.
+    let sorted = pivot.sort.and_then(|sort| sort.measure);
+    let mut kept = 0_u32;
+    let mut index = 0_u32;
+    let mut sort_measure = None;
     pivot.measures.retain_mut(|measure| {
+        let at = index;
+        index += 1;
         if let Some(field) = map(measure.field) {
             measure.field = field;
+            if sorted == Some(at) {
+                sort_measure = Some(kept);
+            }
+            kept += 1;
             true
         } else {
             false
         }
     });
+    if let Some(sort) = pivot.sort
+        && sort.measure.is_some()
+    {
+        pivot.sort = sort_measure.map(|measure| PivotSort {
+            measure: Some(measure),
+            ..sort
+        });
+    }
     pivot.filters.retain_mut(|filter| {
         if let Some(field) = map(filter.field) {
             filter.field = field;
@@ -704,8 +1110,18 @@ impl Workbook {
                 pivot.source = PivotSource::Missing;
             }
         }
+        // A table's slicer goes with its table or its column.
+        let table_widths = tables
+            .iter()
+            .map(|(id, range)| (id.clone(), range.end_col - range.start_col + 1))
+            .collect::<BTreeMap<_, _>>();
         for sheet in &mut self.sheets {
             sheet.objects.insert.slicers.retain_mut(|slicer| {
+                if let Some(table) = &slicer.table {
+                    return table_widths
+                        .get(table)
+                        .is_some_and(|width| slicer.field < *width);
+                }
                 slicer
                     .pivots
                     .retain(|pivot| widths.get(pivot).is_some_and(|width| slicer.field < *width));
@@ -766,6 +1182,15 @@ impl Workbook {
             .flat_map(|data| &mut data.objects.insert.slicers)
         {
             if let Some((old, now)) = slicer.pivots.iter().find_map(|id| remapped.get(id)) {
+                slicer.field = field_map(*old, *now, change)(slicer.field).unwrap_or(u32::MAX);
+            }
+            // A table's slicer follows its column as the table's columns move.
+            if let Some(table) = &slicer.table
+                && change.columns
+                && let Some((_, old)) = old_tables.iter().find(|(id, _)| id == table)
+                && let Some(now) = found.get(table)
+                && (change.band.is_none() || old != now)
+            {
                 slicer.field = field_map(*old, *now, change)(slicer.field).unwrap_or(u32::MAX);
             }
         }
