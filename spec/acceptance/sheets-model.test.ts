@@ -353,6 +353,8 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
     expect(workbook.layout(sheet)).toEqual({
+      rowCount: 1000,
+      columnCount: 26,
       columns: [],
       rows: [],
       frozenRows: 0,
@@ -364,6 +366,8 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     workbook.apply({ type: 'hideRows', sheet, start: 5, end: 6 });
     workbook.apply({ type: 'freeze', sheet, rows: 1, columns: 2 });
     expect(workbook.layout(sheet)).toEqual({
+      rowCount: 1000,
+      columnCount: 26,
       columns: [
         { col: 1, width: 150 },
         { col: 2, width: 150, hidden: true },
@@ -382,6 +386,8 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     workbook.apply({ type: 'showRows', sheet, start: 5, end: 5 });
     workbook.apply({ type: 'freeze', sheet, rows: 0, columns: 0 });
     expect(workbook.layout(sheet)).toEqual({
+      rowCount: 1000,
+      columnCount: 26,
       columns: [
         { col: 1, width: 150 },
         { col: 2, width: 150 },
@@ -405,6 +411,8 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     workbook.apply({ type: 'freeze', sheet, rows: 100, columns: 100 });
     // Although index 1 was set first, the layout lists index 0 first.
     expect(workbook.layout(sheet)).toEqual({
+      rowCount: 1000,
+      columnCount: 26,
       columns: [
         { col: 0, width: 2 },
         { col: 1, width: 2000 },
@@ -434,11 +442,48 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
         op.type,
       ).toBe('out_of_bounds');
       expect(workbook.layout(sheet)).toEqual({
+        rowCount: 1000,
+        columnCount: 26,
         columns: [],
         rows: [],
         frozenRows: 0,
         frozenColumns: 0,
       });
+    }
+  });
+});
+
+describe('[SHEETS-MODEL-004] a sheet has a size', () => {
+  test('1000 by 26 to start; set, grown by what is put past it, and shrunk', () => {
+    using workbook = Workbook.create();
+    const sheet = workbook.sheets()[0]?.id ?? '';
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1000, columnCount: 26 });
+
+    workbook.apply({ type: 'setSheetSize', sheet, rows: 2000, columns: 30 });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 2000, columnCount: 30 });
+
+    // An input past the size grows it to take the cell in: row 4999 is the 5000th row.
+    workbook.apply({ type: 'setCell', sheet, row: 4999, col: 39, input: 'far' });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 5000, columnCount: 40 });
+
+    // Smaller removes what is past it.
+    workbook.apply({ type: 'setSheetSize', sheet, rows: 10, columns: 5 });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 10, columnCount: 5 });
+    expect(workbook.cells(sheet)).toEqual([]);
+
+    for (const [rows, columns] of [
+      [0, 5],
+      [10, 0],
+      [1_048_577, 5],
+      [10, 16_385],
+    ]) {
+      let code = '';
+      try {
+        workbook.apply({ type: 'setSheetSize', sheet, rows: rows ?? 0, columns: columns ?? 0 });
+      } catch (error) {
+        code = error instanceof CoreError ? error.code : 'not a CoreError';
+      }
+      expect(code, `${rows} by ${columns}`).toBe('out_of_bounds');
     }
   });
 });
@@ -617,7 +662,14 @@ describe('[SHEETS-MODEL-006] kept', () => {
       expect(opened.formats(id)).toEqual([]);
       expect(opened.borders(id)).toEqual({ horizontal: [], vertical: [] });
       expect(opened.merges(id)).toEqual([]);
-      expect(opened.layout(id)).toEqual({ columns: [], rows: [], frozenRows: 0, frozenColumns: 0 });
+      expect(opened.layout(id)).toEqual({
+        rowCount: 1000,
+        columnCount: 26,
+        columns: [],
+        rows: [],
+        frozenRows: 0,
+        frozenColumns: 0,
+      });
     }
     expect(inputOf(opened, 'B2', 'sheet-1')).toBe('1200');
     expect(inputOf(opened, 'C5', 'b2c3')).toBe('=A1 stays text');

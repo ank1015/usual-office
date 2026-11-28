@@ -11,7 +11,10 @@ Stored data: file format
 Everything here is through `@usual-office/core`: operations are `Workbook.apply(op)`, as today,
 and refused ones change nothing and throw a `CoreError`. A **range** is
 `{ startRow, startCol, endRow, endCol }`, from 0, both ends included, start not after end, inside
-the sheet (`out_of_bounds` otherwise).
+the sheet (`out_of_bounds` otherwise). The same holds for every `start` and `end` below: rows or
+columns from 0, both included, `start` not after `end`. Colours everywhere (text, fill, borders,
+tabs) are `#rrggbb`, taken in either case and read back in lowercase; any other colour is
+refused with `invalid_format`.
 
 ### SHEETS-MODEL-001: Cell formats
 
@@ -36,7 +39,8 @@ A cell's format has these attributes, each one set or not:
   `workbook.formats(sheet)` lists `{ row, col, format }` for every cell with an attribute set, in
   row and then column order.
 - A value out of its bounds (a size of 0, a colour that is not `#rrggbb`, a rotation of 100) is
-  refused with `invalid_format`.
+  refused with `invalid_format`. A number format's `pattern` is kept as it is given: its syntax
+  is not checked here (it is when number formats are shown, a later change).
 
 Formats are kept whether or not the cell has an input, and setting a cell's input leaves its
 format as it was.
@@ -61,8 +65,12 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 - `{ type: 'merge', sheet, range, how }` merges the range: `how` is `all` (one merged cell),
   `horizontally` (one per row of the range) or `vertically` (one per column). Only the top-left
   cell of each merged cell keeps its input; the others' inputs are removed (as Google Sheets
-  warns). A merge that partly overlaps an existing one is refused (`invalid_merge`); one that
-  contains existing ones whole takes their place. A one-cell merge does nothing.
+  warns). Overlap is checked against the requested range as a whole: a range that partly overlaps
+  an existing merge is refused (`invalid_merge`); existing merges the range contains whole are
+  replaced by the merges it makes (so merging A1:B2 horizontally, where A1:B2 was merged, gives
+  A1:B1 and A2:B2). A range inside one existing merge does nothing. A merge of one cell (a
+  one-cell range, or a one-cell piece of a horizontal or vertical merge) is no merge, and is left
+  out.
 - `{ type: 'unmerge', sheet, range }` undoes every merge that touches the range; their top-left
   cells keep their inputs.
 - `workbook.merges(sheet)` lists the merged ranges, in row and then column order of their
@@ -73,13 +81,17 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 - `{ type: 'setColumnWidth', sheet, start, end, width }` and
   `{ type: 'setRowHeight', sheet, start, end, height }` set columns `start` to `end`'s width, and
-  rows' height, in pixels, from 2 to 2000 (others refused with `out_of_bounds`). Without one, a column is 100 pixels wide and a row 21
+  rows' height, in whole pixels, from 2 to 2000 (others refused with `out_of_bounds`). Without one, a column is 100 pixels wide and a row 21
   high, as in Google Sheets.
 - `{ type: 'hideColumns' | 'showColumns' | 'hideRows' | 'showRows', sheet, start, end }` hide and
   show them.
 - `{ type: 'freeze', sheet, rows, columns }` freezes the first `rows` rows and `columns` columns
   (0 for none, at most 100 of each: more is refused with `out_of_bounds`).
-- `workbook.layout(sheet)` is `{ columns, rows, frozenRows, frozenColumns }`: `columns` lists
+- A sheet has a size: how many rows and columns it has, 1000 and 26 when it is made, as in Google
+  Sheets. `{ type: 'setSheetSize', sheet, rows, columns }` sets it (from 1 to the engine's limits:
+  1,048,576 rows and 16,384 columns; others `out_of_bounds`). An input, format, border or merge
+  set past the size grows it to take them in. Making it smaller removes what is past it.
+- `workbook.layout(sheet)` is `{ rowCount, columnCount, columns, rows, frozenRows, frozenColumns }`: `columns` lists
   `{ col, width?, hidden? }` for each column with a width set or hidden, `rows` the same for rows
   (`{ row, height?, hidden? }`), each in order; what is not set is left out.
 
@@ -93,9 +105,13 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
   hidden (`last_visible_sheet`).
 - `{ type: 'moveSheet', sheet, to }` moves it to place `to` among the sheets (0 is first), the
   others keeping their order; a place past the last is refused (`out_of_bounds`).
+- The last sheet that is not hidden cannot be removed either (`last_visible_sheet`), even while
+  hidden ones remain: a workbook always has a sheet to show.
 - `{ type: 'duplicateSheet', sheet, id }` adds a copy right after it, with the given ID, named
   `Copy of <name>`, or `Copy of <name> 2`, `3`, … with the smallest number no sheet's name has
-  (compared without case). The copy has everything the sheet has: inputs, formats, borders,
+  (compared without case). A name is at most 31 characters (SHEETS-TABS-004): where the copy's
+  would be longer, `<name>` is cut from its end until it fits, the number included (`Copy of
+` + the first 24 characters of a 31-character name; `Copy of ` + its first 22 + ` 2`). The copy has everything the sheet has: inputs, formats, borders,
   merges, sizes, hidden and frozen rows and columns, colour; it is not hidden.
 
 ### SHEETS-MODEL-006: Kept
