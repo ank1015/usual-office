@@ -590,3 +590,28 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* Text formatting: the font's name, the size box, the colour bars. */
+.font-tool .font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-size-tools input {
+  color: var(--ink);
+}
+
+.font-size-tools input:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.text-color-tool::after,
+.fill-color-tool::after {
+  background: var(--swatch);
+}
+
+.fill-color-tool::after {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
