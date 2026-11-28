@@ -219,6 +219,9 @@ pub struct PrintPlanRequest {
     pub selection: Option<Range>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ignore_print_area: Option<bool>,
+    /// A print preview can override setup without editing the workbook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<PageSetup>,
 }
 
 /// One page, in CSS pixels at 96 pixels per inch. Rows and columns are worksheet indices.
@@ -255,6 +258,9 @@ impl Workbook {
     /// Returns an error for an unknown sheet, invalid selection, or an oversized plan.
     pub fn print_plan(&self, request: &PrintPlanRequest) -> Result<Vec<PrintPage>, Error> {
         let active = self.sheet_index(&request.sheet)?;
+        if let Some(setup) = request.setup {
+            check_scale(setup.scale)?;
+        }
         let selection = match (request.scope, request.selection) {
             (PrintScope::Selection, Some(area)) => {
                 area.check()?;
@@ -290,8 +296,9 @@ impl Workbook {
                     .collect()
             };
             let filtered = self.filtered_rows(&sheet.id)?;
+            let setup = request.setup.unwrap_or(sheet.page_layout.setup);
             for area in areas {
-                if let Some(plan) = AreaPlan::new(sheet, area, &filtered)? {
+                if let Some(plan) = AreaPlan::new(sheet, area, &filtered, setup)? {
                     plan.append(sheet, &mut pages, &mut page_lines)?;
                 }
             }
@@ -302,13 +309,7 @@ impl Workbook {
     pub(crate) fn apply_page_layout(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetPageSetup { sheet, setup } => {
-                if let PageScale::Custom { percent } = setup.scale
-                    && !(10..=400).contains(&percent)
-                {
-                    return Err(Error::Bounds(
-                        "custom print scaling must be 10 to 400 percent",
-                    ));
-                }
+                check_scale(setup.scale)?;
                 self.sheet_mut(&sheet)?.page_layout.setup = setup;
             }
             Op::SetSheetRightToLeft { sheet, enabled } => {
@@ -377,6 +378,17 @@ impl Workbook {
         sheet.page_layout.print_areas = union(prior.iter().copied().chain(areas))?;
         Ok(())
     }
+}
+
+fn check_scale(scale: PageScale) -> Result<(), Error> {
+    if let PageScale::Custom { percent } = scale
+        && !(10..=400).contains(&percent)
+    {
+        return Err(Error::Bounds(
+            "custom print scaling must be 10 to 400 percent",
+        ));
+    }
+    Ok(())
 }
 
 fn update_break(breaks: &mut Vec<u32>, at: Option<u32>, enabled: bool) {
@@ -543,6 +555,7 @@ fn cut(
 }
 
 struct AreaPlan {
+    setup: PageSetup,
     rows: Vec<PageLines>,
     columns: Vec<PageLines>,
     scale: f64,
@@ -553,9 +566,13 @@ struct AreaPlan {
 }
 
 impl AreaPlan {
-    fn new(sheet: &Sheet, area: Range, filtered: &[u32]) -> Result<Option<Self>, Error> {
+    fn new(
+        sheet: &Sheet,
+        area: Range,
+        filtered: &[u32],
+        setup: PageSetup,
+    ) -> Result<Option<Self>, Error> {
         let layout = &sheet.page_layout;
-        let setup = layout.setup;
         let (width, height) = setup.paper.inches();
         let paper = match setup.orientation {
             PageOrientation::Portrait => (width * DPI, height * DPI),
@@ -617,6 +634,7 @@ impl AreaPlan {
         let rows = cut(&rows, repeat, row_breaks, row_room)?;
         let columns = cut(&columns, &[], col_breaks, room.0 / scale - headings.0)?;
         Ok(Some(Self {
+            setup,
             rows,
             columns,
             scale,
@@ -637,7 +655,7 @@ impl AreaPlan {
             return Err(TOO_MANY_PAGES);
         }
         let layout = &sheet.page_layout;
-        let setup = layout.setup;
+        let setup = self.setup;
         for cols in &self.columns {
             for rows in &self.rows {
                 *lines += cols.indices.len() + rows.indices.len();

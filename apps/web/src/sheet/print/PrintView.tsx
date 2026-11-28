@@ -1,22 +1,14 @@
 // The print settings view (Ctrl+P), as Sheets has it: a preview of the pages beside the
 // settings, and Next, which hands the pages to the browser's print (and so to a PDF).
 
+import type { PageSetup, PageScale, PaperSize, PrintScope } from '@usual-office/core';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useEditor } from '../editor.tsx';
 import { closePanel } from '../panels.ts';
-import {
-  contentSize,
-  DEFAULT_SETTINGS,
-  MARGINS,
-  type Page,
-  paginate,
-  PAPERS,
-  type PrintSettings,
-  readSheet,
-  usedRange,
-} from './pages.ts';
+import { paperNames } from '../ribbon/LayoutRibbon.tsx';
+import { type Page, PAPERS, readSheet } from './pages.ts';
 import { PrintPage } from './PrintPage.tsx';
 
 /** The preview's room for a page, in pixels: a page is shrunk to it, never enlarged. */
@@ -61,14 +53,33 @@ function Choice<T extends string>({
   );
 }
 
+const scaleOptions: [PageScale['type'], string][] = [
+  ['actual', 'Normal (100%)'],
+  ['fitColumns', 'Fit to width'],
+  ['fitPage', 'Fit to page'],
+  ['fitRows', 'Fit all rows'],
+  ['custom', 'Custom'],
+];
+const marginOptions: [PageSetup['margins'], string][] = [
+  ['normal', 'Normal'],
+  ['wide', 'Wide'],
+  ['narrow', 'Narrow'],
+];
+const sizes: [PaperSize, string][] = paperNames.map(([key, name]) => [
+  key,
+  key in PAPERS ? PAPERS[key as keyof typeof PAPERS].label : name,
+]);
+
 export function PrintView() {
   const editor = useEditor();
   const { workbook, sheets, sheet, selection } = editor;
   const dialog = useRef<HTMLDialogElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const set = <K extends keyof PrintSettings>(key: K, value: PrintSettings[K]) =>
-    setSettings((old) => ({ ...old, [key]: value }));
+  const [scope, setScope] = useState<PrintScope>('sheet');
+  const [ignore, setIgnore] = useState(false);
+  const [override, setOverride] = useState<PageSetup>();
+  const setup = override ?? workbook.pageLayout(sheet).setup;
+  const update = (patch: Partial<PageSetup>) => setOverride({ ...setup, ...patch });
 
   useLayoutEffect(() => {
     const el = dialog.current;
@@ -76,65 +87,80 @@ export function PrintView() {
     next.current?.focus();
   }, []);
 
-  // The view is modal: the workbook does not change while it is open.
-  const pages: Page[] = useMemo(() => {
-    const named = (id: string) =>
-      readSheet(workbook, id, sheets.find((s) => s.id === id)?.name ?? '');
-    if (settings.what === 'selection') {
-      return paginate(named(sheet), selection.last, settings);
+  const result = useMemo(() => {
+    try {
+      const planned = workbook.printPlan({
+        sheet,
+        scope,
+        ignorePrintArea: ignore,
+        ...(scope === 'selection' ? { selection: selection.last } : {}),
+        ...(override ? { setup: override } : {}),
+      });
+      const bySheet = new Map<string, Page['sheet']>();
+      const pages = planned.map((plan) => {
+        let data = bySheet.get(plan.sheet);
+        if (!data) {
+          data = readSheet(
+            workbook,
+            plan.sheet,
+            sheets.find((entry) => entry.id === plan.sheet)?.name ?? '',
+          );
+          bySheet.set(plan.sheet, data);
+        }
+        const page: Page = { sheet: data, rows: plan.rows, cols: plan.columns, scale: plan.scale };
+        return {
+          plan,
+          page,
+          pageName: `paper${Math.round(plan.paperWidth)}x${Math.round(plan.paperHeight)}`,
+        };
+      });
+      return { pages };
+    } catch (error) {
+      return { pages: [], error: error instanceof Error ? error.message : String(error) };
     }
-    const ids =
-      settings.what === 'workbook' ? sheets.filter((s) => !s.hidden).map((s) => s.id) : [sheet];
-    return ids.flatMap((id) => {
-      const data = named(id);
-      const area = usedRange(data);
-      return area === undefined ? [] : paginate(data, area, settings);
-    });
-  }, [workbook, sheets, sheet, selection.last, settings]);
+  }, [workbook, sheets, sheet, selection.last, scope, ignore, override]);
+  const { pages } = result;
 
-  const { paperWidth, paperHeight } = contentSize(settings);
-  const zoom = Math.min(1, PREVIEW_WIDTH / paperWidth);
-
-  /** Closed at once, so that the keys pressed next go to the cells. */
   function close() {
     dialog.current?.close();
     closePanel();
     editor.focusGrid();
   }
 
-  function print() {
-    if (pages.length > 0) window.print();
-  }
-
+  const namedPaper = new Map(
+    pages.map(({ pageName, plan }) => [
+      pageName,
+      `@page ${pageName} { size: ${plan.paperWidth / 96}in ${plan.paperHeight / 96}in; margin: 0; }`,
+    ]),
+  );
   return (
     <dialog
       ref={dialog}
       className="print-view"
       aria-label="Print settings"
-      onCancel={(e) => {
-        e.preventDefault();
+      onCancel={(event) => {
+        event.preventDefault();
         close();
       }}
     >
       <div className="print-preview">
         {pages.length === 0 ? (
-          <p className="print-empty">Nothing to print</p>
+          <p className="print-empty">{result.error ?? 'Nothing to print'}</p>
         ) : (
-          pages.map((page, i) => (
-            <div
-              key={i}
-              className="print-sheet"
-              style={{ width: paperWidth * zoom, height: paperHeight * zoom }}
-            >
-              <div style={{ zoom }}>
-                <PrintPage
-                  page={page}
-                  settings={settings}
-                  label={`Page ${i + 1} of ${pages.length}`}
-                />
+          pages.map(({ plan, page }, i) => {
+            const zoom = Math.min(1, PREVIEW_WIDTH / plan.paperWidth);
+            return (
+              <div
+                key={i}
+                className="print-sheet"
+                style={{ width: plan.paperWidth * zoom, height: plan.paperHeight * zoom }}
+              >
+                <div style={{ zoom }}>
+                  <PrintPage page={page} plan={plan} label={`Page ${i + 1} of ${pages.length}`} />
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
       <aside className="print-settings">
@@ -144,11 +170,11 @@ export function PrintView() {
             Cancel
           </button>
           <button
-            ref={next}
             type="button"
+            ref={next}
             className="primary"
             disabled={pages.length === 0}
-            onClick={print}
+            onClick={() => window.print()}
           >
             Next
           </button>
@@ -156,81 +182,136 @@ export function PrintView() {
         <div className="print-fields">
           <Choice
             label="Print"
-            value={settings.what}
+            value={scope}
             options={[
               ['sheet', 'Current sheet'],
               ['workbook', 'Workbook'],
               ['selection', 'Selected cells'],
             ]}
-            onChange={(v) => set('what', v)}
+            onChange={setScope}
           />
           <Choice
             label="Paper size"
-            value={settings.paper}
-            options={Object.entries(PAPERS).map(([k, p]) => [k as PrintSettings['paper'], p.label])}
-            onChange={(v) => set('paper', v)}
+            value={setup.paper}
+            options={sizes}
+            onChange={(paper) => update({ paper })}
           />
           <Field label="Page orientation">
             <div className="print-radios" role="radiogroup" aria-label="Page orientation">
-              {(['landscape', 'portrait'] as const).map((o) => (
-                <label key={o}>
+              {(['landscape', 'portrait'] as const).map((orientation) => (
+                <label key={orientation}>
                   <input
                     type="radio"
                     name="print-orientation"
-                    checked={settings.orientation === o}
-                    onChange={() => set('orientation', o)}
+                    checked={setup.orientation === orientation}
+                    onChange={() => update({ orientation })}
                   />
-                  {o === 'landscape' ? 'Landscape' : 'Portrait'}
+                  {orientation === 'landscape' ? 'Landscape' : 'Portrait'}
                 </label>
               ))}
             </div>
           </Field>
           <Choice
             label="Scale"
-            value={settings.scale}
-            options={[
-              ['normal', 'Normal (100%)'],
-              ['width', 'Fit to width'],
-              ['page', 'Fit to page'],
-            ]}
-            onChange={(v) => set('scale', v)}
+            value={setup.scale.type}
+            options={scaleOptions}
+            onChange={(type) =>
+              update({ scale: type === 'custom' ? { type, percent: 100 } : { type } })
+            }
           />
+          {setup.scale.type === 'custom' ? (
+            <Field label="Scale percentage">
+              <input
+                type="number"
+                aria-label="Scale percentage"
+                min={10}
+                max={400}
+                value={setup.scale.percent}
+                onChange={(e) =>
+                  update({ scale: { type: 'custom', percent: Number(e.target.value) } })
+                }
+              />
+            </Field>
+          ) : null}
           <Choice
             label="Margins"
-            value={settings.margins}
-            options={Object.entries(MARGINS).map(([k, m]) => [
-              k as PrintSettings['margins'],
-              m.label,
-            ])}
-            onChange={(v) => set('margins', v)}
+            value={setup.margins}
+            options={marginOptions}
+            onChange={(margins) => update({ margins })}
           />
           <Field label="Formatting">
             <label className="print-check">
               <input
                 type="checkbox"
-                checked={settings.gridlines}
-                onChange={(e) => set('gridlines', e.currentTarget.checked)}
-              />
+                checked={setup.gridlines}
+                onChange={(e) => update({ gridlines: e.currentTarget.checked })}
+              />{' '}
               Show gridlines
             </label>
-          </Field>
-          <Field label="Headers & footers">
             <label className="print-check">
               <input
                 type="checkbox"
-                checked={settings.repeatFrozenRows}
-                onChange={(e) => set('repeatFrozenRows', e.currentTarget.checked)}
-              />
+                checked={setup.headings}
+                onChange={(e) => update({ headings: e.currentTarget.checked })}
+              />{' '}
+              Row and column headings
+            </label>
+            <label className="print-check">
+              <input
+                type="checkbox"
+                checked={setup.color === 'blackAndWhite'}
+                onChange={(e) =>
+                  update({ color: e.currentTarget.checked ? 'blackAndWhite' : 'color' })
+                }
+              />{' '}
+              Black and white
+            </label>
+          </Field>
+          <Field label="Layout">
+            <label className="print-check">
+              <input
+                type="checkbox"
+                checked={ignore}
+                onChange={(e) => setIgnore(e.currentTarget.checked)}
+              />{' '}
+              Ignore print area
+            </label>
+            <label className="print-check">
+              <input
+                type="checkbox"
+                checked={setup.repeatFrozenRows}
+                onChange={(e) => update({ repeatFrozenRows: e.currentTarget.checked })}
+              />{' '}
               Repeat frozen rows
+            </label>
+            <label className="print-check">
+              <input
+                type="checkbox"
+                checked={setup.centering.horizontal}
+                onChange={(e) =>
+                  update({ centering: { ...setup.centering, horizontal: e.currentTarget.checked } })
+                }
+              />{' '}
+              Center horizontally
+            </label>
+            <label className="print-check">
+              <input
+                type="checkbox"
+                checked={setup.centering.vertical}
+                onChange={(e) =>
+                  update({ centering: { ...setup.centering, vertical: e.currentTarget.checked } })
+                }
+              />{' '}
+              Center vertically
             </label>
           </Field>
         </div>
       </aside>
-      <style>{`@page { size: ${paperWidth / 96}in ${paperHeight / 96}in; margin: 0; }`}</style>
+      <style>{[...namedPaper.values()].join('\n')}</style>
       {createPortal(
         <div className="print-root" role="document" aria-label="Printed pages">
-          {pages.map((page, i) => (
-            <PrintPage key={i} page={page} settings={settings} />
+          {pages.map(({ plan, page, pageName }, i) => (
+            <PrintPage key={i} page={page} plan={plan} pageName={pageName} />
           ))}
         </div>,
         document.body,

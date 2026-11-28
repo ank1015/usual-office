@@ -129,7 +129,7 @@ export function mergesIn(merges: Range[], range: Range): Range[] {
   return merges.filter((merge) => overlaps(merge, range));
 }
 
-export function parseSelection(input: string, rows: number, columns: number) {
+export function parseSelection(input: string, rows: number, columns: number, allowGrowth = false) {
   const [a, b, ...rest] = input.trim().split(':');
   if (!a || b === '' || rest.length) return;
   try {
@@ -141,7 +141,7 @@ export function parseSelection(input: string, rows: number, columns: number) {
     } else {
       range = between(fromA1(a), fromA1(b ?? a));
     }
-    if (range.endRow < rows && range.endCol < columns) return range;
+    if (allowGrowth || (range.endRow < rows && range.endCol < columns)) return range;
   } catch (error) {
     // An address outside engine bounds is also invalid for the current sheet.
     if (!(

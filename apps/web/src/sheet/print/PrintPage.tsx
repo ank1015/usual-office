@@ -1,20 +1,16 @@
 // One printed page: its cells as the grid shows them (formats, borders, merges), on paper.
 
-import type { Border, CellView, Range } from '@usual-office/core';
+import {
+  toA1,
+  type Border,
+  type CellView,
+  type PrintPage as Plan,
+  type Range,
+} from '@usual-office/core';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { cellLook } from '../cellStyle.ts';
-import {
-  columnWidth,
-  contentSize,
-  DPI,
-  MARGINS,
-  mergeAt,
-  type Page,
-  placeKey,
-  type PrintSettings,
-  rowHeight,
-} from './pages.ts';
+import { columnWidth, mergeAt, type Page, placeKey, rowHeight } from './pages.ts';
 
 const STROKES: Record<Border['style'], { width: number; style: string }> = {
   solid: { width: 1, style: 'solid' },
@@ -72,17 +68,18 @@ function Content({
 
 export function PrintPage({
   page,
-  settings,
+  plan,
   label,
+  pageName,
 }: {
   page: Page;
-  settings: PrintSettings;
+  plan: Plan;
   label?: string;
+  pageName?: string;
 }) {
-  const { sheet, rows, cols, scale } = page;
+  const { sheet, rows, scale } = page;
+  const cols = plan.rightToLeft ? page.cols.toReversed() : page.cols;
   const { layout, cells, formats, merges, borders } = sheet;
-  const size = contentSize(settings);
-  const margins = MARGINS[settings.margins];
   const y = offsets(rows, (r) => rowHeight(layout, r));
   const x = offsets(cols, (c) => columnWidth(layout, c));
   const onPage = (m: Range) => {
@@ -95,7 +92,7 @@ export function PrintPage({
     return part === undefined ? [] : [{ m, ...part }];
   });
   const merged = (row: number, col: number) => mergeAt(sheet, row, col) !== undefined;
-  const lines = settings.gridlines ? ' print-gridlines' : '';
+  const lines = plan.setup.gridlines ? ' print-gridlines' : '';
   const drawn: ReactNode[] = [];
 
   for (const row of rows) {
@@ -196,28 +193,73 @@ export function PrintPage({
   }
   for (const { row, col, border } of borders.vertical) {
     const top = y.at.get(row);
-    const left = edgeAt(x, col);
+    const here = x.at.get(col);
+    const left = plan.rightToLeft
+      ? here
+        ? here.start + here.size
+        : x.at.get(col - 1)?.start
+      : edgeAt(x, col);
     if (top === undefined || left === undefined) continue;
     line(`v ${row}:${col}`, border, { left, top: top.start, height: top.size }, false);
   }
 
+  const headWidth = plan.setup.headings ? 36 : 0;
+  const headHeight = plan.setup.headings ? 21 : 0;
   return (
     <div
       className="print-page"
       aria-label={label}
-      style={{
-        width: size.paperWidth,
-        height: size.paperHeight,
-        padding: `${margins.top * DPI}px ${margins.right * DPI}px ${margins.bottom * DPI}px ${margins.left * DPI}px`,
-      }}
+      style={{ width: plan.paperWidth, height: plan.paperHeight, page: pageName }}
     >
-      <div className="print-area">
+      <div
+        className="planned-page"
+        style={{
+          left: plan.offsetX,
+          top: plan.offsetY,
+          filter: plan.setup.color === 'blackAndWhite' ? 'grayscale(1)' : undefined,
+        }}
+      >
         <div
           className={`print-cells${lines}`}
-          style={{ width: x.total, height: y.total, transform: `scale(${scale})` }}
+          style={{
+            width: x.total,
+            height: y.total,
+            left: headWidth * scale,
+            top: headHeight * scale,
+            transform: `scale(${scale})`,
+          }}
         >
           {drawn}
         </div>
+        {plan.setup.headings ? (
+          <div className="print-headings" style={{ transform: `scale(${scale})` }}>
+            {cols.map((col) => (
+              <span
+                key={`c${col}`}
+                style={{
+                  left: headWidth + (x.at.get(col)?.start ?? 0),
+                  width: x.at.get(col)?.size,
+                  height: headHeight,
+                }}
+              >
+                {toA1(0, col).slice(0, -1)}
+              </span>
+            ))}
+            {rows.map((row) => (
+              <span
+                key={`r${row}`}
+                style={{
+                  left: 0,
+                  top: headHeight + (y.at.get(row)?.start ?? 0),
+                  width: headWidth,
+                  height: y.at.get(row)?.size,
+                }}
+              >
+                {row + 1}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

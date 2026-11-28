@@ -70,12 +70,15 @@ export class AutoScroll {
     if (!grid) return undefined;
     const rect = grid.getBoundingClientRect();
     const zoom = this.#zoom();
-    const left = rect.left + grid.clientLeft;
+    const mirrored = grid.dataset['direction'] === 'rtl';
+    const left = mirrored
+      ? rect.right - grid.clientLeft - grid.clientWidth
+      : rect.left + grid.clientLeft;
     const top = rect.top + grid.clientTop;
     return {
-      left: left + ROW_HEADER * zoom,
+      left: left + (mirrored ? 0 : ROW_HEADER * zoom),
       top: top + COLUMN_HEADER * zoom,
-      right: left + grid.clientWidth - 1,
+      right: left + grid.clientWidth - (mirrored ? ROW_HEADER * zoom : 0) - 1,
       bottom: top + grid.clientHeight - 1,
     };
   }
@@ -130,7 +133,8 @@ export class AutoScroll {
     const zoom = this.#zoom();
     const { scrollLeft, scrollTop } = grid;
     // In screen pixels: the grid's own, scaled by the zoom.
-    const dx = this.#carry.x + speed(out.x) * seconds * zoom;
+    const direction = grid.dataset['direction'] === 'rtl' ? -1 : 1;
+    const dx = this.#carry.x + direction * speed(out.x) * seconds * zoom;
     const dy = this.#carry.y + speed(out.y) * seconds * zoom;
     this.#carry = { x: dx - Math.trunc(dx), y: dy - Math.trunc(dy) };
     grid.scrollTo(scrollLeft + Math.trunc(dx), scrollTop + Math.trunc(dy));

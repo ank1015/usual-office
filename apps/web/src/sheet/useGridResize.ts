@@ -17,6 +17,7 @@ export type Resizing = { axis: Dimension; index: number; edge: number; size: num
 export function useGridResize(
   onResize: (axis: Dimension, index: number, size: number) => void,
   zoom = 1,
+  rtl = false,
 ) {
   const [resizing, setResizing] = useState<Resizing>();
 
@@ -34,7 +35,11 @@ export function useGridResize(
       if (ev.pointerId !== pointer) return;
       const to = axis === 'col' ? ev.clientX : ev.clientY;
       // The pointer moves in window pixels; the grid is drawn scaled by the zoom.
-      current = clamp(Math.round(size + (to - from) / zoom), MIN_SIZE, MAX_SIZE);
+      current = clamp(
+        Math.round(size + ((to - from) * (axis === 'col' && rtl ? -1 : 1)) / zoom),
+        MIN_SIZE,
+        MAX_SIZE,
+      );
       setResizing({ axis, index, edge, size: current });
     };
     const stop = () => {

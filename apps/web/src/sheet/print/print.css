@@ -195,3 +195,24 @@
     break-after: auto;
   }
 }
+
+.print-page {
+  position: relative;
+}
+.planned-page {
+  position: absolute;
+}
+.print-headings {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.print-headings span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  background: #f3eff5;
+  color: #463e54;
+  border: 1px solid #dfd9e4;
+}

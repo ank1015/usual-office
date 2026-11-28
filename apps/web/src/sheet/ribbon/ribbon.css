@@ -1,0 +1,555 @@
+/* Workbook chrome, separate from the grid's rendering and geometry. */
+.editor {
+  --ink: #282434;
+  --line: #e6e1e9;
+  --hover: #f0edf5;
+  --accent: #6850a4;
+  --accent-soft: #ece6f8;
+  --ribbon-surface: #fdfcfb;
+  --ribbon-neutral: #f9f8f6;
+  --ribbon-muted: #6c6473;
+  background: var(--ribbon-neutral);
+}
+
+.editor .sheet-header {
+  flex-basis: 48px;
+  padding-inline: 14px;
+}
+
+.editor .sheet-title {
+  font-size: 14px;
+  width: clamp(8rem, 23vw, 16rem);
+}
+
+.editor .sheet-status {
+  color: var(--ribbon-muted);
+}
+
+.workbook-ribbon {
+  flex: none;
+  min-width: 0;
+}
+
+.ribbon-tab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 40px;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--ribbon-neutral);
+}
+
+.ribbon-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  overflow-x: auto;
+}
+.ribbon-tabs button {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ribbon-muted);
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.ribbon-tabs button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ribbon-tabs button[aria-selected='true'] {
+  color: #4b3c80;
+  background: var(--accent-soft);
+}
+.ribbon-tabs button:focus-visible,
+.ribbon-collapse:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ribbon-collapse svg {
+  transition: transform 130ms ease;
+}
+.ribbon-collapse[data-collapsed='true'] svg {
+  transform: rotate(180deg);
+}
+
+.ribbon-panel {
+  min-width: 0;
+}
+.editor .ribbon-commands {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 82px;
+  padding: 5px 8px;
+  background: var(--ribbon-surface);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+
+.ribbon-group {
+  flex: none;
+  display: grid;
+  grid-template-rows: 1fr 16px;
+  align-items: center;
+  min-width: 72px;
+  padding: 0 9px;
+  border-right: 1px solid var(--line);
+}
+.ribbon-group:last-child {
+  border-right: 0;
+}
+.ribbon-buttons {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  min-width: 0;
+}
+.ribbon-group[data-wrapped='true'] .ribbon-buttons {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 2px;
+  height: 100%;
+}
+.ribbon-group[data-wrapped='true'] .sheet-tool {
+  height: 27px;
+}
+.ribbon-group[data-wrapped='true'] .tool-divider {
+  height: 19px;
+}
+.ribbon-group-caption {
+  align-self: end;
+  color: var(--ribbon-muted);
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.ribbon-group button {
+  transition:
+    background-color 110ms ease,
+    color 110ms ease;
+}
+.ribbon-group .ribbon-label {
+  padding-inline: 7px;
+  white-space: nowrap;
+}
+
+.editor .formula {
+  flex-basis: 35px;
+  background: var(--ribbon-surface);
+  align-items: center;
+}
+.formula .formula-action {
+  height: 25px;
+  min-width: 26px;
+  margin-inline: 2px;
+}
+
+.editor .sheet-bottom {
+  min-height: 35px;
+  padding: 0 10px;
+  background: var(--ribbon-neutral);
+}
+.sheet-bottom .sheet-step {
+  min-width: 26px;
+  padding: 0;
+  font-size: 19px;
+}
+.editor .sheet-tabs {
+  padding-inline-end: 2px;
+}
+.editor .sheet-tabs [role='tab'] {
+  height: 28px;
+  border-radius: 6px;
+  padding-inline: 12px;
+}
+
+.workbook-status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 29px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  background: var(--ribbon-surface);
+  color: var(--ribbon-muted);
+  font-size: 12px;
+}
+.workbook-status .sheet-summary {
+  height: 22px;
+}
+.workbook-status > .status-spacer {
+  flex: 1;
+}
+.status-zoom {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.status-zoom > .sheet-tool {
+  height: 23px;
+  min-width: 25px;
+}
+.status-zoom > input {
+  width: clamp(72px, 10vw, 140px);
+  accent-color: var(--accent);
+}
+.status-zoom-value {
+  min-width: 37px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.ribbon-dialog.sheet-dialog {
+  width: min(520px, calc(100vw - 32px));
+  min-width: 0;
+  max-height: min(680px, calc(100dvh - 44px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--ribbon-surface);
+  color: var(--ink);
+}
+.ribbon-dialog[open] {
+  animation: ribbon-dialog-enter 135ms ease-out;
+}
+@keyframes ribbon-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.ribbon-dialog h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+}
+.ribbon-dialog-fields {
+  display: grid;
+  gap: 12px;
+}
+.ribbon-dialog-actions {
+  margin-top: 18px;
+}
+.ribbon-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.ribbon-field > span {
+  color: var(--ribbon-muted);
+  font-size: 12px;
+}
+.ribbon-field > :is(input, select, textarea),
+.ribbon-dialog-fields [type='search'] {
+  min-height: 32px;
+  min-width: 0;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+.ribbon-dialog-fields textarea {
+  resize: vertical;
+}
+.ribbon-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+}
+.ribbon-checks label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.ribbon-checks input {
+  accent-color: var(--accent);
+}
+.ribbon-dialog-fields .ribbon-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ribbon-list {
+  display: grid;
+  max-height: 240px;
+  overflow: auto;
+  gap: 2px;
+}
+.ribbon-list button {
+  text-align: start;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+.ribbon-list button:hover,
+.ribbon-list button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.ribbon-info {
+  margin: 0;
+  color: var(--ribbon-muted);
+}
+.ribbon-error {
+  color: #982a45;
+  margin: 0;
+}
+.ribbon-preview {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+}
+.ribbon-preview table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.ribbon-preview td {
+  padding: 4px;
+  border: 1px solid var(--line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbook-ribbon button,
+  .ribbon-collapse svg,
+  .ribbon-dialog {
+    transition: none;
+    animation: none;
+  }
+}
+
+.ribbon-function-menu {
+  max-height: min(390px, 56dvh);
+  overflow-y: auto;
+}
+.ribbon-menu-heading {
+  padding: 5px 9px;
+  color: var(--ribbon-muted);
+  font-size: 11px;
+}
+
+.sheet-object-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.sheet-object-card {
+  position: absolute;
+  pointer-events: auto;
+  background: #fffdfb;
+  color: var(--ink);
+  border: 1px solid #c7bcd0;
+  font-size: 12px;
+}
+.sheet-object-drawing {
+  cursor: move;
+  background: transparent;
+  border-color: transparent;
+  touch-action: none;
+}
+.sheet-object-drawing[data-selected='true'] {
+  border-color: var(--accent);
+}
+.sheet-object-shape {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  text-align: center;
+  padding: 6px;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+.sheet-object-picture {
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.sheet-object-remove,
+.sheet-object-resize {
+  position: absolute;
+  z-index: 1;
+  width: 21px;
+  height: 21px;
+  background: var(--ribbon-surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+  padding: 0;
+  color: var(--ink);
+}
+.sheet-object-remove {
+  inset: 3px 3px auto auto;
+}
+.sheet-object-resize {
+  inset: auto -4px -4px auto;
+  cursor: nwse-resize;
+}
+.sheet-pivot-report {
+  max-width: 560px;
+  max-height: 240px;
+  padding: 4px 24px 4px 4px;
+  overflow: auto;
+}
+.sheet-pivot-report table {
+  border-collapse: collapse;
+}
+.sheet-pivot-report :is(td, th) {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.sheet-pivot-report thead {
+  background: var(--accent-soft);
+}
+.sheet-pivot-report td {
+  text-align: right;
+}
+.sheet-slicer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.slicer-heading {
+  display: flex;
+  align-items: center;
+  padding: 2px 5px 2px 8px;
+  background: var(--accent-soft);
+}
+.slicer-heading strong {
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.slicer-options {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 3px;
+  padding: 5px;
+}
+.slicer-options button {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  text-align: start;
+  padding: 4px 7px;
+  min-height: 26px;
+  background: white;
+  font: inherit;
+  color: var(--ink);
+}
+.slicer-options button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.cell-data-bar {
+  position: absolute;
+  top: 2px;
+  height: calc(100% - 4px);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: -1;
+}
+.grid-cell:has(.cell-data-bar) {
+  isolation: isolate;
+}
+.grid-cell .cell-condition-icon {
+  position: absolute;
+  inset: 2px auto auto 3px;
+  color: #ac4b47;
+  pointer-events: none;
+  padding: 0;
+  line-height: 1;
+}
+.grid-cell .cell-condition-icon[data-index='1'] {
+  color: #a57516;
+}
+.grid-cell .cell-condition-icon[data-index='2'],
+.grid-cell .cell-condition-icon[data-index='3'],
+.grid-cell .cell-condition-icon[data-index='4'] {
+  color: #367454;
+}
+.grid-cell .cell-note-mark {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  background: #8056ae;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  z-index: 2;
+}
+.grid-standalone-checkbox {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 14px;
+  height: 14px;
+  align-self: center;
+  margin: auto;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--accent);
+  background: white;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.editor .grid-header[data-on='true'],
+.editor .grid-corner:hover {
+  background: var(--accent-soft);
+}
+
+/* Geometry stays in worksheet order, while the viewport presents it from the right edge. */
+.grid[data-direction='rtl'] {
+  transform: scaleX(-1);
+}
+.grid[data-direction='rtl']
+  :is(
+    .grid-header,
+    .grid-cell > span,
+    .grid-cell > .grid-editor,
+    .grid-cell > .grid-standalone-checkbox,
+    .grid-cell > .sheet-object-picture,
+    .sheet-object-card,
+    .chart-frame,
+    .grid-end form
+  ) {
+  scale: -1 1;
+}
+
+.formula-input-message {
+  max-width: min(32vw, 240px);
+  padding: 0 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ribbon-muted);
+  font-size: 11px;
+}

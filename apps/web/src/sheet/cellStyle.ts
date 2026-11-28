@@ -96,12 +96,22 @@ export function cellLook(
   if (f.bold === true) style.fontWeight = 600;
   if (f.italic === true) style.fontStyle = 'italic';
   const lines = [
-    f.underline === true ? 'underline' : '',
+    f.underline === true || f.doubleUnderline === true ? 'underline' : '',
     f.strikethrough === true ? 'line-through' : '',
   ]
     .filter(Boolean)
     .join(' ');
   if (lines !== '') style.textDecorationLine = lines;
+  if (f.doubleUnderline === true) style.textDecorationStyle = 'double';
+  if (f.baseline) {
+    style.fontSize = `${fontPixels(f) * 0.72}px`;
+    style.translate = f.baseline === 'superscript' ? '0 -0.28em' : '0 0.22em';
+  }
+  if (f.indent && align !== 'center') {
+    const inset = TEXT_PADDING + f.indent * 8;
+    if (align === 'left') style.paddingLeft = inset;
+    else style.paddingRight = inset;
+  }
   style.textAlign = align;
   // Vertical alignment: the box is a column; bottom is the default, as in Sheets.
   box.justifyContent =

@@ -8,6 +8,7 @@ import { FindBox } from './find/FindBox.tsx';
 import { FindReplaceDialog } from './find/FindReplaceDialog.tsx';
 import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
 import { PrintView } from './print/PrintView.tsx';
+import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
 import './find/find.css';
 import './print/print.css';
 
@@ -37,5 +38,6 @@ export function SheetPanels() {
   if (panel === 'replace') return <FindReplaceDialog />;
   if (panel === 'print') return <PrintView />;
   if (panel === 'chart') return <ChartEditor />;
+  if (panel === 'function') return <FunctionPicker close={closePanel} />;
   return null;
 }

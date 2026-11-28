@@ -13,6 +13,8 @@ import { useAutoScroll } from './autoScroll.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
+import { openPanel } from './panels.ts';
+import { RibbonDialog } from './ribbon/controls.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
   clamp,
@@ -80,6 +82,7 @@ function address(range: Range, merges: Range[]) {
 export function Grid() {
   const editor = useEditor();
   const { sheet, selection, setSelection } = editor;
+  const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
@@ -110,12 +113,14 @@ export function Grid() {
   const viewport = useGridViewport(rows.total, cols.total, zoom);
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
+  const pendingAddress = useRef<{ sheet: string; cell: CellRef }>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
   // The pointer of a drag over the cells (a selection, or a reference pointed at).
   const dragPointer = useRef<number>(undefined);
   const { active, last, prior } = selection;
+  const inputMessage = editor.workbook.dataValidation(sheet, active)?.inputMessage;
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
   // The edit under way, kept by the editor: a formula's goes on while another sheet is shown.
@@ -135,6 +140,12 @@ export function Grid() {
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
   useImperativeHandle(editor.goToCell, () => go);
+  useLayoutEffect(() => {
+    const target = pendingAddress.current;
+    if (!target) return;
+    pendingAddress.current = undefined;
+    if (target.sheet === sheet) reveal(target.cell);
+  });
 
   function focusCells() {
     input.current?.focus({ preventScroll: true });
@@ -267,7 +278,8 @@ export function Grid() {
     const move = MOVES[e.key];
     if (move !== undefined) {
       e.preventDefault();
-      const [axis, delta] = move;
+      const [axis, physical] = move;
+      const delta = axis === 'col' && rtl ? -physical : physical;
       const jump = (from: CellRef) =>
         shownCell(
           data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount),
@@ -295,6 +307,13 @@ export function Grid() {
         ...selection,
         last: across(last, ctrl ? 'col' : 'row', rowCount, columnCount),
       });
+    } else if (
+      e.key === ' ' &&
+      formats.get(cellKey(active.row, active.col))?.checkbox &&
+      current?.value.type === 'bool'
+    ) {
+      e.preventDefault();
+      editor.apply({ type: 'toggleCheckboxes', sheet, ranges });
     } else if (e.key === 'F2') {
       e.preventDefault();
       setEditing(current?.input ?? '');
@@ -314,13 +333,22 @@ export function Grid() {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
     if (e.key === 'Enter') {
-      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
+      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount, true);
       if (parsed) {
         const range = growToMerges(parsed, merges);
-        commit();
         const at = { row: range.startRow, col: range.startCol };
-        setSelection({ active: at, prior: [], last: range });
-        reveal(at);
+        const grownRows = Math.max(rowCount, range.endRow + 1);
+        const grownCols = Math.max(columnCount, range.endCol + 1);
+        const grows = grownRows !== rowCount || grownCols !== columnCount;
+        commit();
+        if (
+          !grows ||
+          editor.apply({ type: 'setSheetSize', sheet, rows: grownRows, columns: grownCols })
+        ) {
+          setSelection({ active: at, prior: [], last: range });
+          if (grows) pendingAddress.current = { sheet, cell: at };
+          else reveal(at);
+        }
       }
     }
     setNameDraft(undefined);
@@ -334,7 +362,7 @@ export function Grid() {
     const view = viewport.read();
     const { x, y } = view;
     // In the grid's own pixels: the view is drawn scaled by the zoom.
-    const left = (clientX - rect.left - grid.clientLeft) / zoom;
+    const left = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
     const top = (clientY - rect.top - grid.clientTop) / zoom;
     if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
     const inRowHeader = left < ROW_HEADER;
@@ -491,6 +519,27 @@ export function Grid() {
   }
 
   function onShow(axis: Dimension, run: HiddenRun) {
+    const grouped = editor.workbook
+      .outlineGroups(sheet)
+      .filter(
+        (entry) =>
+          entry.collapsed &&
+          entry.axis === (axis === 'col' ? 'columns' : 'rows') &&
+          entry.start <= run.end &&
+          entry.end >= run.start,
+      );
+    if (grouped.length) {
+      editor.apply(
+        grouped.map((entry) => ({
+          type: 'setOutlineCollapsed',
+          sheet,
+          id: entry.id,
+          collapsed: false,
+        })),
+      );
+      focusCells();
+      return;
+    }
     commit();
     editor.apply({
       type: axis === 'col' ? 'showColumns' : 'showRows',
@@ -531,7 +580,41 @@ export function Grid() {
           />
           <SheetIcon name="caret" size={10} />
         </div>
-        <span className="formula-fx">fx</span>
+        <button
+          type="button"
+          className="sheet-tool formula-action"
+          aria-label="Cancel cell edit"
+          disabled={editing === undefined}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setEditing(undefined);
+            focusCells();
+          }}
+        >
+          ×
+        </button>
+        <button
+          type="button"
+          className="sheet-tool formula-action"
+          aria-label="Commit cell edit"
+          disabled={editing === undefined}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => {
+            commit();
+            focusCells();
+          }}
+        >
+          <SheetIcon name="check" size={15} />
+        </button>
+        <button
+          type="button"
+          className="formula-fx sheet-tool"
+          aria-label="Insert function"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => openPanel('function')}
+        >
+          fx
+        </button>
         <FormulaBarField text={editing}>
           <input
             ref={input}
@@ -545,10 +628,16 @@ export function Grid() {
             {...clipboardEvents(editor, editing !== undefined)}
           />
         </FormulaBarField>
+        {inputMessage?.text ? (
+          <span className="formula-input-message" role="note" title={inputMessage.text}>
+            {inputMessage.text}
+          </span>
+        ) : null}
       </div>
       <div
         ref={viewport.ref}
         className="grid"
+        data-direction={rtl ? 'rtl' : undefined}
         role="grid"
         aria-label="Sheet"
         aria-rowcount={rowCount + 1}
@@ -610,6 +699,7 @@ export function Grid() {
         <GridWindow
           rows={rows}
           cols={cols}
+          rtl={rtl}
           viewport={viewport}
           selection={selection}
           cellAt={data.get}
@@ -644,6 +734,20 @@ export function Grid() {
           onClose={() => setHeaderMenu(undefined)}
         />
       )}
+      {formula.warning ? (
+        <RibbonDialog
+          title={formula.warning.title || 'Data validation warning'}
+          close={() => formula.setWarning(undefined)}
+          action="Keep value"
+          submit={() => {
+            formula.warning?.proceed();
+            formula.setWarning(undefined);
+            focusCells();
+          }}
+        >
+          <p>{formula.warning.text || 'This value does not match the rule for this cell.'}</p>
+        </RibbonDialog>
+      ) : null}
       {formula.assist}
       <FilterPopups />
     </>

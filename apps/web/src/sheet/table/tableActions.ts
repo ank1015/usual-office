@@ -54,7 +54,7 @@ const EMPTY_COLUMNS = 4;
 const EMPTY_ROWS = 5;
 
 /** The range Convert to table makes a table of: the selection, or the data around the cell. */
-function rangeToConvert(editor: Editor): Range {
+export function rangeToConvert(editor: Editor): Range {
   const { selection, view } = editor;
   const { rowCount, columnCount } = view.layout;
   const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
