@@ -1,26 +1,30 @@
-// What a filter draws over the cells of a pane: the green outline of its range, and the button
-// in each of its header cells that opens that column's filter menu (a funnel, filled, when the
-// column has criteria).
+// What a filter draws over the cells of a pane: the button in each of its header cells that
+// opens that column's filter dropdown, as Excel's: a small square with a ⌄; a funnel beside it
+// when the column is filtered, an arrow when the filter is sorted by it.
 
-import { type GridPlacement, rangeBox } from '../GridMerges.tsx';
+import { type GridPlacement } from '../GridMerges.tsx';
 import { columnName, openFilterMenu, useFilterPopup, useSheetFilter } from './sheetFilter.ts';
 import './filter.css';
 
-const BUTTON = 18;
+const BUTTON = 17;
 
-export function FilterIcon({ on }: { on: boolean }) {
+export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending' | 'descending' }) {
   return (
-    <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-      {on ? (
-        <path d="M1.5 2.5h11L8.25 7.25v4.25l-2.5 1.25v-5.5z" fill="currentColor" />
-      ) : (
-        <path
-          d="M2 3.5h10M4 7h6M6 10.5h2"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      )}
+    <svg viewBox="0 0 13 13" width="13" height="13" aria-hidden="true">
+      {state === 'filtered' ? (
+        <path d="M1 2.5h7L5.5 5.5v4l-2 1v-5z" fill="none" stroke="currentColor" />
+      ) : state === 'ascending' ? (
+        <path d="M3.5 10.5v-8M1.5 4.5l2-2 2 2" fill="none" stroke="currentColor" />
+      ) : state === 'descending' ? (
+        <path d="M3.5 2.5v8M1.5 8.5l2 2 2-2" fill="none" stroke="currentColor" />
+      ) : null}
+      <path
+        d={state === 'none' ? 'M3.5 5l3 3 3-3' : 'M8 8l2 2 2-2'}
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -38,15 +42,6 @@ export function FilterMarks(placement: GridPlacement) {
     endCol: Math.min(range.endCol, window.endCol),
   };
   if (shown.startRow > shown.endRow || shown.startCol > shown.endCol) return null;
-  // Only the sides of the range this pane shows are drawn: the rest is in another pane, or
-  // scrolled away.
-  const box = rangeBox(placement, shown);
-  const sides = {
-    borderTopWidth: shown.startRow === range.startRow ? 1 : 0,
-    borderBottomWidth: shown.endRow === range.endRow ? 1 : 0,
-    borderLeftWidth: shown.startCol === range.startCol ? 1 : 0,
-    borderRightWidth: shown.endCol === range.endCol ? 1 : 0,
-  };
   const header = range.startRow;
   const headerShown = shown.startRow === header && rows.size(header) > 0;
   const columns: number[] = [];
@@ -60,31 +55,37 @@ export function FilterMarks(placement: GridPlacement) {
   const filtered = new Set(filter.criteria.map((c) => c.column));
   return (
     <>
-      <div
-        className="filter-outline"
-        style={{
-          left: box.left - 1,
-          top: box.top - 1,
-          width: box.width + 1,
-          height: box.height + 1,
-          ...sides,
-        }}
-      />
       {columns.map((col) => {
         const name = columnName(col);
         const on = filtered.has(col);
+        const sorted = filter.sort?.column === col ? filter.sort : undefined;
+        const state = on
+          ? 'filtered'
+          : sorted === undefined
+            ? 'none'
+            : sorted.ascending
+              ? 'ascending'
+              : 'descending';
         return (
           <button
             key={col}
             type="button"
             className="filter-button"
             aria-label={`Filter column ${name}`}
-            aria-description={on ? 'Filtered' : undefined}
+            aria-description={
+              on
+                ? 'Filtered'
+                : sorted === undefined
+                  ? undefined
+                  : sorted.ascending
+                    ? 'Sorted ascending'
+                    : 'Sorted descending'
+            }
             aria-haspopup="dialog"
             aria-expanded={popup?.kind === 'menu' && popup.column === col}
             data-on={on}
             style={{
-              left: placement.left + cols.offset(col + 1) - BUTTON - 3,
+              left: placement.left + cols.offset(col + 1) - BUTTON - 2,
               top,
               width: BUTTON,
               height: Math.min(BUTTON, height),
@@ -100,7 +101,7 @@ export function FilterMarks(placement: GridPlacement) {
               openFilterMenu(col, { x: at.left, y: at.bottom });
             }}
           >
-            <FilterIcon on={on} />
+            <FilterIcon state={state} />
           </button>
         );
       })}

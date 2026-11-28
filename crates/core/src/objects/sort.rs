@@ -28,11 +28,33 @@ pub struct SortKey {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DataSortOrder {
-    Values { ascending: bool },
-    CellColor { color: Option<String>, first: bool },
-    FontColor { color: Option<String>, first: bool },
-    Icon { icon: Option<RuleIcon>, first: bool },
+    Values {
+        ascending: bool,
+    },
+    CellColor {
+        color: Option<String>,
+        first: bool,
+    },
+    FontColor {
+        color: Option<String>,
+        first: bool,
+    },
+    Icon {
+        icon: Option<RuleIcon>,
+        first: bool,
+    },
+    /// Excel's Custom List order: values matching an entry (without case, by their value or
+    /// as the cell shows it) in the list's order, reversed when not `ascending`; then the
+    /// others A to Z; blanks last.
+    CustomList {
+        list: Vec<String>,
+        ascending: bool,
+    },
 }
+
+/// Excel's limits for a custom list, kept here for a sort's: entries and their length.
+const MAX_LIST_ENTRIES: usize = 255;
+const MAX_LIST_ENTRY_LEN: usize = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -132,6 +154,17 @@ impl Workbook {
             ));
         }
         for key in &mut options.keys {
+            if let DataSortOrder::CustomList { list, .. } = &key.order
+                && (list.is_empty()
+                    || list.len() > MAX_LIST_ENTRIES
+                    || list.iter().any(|entry| {
+                        entry.trim().is_empty() || entry.chars().count() > MAX_LIST_ENTRY_LEN
+                    }))
+            {
+                return Err(Error::InvalidData(
+                    "a custom list needs from one to 255 entries of up to 255 characters",
+                ));
+            }
             if let DataSortOrder::CellColor {
                 color: Some(color), ..
             }
@@ -193,20 +226,40 @@ impl Workbook {
             .iter()
             .map(|key| self.sort_key_values(sheet, index, block, axis, key))
             .collect::<Result<Vec<_>, _>>()?;
+        let places = options
+            .keys
+            .iter()
+            .zip(&values)
+            .map(|(key, values)| self.list_places(sheet, block, axis, key, values))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut lines: Vec<u32> = (first..=block.end_row).collect();
         lines.sort_by(|&a, &b| {
             options
                 .keys
                 .iter()
-                .zip(&values)
-                .map(|(key, values)| {
-                    let a = &values[(a - first) as usize];
-                    let b = &values[(b - first) as usize];
+                .zip(values.iter().zip(&places))
+                .map(|(key, (values, places))| {
+                    let (left, right) = ((a - first) as usize, (b - first) as usize);
+                    let (a, b) = (&values[left], &values[right]);
                     let ascending = match key.order {
-                        DataSortOrder::Values { ascending } => ascending,
+                        DataSortOrder::Values { ascending }
+                        | DataSortOrder::CustomList { ascending, .. } => ascending,
                         _ => true,
                     };
-                    compare(a, b, ascending, options.case_sensitive)
+                    match places.as_ref().map(|places| (places[left], places[right])) {
+                        Some((Some(first), Some(second))) => {
+                            if ascending {
+                                first.cmp(&second)
+                            } else {
+                                second.cmp(&first)
+                            }
+                        }
+                        Some((Some(_), None)) => Ordering::Less,
+                        Some((None, Some(_))) => Ordering::Greater,
+                        // The values not in the list follow it, A to Z.
+                        Some((None, None)) => compare(a, b, true, options.case_sensitive),
+                        None => compare(a, b, ascending, options.case_sensitive),
+                    }
                 })
                 .find(|order| order.is_ne())
                 .unwrap_or(Ordering::Equal)
@@ -226,7 +279,10 @@ impl Workbook {
         axis: DataAxis,
         key: &DataSortKey,
     ) -> Result<Vec<Value>, Error> {
-        if matches!(key.order, DataSortOrder::Values { .. }) {
+        if matches!(
+            key.order,
+            DataSortOrder::Values { .. } | DataSortOrder::CustomList { .. }
+        ) {
             return Ok((block.start_row..=block.end_row)
                 .map(|line| self.value_at(index, axis.cell(line, key.index)))
                 .collect());
@@ -277,13 +333,57 @@ impl Workbook {
                         conditional.and_then(|item| item.icon.as_ref()) == icon.as_ref(),
                         *first,
                     ),
-                    DataSortOrder::Values { .. } => {
+                    DataSortOrder::Values { .. } | DataSortOrder::CustomList { .. } => {
                         unreachable!("handled before reading appearances")
                     }
                 };
                 Value::Bool(matched != first)
             })
             .collect())
+    }
+
+    /// For a custom list key, each line's place in the list, if its value or what its cell
+    /// shows is an entry of it (without case).
+    fn list_places(
+        &self,
+        sheet: &str,
+        block: Range,
+        axis: DataAxis,
+        key: &DataSortKey,
+        values: &[Value],
+    ) -> Result<Option<Vec<Option<usize>>>, Error> {
+        let DataSortOrder::CustomList { list, .. } = &key.order else {
+            return Ok(None);
+        };
+        let entries: std::collections::HashMap<String, usize> = list
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(place, entry)| (entry.trim().to_lowercase(), place))
+            .collect();
+        let mut places = Vec::with_capacity(values.len());
+        for (line, value) in (block.start_row..=block.end_row).zip(values) {
+            let found = match value {
+                Value::Empty | Value::Error(_) => None,
+                Value::Number(_) => {
+                    let at = axis.cell(line, key.index);
+                    // A date shown as a month or day name is sorted by that name.
+                    let shown = self.cell(sheet, at.row, at.col)?.map(|cell| cell.display);
+                    shown
+                        .and_then(|text| entries.get(&text.trim().to_lowercase()).copied())
+                        .or_else(|| {
+                            entries
+                                .get(&crate::objects::value_text(value).to_lowercase())
+                                .copied()
+                        })
+                }
+                value => entries
+                    .get(&crate::objects::value_text(value).trim().to_lowercase())
+                    .copied(),
+            };
+            places.push(found);
+        }
+        Ok(Some(places))
     }
 
     /// Later rows whose selected displayed values duplicate an earlier row.

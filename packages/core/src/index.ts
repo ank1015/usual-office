@@ -64,6 +64,7 @@ import type {
   DataWrite,
   OutlineGroup,
   SplitDelimiter,
+  SplitOptions,
   SplitTextPreview,
   ValidationResult,
   ShapePreset,
@@ -88,6 +89,7 @@ export type {
   ClipboardCell,
   ClipboardFormat,
   ClipboardRange,
+  ClipboardValidation,
   CellRef,
   CellView,
   Change,
@@ -213,7 +215,11 @@ export type {
   DataValidation,
   DataWrite,
   OutlineGroup,
+  DateOrder,
+  SplitColumnFormat,
   SplitDelimiter,
+  SplitOptions,
+  SplitQualifier,
   SplitTextPreview,
   ValidationResult,
   ValidationAlert,
@@ -451,8 +457,18 @@ export class Workbook implements Disposable {
   }
 
   /** The cell writes and any occupied destination of a split. */
-  splitTextPreview(sheet: string, range: Range, delimiters: SplitDelimiter[]): SplitTextPreview {
-    return call(() => this.#inner.splitTextPreview(sheet, range, delimiters));
+  splitTextPreview(
+    sheet: string,
+    range: Range,
+    delimiters: SplitDelimiter[],
+    options?: SplitOptions,
+  ): SplitTextPreview {
+    return call(() => this.#inner.splitTextPreview(sheet, range, delimiters, options));
+  }
+
+  /** Excel's Circle Invalid Data: the range's cells that fail their rule, at most 255. */
+  invalidCells(sheet: string, range: Range): CellRef[] {
+    return call(() => this.#inner.invalidCells(sheet, range));
   }
 
   /** Values inferred from the existing examples in a destination column. */

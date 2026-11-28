@@ -38,6 +38,7 @@ import { contains, type Dimension, mergeAt, mergesIn, type Selection } from './g
 import { useTableLook } from './table/TableCells.tsx';
 import { TableTabs } from './table/TableTabs.tsx';
 import { useGridResize } from './useGridResize.ts';
+import { ValidationMarks } from './validation/ValidationMarks.tsx';
 import { useLinks } from './links/links.ts';
 import {
   ConditionMarks,
@@ -604,6 +605,7 @@ function GridPane({
           />
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
           <FilterMarks {...placement} />
+          <ValidationMarks {...placement} active={active} own={own} />
         </>
       ) : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />

@@ -369,7 +369,7 @@ impl DataValidation {
         Ok(())
     }
 
-    fn translated(&self, from: Range, to: Range) -> Result<Self, Error> {
+    pub(crate) fn translated(&self, from: Range, to: Range) -> Result<Self, Error> {
         let mut result = self.clone();
         let rows = i64::from(to.start_row) - i64::from(from.start_row);
         let cols = i64::from(to.start_col) - i64::from(from.start_col);
@@ -581,6 +581,78 @@ impl Workbook {
         })
     }
 
+    /// Excel's Circle Invalid Data: the cells of `range` whose value fails their validation
+    /// rule, row by row, at most 255 (Excel's limit). A blank fails only a rule that does
+    /// not ignore blanks.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown sheet or invalid range.
+    pub fn invalid_cells(&self, sheet: &str, range: Range) -> Result<Vec<CellRef>, Error> {
+        const MAX_CIRCLES: usize = 255;
+        range.check()?;
+        let index = self.sheet_index(sheet)?;
+        let data = &self.sheets[index];
+        let mut found = Vec::new();
+        for part in &data.validation.0 {
+            let Some(area) = part.range.intersection(range) else {
+                continue;
+            };
+            if part.value.criteria == ValidationCriteria::Any {
+                continue;
+            }
+            let check = |at: CellRef| -> Result<bool, Error> {
+                let rule = part.value.translated(
+                    part.range,
+                    Range {
+                        start_row: at.row,
+                        end_row: at.row,
+                        start_col: at.col,
+                        end_col: at.col,
+                    },
+                )?;
+                let value = self.data_value(index, at);
+                let blank =
+                    value == Value::Empty || matches!(&value, Value::Text(text) if text.is_empty());
+                let passes = (rule.ignore_blank && blank)
+                    || self.meets_validation(index, at, &rule.criteria, &value);
+                Ok(!passes)
+            };
+            let mut here = Vec::new();
+            if part.value.ignore_blank {
+                // Only cells with something in them can fail.
+                for (&at, _) in data.cells.range(
+                    CellRef {
+                        row: area.start_row,
+                        col: 0,
+                    }..,
+                ) {
+                    if at.row > area.end_row || here.len() >= MAX_CIRCLES {
+                        break;
+                    }
+                    if area.has(at) && check(at)? {
+                        here.push(at);
+                    }
+                }
+            } else {
+                'rows: for row in area.start_row..=area.end_row {
+                    for col in area.start_col..=area.end_col {
+                        if here.len() >= MAX_CIRCLES {
+                            break 'rows;
+                        }
+                        let at = CellRef { row, col };
+                        if check(at)? {
+                            here.push(at);
+                        }
+                    }
+                }
+            }
+            found.extend(here);
+        }
+        found.sort_unstable_by_key(|at| (at.row, at.col));
+        found.truncate(MAX_CIRCLES);
+        Ok(found)
+    }
+
     pub(crate) fn edit_with_validation(
         &mut self,
         sheet: &str,
@@ -603,7 +675,7 @@ impl Workbook {
         self.set_cell(sheet, row, col, input)
     }
 
-    pub(super) fn set_data_validation(
+    pub(crate) fn set_data_validation(
         &mut self,
         sheet: &str,
         range: Range,

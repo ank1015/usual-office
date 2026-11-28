@@ -6,7 +6,11 @@ mod text;
 mod validation;
 
 pub use outline::{DataAxis, OutlineGroup};
-pub use text::{DataWrite, SplitDelimiter, SplitTextPreview};
+use text::WriteKind;
+pub use text::{
+    DataWrite, DateOrder, SplitColumnFormat, SplitDelimiter, SplitOptions, SplitQualifier,
+    SplitTextPreview,
+};
 pub(crate) use validation::ValidationRegions;
 pub use validation::{
     DataValidation, ValidationAlert, ValidationAlertStyle, ValidationBound, ValidationComparison,
@@ -53,14 +57,16 @@ impl Workbook {
                 range,
                 delimiters,
                 overwrite,
+                options,
             } => {
-                let preview = self.split_text_preview(&sheet, range, &delimiters)?;
-                if preview.conflict.is_some() && !overwrite {
+                let (writes, conflict) =
+                    self.split_text_plan(&sheet, range, &delimiters, &options)?;
+                if conflict.is_some() && !overwrite {
                     return Err(Error::InvalidData(
                         "splitting would overwrite an existing cell",
                     ));
                 }
-                self.apply_data_writes(&sheet, preview.writes, false)
+                self.apply_data_writes(&sheet, writes)
             }
             Op::FlashFill {
                 sheet,
@@ -68,8 +74,30 @@ impl Workbook {
                 output_column,
             } => {
                 let writes = self.flash_fill_preview(&sheet, source, output_column)?;
-                self.apply_data_writes(&sheet, writes, true)
+                self.apply_data_writes(
+                    &sheet,
+                    writes
+                        .into_iter()
+                        .map(|write| (write, WriteKind::Literal))
+                        .collect(),
+                )
             }
+            Op::GroupLines {
+                sheet,
+                axis,
+                start,
+                end,
+                id,
+            } => self.group_lines(&sheet, axis, start, end, &id, 1),
+            Op::UngroupLines {
+                sheet,
+                axis,
+                start,
+                end,
+                id,
+            } => self.group_lines(&sheet, axis, start, end, &id, -1),
+            Op::ClearOutline { sheet, axis } => self.clear_outline(&sheet, axis),
+            Op::AutoOutline { sheet, range, id } => self.auto_outline(&sheet, range, &id),
             Op::AddOutlineGroup { sheet, group } => self.add_outline(&sheet, group),
             Op::RemoveOutlineGroup { sheet, id } => self.edit_outline(&sheet, &id, None),
             Op::SetOutlineCollapsed {
@@ -85,17 +113,20 @@ impl Workbook {
     fn apply_data_writes(
         &mut self,
         sheet: &str,
-        writes: Vec<DataWrite>,
-        plain: bool,
+        writes: Vec<(DataWrite, WriteKind)>,
     ) -> Result<(), Error> {
         let mut next = self.clone();
-        for DataWrite {
-            at: CellRef { row, col },
-            mut text,
-        } in writes
+        for (
+            DataWrite {
+                at: CellRef { row, col },
+                mut text,
+            },
+            kind,
+        ) in writes
         {
-            // Flash Fill writes text. Splitting still uses ordinary number/date entry.
-            if !text.is_empty() && (plain || text.starts_with(['=', '\''])) {
+            // Flash Fill and Text columns write text; other pieces are entered as typed, but a
+            // piece beginning with = or ' stays literal.
+            if !text.is_empty() && (kind == WriteKind::Literal || text.starts_with(['=', '\''])) {
                 text.insert(0, '\'');
             }
             next.set_cell(sheet, row, col, text)?;
