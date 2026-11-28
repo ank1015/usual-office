@@ -131,6 +131,7 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
         .chain(refused_data_operations(&sheet))
+        .chain(refused_outline_and_split_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
@@ -1180,6 +1181,83 @@ fn removing_a_names_home_sheet_invalidates_its_local_references() {
     );
 }
 
+fn refused_outline_and_split_operations(sheet: &str) -> Vec<Op> {
+    use usual_core::{DataAxis, DataSortOptions, DataValidation, ValidationCriteria};
+    vec![
+        Op::SplitTextToColumns {
+            sheet: sheet.into(),
+            range: region(0, 0, 0, 0),
+            delimiters: vec![],
+            overwrite: true,
+            options: usual_core::SplitOptions {
+                fixed_widths: Some(vec![4, 2]),
+                ..usual_core::SplitOptions::default()
+            },
+        },
+        Op::SortData {
+            sheet: sheet.into(),
+            range: region(0, 0, 1, 0),
+            options: DataSortOptions {
+                axis: DataAxis::Rows,
+                keys: vec![usual_core::DataSortKey {
+                    index: 0,
+                    order: usual_core::DataSortOrder::CustomList {
+                        list: vec![],
+                        ascending: true,
+                    },
+                }],
+                has_header: false,
+                case_sensitive: false,
+            },
+        },
+        Op::GroupLines {
+            sheet: sheet.into(),
+            axis: DataAxis::Rows,
+            start: 4,
+            end: 2,
+            id: "group".into(),
+        },
+        Op::GroupLines {
+            sheet: sheet.into(),
+            axis: DataAxis::Rows,
+            start: 1,
+            end: 2,
+            id: String::new(),
+        },
+        Op::UngroupLines {
+            sheet: sheet.into(),
+            axis: DataAxis::Columns,
+            start: 0,
+            end: 3,
+            id: "ungroup".into(),
+        },
+        Op::ClearOutline {
+            sheet: "no-such-sheet".into(),
+            axis: None,
+        },
+        Op::AutoOutline {
+            sheet: sheet.into(),
+            range: None,
+            id: "auto".into(),
+        },
+        Op::PasteValidations {
+            sheet: sheet.into(),
+            at: usual_core::CellRef { row: 3, col: 3 },
+            source: region(0, 0, 0, 0),
+            validations: vec![usual_core::ClipboardValidation {
+                range: region(0, 0, 2, 0),
+                rule: DataValidation {
+                    criteria: ValidationCriteria::Any,
+                    ignore_blank: true,
+                    in_cell_dropdown: true,
+                    input_message: None,
+                    error_alert: None,
+                },
+            }],
+        },
+    ]
+}
+
 fn refused_data_operations(sheet: &str) -> Vec<Op> {
     use usual_core::{
         DataAxis, DataSortOptions, DataValidation, OutlineGroup, SplitDelimiter, ValidationCriteria,
@@ -1219,6 +1297,7 @@ fn refused_data_operations(sheet: &str) -> Vec<Op> {
             range: region(0, 0, 0, 1),
             delimiters: vec![SplitDelimiter::Comma],
             overwrite: true,
+            options: usual_core::SplitOptions::default(),
         },
         Op::FlashFill {
             sheet: sheet.into(),

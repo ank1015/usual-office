@@ -173,6 +173,14 @@ pub enum Op {
         source: ClipboardRange,
         shift: InsertShift,
     },
+    /// Pastes copied cells' validation (`ClipboardRange.validations`, copied from `source`)
+    /// with its top left at `at`, in place of the rules there: what a full paste does.
+    PasteValidations {
+        sheet: String,
+        at: CellRef,
+        source: Range,
+        validations: Vec<crate::ClipboardValidation>,
+    },
     /// Adds a sheet from a sheet clipboard snapshot.
     PasteSheet { id: String, snapshot: String },
     /// Adds checkbox formatting, or clears it while keeping the cells' inputs.
@@ -268,6 +276,11 @@ pub enum Op {
         range: Range,
         delimiters: Vec<crate::SplitDelimiter>,
         overwrite: bool,
+        /// Fixed widths, consecutive delimiters, the qualifier, where the result goes and
+        /// each column's format.
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        options: crate::SplitOptions,
     },
     /// Fills empty destination cells using examples and adjacent source text.
     FlashFill {
@@ -287,6 +300,47 @@ pub enum Op {
         sheet: String,
         id: String,
         collapsed: bool,
+    },
+    /// Excel's Group: one more outline level on these rows or columns (up to eight). The
+    /// outline's groups are then each level's runs of lines: groups side by side at a level
+    /// join. A group that keeps or takes in an old one keeps its ID; new ones are `id`,
+    /// `id-2`, `id-3`…
+    GroupLines {
+        sheet: String,
+        axis: crate::DataAxis,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+        id: String,
+    },
+    /// Excel's Ungroup: one outline level less on these rows or columns. Ungrouping part of a
+    /// group splits it; new groups are named from `id` as for `GroupLines`.
+    UngroupLines {
+        sheet: String,
+        axis: crate::DataAxis,
+        #[serde(deserialize_with = "whole_number")]
+        start: u32,
+        #[serde(deserialize_with = "whole_number")]
+        end: u32,
+        id: String,
+    },
+    /// Excel's Clear Outline: removes the groups of an axis, or of both, showing their lines.
+    ClearOutline {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        axis: Option<crate::DataAxis>,
+    },
+    /// Excel's Auto Outline: groups the rows (columns) that summary formulas below (right of)
+    /// them add up, in the range or the whole sheet, in place of the outline of those axes.
+    /// Groups are named from `id` as for `GroupLines`.
+    AutoOutline {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        range: Option<Range>,
+        id: String,
     },
     /// Sets the visible nested outline level for an axis.
     SetOutlineLevel {

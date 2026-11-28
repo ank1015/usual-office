@@ -388,6 +388,23 @@ fn spill_at(
 }
 
 impl Formulas {
+    /// The ranges a cell's formula names as written, on its own sheet (Auto Outline's).
+    pub(crate) fn written_references(&self, place: Place) -> Vec<crate::Range> {
+        self.cells.get(&place).map_or_else(Vec::new, |computed| {
+            computed
+                .formula
+                .references()
+                .filter(|area| area.sheet == place.sheet)
+                .map(|area| crate::Range {
+                    start_row: area.first.row,
+                    start_col: area.first.col,
+                    end_row: area.last.row,
+                    end_col: area.last.col,
+                })
+                .collect()
+        })
+    }
+
     pub(crate) fn value(&self, place: Place, input: &str) -> Value {
         self.cells.get(&place).map_or_else(
             || Value::parse(input).unwrap_or(Value::Empty),
