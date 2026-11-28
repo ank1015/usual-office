@@ -26,7 +26,7 @@ tested natively (`cargo test -p usual-core`), and knows nothing of browsers.
   `tests/file.rs` fails if a version has no fixture.
 - A fixture, once added, is never changed: it is what a person's browser holds.
 - A file is read by applying operations, so reading checks it as editing would.
-- A change here needs a person's review (`.github/CODEOWNERS`).
+- A change here is made only when a requirement needs it (`docs/decisions/0008-no-person-reviews.md`).
 
 ## Recipes
 

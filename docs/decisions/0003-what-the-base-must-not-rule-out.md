@@ -18,4 +18,4 @@
 leaves room for it.
 
 **What it means.** When a change makes one of these harder (say, a document's state kept outside
-the engine, or an element without an ID), it needs a person's review and a decision saying why.
+the engine, or an element without an ID), it needs a requirement that asks for it, and a decision saying why.
