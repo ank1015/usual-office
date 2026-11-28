@@ -111,7 +111,7 @@ fn sheets_are_added_renamed_and_removed() {
     assert_eq!(workbook.sheets().len(), 1);
     assert_eq!(
         workbook.apply(Op::RemoveSheet { sheet: "s2".into() }),
-        Err(Error::LastSheet)
+        Err(Error::LastVisibleSheet)
     );
 }
 
@@ -143,7 +143,7 @@ fn sheet_names_are_ones_excel_takes() {
 fn every_error_has_a_code_and_a_message() {
     let errors = [
         Error::UnknownSheet("x".into()),
-        Error::LastSheet,
+        Error::LastVisibleSheet,
         Error::NewerFile { version: 9 },
     ];
     for error in errors {

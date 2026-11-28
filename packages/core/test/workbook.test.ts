@@ -55,7 +55,7 @@ describe('a workbook through the wasm engine', () => {
     const last = refused(() =>
       workbook.apply({ type: 'removeSheet', sheet: workbook.sheets()[0]?.id ?? '' }),
     );
-    expect((last as CoreError).code).toBe('last_sheet');
+    expect((last as CoreError).code).toBe('last_visible_sheet');
 
     const newer = refused(() =>
       Workbook.fromJson(

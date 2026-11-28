@@ -1,0 +1,281 @@
+//! The contents and boundaries of a sheet. Only workbook operations can mutate it.
+
+use std::collections::BTreeMap;
+
+use crate::border::LineEdit;
+use crate::layout::{Axis, DEFAULT_COLS, DEFAULT_ROWS, MAX_FROZEN};
+use crate::range::Regions;
+use crate::{
+    Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
+    FormattedCell, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, MergeHow, Range, SheetLayout,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Sheet {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) color: Option<String>,
+    pub(crate) hidden: bool,
+    pub(crate) cells: BTreeMap<CellRef, String>,
+    pub(crate) formats: Regions<CellFormat>,
+    pub(crate) horizontal: Regions<Border>,
+    pub(crate) vertical: Regions<Border>,
+    pub(crate) merges: Vec<Range>,
+    pub(crate) rows: Axis,
+    pub(crate) columns: Axis,
+}
+
+impl Sheet {
+    pub(crate) fn new(id: String, name: String) -> Self {
+        Self {
+            id,
+            name,
+            color: None,
+            hidden: false,
+            cells: BTreeMap::new(),
+            formats: Regions::default(),
+            horizontal: Regions::default(),
+            vertical: Regions::default(),
+            merges: Vec::new(),
+            rows: Axis::new(DEFAULT_ROWS),
+            columns: Axis::new(DEFAULT_COLS),
+        }
+    }
+
+    pub(crate) fn set_cell(&mut self, row: u32, col: u32, input: String) -> Result<(), Error> {
+        let at = CellRef::new(row, col)?;
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
+        }
+        if self
+            .merges
+            .iter()
+            .any(|m| m.has(at) && (row, col) != (m.start_row, m.start_col))
+        {
+            return Err(Error::InvalidMerge);
+        }
+        if input.trim().is_empty() {
+            self.cells.remove(&at);
+        } else {
+            self.grow_to(row, col);
+            self.cells.insert(at, input);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_format(&mut self, range: Range, mut patch: FormatPatch) -> Result<(), Error> {
+        range.check()?;
+        patch.normalize()?;
+        if patch.is_empty() {
+            return Ok(());
+        }
+        let fill = patch.patched(&CellFormat::default());
+        if fill.is_some() {
+            self.grow_to(range.end_row, range.end_col);
+        }
+        if let Some(inside) = range.intersection(self.bounds()) {
+            self.formats
+                .patch(inside, |format| patch.patched(format), fill);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear_format(&mut self, range: Range) -> Result<(), Error> {
+        range.check()?;
+        self.formats.set(range, None);
+        Ok(())
+    }
+
+    pub(crate) fn set_borders(
+        &mut self,
+        range: Range,
+        mut patch: BorderPatch,
+    ) -> Result<(), Error> {
+        range.check()?;
+        patch.normalize()?;
+        for edit in patch.horizontal(range).chain(patch.vertical(range)) {
+            if edit.change.is_set() {
+                self.grow_to(edit.last_row, edit.last_col);
+            }
+        }
+        // No addressed cells exist: don't clear an adjacent cell's edge from outside the sheet.
+        if range.intersection(self.bounds()).is_none() {
+            return Ok(());
+        }
+        let horizontal = self.horizontal_bounds();
+        let vertical = self.vertical_bounds();
+        for edit in patch.horizontal(range) {
+            apply_line(&mut self.horizontal, horizontal, edit);
+        }
+        for edit in patch.vertical(range) {
+            apply_line(&mut self.vertical, vertical, edit);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn merge(&mut self, range: Range, how: MergeHow) -> Result<(), Error> {
+        range.check()?;
+        for &existing in &self.merges {
+            if existing != range && existing.contains(range) {
+                return Ok(());
+            }
+            if existing.intersection(range).is_some() && !range.contains(existing) {
+                return Err(Error::InvalidMerge);
+            }
+        }
+        // Replacing an old merge may yield only one-cell pieces, which are not merges.
+        self.merges.retain(|&old| !range.contains(old));
+        match how {
+            MergeHow::All if !range.is_single_cell() => self.merges.push(range),
+            MergeHow::Horizontally if range.start_col < range.end_col => {
+                self.merges
+                    .extend((range.start_row..=range.end_row).map(|row| Range {
+                        start_row: row,
+                        end_row: row,
+                        ..range
+                    }));
+            }
+            MergeHow::Vertically if range.start_row < range.end_row => {
+                self.merges
+                    .extend((range.start_col..=range.end_col).map(|col| Range {
+                        start_col: col,
+                        end_col: col,
+                        ..range
+                    }));
+            }
+            _ => return Ok(()),
+        }
+        self.merges.sort_unstable();
+        self.grow_to(range.end_row, range.end_col);
+        self.cells.retain(|&at, _| {
+            !range.has(at)
+                || match how {
+                    MergeHow::All => at.row == range.start_row && at.col == range.start_col,
+                    MergeHow::Horizontally => at.col == range.start_col,
+                    MergeHow::Vertically => at.row == range.start_row,
+                }
+        });
+        Ok(())
+    }
+
+    pub(crate) fn unmerge(&mut self, range: Range) -> Result<(), Error> {
+        range.check()?;
+        self.merges.retain(|m| m.intersection(range).is_none());
+        Ok(())
+    }
+
+    pub(crate) fn freeze(&mut self, rows: u32, columns: u32) -> Result<(), Error> {
+        if rows > self.rows.count.min(MAX_FROZEN) || columns > self.columns.count.min(MAX_FROZEN) {
+            return Err(Error::Bounds(
+                "freeze at most 100 rows and columns and no more than the sheet has",
+            ));
+        }
+        self.rows.frozen = rows;
+        self.columns.frozen = columns;
+        Ok(())
+    }
+
+    pub(crate) fn resize(&mut self, rows: u32, columns: u32) -> Result<(), Error> {
+        if !(1..=MAX_ROWS).contains(&rows) || !(1..=MAX_COLS).contains(&columns) {
+            return Err(Error::Bounds(
+                "sheet size must be positive and within the engine limits",
+            ));
+        }
+        let shrink = rows < self.rows.count || columns < self.columns.count;
+        self.rows.resize(rows);
+        self.columns.resize(columns);
+        if shrink {
+            let bounds = self.bounds();
+            self.cells.retain(|&at, _| bounds.has(at));
+            self.formats.clip(bounds);
+            self.horizontal.clip(self.horizontal_bounds());
+            self.vertical.clip(self.vertical_bounds());
+            self.merges.retain_mut(|merge| {
+                if let Some(inside) = merge.intersection(bounds)
+                    && !inside.is_single_cell()
+                {
+                    *merge = inside;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bounds(&self) -> Range {
+        Range::from_size(self.rows.count, self.columns.count)
+    }
+
+    pub(crate) fn horizontal_bounds(&self) -> Range {
+        Range {
+            end_row: self.rows.count,
+            ..self.bounds()
+        }
+    }
+
+    pub(crate) fn vertical_bounds(&self) -> Range {
+        Range {
+            end_col: self.columns.count,
+            ..self.bounds()
+        }
+    }
+
+    fn grow_to(&mut self, row: u32, col: u32) {
+        self.rows.grow(row + 1);
+        self.columns.grow(col + 1);
+    }
+
+    pub(crate) fn formats(&self) -> Vec<FormattedCell> {
+        self.formats
+            .entries()
+            .into_iter()
+            .map(|(at, format)| FormattedCell {
+                row: at.row,
+                col: at.col,
+                format,
+            })
+            .collect()
+    }
+
+    pub(crate) fn borders(&self) -> BorderLines {
+        fn edges(regions: &Regions<Border>) -> Vec<BorderEdge> {
+            regions
+                .entries()
+                .into_iter()
+                .map(|(at, border)| BorderEdge {
+                    row: at.row,
+                    col: at.col,
+                    border,
+                })
+                .collect()
+        }
+        BorderLines {
+            horizontal: edges(&self.horizontal),
+            vertical: edges(&self.vertical),
+        }
+    }
+
+    pub(crate) fn layout(&self) -> SheetLayout {
+        SheetLayout {
+            row_count: self.rows.count,
+            column_count: self.columns.count,
+            rows: self.rows.rows(),
+            columns: self.columns.columns(),
+            frozen_rows: self.rows.frozen,
+            frozen_columns: self.columns.frozen,
+        }
+    }
+}
+
+fn apply_line(lines: &mut Regions<Border>, bounds: Range, edit: LineEdit<'_>) {
+    if let Some(inside) = edit.edges.intersection(bounds) {
+        match edit.change {
+            Change::Keep => (),
+            Change::Clear => lines.set(inside, None),
+            Change::Set(border) => lines.set(inside, Some(border.clone())),
+        }
+    }
+}

@@ -1,23 +1,19 @@
-//! A workbook: its sheets, and their cells.
-
-use std::collections::BTreeMap;
+//! A workbook: its sheets, their order and their contents.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CellRef, Error, MAX_INPUT_LEN, Op, Value};
+use crate::format::normalize_color;
+use crate::layout::AxisEdit;
+use crate::sheet::Sheet;
+use crate::{
+    BorderLines, CellFormat, CellRef, Error, FormattedCell, MAX_COLS, MAX_ROWS, Op, Range,
+    SheetLayout, Value,
+};
 
-/// A workbook. It always has at least one sheet.
+/// A workbook. It always has at least one visible sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Sheet {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    /// The inputs of the cells that are not empty, in row and then column order.
-    pub(crate) cells: BTreeMap<CellRef, String>,
 }
 
 /// A sheet, as it is listed.
@@ -26,6 +22,9 @@ pub(crate) struct Sheet {
 pub struct SheetInfo {
     pub id: String,
     pub name: String,
+    #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
+    pub color: Option<String>,
+    pub hidden: bool,
 }
 
 /// A cell that is not empty: what was typed, and what it stands for.
@@ -55,11 +54,7 @@ impl Workbook {
     /// A new workbook, with one empty sheet.
     pub fn new() -> Self {
         Self {
-            sheets: vec![Sheet {
-                id: FIRST_SHEET_ID.into(),
-                name: FIRST_SHEET_NAME.into(),
-                cells: BTreeMap::new(),
-            }],
+            sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
         }
     }
 
@@ -75,46 +70,163 @@ impl Workbook {
                 row,
                 col,
                 input,
+            } => self.sheet_mut(&sheet)?.set_cell(row, col, input),
+            Op::SetFormat {
+                sheet,
+                range,
+                format,
+            } => self.sheet_mut(&sheet)?.set_format(range, format),
+            Op::ClearFormat { sheet, range } => self.sheet_mut(&sheet)?.clear_format(range),
+            Op::SetBorders {
+                sheet,
+                range,
+                borders,
+            } => self.sheet_mut(&sheet)?.set_borders(range, borders),
+            Op::Merge { sheet, range, how } => self.sheet_mut(&sheet)?.merge(range, how),
+            Op::Unmerge { sheet, range } => self.sheet_mut(&sheet)?.unmerge(range),
+            Op::SetColumnWidth {
+                sheet,
+                start,
+                end,
+                width,
             } => {
-                let at = CellRef::new(row, col)?;
-                if input.chars().count() > MAX_INPUT_LEN {
-                    return Err(Error::InputTooLong {
-                        len: input.chars().count(),
-                    });
-                }
-                let sheet = self.sheet_mut(&sheet)?;
-                if input.trim().is_empty() {
-                    sheet.cells.remove(&at);
-                } else {
-                    sheet.cells.insert(at, input);
-                }
+                self.sheet_mut(&sheet)?
+                    .columns
+                    .edit(start, end, MAX_COLS, AxisEdit::Resize(width))
             }
+            Op::SetRowHeight {
+                sheet,
+                start,
+                end,
+                height,
+            } => self
+                .sheet_mut(&sheet)?
+                .rows
+                .edit(start, end, MAX_ROWS, AxisEdit::Resize(height)),
+            Op::HideColumns { sheet, start, end } => {
+                self.sheet_mut(&sheet)?
+                    .columns
+                    .edit(start, end, MAX_COLS, AxisEdit::Hide)
+            }
+            Op::ShowColumns { sheet, start, end } => {
+                self.sheet_mut(&sheet)?
+                    .columns
+                    .edit(start, end, MAX_COLS, AxisEdit::Show)
+            }
+            Op::HideRows { sheet, start, end } => {
+                self.sheet_mut(&sheet)?
+                    .rows
+                    .edit(start, end, MAX_ROWS, AxisEdit::Hide)
+            }
+            Op::ShowRows { sheet, start, end } => {
+                self.sheet_mut(&sheet)?
+                    .rows
+                    .edit(start, end, MAX_ROWS, AxisEdit::Show)
+            }
+            Op::Freeze {
+                sheet,
+                rows,
+                columns,
+            } => self.sheet_mut(&sheet)?.freeze(rows, columns),
+            Op::SetSheetSize {
+                sheet,
+                rows,
+                columns,
+            } => self.sheet_mut(&sheet)?.resize(rows, columns),
             Op::AddSheet { id, name } => {
-                check_sheet_id(&id)?;
-                if self.sheets.iter().any(|s| s.id == id) {
-                    return Err(Error::DuplicateSheetId(id));
-                }
+                self.check_new_id(&id)?;
                 self.check_sheet_name(&name, None)?;
-                self.sheets.push(Sheet {
-                    id,
-                    name,
-                    cells: BTreeMap::new(),
-                });
+                self.sheets.push(Sheet::new(id, name));
+                Ok(())
             }
             Op::RenameSheet { sheet, name } => {
                 let index = self.sheet_index(&sheet)?;
                 self.check_sheet_name(&name, Some(index))?;
                 self.sheets[index].name = name;
+                Ok(())
             }
             Op::RemoveSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
-                if self.sheets.len() == 1 {
-                    return Err(Error::LastSheet);
-                }
+                self.check_visible_remains(index)?;
                 self.sheets.remove(index);
+                Ok(())
             }
+            Op::SetSheetColor { sheet, mut color } => {
+                if let Some(color) = &mut color {
+                    normalize_color(color)?;
+                }
+                self.sheet_mut(&sheet)?.color = color;
+                Ok(())
+            }
+            Op::HideSheet { sheet } => {
+                let index = self.sheet_index(&sheet)?;
+                self.check_visible_remains(index)?;
+                self.sheets[index].hidden = true;
+                Ok(())
+            }
+            Op::ShowSheet { sheet } => {
+                self.sheet_mut(&sheet)?.hidden = false;
+                Ok(())
+            }
+            Op::MoveSheet { sheet, to } => self.move_sheet(&sheet, to as usize),
+            Op::DuplicateSheet { sheet, id } => self.duplicate_sheet(&sheet, id),
+        }
+    }
+
+    fn check_visible_remains(&self, index: usize) -> Result<(), Error> {
+        if !self.sheets[index].hidden
+            && !self
+                .sheets
+                .iter()
+                .enumerate()
+                .any(|(i, s)| i != index && !s.hidden)
+        {
+            return Err(Error::LastVisibleSheet);
         }
         Ok(())
+    }
+
+    fn move_sheet(&mut self, id: &str, to: usize) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
+        if to >= self.sheets.len() {
+            return Err(Error::Bounds(
+                "the destination is outside the workbook's sheet order",
+            ));
+        }
+        let sheet = self.sheets.remove(index);
+        self.sheets.insert(to, sheet);
+        Ok(())
+    }
+
+    fn duplicate_sheet(&mut self, source: &str, id: String) -> Result<(), Error> {
+        let index = self.sheet_index(source)?;
+        self.check_new_id(&id)?;
+        let name = self.copy_name(&self.sheets[index].name);
+        let mut copy = self.sheets[index].clone();
+        copy.id = id;
+        copy.name = name;
+        copy.hidden = false;
+        self.sheets.insert(index + 1, copy);
+        Ok(())
+    }
+
+    fn copy_name(&self, source: &str) -> String {
+        const PREFIX: &str = "Copy of ";
+        let mut n = 1_usize;
+        loop {
+            let suffix = if n == 1 {
+                String::new()
+            } else {
+                format!(" {n}")
+            };
+            let max = MAX_SHEET_NAME_LEN - PREFIX.len() - suffix.len();
+            let cut: String = source.chars().take(max).collect();
+            let name = format!("{PREFIX}{}{suffix}", cut.trim_end_matches('\''));
+            if !self.name_taken(&name, None) {
+                return name;
+            }
+            n += 1;
+        }
     }
 
     /// The sheets, in order.
@@ -124,6 +236,8 @@ impl Workbook {
             .map(|s| SheetInfo {
                 id: s.id.clone(),
                 name: s.name.clone(),
+                color: s.color.clone(),
+                hidden: s.hidden,
             })
             .collect()
     }
@@ -157,7 +271,67 @@ impl Workbook {
             .map(|input| view(at, input)))
     }
 
-    fn sheet(&self, id: &str) -> Result<&Sheet, Error> {
+    /// A cell's format, empty when the cell has no attributes set.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID, [`Error::OutOfBounds`] when the
+    /// coordinate is outside the engine limits.
+    pub fn format(&self, sheet: &str, row: u32, col: u32) -> Result<CellFormat, Error> {
+        let at = CellRef::new(row, col)?;
+        Ok(self
+            .sheet(sheet)?
+            .formats
+            .get(at)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// Every cell with format attributes, in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn formats(&self, sheet: &str) -> Result<Vec<FormattedCell>, Error> {
+        Ok(self.sheet(sheet)?.formats())
+    }
+
+    /// The horizontal and vertical border lines, each in row and then column order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn borders(&self, sheet: &str) -> Result<BorderLines, Error> {
+        Ok(self.sheet(sheet)?.borders())
+    }
+
+    /// The merged ranges, ordered by their top-left cells.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn merges(&self, sheet: &str) -> Result<Vec<Range>, Error> {
+        Ok(self.sheet(sheet)?.merges.clone())
+    }
+
+    /// The size, dimension overrides, and frozen counts of a sheet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn layout(&self, sheet: &str) -> Result<SheetLayout, Error> {
+        Ok(self.sheet(sheet)?.layout())
+    }
+
+    fn check_new_id(&self, id: &str) -> Result<(), Error> {
+        check_sheet_id(id)?;
+        if self.sheets.iter().any(|s| s.id == id) {
+            return Err(Error::DuplicateSheetId(id.to_owned()));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sheet(&self, id: &str) -> Result<&Sheet, Error> {
         self.sheets
             .iter()
             .find(|s| s.id == id)
@@ -197,15 +371,18 @@ impl Workbook {
         if name.starts_with('\'') || name.ends_with('\'') {
             return Err(invalid("it starts or ends with an apostrophe"));
         }
-        let taken = self
-            .sheets
-            .iter()
-            .enumerate()
-            .any(|(i, s)| Some(i) != except && s.name.to_lowercase() == name.to_lowercase());
-        if taken {
+        if self.name_taken(name, except) {
             return Err(Error::DuplicateSheetName(name.to_owned()));
         }
         Ok(())
+    }
+
+    fn name_taken(&self, name: &str, except: Option<usize>) -> bool {
+        let folded = name.to_lowercase();
+        self.sheets
+            .iter()
+            .enumerate()
+            .any(|(i, s)| Some(i) != except && s.name.to_lowercase() == folded)
     }
 }
 

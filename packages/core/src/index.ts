@@ -9,9 +9,46 @@ import init, {
   toA1 as wasmToA1,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
-import type { CellRef, CellView, Op, SheetInfo } from '../wasm/usual_wasm.js';
+import type {
+  BorderLines,
+  CellFormat,
+  CellRef,
+  CellView,
+  FormattedCell,
+  Op,
+  Range,
+  SheetInfo,
+  SheetLayout,
+} from '../wasm/usual_wasm.js';
 
-export type { CellRef, CellView, Op, SheetInfo, Value } from '../wasm/usual_wasm.js';
+export type {
+  Border,
+  BorderEdge,
+  BorderLines,
+  BorderPatch,
+  BorderStyle,
+  CellFormat,
+  CellRef,
+  CellView,
+  Change,
+  ColumnLayout,
+  FormattedCell,
+  FormatPatch,
+  HorizontalAlign,
+  MergeHow,
+  NumberFormat,
+  NumberFormatKind,
+  Op,
+  Range,
+  Rotation,
+  RowLayout,
+  SheetInfo,
+  SheetLayout,
+  StackedRotation,
+  Value,
+  VerticalAlign,
+  Wrap,
+} from '../wasm/usual_wasm.js';
 
 let loading: Promise<void> | undefined;
 
@@ -92,6 +129,31 @@ export class Workbook implements Disposable {
   /** The cells of a sheet that are not empty, in row and then column order. */
   cells(sheet: string): CellView[] {
     return call(() => this.#inner.cells(sheet));
+  }
+
+  /** One cell's set format attributes, or an empty object. */
+  format(sheet: string, row: number, col: number): CellFormat {
+    return call(() => this.#inner.format(sheet, { row, col }));
+  }
+
+  /** The formatted cells, in row and then column order. */
+  formats(sheet: string): FormattedCell[] {
+    return call(() => this.#inner.formats(sheet));
+  }
+
+  /** The marked border lines, horizontal and vertical. */
+  borders(sheet: string): BorderLines {
+    return call(() => this.#inner.borders(sheet));
+  }
+
+  /** The merged ranges, in top-left cell order. */
+  merges(sheet: string): Range[] {
+    return call(() => this.#inner.merges(sheet));
+  }
+
+  /** The sheet size, row and column overrides, and frozen counts. */
+  layout(sheet: string): SheetLayout {
+    return call(() => this.#inner.layout(sheet));
   }
 
   /** The workbook's file, at the current version. */
