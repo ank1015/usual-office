@@ -160,6 +160,38 @@ async function bodyBounds(page: Page, row: string, column: string) {
   };
 }
 
+async function wholeRowsInView(page: Page, visibleRow: number) {
+  const { top, bottom } = await bodyBounds(page, String(visibleRow), 'A');
+  // Use accessible row headers, including native table headers, not [role] attributes.
+  return grid(page)
+    .getByRole('rowheader')
+    .evaluateAll(
+      (rows, view) =>
+        rows.filter((row) => {
+          const rect = row.getBoundingClientRect();
+          return rect.top >= view.top - 0.05 && rect.bottom <= view.bottom + 0.05;
+        }).length,
+      { top, bottom },
+    );
+}
+
+async function expectFirstWholeRow(page: Page, row: number) {
+  await expect(async () => {
+    const bounds = await bodyBounds(page, String(row), 'A');
+    const first = await box(rowHeader(page, String(row)));
+    expect(first.y).toBeGreaterThanOrEqual(bounds.top - 0.05);
+    expect(first.y + first.height).toBeLessThanOrEqual(bounds.bottom + 0.05);
+    if (row > 1) {
+      const previous = rowHeader(page, String(row - 1));
+      // The preceding row is clipped at the top or absent due to virtualization.
+      if (await previous.count()) {
+        const rect = await previous.boundingBox();
+        if (rect) expect(rect.y).toBeLessThan(bounds.top - 0.05);
+      }
+    }
+  }).toPass({ timeout: 5000 });
+}
+
 async function atMost2000Cells(page: Page, visibleAddress: string) {
   // Wait for the view we scrolled to, not just any cell from a previous render.
   await expect(cell(page, visibleAddress)).toBeInViewport({ ratio: 1 });
@@ -677,6 +709,29 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(cellInput(page)).toHaveValue('anchor');
   });
 
+  for (const { key, active, resized, excluded } of [
+    { key: 'ArrowUp', active: 'B3', resized: 'A1:Z3', excluded: 'B4' },
+    { key: 'ArrowLeft', active: 'C3', resized: 'A1:C1000', excluded: 'D3' },
+  ]) {
+    test(`Ctrl+Shift+${key} re-anchors the opposite edge when it jumps past the active cell`, async ({
+      page,
+    }) => {
+      await newSpreadsheet(page);
+      await select(page, active);
+      await page.keyboard.press('ControlOrMeta+a');
+      await expect(nameBox(page)).toHaveValue('A1:Z1000');
+
+      // On the empty sheet Ctrl+Shift+Up moves row 1000 to row 1, so the other edge becomes
+      // active row 3. Ctrl+Shift+Left moves Z to A, so the other edge becomes active column C.
+      await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      await expect(nameBox(page)).toHaveValue(resized);
+      await expect(cell(page, active)).toHaveAttribute('aria-selected', 'true');
+      await expect(cell(page, excluded)).toHaveAttribute('aria-selected', 'false');
+      await typeDown(page, ['still active']);
+      await expect(cell(page, active)).toHaveText('still active');
+    });
+  }
+
   test('Ctrl+arrows move to the data edge, as Sheets does', async ({ page }) => {
     await newSpreadsheet(page);
     // A1:A5 hold something, A6 and A7 do not, A8 does, A9 does not, A10 does.
@@ -728,46 +783,85 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(nameBox(page)).toHaveValue('A1');
   });
 
-  test('Page Down and Page Up move by the rows wholly in view and keep the cell at the same height', async ({
+  test('Page Down and Page Up move the active cell and the first wholly visible row by the visible row count', async ({
     page,
   }) => {
     await newSpreadsheet(page);
     await select(page, 'A4');
-    const startY = (await box(cell(page, 'A4'))).y;
-    const { top, bottom } = await bodyBounds(page, '1', 'A');
-    // Count via accessible row headers (including native table headers), not [role] attributes.
-    const inView = await grid(page)
-      .getByRole('rowheader')
-      .evaluateAll(
-        (rows, bounds) =>
-          rows.filter((row) => {
-            const rect = row.getBoundingClientRect();
-            return rect.top >= bounds.top - 0.5 && rect.bottom <= bounds.bottom + 0.5;
-          }).length,
-        { top, bottom },
-      );
-    expect(inView).toBeGreaterThan(0);
+    await expectFirstWholeRow(page, 1);
+    const down = await wholeRowsInView(page, 4);
+    expect(down).toBeGreaterThan(4);
     await page.keyboard.press('PageDown');
-    // Starting at A4 on a default-height sheet, move down one row per wholly visible row.
-    const destination = `A${4 + inView}`;
-    await expect(nameBox(page)).toHaveValue(destination);
-    await expect(cell(page, destination)).toBeInViewport({ ratio: 1 });
-    await expect.poll(async () => (await box(cell(page, destination))).y).toBeCloseTo(startY, 0);
+    // From A4 and first whole row 1, both advance by the same N rows.
+    const activeAfterDown = 4 + down;
+    const firstAfterDown = 1 + down;
+    await expect(nameBox(page)).toHaveValue(`A${activeAfterDown}`);
+    await expect(cell(page, `A${activeAfterDown}`)).toBeInViewport({ ratio: 1 });
+    await expectFirstWholeRow(page, firstAfterDown);
+
+    // Count again before the reverse key; the rule is based on whole rows, not a pixel offset.
+    const up = await wholeRowsInView(page, activeAfterDown);
+    const activeAfterUp = Math.max(1, activeAfterDown - up);
     await page.keyboard.press('PageUp');
-    await expect(nameBox(page)).toHaveValue('A4');
-    await expect.poll(async () => (await box(cell(page, 'A4'))).y).toBeCloseTo(startY, 0);
+    await expect(nameBox(page)).toHaveValue(`A${activeAfterUp}`);
+    await expectFirstWholeRow(page, Math.max(1, firstAfterDown - up));
     await page.keyboard.press('PageUp');
     await expect(nameBox(page)).toHaveValue('A1');
-    await expect.poll(() => verticalOffset(page)).toBe(0);
+    await expectFirstWholeRow(page, 1);
+    await page.keyboard.press('PageUp');
+    await expect(nameBox(page)).toHaveValue('A1');
 
     await endAtRow(page, 1000);
+    // A1000 is whole at the bottom; the first of N consecutive whole rows is 1001 − N.
+    const firstAtBottom = 1001 - (await wholeRowsInView(page, 1000));
+    await expect(cell(page, 'A998')).toBeInViewport({ ratio: 1 });
     await select(page, 'A998');
     await page.keyboard.press('PageDown');
     await expect(nameBox(page)).toHaveValue('A1000');
     await expect(cell(page, 'A1000')).toBeInViewport({ ratio: 1 });
-    await expect
-      .poll(() => grid(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-      .toBeCloseTo(0, 0);
+    await expectFirstWholeRow(page, firstAtBottom);
+  });
+
+  test('Page Down counts rows rather than keeping a pixel position when the row heights differ', async ({
+    page,
+  }) => {
+    await openLayout(page, { rowCount: 100, columnCount: 26 }, { rows: [{ row: 1, height: 200 }] });
+    await select(page, 'A3');
+    await expectFirstWholeRow(page, 1);
+    const n = await wholeRowsInView(page, 3);
+    expect(n).toBeGreaterThan(3);
+    await page.keyboard.press('PageDown');
+    // A3 moves to A(3 + N) and the page starts at row 1 + N. Row 2 is 200px high, but rows
+    // 1 + N and 2 + N are both 21px, so A(3 + N) does not keep A3's old pixel position.
+    const destination = `A${3 + n}`;
+    await expect(nameBox(page)).toHaveValue(destination);
+    await expect(cell(page, destination)).toBeInViewport({ ratio: 1 });
+    await expectFirstWholeRow(page, 1 + n);
+  });
+
+  test('Page Down to an oversized last row reveals its top instead of scrolling to the bottom', async ({
+    page,
+  }) => {
+    await openLayout(
+      page,
+      { rowCount: 60, columnCount: 26 },
+      { rows: [{ row: 59, height: 2000 }] },
+    );
+    // Scroll past 40 default rows. From A50, ten rows are enough to reach A60; rows 50–59 alone
+    // fit wholly in the view. The final 2,000px row cannot fit.
+    await scrollGrid(page, 40 * 21);
+    await expect(cell(page, 'A50')).toBeInViewport({ ratio: 1 });
+    await select(page, 'A50');
+    expect(await wholeRowsInView(page, 50)).toBeGreaterThanOrEqual(10);
+    await page.keyboard.press('PageDown');
+    await expect(nameBox(page)).toHaveValue('A60');
+    await expect(async () => {
+      const view = await bodyBounds(page, '60', 'A');
+      const active = await box(cell(page, 'A60'));
+      expect(active.height).toBeGreaterThan(view.bottom - view.top);
+      expect(active.y).toBeGreaterThanOrEqual(view.top - 0.05);
+      expect(active.y).toBeLessThan(view.bottom);
+    }).toPass({ timeout: 5000 });
   });
 
   test('Ctrl+A, Shift+Space and Ctrl+Space', async ({ page }) => {
