@@ -1,0 +1,956 @@
+<!doctype html>
+<!--
+  The workspace: the page every file of every kind is listed on, opened from, made and uploaded.
+  Drawn in several states, one per frame; each frame is the whole page as it would be. The roles
+  and names here are the ones the acceptance tests find things by.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock: the workspace</title>
+    <style>
+      @font-face {
+        font-family: 'Inter';
+        src: url('assets/inter.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: block;
+      }
+      :root {
+        --ink: #1f1f1f;
+        --muted: #5f6368;
+        --faint: #9aa0a6;
+        --line: #e3e3e3;
+        --hover: #f5f5f5;
+        --accent: #1e6b45;
+        --accent-soft: #e8f2ec;
+        --sheet: #1e7d4f;
+        --doc: #2b62c8;
+        --slides: #c8571b;
+        --file: #80868b;
+        font-family: 'Inter', system-ui, sans-serif;
+        font-feature-settings: 'cv11', 'ss01';
+        -webkit-font-smoothing: antialiased;
+        color: var(--ink);
+        font-size: 14px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #ececec;
+        padding: 32px;
+      }
+      .label {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      .frame {
+        width: 1280px;
+        height: 720px;
+        background: white;
+        overflow: hidden;
+        position: relative;
+        margin-bottom: 40px;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+        display: flex;
+        flex-direction: column;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+
+      /* Top bar */
+      header {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        height: 64px;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 200px;
+        font-size: 17px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+      }
+      .search {
+        flex: 1;
+        max-width: 680px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        padding: 0 12px;
+        border: 1px solid #dadce0;
+        border-radius: 4px;
+        color: var(--muted);
+      }
+      .search input {
+        flex: 1;
+        border: none;
+        outline: none;
+        font: inherit;
+        color: var(--ink);
+        background: transparent;
+      }
+      .search input::placeholder {
+        color: var(--faint);
+      }
+
+      /* Making a new file */
+      .start {
+        padding: 24px 64px 28px;
+        border-bottom: 1px solid var(--line);
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 500;
+        margin: 0;
+      }
+      .start h2 {
+        margin-bottom: 14px;
+      }
+      .blanks {
+        display: flex;
+        gap: 16px;
+      }
+      .blank {
+        border: none;
+        background: none;
+        padding: 0;
+        text-align: left;
+        width: 152px;
+      }
+      .blank .card {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 104px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .blank:hover .card {
+        border-color: var(--accent);
+      }
+      .blank .name {
+        display: block;
+        margin-top: 8px;
+      }
+      .blank[aria-disabled='true'] {
+        cursor: default;
+        color: var(--faint);
+      }
+      .blank[aria-disabled='true'] .card {
+        border-style: dashed;
+      }
+      .blank[aria-disabled='true'] svg {
+        opacity: 0.35;
+      }
+      .blank[aria-disabled='true']:hover .card {
+        border-color: var(--line);
+      }
+
+      /* The files */
+      main {
+        flex: 1;
+        padding: 20px 64px;
+        overflow: hidden;
+      }
+      .files-head {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      .files-head h2 {
+        flex: 1;
+      }
+      .text-button {
+        border: none;
+        background: none;
+        border-radius: 4px;
+        height: 32px;
+        padding: 0 10px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .text-button:hover {
+        background: var(--hover);
+      }
+      .outline-button {
+        height: 32px;
+        padding: 0 12px;
+        margin-left: 12px;
+        border: 1px solid #dadce0;
+        background: white;
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .outline-button:hover {
+        background: var(--hover);
+      }
+      .icon-button {
+        width: 32px;
+        height: 32px;
+        border: none;
+        background: none;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+      }
+      .icon-button:hover {
+        background: var(--hover);
+      }
+      .icon-button[aria-pressed='true'] {
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        background: var(--line);
+        margin: 0 8px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th {
+        text-align: left;
+        font-weight: 500;
+        font-size: 13px;
+        color: var(--muted);
+        height: 40px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      td {
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      tbody tr:hover td {
+        background: #fafafa;
+      }
+      tr.group td {
+        height: 44px;
+        padding-top: 14px;
+        font-size: 13px;
+        color: var(--muted);
+        border-bottom: none;
+        background: none;
+      }
+      td.name a {
+        color: inherit;
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      td.secondary {
+        color: var(--muted);
+        width: 200px;
+      }
+      td.actions {
+        width: 48px;
+        text-align: right;
+        padding-right: 4px;
+      }
+      tr.open td {
+        background: var(--accent-soft);
+      }
+
+      /* Menus */
+      .menu {
+        position: absolute;
+        min-width: 200px;
+        padding: 6px 0;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+        z-index: 5;
+      }
+      .menu [role='menuitem'] {
+        display: block;
+        width: 100%;
+        height: 36px;
+        padding: 0 16px;
+        border: none;
+        background: none;
+        text-align: left;
+      }
+      .menu [role='menuitem']:hover {
+        background: var(--hover);
+      }
+      .menu hr {
+        border: none;
+        border-top: 1px solid var(--line);
+        margin: 6px 0;
+      }
+      .menu .danger {
+        color: #b3261e;
+      }
+
+      /* Grid view */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 16px;
+        margin-top: 8px;
+      }
+      .tile {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .tile .thumb {
+        height: 136px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tile .meta {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 4px 8px 12px;
+      }
+      .tile .meta div {
+        flex: 1;
+        min-width: 0;
+      }
+      .tile .meta span {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tile .meta small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+
+      /* Empty, and dropping files */
+      .empty {
+        padding-top: 96px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .drop {
+        position: absolute;
+        inset: 8px;
+        border: 1.5px dashed var(--accent);
+        border-radius: 4px;
+        background: rgb(255 255 255 / 0.86);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--accent);
+        font-size: 15px;
+        z-index: 6;
+      }
+      .toast {
+        position: absolute;
+        left: 24px;
+        bottom: 24px;
+        background: var(--ink);
+        color: white;
+        border-radius: 4px;
+        padding: 12px 16px;
+      }
+
+      /* The logo sheet */
+      .logos {
+        display: flex;
+        gap: 56px;
+        padding: 48px 64px;
+      }
+      .logo-option {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .logo-option .lockup {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 17px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+      }
+      .logo-option .letter {
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <!-- The logo: a U drawn with the cells of a sheet. -->
+        <symbol id="logo" viewBox="0 0 24 24">
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="16.5" y="2" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="2" y="9.25" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="16.5" y="9.25" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="2" y="16.5" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="9.25" y="16.5" width="5.5" height="5.5" rx="1" fill="#1e6b45" />
+          <rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+        </symbol>
+        <!-- Two other logos, for choosing. -->
+        <symbol id="logo-b" viewBox="0 0 24 24">
+          <path
+            d="M4 3h11l5 5v13H4z"
+            fill="none"
+            stroke="#1f1f1f"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M15 3v5h5"
+            fill="none"
+            stroke="#1f1f1f"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M8 11v4.5a4 4 0 0 0 8 0V11"
+            fill="none"
+            stroke="#1e6b45"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="logo-c" viewBox="0 0 24 24">
+          <rect
+            x="2.5"
+            y="2.5"
+            width="13"
+            height="13"
+            rx="1.5"
+            fill="none"
+            stroke="#1f1f1f"
+            stroke-width="1.8"
+          />
+          <rect x="8.5" y="8.5" width="13" height="13" rx="1.5" fill="#1e6b45" />
+        </symbol>
+
+        <symbol id="sheet" viewBox="0 0 20 20">
+          <rect x="2" y="1" width="16" height="18" rx="2" fill="#1e7d4f" />
+          <path
+            d="M5.5 6.5h9v8h-9zM5.5 9.25h9M5.5 11.9h9M9 6.5v8"
+            fill="none"
+            stroke="#fff"
+            stroke-width="1.1"
+          />
+        </symbol>
+        <symbol id="doc" viewBox="0 0 20 20">
+          <rect x="2" y="1" width="16" height="18" rx="2" fill="#2b62c8" />
+          <path d="M5.5 6.5h9M5.5 9.5h9M5.5 12.5h9M5.5 15.5h5" stroke="#fff" stroke-width="1.2" />
+        </symbol>
+        <symbol id="slides" viewBox="0 0 20 20">
+          <rect x="2" y="1" width="16" height="18" rx="2" fill="#c8571b" />
+          <rect
+            x="5.5"
+            y="7"
+            width="9"
+            height="6.5"
+            rx="0.5"
+            fill="none"
+            stroke="#fff"
+            stroke-width="1.2"
+          />
+        </symbol>
+        <symbol id="search" viewBox="0 0 20 20">
+          <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d="m12.5 12.5 4.5 4.5"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="upload" viewBox="0 0 20 20">
+          <path
+            d="M10 13V4M6 8l4-4 4 4M4 16h12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="dots" viewBox="0 0 20 20">
+          <circle cx="10" cy="4.5" r="1.5" fill="currentColor" />
+          <circle cx="10" cy="10" r="1.5" fill="currentColor" />
+          <circle cx="10" cy="15.5" r="1.5" fill="currentColor" />
+        </symbol>
+        <symbol id="list" viewBox="0 0 20 20">
+          <path
+            d="M3 5h14M3 10h14M3 15h14"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="tiles" viewBox="0 0 20 20">
+          <path
+            d="M3 3h5.5v5.5H3zM11.5 3H17v5.5h-5.5zM3 11.5h5.5V17H3zM11.5 11.5H17V17h-5.5z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="caret" viewBox="0 0 20 20">
+          <path
+            d="m6 8 4 4 4-4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <!-- Thumbnails, drawn as what the file looks like -->
+        <symbol id="thumb-sheet" viewBox="0 0 120 80">
+          <path
+            d="M10 10h100v60H10zM10 22h100M10 34h100M10 46h100M10 58h100M34 10v60M58 10v60M82 10v60"
+            fill="none"
+            stroke="#d7dbd9"
+            stroke-width="1"
+          />
+          <path d="M10 10h100v12H10z" fill="#f1f3f2" />
+        </symbol>
+        <symbol id="thumb-doc" viewBox="0 0 120 80">
+          <path
+            d="M30 14h60M30 24h60M30 34h60M30 44h60M30 54h40"
+            stroke="#d7dbe3"
+            stroke-width="3"
+            stroke-linecap="round"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">1. The workspace</p>
+    <div class="frame">
+      <header>
+        <div class="brand">
+          <svg width="24" height="24"><use href="#logo" /></svg>Usual Office
+        </div>
+        <label class="search">
+          <svg width="18" height="18"><use href="#search" /></svg>
+          <input type="search" aria-label="Search files" placeholder="Search" />
+        </label>
+      </header>
+
+      <section class="start" aria-label="New">
+        <h2>New</h2>
+        <div class="blanks">
+          <button class="blank" aria-label="New spreadsheet">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#sheet" /></svg
+            ></span>
+            <span class="name">Spreadsheet</span>
+          </button>
+          <button class="blank" aria-label="New document" aria-disabled="true">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#doc" /></svg
+            ></span>
+            <span class="name">Document</span>
+          </button>
+          <button class="blank" aria-label="New presentation" aria-disabled="true">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#slides" /></svg
+            ></span>
+            <span class="name">Presentation</span>
+          </button>
+        </div>
+      </section>
+
+      <main>
+        <div class="files-head">
+          <h2>Files</h2>
+          <button class="text-button" aria-label="Kind: all" aria-haspopup="menu">
+            All kinds<svg width="16" height="16"><use href="#caret" /></svg>
+          </button>
+          <button class="text-button" aria-label="Sort: last opened" aria-haspopup="menu">
+            Last opened<svg width="16" height="16"><use href="#caret" /></svg>
+          </button>
+          <span class="sep"></span>
+          <button class="icon-button" aria-label="List view" aria-pressed="true">
+            <svg width="18" height="18"><use href="#list" /></svg>
+          </button>
+          <button class="icon-button" aria-label="Grid view" aria-pressed="false">
+            <svg width="18" height="18"><use href="#tiles" /></svg>
+          </button>
+          <button class="outline-button">
+            <svg width="16" height="16"><use href="#upload" /></svg>Upload
+          </button>
+        </div>
+        <table aria-label="Files">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Last opened</th>
+              <th>Size</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="group">
+              <td colspan="4">Today</td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Budget 2027</a
+                >
+              </td>
+              <td class="secondary">10:42</td>
+              <td class="secondary">18 KB</td>
+              <td class="actions">
+                <button class="icon-button" aria-label="More actions for Budget 2027">
+                  <svg width="18" height="18"><use href="#dots" /></svg>
+                </button>
+              </td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Q3 sales.xlsx</a
+                >
+              </td>
+              <td class="secondary">09:15</td>
+              <td class="secondary">240 KB</td>
+              <td class="actions">
+                <button class="icon-button" aria-label="More actions for Q3 sales.xlsx">
+                  <svg width="18" height="18"><use href="#dots" /></svg>
+                </button>
+              </td>
+            </tr>
+            <tr class="group">
+              <td colspan="4">Previous 7 days</td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#doc" /></svg>Offer letter.docx</a
+                >
+              </td>
+              <td class="secondary">Nov 23</td>
+              <td class="secondary">56 KB</td>
+              <td class="actions">
+                <button class="icon-button" aria-label="More actions for Offer letter.docx">
+                  <svg width="18" height="18"><use href="#dots" /></svg>
+                </button>
+              </td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Untitled spreadsheet</a
+                >
+              </td>
+              <td class="secondary">Nov 22</td>
+              <td class="secondary">2 KB</td>
+              <td class="actions">
+                <button class="icon-button" aria-label="More actions for Untitled spreadsheet">
+                  <svg width="18" height="18"><use href="#dots" /></svg>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </main>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">2. A file's actions</p>
+    <div class="frame">
+      <header>
+        <div class="brand">
+          <svg width="24" height="24"><use href="#logo" /></svg>Usual Office
+        </div>
+        <label class="search">
+          <svg width="18" height="18"><use href="#search" /></svg>
+          <input type="search" aria-label="Search files" placeholder="Search" />
+        </label>
+      </header>
+      <main style="padding-top: 28px">
+        <div class="files-head"><h2>Files</h2></div>
+        <table aria-label="Files">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Last opened</th>
+              <th>Size</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="group">
+              <td colspan="4">Today</td>
+            </tr>
+            <tr class="open">
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Budget 2027</a
+                >
+              </td>
+              <td class="secondary">10:42</td>
+              <td class="secondary">18 KB</td>
+              <td class="actions">
+                <button
+                  class="icon-button"
+                  aria-label="More actions for Budget 2027"
+                  aria-expanded="true"
+                >
+                  <svg width="18" height="18"><use href="#dots" /></svg>
+                </button>
+              </td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Q3 sales.xlsx</a
+                >
+              </td>
+              <td class="secondary">09:15</td>
+              <td class="secondary">240 KB</td>
+              <td class="actions"></td>
+            </tr>
+          </tbody>
+        </table>
+      </main>
+      <div
+        class="menu"
+        role="menu"
+        aria-label="Actions for Budget 2027"
+        style="top: 196px; right: 68px"
+      >
+        <button role="menuitem">Open</button>
+        <button role="menuitem">Rename</button>
+        <button role="menuitem">Make a copy</button>
+        <button role="menuitem">Download</button>
+        <hr />
+        <button role="menuitem" class="danger">Delete</button>
+      </div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">3. Grid view</p>
+    <div class="frame">
+      <header>
+        <div class="brand">
+          <svg width="24" height="24"><use href="#logo" /></svg>Usual Office
+        </div>
+        <label class="search">
+          <svg width="18" height="18"><use href="#search" /></svg>
+          <input type="search" aria-label="Search files" placeholder="Search" />
+        </label>
+      </header>
+      <main style="padding-top: 28px">
+        <div class="files-head">
+          <h2>Files</h2>
+          <button class="text-button">
+            All kinds<svg width="16" height="16"><use href="#caret" /></svg>
+          </button>
+          <button class="text-button">
+            Last opened<svg width="16" height="16"><use href="#caret" /></svg>
+          </button>
+          <span class="sep"></span>
+          <button class="icon-button" aria-label="List view" aria-pressed="false">
+            <svg width="18" height="18"><use href="#list" /></svg>
+          </button>
+          <button class="icon-button" aria-label="Grid view" aria-pressed="true">
+            <svg width="18" height="18"><use href="#tiles" /></svg>
+          </button>
+          <button class="outline-button">
+            <svg width="16" height="16"><use href="#upload" /></svg>Upload
+          </button>
+        </div>
+        <div class="tiles" role="list" aria-label="Files">
+          <div class="tile" role="listitem">
+            <div class="thumb">
+              <svg width="160" height="106"><use href="#thumb-sheet" /></svg>
+            </div>
+            <div class="meta">
+              <svg width="18" height="18"><use href="#sheet" /></svg>
+              <div><span>Budget 2027</span><small>10:42</small></div>
+              <button class="icon-button" aria-label="More actions for Budget 2027">
+                <svg width="18" height="18"><use href="#dots" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="tile" role="listitem">
+            <div class="thumb">
+              <svg width="160" height="106"><use href="#thumb-sheet" /></svg>
+            </div>
+            <div class="meta">
+              <svg width="18" height="18"><use href="#sheet" /></svg>
+              <div><span>Q3 sales.xlsx</span><small>09:15</small></div>
+              <button class="icon-button" aria-label="More actions for Q3 sales.xlsx">
+                <svg width="18" height="18"><use href="#dots" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="tile" role="listitem">
+            <div class="thumb">
+              <svg width="160" height="106"><use href="#thumb-doc" /></svg>
+            </div>
+            <div class="meta">
+              <svg width="18" height="18"><use href="#doc" /></svg>
+              <div><span>Offer letter.docx</span><small>Nov 23</small></div>
+              <button class="icon-button" aria-label="More actions for Offer letter.docx">
+                <svg width="18" height="18"><use href="#dots" /></svg>
+              </button>
+            </div>
+          </div>
+          <div class="tile" role="listitem">
+            <div class="thumb">
+              <svg width="160" height="106"><use href="#thumb-sheet" /></svg>
+            </div>
+            <div class="meta">
+              <svg width="18" height="18"><use href="#sheet" /></svg>
+              <div><span>Untitled spreadsheet</span><small>Nov 22</small></div>
+              <button class="icon-button" aria-label="More actions for Untitled spreadsheet">
+                <svg width="18" height="18"><use href="#dots" /></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">4. No files yet</p>
+    <div class="frame">
+      <header>
+        <div class="brand">
+          <svg width="24" height="24"><use href="#logo" /></svg>Usual Office
+        </div>
+        <label class="search">
+          <svg width="18" height="18"><use href="#search" /></svg>
+          <input type="search" aria-label="Search files" placeholder="Search" />
+        </label>
+      </header>
+      <section class="start" aria-label="New">
+        <h2>New</h2>
+        <div class="blanks">
+          <button class="blank" aria-label="New spreadsheet">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#sheet" /></svg
+            ></span>
+            <span class="name">Spreadsheet</span>
+          </button>
+          <button class="blank" aria-label="New document" aria-disabled="true">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#doc" /></svg
+            ></span>
+            <span class="name">Document</span>
+          </button>
+          <button class="blank" aria-label="New presentation" aria-disabled="true">
+            <span class="card"
+              ><svg width="36" height="36"><use href="#slides" /></svg
+            ></span>
+            <span class="name">Presentation</span>
+          </button>
+        </div>
+      </section>
+      <main>
+        <div class="files-head">
+          <h2>Files</h2>
+          <button class="outline-button">
+            <svg width="16" height="16"><use href="#upload" /></svg>Upload
+          </button>
+        </div>
+        <p class="empty">No files yet</p>
+      </main>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">5. Dropping files onto the page, and after</p>
+    <div class="frame">
+      <header>
+        <div class="brand">
+          <svg width="24" height="24"><use href="#logo" /></svg>Usual Office
+        </div>
+        <label class="search">
+          <svg width="18" height="18"><use href="#search" /></svg>
+          <input type="search" aria-label="Search files" placeholder="Search" />
+        </label>
+      </header>
+      <main style="padding-top: 28px">
+        <div class="files-head"><h2>Files</h2></div>
+        <table aria-label="Files">
+          <tbody>
+            <tr class="group">
+              <td colspan="4">Today</td>
+            </tr>
+            <tr>
+              <td class="name">
+                <a href="#"
+                  ><svg width="20" height="20"><use href="#sheet" /></svg>Budget 2027</a
+                >
+              </td>
+              <td class="secondary">10:42</td>
+              <td class="secondary">18 KB</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </main>
+      <div class="drop" aria-hidden="true">Drop to upload</div>
+      <div class="toast" role="status">2 files uploaded</div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">6. Logo: the one used above is A</p>
+    <div class="frame" style="height: 240px">
+      <div class="logos">
+        <div class="logo-option">
+          <div class="lockup">
+            <svg width="28" height="28"><use href="#logo" /></svg>Usual Office
+          </div>
+          <svg width="64" height="64"><use href="#logo" /></svg>
+          <span class="letter">A</span>
+        </div>
+        <div class="logo-option">
+          <div class="lockup">
+            <svg width="28" height="28"><use href="#logo-b" /></svg>Usual Office
+          </div>
+          <svg width="64" height="64"><use href="#logo-b" /></svg>
+          <span class="letter">B</span>
+        </div>
+        <div class="logo-option">
+          <div class="lockup">
+            <svg width="28" height="28"><use href="#logo-c" /></svg>Usual Office
+          </div>
+          <svg width="64" height="64"><use href="#logo-c" /></svg>
+          <span class="letter">C</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
