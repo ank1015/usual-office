@@ -27,16 +27,19 @@ Each column is as wide, and each row as tall, as the sheet's layout says: a new 
 100 pixels wide and its rows 21 pixels tall.
 
 The grid element is what scrolls, in both directions; the headers stay where they are as it does
-(the column headers at its top, the row headers at its left). Only the rows and columns in view,
-and a few around them, are in the page: there are never more than 2,000 cells in the page, whatever
-the sheet's size, and a sheet of 100,000 rows scrolls as one of 1000 does.
+(the column headers at its top, the row headers at its left). Only the cells in view, and at most 10 rows
+and 10 columns around them, are in the page, whatever the sheet's size: with the default sizes
+(100 × 21 pixels), that is never more than 2,000 cells in a window up to 1920 × 1080. A sheet of
+100,000 rows scrolls as one of 1000 does.
 
 ### SHEETS-GRID-002: Adding rows
 
 After the last row, inside the grid's scrolled area, are a button named "Add" and a text box named
 "Rows to add", holding `1000`. "Add" adds that many rows at the sheet's end (the workbook's
 `setSheetSize`), and the grid then has them. The text box takes a whole number from 1 to 100,000;
-while it holds anything else, "Add" is disabled (`aria-disabled="true"`) and does nothing.
+while it holds anything else, "Add" is disabled (`aria-disabled="true"`) and does nothing. The
+engine's limit is 1,048,576 rows: "Add" adds as many as are asked for up to it (at 1,048,575 rows,
+adding 1000 adds 1), and once the sheet has that many, "Add" is disabled whatever the box holds.
 
 ### SHEETS-GRID-003: The selection
 
@@ -72,13 +75,22 @@ When the cell is not being edited:
   the active cell and the next one both hold something, it moves to the last cell of that run of
   cells holding something (the one before the first empty cell, or the sheet's edge); otherwise
   it moves to the first cell holding something; if there is none, to the sheet's edge.
-- Shift+arrow and Ctrl+Shift+arrow do the same to the last range's far corner (the corner
-  opposite the active cell) instead of to the active cell: the range grows or shrinks, and the
-  active cell stays.
+- Shift+arrow moves one edge of the last range by one cell, and the active cell stays. Shift+Up
+  and Shift+Down move its far horizontal edge, Shift+Left and Shift+Right its far vertical edge.
+  The far edge is the one the active cell is not on: the bottom when the active cell is on the
+  top edge only, the top when it is on the bottom edge only, and the bottom when it is on both
+  (a range one row high) or on neither (inside the range, as after Ctrl+A); the same for left
+  and right, the right edge standing for the bottom. An edge that moves past the other makes it
+  the far one (B2:C3 with B2 active: Shift+Up gives B2:C2, Shift+Up again B1:C2). At the sheet's
+  edge it stays.
+- Ctrl+Shift+arrow moves the far edge as Ctrl+arrow would move from the cell where that edge
+  meets the active cell's column (for Up and Down) or row (for Left and Right).
 - Home moves to column A of the active cell's row; Ctrl+Home to A1; Ctrl+End to the cell in the
   last row holding something and the last column holding something (A1 when nothing does).
 - Page Down and Page Up move the active cell down or up by the number of rows wholly in view,
-  and scroll the grid by as many; they stop at the first and last rows.
+  and scroll the grid by as many rows, so that the active cell keeps its place in the view (an
+  exception to scrolling as little as it can, below); at the first and last rows they stop, and
+  the grid scrolls as far as it can.
 - Ctrl+A selects every cell of the sheet; the active cell stays where it is.
 - Shift+Space selects the whole rows of the last range, and Ctrl+Space its whole columns; the
   active cell stays.
@@ -88,6 +100,8 @@ Enter, Tab, typing and Escape do what they did before (`spec/sheets/tabs.md` and
 tests): after Enter, the cell below is active and selected alone; after Tab, the cell to the right.
 
 Each move keeps the active cell wholly in view: the grid scrolls as little as it can to show it.
+A cell taller or wider than the view cannot be wholly in view: its top edge and left edge are
+brought into view instead.
 
 ### SHEETS-GRID-006: The name box
 
