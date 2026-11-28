@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 
+import { ChartEditor } from './chart/ChartEditor.tsx';
 import { useEditor } from './editor.tsx';
 import { FindBox } from './find/FindBox.tsx';
 import { FindReplaceDialog } from './find/FindReplaceDialog.tsx';
@@ -35,5 +36,6 @@ export function SheetPanels() {
   if (panel === 'find') return <FindBox key={opened} />;
   if (panel === 'replace') return <FindReplaceDialog />;
   if (panel === 'print') return <PrintView />;
+  if (panel === 'chart') return <ChartEditor />;
   return null;
 }

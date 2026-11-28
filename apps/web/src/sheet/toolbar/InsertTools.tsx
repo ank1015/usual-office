@@ -2,9 +2,10 @@
 
 import { FilterTool } from '../filter/FilterTool.tsx';
 import { filterShortcuts } from '../filter/sheetFilter.ts';
+import { insertChart } from '../chart/insertChart.ts';
+import { useEditor } from '../editor.tsx';
 import { formulaShortcuts, FunctionsMenu } from '../formula/FunctionsMenu.tsx';
 import { CommentTool } from '../comments/CommentTool.tsx';
-import { useEditor } from '../editor.tsx';
 import { openLinkBox } from '../links/links.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { Tool } from './tools.tsx';
@@ -17,7 +18,7 @@ export function InsertTools() {
     <>
       <Tool label="Insert link" icon="link" onClick={() => openLinkBox(editor)} />
       <CommentTool />
-      <Tool label="Insert chart" icon="chart" />
+      <Tool label="Insert chart" icon="chart" onClick={() => insertChart(editor)} />
       <FilterTool />
       <Tool label="Convert to table" icon="table" />
       <FunctionsMenu />
