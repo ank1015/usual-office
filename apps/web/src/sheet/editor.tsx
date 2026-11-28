@@ -6,6 +6,7 @@
 import {
   type BorderLines,
   type CellFormat,
+  type CellRef,
   type CellView,
   type Op,
   type Range,
@@ -70,6 +71,8 @@ export type Editor = {
   focusGrid: () => void;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLInputElement | null>;
+  /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
+  goToCell: RefObject<((at: CellRef) => void) | null>;
   /** Counts sheet openings: the grid starts afresh on each. */
   opening: number;
   error: Refusal | undefined;
@@ -119,6 +122,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     redos: [],
   });
   const cellInput = useRef<HTMLInputElement>(null);
+  const goToCell = useRef<(at: CellRef) => void>(null);
   const [sheets, setSheets] = useState(() => initial.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
@@ -235,6 +239,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     openSheet,
     focusGrid,
     cellInput,
+    goToCell,
     opening,
     error,
     setError,
