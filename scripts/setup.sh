@@ -25,6 +25,9 @@ if ! command -v rustup >/dev/null 2>&1; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
   . "${CARGO_HOME:-$HOME/.cargo}/env"
 fi
+# What cargo installs goes in its own folder: on the path for the rest of this script, whether
+# rustup was installed here or was there already.
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
 
 # wasm-bindgen's command, at the version of the crate in Cargo.lock.
