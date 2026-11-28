@@ -408,7 +408,7 @@ impl Workbook {
                 for row in inside.start_row..=inside.end_row {
                     for col in inside.start_col..=inside.end_col {
                         let at = CellRef { row, col };
-                        let value = self.home_value(index, at);
+                        let value = self.calculated_value_at(index, at);
                         let effect = match &rule.effect {
                             ConditionalEffect::Condition { condition, format } => self
                                 .rule_condition_holds(index, at, rule, condition, &value)

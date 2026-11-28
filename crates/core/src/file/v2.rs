@@ -69,7 +69,7 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
         if sheet
             .formats
             .iter()
-            .any(|format| format.value.has_home_attributes())
+            .any(|format| format.value.has_home_attributes() || format.value.checkbox.is_some())
         {
             return Err(invalid("a version 2 file cannot hold Home formatting"));
         }

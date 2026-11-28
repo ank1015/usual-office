@@ -198,6 +198,7 @@ impl Sheet {
             .into_iter()
             .map(|(at, url)| (moved(at), url))
             .collect();
+        self.objects.insert.sort_pictures(moved);
         self.objects.notes = std::mem::take(&mut self.objects.notes)
             .into_iter()
             .map(|(at, text)| (moved(at), text))

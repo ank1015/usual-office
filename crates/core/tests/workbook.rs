@@ -120,7 +120,11 @@ fn a_refused_operation_changes_nothing() {
             shift: usual_core::DeleteShift::Up,
         },
     ];
-    for op in refused.into_iter().chain(refused_home_operations(&sheet)) {
+    for op in refused
+        .into_iter()
+        .chain(refused_home_operations(&sheet))
+        .chain(refused_insert_operations(&sheet))
+    {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
     }
@@ -178,6 +182,68 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
         Op::PasteSheet {
             id: "pasted".into(),
             snapshot: "not a workbook".into(),
+        },
+    ]
+}
+
+fn refused_insert_operations(sheet: &str) -> Vec<Op> {
+    use usual_core::{
+        CellRef, ChartAnchor, Drawing, DrawingContent, DrawingPlacement, ImageFormat,
+        PivotAggregate, PivotMeasure, PivotSource, PivotTable, Slicer,
+    };
+    let cell = CellRef { row: 0, col: 0 };
+    vec![
+        Op::SetCheckboxes {
+            sheet: sheet.to_owned(),
+            ranges: vec![region(0, 0, 10_000, 10_000)],
+            enabled: true,
+        },
+        Op::SetDrawing {
+            sheet: sheet.to_owned(),
+            drawing: Drawing {
+                id: "image".into(),
+                placement: DrawingPlacement::InCell { cell },
+                content: DrawingContent::Picture {
+                    format: ImageFormat::Png,
+                    bytes: b"not a PNG".to_vec(),
+                    alt_text: String::new(),
+                },
+            },
+        },
+        Op::SetPivotTable {
+            sheet: sheet.to_owned(),
+            pivot: PivotTable {
+                id: "invalid".into(),
+                source: PivotSource::Range {
+                    sheet: sheet.to_owned(),
+                    range: region(0, 0, 1, 1),
+                },
+                anchor: cell,
+                rows: vec![],
+                columns: vec![],
+                filters: vec![],
+                measures: vec![PivotMeasure {
+                    field: 2,
+                    aggregate: PivotAggregate::Sum,
+                }],
+            },
+        },
+        Op::SetSlicer {
+            sheet: sheet.to_owned(),
+            slicer: Slicer {
+                id: "slicer".into(),
+                pivots: vec!["no pivot".into()],
+                field: 0,
+                selected: vec![],
+                anchor: ChartAnchor {
+                    row: 0,
+                    col: 0,
+                    dx: 0,
+                    dy: 0,
+                },
+                width: 100,
+                height: 100,
+            },
         },
     ]
 }

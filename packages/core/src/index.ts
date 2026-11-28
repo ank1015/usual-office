@@ -11,8 +11,10 @@ import init, {
   functionCatalog as wasmFunctionCatalog,
   homeNumberFormat as wasmHomeNumberFormat,
   initSync,
+  insertChartCatalog as wasmInsertChartCatalog,
   isValidNumberFormat as wasmIsValidNumberFormat,
   numberFormatPattern as wasmNumberFormatPattern,
+  shapeCatalog as wasmShapeCatalog,
   tableStyleCatalog as wasmTableStyleCatalog,
   themeColors as wasmThemeColors,
   toA1 as wasmToA1,
@@ -48,6 +50,13 @@ import type {
   TableView,
   ThemeColor,
   Value,
+  ChartPreset,
+  Drawing,
+  InsertChartData,
+  PivotData,
+  PivotTable,
+  ShapePreset,
+  Slicer,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -140,6 +149,28 @@ export type {
   Value,
   VerticalAlign,
   Wrap,
+  BoxSummary,
+  ChartBin,
+  ChartLine,
+  ChartOptions,
+  ChartPreset,
+  Drawing,
+  DrawingContent,
+  DrawingPlacement,
+  DrawingStyle,
+  HierarchyNode,
+  ImageFormat,
+  InsertChartData,
+  ParetoPoint,
+  PivotAggregate,
+  PivotData,
+  PivotFilter,
+  PivotMeasure,
+  PivotSource,
+  PivotTable,
+  ShapePreset,
+  Slicer,
+  WaterfallPoint,
 } from '../wasm/usual_wasm.js';
 
 let loading: Promise<void> | undefined;
@@ -305,6 +336,36 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.autoSumRange(sheet, at));
   }
 
+  /** The sheet's drawings in stacking order. */
+  drawings(sheet: string): Drawing[] {
+    return call(() => this.#inner.drawings(sheet));
+  }
+
+  /** The sheet's pivot table definitions. */
+  pivotTables(sheet: string): PivotTable[] {
+    return call(() => this.#inner.pivotTables(sheet));
+  }
+
+  /** The current values in a pivot table. */
+  pivotData(sheet: string, id: string): PivotData {
+    return call(() => this.#inner.pivotData(sheet, id));
+  }
+
+  /** The sheet's slicers. */
+  slicers(sheet: string): Slicer[] {
+    return call(() => this.#inner.slicers(sheet));
+  }
+
+  /** The available values of a slicer's selected field. */
+  slicerValues(sheet: string, id: string): Value[] {
+    return call(() => this.#inner.slicerValues(sheet, id));
+  }
+
+  /** Calculated data for the chart's Insert gallery type. */
+  insertChartData(sheet: string, id: string): InsertChartData {
+    return call(() => this.#inner.insertChartData(sheet, id));
+  }
+
   /** The linked cells (`setLink`), in row and then column order. */
   links(sheet: string): CellLink[] {
     return call(() => this.#inner.links(sheet));
@@ -440,4 +501,14 @@ export function tableStyleCatalog(): TableStylePreset[] {
 /** Colors and shades from the default workbook theme. */
 export function themeColors(): ThemeColor[] {
   return call(wasmThemeColors);
+}
+
+/** Shape choices in the Insert gallery. */
+export function shapeCatalog(): ShapePreset[] {
+  return call(wasmShapeCatalog);
+}
+
+/** Chart choices in the Insert gallery. */
+export function insertChartCatalog(): ChartPreset[] {
+  return call(wasmInsertChartCatalog);
 }

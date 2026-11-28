@@ -345,7 +345,7 @@ impl Workbook {
         let sheet = self.sheet_index(id)?;
         let is_number = |row, col| {
             matches!(
-                self.home_value(sheet, CellRef { row, col }),
+                self.calculated_value_at(sheet, CellRef { row, col }),
                 Value::Number(_)
             )
         };
@@ -388,6 +388,22 @@ impl Workbook {
                 source.forget_chart_ranges(&other.id);
             }
         }
+        source.refresh_pivot_sources();
+        let local_pivots = source.sheets[0]
+            .objects
+            .insert
+            .pivots
+            .iter()
+            .map(|pivot| pivot.id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        source.sheets[0]
+            .objects
+            .insert
+            .slicers
+            .retain_mut(|slicer| {
+                slicer.pivots.retain(|id| local_pivots.contains(id));
+                !slicer.pivots.is_empty()
+            });
         Ok(file::to_json(&source))
     }
 

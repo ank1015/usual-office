@@ -161,7 +161,11 @@ impl Workbook {
                 sheet,
                 rows,
                 columns,
-            } => self.prune_cells(&sheet, |s| s.resize(rows, columns)),
+            } => {
+                self.prune_cells(&sheet, |s| s.resize(rows, columns))?;
+                self.refresh_pivot_sources();
+                Ok(())
+            }
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
@@ -316,9 +320,16 @@ impl Workbook {
         }
         let rule_changes = self.rule_formulas_after_move(index, &name, change)?;
         // Each checks its own refusals before it changes anything.
+        let source_tables = self.sheets[index]
+            .objects
+            .tables
+            .iter()
+            .map(|table| (table.id.clone(), table.range))
+            .collect::<Vec<_>>();
         let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
         self.objects_restructured(index, objects, change);
+        self.move_pivot_sources(id, change, &source_tables);
         for (sheet, id, input) in rule_changes {
             if let Some(rule) = self.sheets[sheet]
                 .objects
@@ -437,7 +448,17 @@ impl Workbook {
     fn remove_sheet(&mut self, id: &str) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
-        self.sheets.remove(index);
+        let removed = self.sheets.remove(index);
+        self.disconnect_pivots(
+            &removed
+                .objects
+                .insert
+                .pivots
+                .into_iter()
+                .map(|pivot| pivot.id)
+                .collect::<Vec<_>>(),
+        );
+        self.refresh_pivot_sources();
         self.forget_chart_ranges(id);
         self.formulas.sheets_changed(&self.sheets);
         Ok(())

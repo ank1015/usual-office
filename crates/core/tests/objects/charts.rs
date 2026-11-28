@@ -48,6 +48,7 @@ fn spec(kind: ChartKind) -> ChartSpec {
         right_vertical_axis: AxisOptions::default(),
         pie_label: PieLabel::Percent,
         hole: None,
+        insert_options: None,
     }
 }
 

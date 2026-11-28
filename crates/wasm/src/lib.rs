@@ -308,6 +308,66 @@ impl Workbook {
         )?)
     }
 
+    /// The sheet's drawing objects.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(unchecked_return_type = "Drawing[]")]
+    pub fn drawings(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.drawings(sheet).map_err(error)?)
+    }
+
+    /// The sheet's pivot table definitions.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(js_name = pivotTables, unchecked_return_type = "PivotTable[]")]
+    pub fn pivot_tables(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.pivot_tables(sheet).map_err(error)?)
+    }
+
+    /// The calculated pivot table report.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(js_name = pivotData, unchecked_return_type = "PivotData")]
+    pub fn pivot_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.pivot_data(sheet, id).map_err(error)?)
+    }
+
+    /// The sheet's slicers.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(unchecked_return_type = "Slicer[]")]
+    pub fn slicers(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.slicers(sheet).map_err(error)?)
+    }
+
+    /// The distinct values a slicer can select.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(js_name = slicerValues, unchecked_return_type = "Value[]")]
+    pub fn slicer_values(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.slicer_values(sheet, id).map_err(error)?)
+    }
+
+    /// Chart data for an Insert gallery type.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet or requested object is invalid.
+    #[wasm_bindgen(js_name = insertChartData, unchecked_return_type = "InsertChartData")]
+    pub fn insert_chart_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.insert_chart_data(sheet, id).map_err(error)?)
+    }
+
     /// The charts, bottom to top.
     ///
     /// # Errors
@@ -460,6 +520,26 @@ pub fn table_style_catalog() -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = themeColors, unchecked_return_type = "ThemeColor[]")]
 pub fn theme_colors() -> Result<JsValue, JsError> {
     to_js(&usual_core::theme_colors())
+}
+
+/// Shape presets for the Insert gallery.
+///
+/// # Errors
+///
+/// Only if the JavaScript value cannot be made.
+#[wasm_bindgen(js_name = shapeCatalog, unchecked_return_type = "ShapePreset[]")]
+pub fn shape_catalog() -> Result<JsValue, JsError> {
+    to_js(&usual_core::shape_catalog())
+}
+
+/// Chart presets for the Insert gallery.
+///
+/// # Errors
+///
+/// Only if the JavaScript value cannot be made.
+#[wasm_bindgen(js_name = insertChartCatalog, unchecked_return_type = "ChartPreset[]")]
+pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
+    to_js(&usual_core::insert_chart_catalog())
 }
 
 /// The version of the workbook file this build writes.

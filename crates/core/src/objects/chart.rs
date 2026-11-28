@@ -118,6 +118,9 @@ pub struct ChartSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub hole: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub insert_options: Option<Box<crate::ChartOptions>>,
 }
 
 /// The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical
@@ -376,6 +379,15 @@ pub enum ChartKind {
     Pie,
     Doughnut,
     Scatter,
+    Bubble,
+    Histogram,
+    Pareto,
+    BoxAndWhisker,
+    Treemap,
+    Sunburst,
+    Waterfall,
+    Radar,
+    Funnel,
     /// Each series a column, line or area (see [`ChartSeries::kind`]).
     Combo,
 }
@@ -605,10 +617,28 @@ impl ChartSpec {
         ] {
             axis.normalize()?;
         }
+        if let Some(options) = &mut self.insert_options {
+            options.normalize(workbook)?;
+        }
         if self.hole.is_some_and(|h| h > 90) {
             return Err(Error::InvalidChart("a pie's hole is 0 to 90% of it"));
         }
         Ok(())
+    }
+
+    pub(crate) fn has_insert_state(&self) -> bool {
+        self.insert_options.is_some()
+            || !matches!(
+                self.kind,
+                ChartKind::Column
+                    | ChartKind::Bar
+                    | ChartKind::Line
+                    | ChartKind::Area
+                    | ChartKind::Pie
+                    | ChartKind::Doughnut
+                    | ChartKind::Scatter
+                    | ChartKind::Combo
+            )
     }
 
     /// Whether it has only what version 3 of the file could hold.
@@ -624,7 +654,7 @@ impl ChartSpec {
     }
 }
 
-fn check_data_range(workbook: &Workbook, data: &DataRange) -> Result<(), Error> {
+pub(crate) fn check_data_range(workbook: &Workbook, data: &DataRange) -> Result<(), Error> {
     workbook.sheet(&data.sheet)?;
     data.range.check()?;
     let r = data.range;
@@ -818,7 +848,7 @@ impl Workbook {
 
     /// The values of a one-row or one-column range, in order, without the hidden rows (or
     /// columns) unless `include_hidden`. Empty when its sheet is gone.
-    fn range_values(&self, data: &DataRange, include_hidden: bool) -> Vec<Value> {
+    pub(crate) fn range_values(&self, data: &DataRange, include_hidden: bool) -> Vec<Value> {
         let Ok(sheet) = self.sheet_index(&data.sheet) else {
             return Vec::new();
         };
