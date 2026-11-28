@@ -1,20 +1,14 @@
-import {
-  type CellRef,
-  type CellView,
-  type Range,
-  type SheetLayout,
-  toA1,
-} from '@usual-office/core';
+import { type CellRef, type Range, toA1 } from '@usual-office/core';
 import {
   type KeyboardEvent,
   type PointerEvent,
-  type RefObject,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 
+import { cellKey, useEditor } from './editor.tsx';
 import {
   clamp,
   COLUMN_HEADER,
@@ -36,6 +30,7 @@ import {
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
+import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
 
 const ORIGIN = { row: 0, col: 0 };
@@ -44,15 +39,6 @@ const MOVES: Record<string, [Dimension, number]> = {
   ArrowDown: ['row', 1],
   ArrowLeft: ['col', -1],
   ArrowRight: ['col', 1],
-};
-
-type Props = {
-  input: RefObject<HTMLInputElement | null>;
-  layout: SheetLayout;
-  cells: CellView[];
-  onSet: (row: number, col: number, input: string) => void;
-  onClear: (ranges: Range[]) => void;
-  onAppendRows: (rows: number) => void;
 };
 
 type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
@@ -65,8 +51,17 @@ function address(range: Range) {
 
 /** The formula bar keeps the keyboard even when typing edits a cell. Mounting another cell input
  * at the start of editing would lose the keys typed before it could take focus. */
-export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Props) {
+export function Grid() {
+  const editor = useEditor();
+  const { sheet, selection, setSelection } = editor;
+  const input = editor.cellInput;
+  const { layout, cells, formats } = editor.view;
   const { rowCount, columnCount } = layout;
+  const onSet = (row: number, col: number, text: string) =>
+    editor.apply({ type: 'setCell', sheet, row, col, input: text });
+  const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
+  const onAppendRows = (rows: number) =>
+    editor.apply({ type: 'setSheetSize', sheet, rows, columns: columnCount });
   const rows = useMemo(
     () =>
       new GridAxis(
@@ -86,7 +81,6 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
     [columnCount, layout.columns],
   );
   const viewport = useGridViewport(rows.total, cols.total);
-  const [selection, setSelection] = useState(() => single(ORIGIN));
   const [editing, setEditing] = useState<string>();
   const [nameDraft, setNameDraft] = useState<string>();
   const drag = useRef<Drag>(undefined);
@@ -139,6 +133,7 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
+    if (runShortcut(e, editor, editing !== undefined)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
@@ -339,6 +334,17 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
         onLostPointerCapture={() => {
           drag.current = undefined;
         }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const target = hit(e.clientX, e.clientY);
+          if (target === undefined) return;
+          // Right-clicking outside the selection selects the cell first, as Sheets does.
+          if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
+            commit();
+            setSelection(single(target.at));
+          }
+          editor.setContextMenu({ x: e.clientX, y: e.clientY });
+        }}
         onDoubleClick={(e) => {
           const target = hit(e.clientX, e.clientY);
           if (target?.kind === 'cell')
@@ -351,6 +357,7 @@ export function Grid({ input, layout, cells, onSet, onClear, onAppendRows }: Pro
           viewport={viewport}
           selection={selection}
           cellAt={data.get}
+          formatAt={(row, col) => formats.get(cellKey(row, col))}
           nextInputColumn={data.nextInputColumn}
           editing={editing}
           onSelectAll={() => {

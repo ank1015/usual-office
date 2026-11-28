@@ -1,0 +1,26 @@
+// Search, undo and redo, print, paint format, zoom.
+
+import { useEditor } from '../editor.tsx';
+import type { Shortcut } from '../shortcuts.ts';
+import { Tool } from './tools.tsx';
+
+export const historyShortcuts: Shortcut[] = [
+  { keys: 'mod+z', run: (editor) => editor.undo() },
+  { keys: ['mod+shift+z', 'mod+y'], run: (editor) => editor.redo() },
+];
+
+export function HistoryTools() {
+  const editor = useEditor();
+  return (
+    <>
+      <Tool label="Search" icon="search" />
+      <Tool label="Undo" icon="undo" disabled={!editor.canUndo} onClick={editor.undo} />
+      <Tool label="Redo" icon="redo" disabled={!editor.canRedo} onClick={editor.redo} />
+      <Tool label="Print" icon="print" />
+      <Tool label="Paint format" icon="paint" />
+      <Tool label="Zoom" className="zoom-tool" caret>
+        100%
+      </Tool>
+    </>
+  );
+}

@@ -301,6 +301,9 @@
   position: absolute;
   top: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   border-right: 1px solid var(--cell-line);
   border-bottom: 1px solid var(--cell-line);
   font-size: 10pt;
@@ -311,7 +314,7 @@
 
 .grid-cell span {
   display: block;
-  height: 100%;
+  flex: none;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -470,4 +473,120 @@
 
 .sheet-tabs input:focus-visible {
   outline: 1px solid var(--accent);
+}
+
+/* Popups: the toolbar's menus and pickers, and the grid's menu. */
+.sheet-popup {
+  position: fixed;
+  position-area: bottom span-right;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  inset: auto;
+  min-width: 160px;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  margin: 4px 0;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+  font-size: 13px;
+}
+
+.sheet-popup [role^='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sheet-popup [role^='menuitem']:not([aria-disabled='true']):hover,
+.sheet-popup [role^='menuitem']:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.sheet-popup [role^='menuitem'][aria-disabled='true'] {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.sheet-popup .menu-check {
+  display: inline-flex;
+  width: 16px;
+  margin-left: -6px;
+}
+
+.sheet-popup .menu-text {
+  flex: 1;
+}
+
+.sheet-popup .menu-key {
+  margin-left: 24px;
+  color: var(--muted);
+}
+
+.sheet-popup .menu-divider {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.grid-menu {
+  position-area: none;
+  min-width: 240px;
+  margin: 0;
+}
+
+.color-picker {
+  padding: 0 0 4px;
+}
+
+.color-picker .swatches {
+  display: grid;
+  gap: 2px;
+  padding: 4px 12px;
+}
+
+.color-picker .swatch-row {
+  display: flex;
+  gap: 2px;
+}
+
+.color-picker .swatch-row:nth-child(2) {
+  margin-bottom: 6px;
+}
+
+.color-picker .swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 50%;
+}
+
+.color-picker .swatch[aria-pressed='true'],
+.color-picker .swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.color-picker .custom-color {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
 }

@@ -332,43 +332,6 @@ test('[SHEETS-CHROME-003] the toolbar does not wrap or scroll at a narrow width'
   expect(await page.evaluate(() => window.scrollX)).toBe(0);
 });
 
-test('[SHEETS-CHROME-003] every control but Hide the toolbar is disabled, and does nothing', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await newSpreadsheet(page);
-  const actions = controls(page);
-  for (const { name, at } of actions) {
-    if (name === 'Hide the toolbar') {
-      await expect(at).toBeEnabled();
-    } else {
-      await expect(at, `${name} is disabled`).toHaveAttribute('aria-disabled', 'true');
-    }
-  }
-  // A nonempty cell makes unintended changes, e.g. an Undo, observable.
-  await cellInput(page).click();
-  await page.keyboard.type('45');
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('ArrowUp');
-  await expect(cellInput(page)).toHaveValue('45');
-  const before = await toolbar(page).ariaSnapshot();
-  for (const { name, at } of actions) {
-    if (name === 'Hide the toolbar' || name === 'Font size') continue;
-    // Playwright requires force to test activation of an aria-disabled control.
-    await at.click({ force: true });
-    await expect(toolbar(page), `${name} leaves the toolbar unchanged`).toMatchAriaSnapshot(before);
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(cellInput(page)).toHaveValue('45');
-    await expect(cell(page, 'A1')).toHaveText('45');
-  }
-
-  const size = toolbar(page).getByRole('textbox', { name: 'Font size', exact: true });
-  await size.click({ force: true });
-  await page.keyboard.type('24');
-  await expect(size).toHaveValue('10');
-});
-
 test('[SHEETS-CHROME-004] Hide the toolbar hides it, Show the toolbar brings it back', async ({
   page,
 }) => {

@@ -1,0 +1,60 @@
+// The editor's keyboard shortcuts. Each feature lists its own in its own file; they are put
+// together here. A shortcut runs when the cells have the keyboard (the formula bar's input has
+// the focus), before the grid's own keys (arrows, Enter, typing).
+
+import type { KeyboardEvent } from 'react';
+
+import type { Editor } from './editor.tsx';
+import { gridMenuShortcuts } from './menu/GridMenu.tsx';
+import { bottomShortcuts } from './bottom/BottomBar.tsx';
+import { alignShortcuts } from './toolbar/AlignTools.tsx';
+import { cellShortcuts } from './toolbar/CellTools.tsx';
+import { historyShortcuts } from './toolbar/HistoryTools.tsx';
+import { insertShortcuts } from './toolbar/InsertTools.tsx';
+import { numberShortcuts } from './toolbar/NumberTools.tsx';
+import { textShortcuts } from './toolbar/TextTools.tsx';
+
+export type Shortcut = {
+  /**
+   * The keys, as `mod+shift+z`: `mod` is ⌘ on a Mac and Ctrl elsewhere, then `alt`, `shift`,
+   * then the key as `KeyboardEvent.key` gives it, in lower case (`z`, `enter`, `\\`).
+   */
+  keys: string | string[];
+  run: (editor: Editor) => void;
+  /** Whether it also runs while a cell is being edited. */
+  whileEditing?: boolean;
+};
+
+const all: Shortcut[] = [
+  ...historyShortcuts,
+  ...numberShortcuts,
+  ...textShortcuts,
+  ...cellShortcuts,
+  ...alignShortcuts,
+  ...insertShortcuts,
+  ...gridMenuShortcuts,
+  ...bottomShortcuts,
+];
+
+function keysOf(e: KeyboardEvent) {
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('mod');
+  if (e.altKey) parts.push('alt');
+  if (e.shiftKey) parts.push('shift');
+  parts.push(e.key.toLowerCase());
+  return parts.join('+');
+}
+
+/** Runs the shortcut the key press is, if any, and says whether it did. */
+export function runShortcut(e: KeyboardEvent, editor: Editor, editing: boolean): boolean {
+  const pressed = keysOf(e);
+  const found = all.find(
+    (s) =>
+      (typeof s.keys === 'string' ? [s.keys] : s.keys).includes(pressed) &&
+      (!editing || s.whileEditing === true),
+  );
+  if (found === undefined) return false;
+  e.preventDefault();
+  found.run(editor);
+  return true;
+}

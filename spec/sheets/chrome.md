@@ -47,9 +47,8 @@ At a window 1280 pixels wide or wider, they are all in one row, each wholly insi
 In a narrower window, the controls that do not fit are cut off by the window's right edge (putting
 them in a menu is for later); the page still does not scroll.
 
-Every control but "Hide the toolbar" is disabled (`aria-disabled="true"`) and does nothing when
-clicked; the "Font size" text box cannot be typed into. Each later change that makes a control work
-takes its `aria-disabled` away.
+A control whose feature is not built yet is disabled (`aria-disabled="true"`) and does nothing
+when clicked; each change that builds a feature makes its controls work.
 
 ### SHEETS-CHROME-004: Hiding the toolbar
 

@@ -1,0 +1,244 @@
+// The editor's state, shared by everything in the spreadsheet editor: the workbook, the open
+// sheet, the selection, and the history of changes. Each feature reads it with `useEditor()`
+// and changes the workbook only through `apply`, so that every change can be undone, is saved,
+// and is shown.
+
+import {
+  type BorderLines,
+  type CellFormat,
+  type CellView,
+  type Op,
+  type Range,
+  type SheetInfo,
+  type SheetLayout,
+  Workbook,
+} from '@usual-office/core';
+import {
+  createContext,
+  type RefObject,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import { type Selection, single } from './gridSelection.ts';
+
+/** How many changes can be undone. */
+const HISTORY = 100;
+
+type Refusal = { operation: Op['type']; message: string };
+type Snapshot = { json: string; sheet: string };
+
+/** What the open sheet holds, read once per change. */
+export type SheetView = {
+  layout: SheetLayout;
+  cells: CellView[];
+  /** A cell's set format attributes, by `row:col`; cells with none are left out. */
+  formats: Map<string, CellFormat>;
+  borders: BorderLines;
+  merges: Range[];
+};
+
+export type Editor = {
+  /** The workbook. Read it freely; change it only with `apply`. */
+  workbook: Workbook;
+  /** The open sheet's ID. */
+  sheet: string;
+  sheets: SheetInfo[];
+  /** What the open sheet holds, as of the last change. */
+  view: SheetView;
+  /** Counts changes, undos and redos: a new value means the workbook changed. */
+  version: number;
+  selection: Selection;
+  setSelection: (selection: Selection) => void;
+  /** The selection's ranges, the last one last. */
+  ranges: Range[];
+  /**
+   * Applies operations as one change: all of them, or (one refused) none, with the refusal
+   * shown. The change is saved, and undone as one. Returns whether it was applied.
+   */
+  apply: (ops: Op | Op[]) => boolean;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Opens a sheet: its A1 selected, the keyboard on its cells. */
+  openSheet: (sheet: string) => void;
+  /** Gives the keyboard back to the cells. */
+  focusGrid: () => void;
+  /** The formula bar's input, which holds the keyboard while the cells have it. */
+  cellInput: RefObject<HTMLInputElement | null>;
+  /** Counts sheet openings: the grid starts afresh on each. */
+  opening: number;
+  error: Refusal | undefined;
+  setError: (error: Refusal | undefined) => void;
+  /** Where the grid's right-click menu is open, in window pixels; `undefined` when closed. */
+  contextMenu: { x: number; y: number } | undefined;
+  setContextMenu: (at: { x: number; y: number } | undefined) => void;
+};
+
+export const EditorContext = createContext<Editor | null>(null);
+
+export function useEditor(): Editor {
+  const editor = useContext(EditorContext);
+  if (editor === null) throw new Error('useEditor is for the spreadsheet editor only.');
+  return editor;
+}
+
+export const cellKey = (row: number, col: number) => `${row}:${col}`;
+
+/** `version` is only for memoizing: the same workbook reads differently after a change. */
+function readView(workbook: Workbook, sheet: string, _version: number): SheetView {
+  return {
+    layout: workbook.layout(sheet),
+    cells: workbook.cells(sheet),
+    formats: new Map(workbook.formats(sheet).map((f) => [cellKey(f.row, f.col), f.format])),
+    borders: workbook.borders(sheet),
+    merges: workbook.merges(sheet),
+  };
+}
+
+function firstShown(sheets: SheetInfo[]) {
+  return (sheets.find((s) => !s.hidden) ?? sheets[0])?.id ?? '';
+}
+
+/**
+ * The editor's state for a workbook. `onChange` is given the workbook's file after each
+ * change, to save it.
+ */
+export function useEditorState(initial: Workbook, onChange: (json: string) => void): Editor {
+  // The workbook is changed in place by `apply`; `version` says when. Undo and redo replace it.
+  const [book, setBook] = useState(initial);
+  // The workbook's file as of the last change, read only in handlers: two changes in one event
+  // each see the one before.
+  const snapshot = useRef<string>(null);
+  const [history, setHistory] = useState<{ undos: Snapshot[]; redos: Snapshot[] }>({
+    undos: [],
+    redos: [],
+  });
+  const cellInput = useRef<HTMLInputElement>(null);
+  const [sheets, setSheets] = useState(() => initial.sheets());
+  const [sheet, setSheet] = useState(() => firstShown(sheets));
+  const [version, setVersion] = useState(0);
+  const [opening, setOpening] = useState(0);
+  const [selection, setSelection] = useState(() => single({ row: 0, col: 0 }));
+  const [error, setError] = useState<Refusal>();
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
+
+  // A workbook made by undo or redo is this editor's to free; the first is its page's.
+  useEffect(
+    () => () => {
+      if (book !== initial) book.free();
+    },
+    [book, initial],
+  );
+
+  const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+
+  function focusGrid() {
+    cellInput.current?.focus({ preventScroll: true });
+  }
+
+  function openSheet(id: string) {
+    setSheet(id);
+    setSelection(single({ row: 0, col: 0 }));
+    // A fresh grid selects A1 and takes focus, even when reopening the current tab.
+    setOpening((n) => n + 1);
+  }
+
+  /** After the workbook changed: save it, re-read it, and keep the open sheet one that exists. */
+  function changed(workbook: Workbook, ops: Op[], onSheet: string) {
+    const json = workbook.toJson();
+    snapshot.current = json;
+    onChange(json);
+    const now = workbook.sheets();
+    setSheets(now);
+    setVersion((v) => v + 1);
+    const added = ops.findLast((op) => op.type === 'addSheet' || op.type === 'duplicateSheet');
+    if (added !== undefined) {
+      openSheet(added.id);
+    } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {
+      openSheet(firstShown(now));
+    } else if (onSheet !== sheet) {
+      setSheet(onSheet);
+    }
+  }
+
+  function apply(input: Op | Op[]): boolean {
+    const ops = Array.isArray(input) ? input : [input];
+    if (ops.length === 0) return true;
+    const before = (snapshot.current ??= book.toJson());
+    let done = 0;
+    try {
+      for (const op of ops) {
+        book.apply(op);
+        done++;
+      }
+    } catch (e) {
+      // All or nothing: what the first operations did is undone.
+      if (done > 0) setBook(Workbook.fromJson(before));
+      const op = ops[done];
+      setError({
+        operation: op?.type ?? 'setCell',
+        message: e instanceof Error ? e.message : String(e),
+      });
+      return false;
+    }
+    // Clicking Add sheet can submit a rename first. A successful add must not hide its refusal.
+    setError((previous) =>
+      ops.some((op) => op.type === 'addSheet') && previous?.operation === 'renameSheet'
+        ? previous
+        : undefined,
+    );
+    setHistory(({ undos }) => ({
+      undos: [...undos, { json: before, sheet }].slice(-HISTORY),
+      redos: [],
+    }));
+    changed(book, ops, sheet);
+    return true;
+  }
+
+  function travel(direction: 'undo' | 'redo') {
+    const from = direction === 'undo' ? history.undos : history.redos;
+    const entry = from.at(-1);
+    if (entry === undefined) return;
+    const back = { json: (snapshot.current ??= book.toJson()), sheet };
+    setHistory(({ undos, redos }) =>
+      direction === 'undo'
+        ? { undos: undos.slice(0, -1), redos: [...redos, back] }
+        : { undos: [...undos, back], redos: redos.slice(0, -1) },
+    );
+    const next = Workbook.fromJson(entry.json);
+    setBook(next);
+    setError(undefined);
+    // Back on the sheet the change was made on, when it is still there.
+    changed(next, [], entry.sheet);
+    focusGrid();
+  }
+
+  return {
+    workbook: book,
+    sheet,
+    sheets,
+    view,
+    version,
+    selection,
+    setSelection,
+    ranges: [...selection.prior, selection.last],
+    apply,
+    undo: () => travel('undo'),
+    redo: () => travel('redo'),
+    canUndo: history.undos.length > 0,
+    canRedo: history.redos.length > 0,
+    openSheet,
+    focusGrid,
+    cellInput,
+    opening,
+    error,
+    setError,
+    contextMenu,
+    setContextMenu,
+  };
+}

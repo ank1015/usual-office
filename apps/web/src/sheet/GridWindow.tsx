@@ -1,6 +1,7 @@
-import { type CellView, type Range, toA1, type Value } from '@usual-office/core';
+import { type CellFormat, type CellView, type Range, toA1, type Value } from '@usual-office/core';
 import { useState } from 'react';
 
+import { cellLook } from './cellStyle.ts';
 import { ADD_ROWS_HEIGHT, COLUMN_HEADER, type GridAxis, ROW_HEADER } from './gridGeometry.ts';
 import { contains, type Selection } from './gridSelection.ts';
 import type { useGridViewport } from './useGridViewport.ts';
@@ -14,6 +15,7 @@ type Props = {
   viewport: ReturnType<typeof useGridViewport>;
   selection: Selection;
   cellAt: (row: number, col: number) => CellView | undefined;
+  formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   onSelectAll: () => void;
@@ -61,6 +63,7 @@ export function GridWindow({
   viewport,
   selection,
   cellAt,
+  formatAt,
   nextInputColumn,
   editing,
   onSelectAll,
@@ -140,13 +143,19 @@ export function GridWindow({
           </div>
           {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
             const value = cellAt(row, col)?.value;
+            const look = cellLook(formatAt(row, col), value);
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col);
             const text = shown ? editing : value === undefined ? undefined : display(value);
+            // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
-              !shown && value?.type === 'text' && text
+              !shown &&
+              value?.type === 'text' &&
+              text &&
+              look.wrap === 'overflow' &&
+              look.align === 'left'
                 ? labelWidth(row, col, colOffset)
                 : undefined;
             return (
@@ -157,12 +166,12 @@ export function GridWindow({
                 aria-label={`${label}${row + 1}`}
                 aria-selected={selected}
                 className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}`}
-                style={{ left, width }}
+                style={{ ...look.box, left, width }}
               >
                 {text ? (
                   <span
                     className={maxWidth === undefined ? undefined : 'grid-label'}
-                    style={{ maxWidth, paddingInline: Math.min(4, (width - 1) / 2) }}
+                    style={{ ...look.text, maxWidth, paddingInline: Math.min(4, (width - 1) / 2) }}
                   >
                     {text}
                   </span>

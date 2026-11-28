@@ -1,7 +1,7 @@
 import type { SheetInfo } from '@usual-office/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import { SheetIcon } from './SheetIcon.tsx';
+import { SheetIcon } from '../SheetIcon.tsx';
 
 type Props = {
   sheets: SheetInfo[];
