@@ -22,13 +22,12 @@ import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../../gridGeometry.ts'
 import { parseSelection } from '../../gridSelection.ts';
 import { clearedLinks } from '../../links/links.ts';
 import { deleteLines, insertLines } from '../../menu/rowColumnItems.ts';
-import { sortSheet } from '../../menu/sortItems.ts';
 import { openPanel } from '../../panels.ts';
 import { cellKey } from '../../editor.tsx';
 import { sheetTables } from '../../table/tableActions.ts';
 import { insertOps, tableAt } from '../../table/tableModel.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
-import { CustomSort } from '../DataDialogs.tsx';
+import { openCustomSort, quickSort } from '../data/sort.tsx';
 import { Icon } from '../Icon.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { colorEntries } from './colors.tsx';
@@ -842,21 +841,6 @@ export function autoSumEntries(editor: Editor): MenuEntry[] {
   ];
 }
 
-/** The data Sort & Filter's Custom Sort sorts: the selection, or the region around the cell. */
-function sortRange(editor: Editor): Range {
-  const { last } = editor.selection;
-  if (last.startRow !== last.endRow || last.startCol !== last.endCol) return last;
-  const { cells } = editor.view;
-  const filled = cells.filter((c) => c.input !== '');
-  if (filled.length === 0) return last;
-  return {
-    startRow: Math.min(...filled.map((c) => c.row)),
-    endRow: Math.max(...filled.map((c) => c.row)),
-    startCol: Math.min(...filled.map((c) => c.col)),
-    endCol: Math.max(...filled.map((c) => c.col)),
-  };
-}
-
 export function sortFilterEntries(editor: Editor): MenuEntry[] {
   const { filter } = sheetFilter(editor);
   const { sheet } = editor;
@@ -864,23 +848,17 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Sort Ascending',
       icon: 'sort-ascending',
-      run: () => {
-        sortSheet(editor, true);
-        editor.focusGrid();
-      },
+      run: () => quickSort(editor, true),
     },
     {
       label: 'Sort Descending',
       icon: 'sort-descending',
-      run: () => {
-        sortSheet(editor, false);
-        editor.focusGrid();
-      },
+      run: () => quickSort(editor, false),
     },
     {
       label: 'Custom Sort',
       icon: 'custom-sort',
-      run: () => openDialog((close) => <CustomSort range={sortRange(editor)} close={close} />),
+      run: () => openCustomSort(editor),
     },
     { type: 'divider' },
     {

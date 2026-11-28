@@ -8,6 +8,7 @@ import type { ColorFilter, FilterCriteria } from '@usual-office/core';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { openCustomSort } from '../ribbon/data/sort.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { type MenuEntry, MenuCloseContext, MenuEntries } from '../ribbon/menu.tsx';
 import { type FilterTarget, openCustomFilter, openTopFilter } from './FilterDialogs.tsx';
@@ -23,7 +24,7 @@ import {
   placeOf,
 } from './filterRules.ts';
 import { columnColors, columnValues } from './filterValues.ts';
-import { closeFilterPopup, columnName, openSortDialog, useSheetFilter } from './sheetFilter.ts';
+import { closeFilterPopup, columnName, useSheetFilter } from './sheetFilter.ts';
 
 /** Keeps a popup inside the window, from where it was asked to open. */
 function place(el: HTMLElement, at: { x: number; y: number }) {
@@ -180,7 +181,7 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
     ...colorSection('Sort by Cell Color', 'fill', fills, undefined, (c) => sortByColor('fill', c)),
     ...colorSection('Sort by Font Color', 'text', fonts, undefined, (c) => sortByColor('text', c)),
     { type: 'divider' },
-    { label: 'Custom Sort...', icon: 'custom-sort', run: () => openSortDialog(range) },
+    { label: 'Custom Sort...', icon: 'custom-sort', run: () => openCustomSort(editor, range) },
   ];
 
   const byColor = (color: ColorFilter) => setCriteria({ color });
