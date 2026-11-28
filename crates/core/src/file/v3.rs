@@ -239,9 +239,8 @@ pub(super) enum Charts {
     V4,
 }
 
-/// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
-pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
-    let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
+/// Refuses what the file's version could not have written.
+fn check_version(file: &FileV3) -> Result<(), Error> {
     if file.version < 8
         && (!file.defined_names.is_empty()
             || file.calculation_mode.is_some()
@@ -265,6 +264,19 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
             file.version
         )));
     }
+    if file.version < 11 && file.sheets.iter().any(|sheet| sheet.insert.is_v11()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold what version 11 adds",
+            file.version
+        )));
+    }
+    Ok(())
+}
+
+/// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
+pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
+    let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
+    check_version(&file)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();
     let mut objects = Vec::new();

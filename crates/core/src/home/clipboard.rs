@@ -402,7 +402,8 @@ impl Workbook {
             .slicers
             .retain_mut(|slicer| {
                 slicer.pivots.retain(|id| local_pivots.contains(id));
-                !slicer.pivots.is_empty()
+                // A table's slicer of a table elsewhere went in `refresh_pivot_sources`.
+                slicer.table.is_some() || !slicer.pivots.is_empty()
             });
         Ok(file::to_json(&source))
     }

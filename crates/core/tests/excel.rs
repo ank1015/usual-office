@@ -973,6 +973,10 @@ fn picture(id: &str) -> usual_core::Drawing {
             bytes,
             alt_text: String::new(),
         },
+        rotation: 0.0,
+        flip_horizontal: false,
+        flip_vertical: false,
+        lock_aspect: false,
     }
 }
 
@@ -1188,4 +1192,510 @@ fn a_list_can_come_from_a_name_and_offers_its_choices() {
     );
     let json = file::to_json(&workbook);
     assert_eq!(file::from_json(&json).unwrap(), workbook);
+}
+
+fn shape(id: &str, rotation: f64) -> usual_core::Drawing {
+    usual_core::Drawing {
+        id: id.into(),
+        content: usual_core::DrawingContent::Shape {
+            shape: "Line".into(),
+            text: String::new(),
+            style: usual_core::DrawingStyle::default(),
+        },
+        rotation,
+        flip_horizontal: true,
+        flip_vertical: true,
+        lock_aspect: true,
+        ..picture(id)
+    }
+}
+
+#[test]
+fn drawings_turn_flip_and_keep_their_aspect_through_the_file() {
+    let mut workbook = Workbook::new();
+    for (id, rotation) in [("a", 450.0), ("b", -90.0), ("c", 360.0)] {
+        workbook
+            .apply(Op::SetDrawing {
+                sheet: FIRST.into(),
+                drawing: shape(id, rotation),
+            })
+            .unwrap();
+    }
+    let drawings = workbook.drawings(FIRST).unwrap();
+    let turns: Vec<f64> = drawings.iter().map(|d| d.rotation).collect();
+    assert_eq!(turns, [90.0, 270.0, 0.0]);
+    assert!(
+        drawings
+            .iter()
+            .all(|d| d.flip_horizontal && d.flip_vertical && d.lock_aspect)
+    );
+    let json = file::to_json(&workbook);
+    // No rotation is not written.
+    assert_eq!(json.matches("\"rotation\"").count(), 2);
+    assert_eq!(file::from_json(&json).unwrap(), workbook);
+
+    for rotation in [f64::NAN, f64::INFINITY] {
+        assert!(matches!(
+            workbook.apply(Op::SetDrawing {
+                sheet: FIRST.into(),
+                drawing: shape("d", rotation),
+            }),
+            Err(Error::InvalidFormat(_))
+        ));
+    }
+    // A turned picture cannot go into a cell.
+    workbook
+        .apply(Op::SetDrawing {
+            sheet: FIRST.into(),
+            drawing: usual_core::Drawing {
+                rotation: 30.0,
+                ..picture("p")
+            },
+        })
+        .unwrap();
+    assert!(matches!(
+        workbook.apply(Op::MoveDrawing {
+            sheet: FIRST.into(),
+            id: "p".into(),
+            placement: usual_core::DrawingPlacement::InCell {
+                cell: CellRef { row: 3, col: 3 },
+            },
+        }),
+        Err(Error::InvalidFormat(_))
+    ));
+}
+
+/// Sales by region, rep and year, with a row whose region is blank.
+fn sales() -> Workbook {
+    book(&[
+        ("A1", "Region"),
+        ("B1", "Rep"),
+        ("C1", "Sales"),
+        ("D1", "Year"),
+        ("A2", "East"),
+        ("B2", "Ann"),
+        ("C2", "10"),
+        ("D2", "2020"),
+        ("A3", "East"),
+        ("B3", "Bob"),
+        ("C3", "30"),
+        ("D3", "2021"),
+        ("A4", "West"),
+        ("B4", "Cy"),
+        ("C4", "20"),
+        ("D4", "2020"),
+        ("B5", "Dee"),
+        ("C5", "5"),
+        ("D5", "2021"),
+        ("A6", "West"),
+        ("B6", "Ann"),
+        ("C6", "40"),
+        ("D6", "2021"),
+    ])
+}
+
+fn sales_pivot(
+    rows: Vec<u32>,
+    columns: Vec<u32>,
+    show_as: usual_core::PivotShowAs,
+    sort: Option<usual_core::PivotSort>,
+) -> usual_core::PivotTable {
+    usual_core::PivotTable {
+        id: "p".into(),
+        anchor: CellRef { row: 0, col: 8 },
+        source: usual_core::PivotSource::Range {
+            sheet: FIRST.into(),
+            range: range("A1:D6"),
+        },
+        rows,
+        columns,
+        measures: vec![usual_core::PivotMeasure {
+            field: 2,
+            aggregate: usual_core::PivotAggregate::Sum,
+            show_as,
+            name: None,
+        }],
+        filters: vec![],
+        sort,
+    }
+}
+
+fn pivot_on(workbook: &mut Workbook, pivot: usual_core::PivotTable) -> usual_core::PivotData {
+    workbook
+        .apply(Op::SetPivotTable {
+            sheet: FIRST.into(),
+            pivot,
+        })
+        .unwrap();
+    workbook.pivot_data(FIRST, "p").unwrap()
+}
+
+/// The row items as "label depth total" lines, blank as "(blank)", outer items with " +".
+fn items(data: &usual_core::PivotData) -> Vec<String> {
+    data.row_items
+        .iter()
+        .map(|item| {
+            let label = match &item.label {
+                usual_core::Value::Empty => "(blank)".to_owned(),
+                usual_core::Value::Text(text) => text.clone(),
+                other => format!("{other:?}"),
+            };
+            let total = item.totals[0].unwrap_or(f64::NAN);
+            let outer = if item.leaf { "" } else { " +" };
+            format!("{label} {} {total}{outer}", item.depth)
+        })
+        .collect()
+}
+
+#[test]
+fn a_pivot_shows_outer_items_with_their_subtotals_and_blank_last() {
+    use usual_core::PivotShowAs::Normal;
+
+    let mut workbook = sales();
+    let data = pivot_on(&mut workbook, sales_pivot(vec![0, 1], vec![], Normal, None));
+    assert_eq!(
+        items(&data),
+        [
+            "East 0 40 +",
+            "Ann 1 10",
+            "Bob 1 30",
+            "West 0 60 +",
+            "Ann 1 40",
+            "Cy 1 20",
+            "(blank) 0 5 +",
+            "Dee 1 5",
+        ]
+    );
+    // The leaves, in the same order.
+    assert_eq!(data.row_labels.len(), 5);
+    assert_eq!(data.row_labels[4], [usual_core::Value::Empty, t("Dee")]);
+    assert_eq!(
+        data.values,
+        [
+            [Some(10.0)],
+            [Some(30.0)],
+            [Some(40.0)],
+            [Some(20.0)],
+            [Some(5.0)]
+        ]
+    );
+    assert_eq!(data.grand_totals, [Some(105.0)]);
+
+    // Without row fields, no row items; columns put (blank) last too.
+    let data = pivot_on(&mut workbook, sales_pivot(vec![], vec![0], Normal, None));
+    assert!(data.row_items.is_empty());
+    let regions: Vec<_> = data.column_labels.iter().map(|l| l[0].clone()).collect();
+    assert_eq!(regions, [t("East"), t("West"), usual_core::Value::Empty]);
+}
+
+#[test]
+fn a_pivot_sorts_its_rows_by_label_or_by_a_value() {
+    use usual_core::{PivotShowAs::Normal, PivotSort};
+
+    let mut workbook = sales();
+    let by_label = PivotSort {
+        measure: None,
+        descending: true,
+    };
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(vec![0, 1], vec![], Normal, Some(by_label)),
+    );
+    assert_eq!(
+        items(&data),
+        [
+            "West 0 60 +",
+            "Cy 1 20",
+            "Ann 1 40",
+            "East 0 40 +",
+            "Bob 1 30",
+            "Ann 1 10",
+            "(blank) 0 5 +",
+            "Dee 1 5",
+        ]
+    );
+    let by_value = PivotSort {
+        measure: Some(0),
+        descending: true,
+    };
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(vec![0, 1], vec![], Normal, Some(by_value)),
+    );
+    assert_eq!(
+        items(&data),
+        [
+            "West 0 60 +",
+            "Ann 1 40",
+            "Cy 1 20",
+            "East 0 40 +",
+            "Bob 1 30",
+            "Ann 1 10",
+            "(blank) 0 5 +",
+            "Dee 1 5",
+        ]
+    );
+    assert_eq!(data.values[0], [Some(40.0)]);
+    let ascending = PivotSort {
+        measure: Some(0),
+        descending: false,
+    };
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(vec![0], vec![], Normal, Some(ascending)),
+    );
+    assert_eq!(items(&data), ["(blank) 0 5", "East 0 40", "West 0 60"]);
+
+    // Deleting the sorted value's column takes the sort with it.
+    workbook
+        .apply(Op::DeleteColumns {
+            sheet: FIRST.into(),
+            start: 2,
+            end: 2,
+        })
+        .unwrap();
+    let pivot = &workbook.pivot_tables(FIRST).unwrap()[0];
+    assert!(pivot.measures.is_empty() && pivot.sort.is_none());
+}
+
+fn close(got: &[Option<f64>], want: &[Option<f64>]) {
+    assert_eq!(got.len(), want.len(), "{got:?} {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        match (g, w) {
+            (Some(g), Some(w)) => assert!((g - w).abs() < 1e-12, "{got:?} {want:?}"),
+            _ => assert_eq!(g, w, "{got:?} {want:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_pivot_shows_values_as_fractions_of_its_totals() {
+    use usual_core::PivotShowAs;
+
+    let mut workbook = sales();
+    let rows = || vec![0];
+    let years = || vec![3];
+
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(rows(), years(), PivotShowAs::Normal, None),
+    );
+    close(&data.values[0], &[Some(10.0), Some(30.0)]);
+    close(&data.values[2], &[None, Some(5.0)]);
+
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(rows(), years(), PivotShowAs::PercentOfGrandTotal, None),
+    );
+    close(&data.values[0], &[Some(10.0 / 105.0), Some(30.0 / 105.0)]);
+    close(&data.row_totals[0], &[Some(40.0 / 105.0)]);
+    close(&data.column_totals[1], &[Some(75.0 / 105.0)]);
+    close(&data.grand_totals, &[Some(1.0)]);
+    close(
+        &data.row_items[1].values,
+        &[Some(20.0 / 105.0), Some(40.0 / 105.0)],
+    );
+
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(rows(), years(), PivotShowAs::PercentOfColumnTotal, None),
+    );
+    close(&data.values[0], &[Some(10.0 / 30.0), Some(30.0 / 75.0)]);
+    close(&data.row_totals[0], &[Some(40.0 / 105.0)]);
+    close(&data.column_totals[0], &[Some(1.0)]);
+    close(&data.grand_totals, &[Some(1.0)]);
+
+    let data = pivot_on(
+        &mut workbook,
+        sales_pivot(rows(), years(), PivotShowAs::PercentOfRowTotal, None),
+    );
+    close(&data.values[0], &[Some(0.25), Some(0.75)]);
+    close(&data.values[2], &[None, Some(1.0)]);
+    close(&data.row_totals[1], &[Some(1.0)]);
+    close(&data.column_totals[0], &[Some(30.0 / 105.0)]);
+    close(&data.row_items[0].totals, &[Some(1.0)]);
+    close(&data.grand_totals, &[Some(1.0)]);
+}
+
+#[test]
+fn a_value_field_keeps_its_custom_name_and_slicers_list_blank_last() {
+    let mut workbook = sales();
+    let mut pivot = sales_pivot(vec![0], vec![], usual_core::PivotShowAs::Normal, None);
+    pivot.measures[0].name = Some("Total Sales".into());
+    pivot_on(&mut workbook, pivot);
+    assert_eq!(
+        workbook.pivot_tables(FIRST).unwrap()[0].measures[0]
+            .name
+            .as_deref(),
+        Some("Total Sales")
+    );
+    workbook
+        .apply(Op::SetSlicer {
+            sheet: FIRST.into(),
+            slicer: usual_core::Slicer {
+                id: "s".into(),
+                pivots: vec!["p".into()],
+                table: None,
+                field: 0,
+                selected: vec![],
+                anchor: usual_core::ChartAnchor {
+                    row: 10,
+                    col: 10,
+                    dx: 0,
+                    dy: 0,
+                },
+                width: 100,
+                height: 100,
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.slicer_values(FIRST, "s").unwrap(),
+        [t("East"), t("West"), usual_core::Value::Empty]
+    );
+    let json = file::to_json(&workbook);
+    assert!(json.contains("\"name\":\"Total Sales\""));
+    assert_eq!(file::from_json(&json).unwrap(), workbook);
+}
+
+fn table_slicer(id: &str, field: u32, selected: Vec<usual_core::Value>) -> Op {
+    Op::SetSlicer {
+        sheet: FIRST.into(),
+        slicer: usual_core::Slicer {
+            id: id.into(),
+            pivots: vec![],
+            table: Some("t".into()),
+            field,
+            selected,
+            anchor: usual_core::ChartAnchor {
+                row: 0,
+                col: 10,
+                dx: 0,
+                dy: 0,
+            },
+            width: 150,
+            height: 200,
+        },
+    }
+}
+
+/// The sales in a table, "t", over A1:D6.
+fn sales_table() -> Workbook {
+    let mut workbook = sales();
+    workbook
+        .apply(Op::AddTable {
+            sheet: FIRST.into(),
+            id: "t".into(),
+            range: range("A1:D6"),
+            name: "Sales".into(),
+            has_header: true,
+        })
+        .unwrap();
+    workbook
+}
+
+#[test]
+fn a_table_slicer_hides_the_rows_it_does_not_select_with_the_table_s_filter() {
+    let mut workbook = sales_table();
+    workbook.apply(table_slicer("s", 0, vec![])).unwrap();
+    assert_eq!(
+        workbook.slicer_values(FIRST, "s").unwrap(),
+        [t("East"), t("West"), usual_core::Value::Empty]
+    );
+    assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());
+
+    workbook
+        .apply(table_slicer("s", 0, vec![t("west")]))
+        .unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [1, 2, 4]);
+    // The table's own filter hides 2020's rows too: a row shows when it meets both.
+    workbook
+        .apply(Op::SetFilter {
+            sheet: FIRST.into(),
+            range: Some(range("A1:D6")),
+        })
+        .unwrap();
+    workbook
+        .apply(Op::SetFilterCriteria {
+            sheet: FIRST.into(),
+            column: 3,
+            criteria: Some(usual_core::FilterCriteria {
+                hidden_values: vec!["2020".into()],
+                ..usual_core::FilterCriteria::default()
+            }),
+        })
+        .unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [1, 2, 3, 4]);
+    // An edit is seen at once.
+    set(&mut workbook, "A2", "West");
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [1, 2, 3, 4]);
+    set(&mut workbook, "D2", "2022");
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [2, 3, 4]);
+    // Clearing the selection shows every row the filter does not hide.
+    workbook.apply(table_slicer("s", 0, vec![])).unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [3]);
+    workbook
+        .apply(table_slicer("s", 0, vec![usual_core::Value::Empty]))
+        .unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [1, 2, 3, 5]);
+    workbook
+        .apply(Op::RemoveSlicer {
+            sheet: FIRST.into(),
+            id: "s".into(),
+        })
+        .unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [3]);
+}
+
+#[test]
+fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
+    let mut workbook = sales_table();
+    let before = workbook.clone();
+    assert!(matches!(
+        workbook.apply(table_slicer("s", 4, vec![])),
+        Err(Error::InvalidFormat(_))
+    ));
+    let mut both = table_slicer("s", 0, vec![]);
+    if let Op::SetSlicer { slicer, .. } = &mut both {
+        slicer.pivots = vec!["p".into()];
+    }
+    assert!(workbook.apply(both).is_err());
+    assert_eq!(workbook, before);
+
+    workbook
+        .apply(table_slicer("year", 3, vec![n(2021.0)]))
+        .unwrap();
+    workbook.apply(table_slicer("rep", 1, vec![])).unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [1, 3]);
+    // Rows inserted above the table move it, and what the slicer hides with it.
+    workbook
+        .apply(Op::InsertRows {
+            sheet: FIRST.into(),
+            at: 0,
+            count: 1,
+        })
+        .unwrap();
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [2, 4]);
+    // Deleting a column of the table: Year's slicer follows its column, Rep's goes with it.
+    workbook
+        .apply(Op::DeleteColumns {
+            sheet: FIRST.into(),
+            start: 1,
+            end: 1,
+        })
+        .unwrap();
+    let slicers = workbook.slicers(FIRST).unwrap();
+    assert_eq!(slicers.len(), 1);
+    assert_eq!((slicers[0].id.as_str(), slicers[0].field), ("year", 2));
+    assert_eq!(workbook.filtered_rows(FIRST).unwrap(), [2, 4]);
+
+    let json = file::to_json(&workbook);
+    assert!(json.contains("\"table\":\"t\""));
+    assert_eq!(file::from_json(&json).unwrap(), workbook);
+
+    workbook
+        .apply(Op::RemoveTable { table: "t".into() })
+        .unwrap();
+    assert!(workbook.slicers(FIRST).unwrap().is_empty());
+    assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());
 }

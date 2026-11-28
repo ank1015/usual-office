@@ -8,11 +8,37 @@ use super::{arm_id, sized, unknown};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Drawing {
     pub id: String,
     pub placement: DrawingPlacement,
     pub content: DrawingContent,
+    /// Clockwise, in degrees: from 0 up to 360. Only a floating drawing turns.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub rotation: f64,
+    /// Mirrored left to right (a line drawn from right to left).
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub flip_horizontal: bool,
+    /// Mirrored top to bottom (a line drawn upwards).
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub flip_vertical: bool,
+    /// Resizing keeps its width to height ratio, as Excel's pictures do.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub lock_aspect: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,7 +401,22 @@ fn short(text: &str) -> Result<(), Error> {
 }
 
 impl Drawing {
+    /// Whether it holds what only version 11 of the file writes.
+    pub(crate) fn is_v11(&self) -> bool {
+        self.rotation != 0.0 || self.flip_horizontal || self.flip_vertical || self.lock_aspect
+    }
+
     fn normalize(&mut self, bounds: Range) -> Result<(), Error> {
+        if !self.rotation.is_finite() {
+            return Err(Error::InvalidFormat(
+                "a drawing's rotation must be a finite number of degrees",
+            ));
+        }
+        // 360, -0 and the like are 0, which is not written.
+        self.rotation = self.rotation.rem_euclid(360.0);
+        if self.rotation >= 360.0 || self.rotation == 0.0 {
+            self.rotation = 0.0;
+        }
         match self.placement {
             DrawingPlacement::InCell { cell } => {
                 if !bounds.has(cell) {
@@ -384,6 +425,11 @@ impl Drawing {
                 if !matches!(self.content, DrawingContent::Picture { .. }) {
                     return Err(Error::InvalidFormat(
                         "only a picture can be placed in a cell",
+                    ));
+                }
+                if self.rotation != 0.0 || self.flip_horizontal || self.flip_vertical {
+                    return Err(Error::InvalidFormat(
+                        "a picture in a cell cannot be rotated or flipped",
                     ));
                 }
             }
