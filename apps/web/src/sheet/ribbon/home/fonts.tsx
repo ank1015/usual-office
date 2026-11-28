@@ -42,7 +42,7 @@ export function fontDisplayName(family: string | undefined) {
 }
 
 // Which sections are folded, kept while the editor is open.
-const folded = { recent: false, office: false };
+const folded = { recent: false, office: true };
 
 function Section({
   title,
@@ -80,6 +80,7 @@ function FontList({ editor, current }: { editor: Editor; current: string | undef
       key={`${name}${note ?? ''}`}
       entry={{
         label: name,
+        ariaLabel: name,
         note,
         checked: family === null ? current === undefined : current === family,
         style: { fontFamily: fontStack(name) },

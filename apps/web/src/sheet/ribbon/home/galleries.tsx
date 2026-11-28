@@ -10,8 +10,8 @@ import {
 import type { CSSProperties } from 'react';
 
 import type { Editor } from '../../editor.tsx';
-import { rangeToConvert, sheetTables } from '../../table/tableActions.ts';
-import { freeTableName, tableAt } from '../../table/tableModel.ts';
+import { convertToTable, sheetTables } from '../../table/tableActions.ts';
+import { tableAt } from '../../table/tableModel.ts';
 import { Tiles } from '../controls.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { eachRange } from './format.ts';
@@ -34,16 +34,26 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
     case 'good':
       return { name: 'Good', look: { background: '#c6efce', color: '#006100' } };
     case 'neutral':
-      return { name: 'Neutral', look: { background: '#ffeb9c', color: '#9c6500' } };
+      return { name: 'Neutral', look: { background: '#ffeb9c', color: '#9c5700' } };
     case 'calculation':
       return {
         name: 'Calculation',
-        look: { background: '#f2f2f2', color: '#fa7d00', fontWeight: 700, outline: '1px solid #7f7f7f' },
+        look: {
+          background: '#f2f2f2',
+          color: '#fa7d00',
+          fontWeight: 700,
+          outline: '1px solid #7f7f7f',
+        },
       };
     case 'checkCell':
       return {
         name: 'Check Cell',
-        look: { background: '#a5a5a5', color: '#fff', fontWeight: 700, outline: '3px double #3f3f3f' },
+        look: {
+          background: '#a5a5a5',
+          color: '#fff',
+          fontWeight: 700,
+          outline: '3px double #3f3f3f',
+        },
       };
     case 'explanatoryText':
       return { name: 'Explanatory Text', look: { color: '#7f7f7f', fontStyle: 'italic' } };
@@ -62,33 +72,60 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
     case 'output':
       return {
         name: 'Output',
-        look: { background: '#f2f2f2', color: '#3f3f3f', fontWeight: 700, outline: '1px solid #3f3f3f' },
+        look: {
+          background: '#f2f2f2',
+          color: '#3f3f3f',
+          fontWeight: 700,
+          outline: '1px solid #3f3f3f',
+        },
       };
     case 'warningText':
       return { name: 'Warning Text', look: { color: '#ff0000' } };
     case 'heading1':
       return {
         name: 'Heading 1',
-        look: { color: '#44546a', fontWeight: 700, fontSize: 15, borderBottom: '3px solid #4472c4' },
+        look: {
+          color: '#44546a',
+          fontWeight: 700,
+          fontSize: '1.3em',
+          borderBottom: '3px solid #4472c4',
+        },
       };
     case 'heading2':
       return {
         name: 'Heading 2',
-        look: { color: '#44546a', fontWeight: 700, fontSize: 13, borderBottom: '2px solid #a2b8e1' },
+        look: {
+          color: '#44546a',
+          fontWeight: 700,
+          fontSize: '1.15em',
+          borderBottom: '3px solid #a2b8e1',
+        },
       };
     case 'heading3':
       return {
         name: 'Heading 3',
-        look: { color: '#44546a', fontWeight: 700, borderBottom: '2px solid #8ea9db' },
+        look: { color: '#44546a', fontWeight: 700, borderBottom: '2px solid #b4c6e7' },
       };
     case 'heading4':
       return { name: 'Heading 4', look: { color: '#44546a', fontWeight: 700 } };
     case 'title':
-      return { name: 'Title', look: { color: '#44546a', fontSize: 18 } };
+      return {
+        name: 'Title',
+        look: {
+          color: '#44546a',
+          fontSize: '1.55em',
+          fontFamily: '"Calibri Light", Calibri, Carlito, sans-serif',
+        },
+      };
     case 'total':
       return {
         name: 'Total',
-        look: { fontWeight: 700, borderTop: '1px solid #4472c4', borderBottom: '3px double #4472c4' },
+        look: {
+          color: '#000',
+          fontWeight: 700,
+          borderTop: '1px solid #4472c4',
+          borderBottom: '3px double #4472c4',
+        },
       };
     case 'accent': {
       const base = ACCENTS[style.accent - 1] ?? '#4472c4';
@@ -116,7 +153,16 @@ const SECTIONS: [string, CellStyle['type'][], number][] = [
   ['Good, Bad and Neutral', ['normal', 'bad', 'good', 'neutral'], 6],
   [
     'Data and Model',
-    ['calculation', 'checkCell', 'explanatoryText', 'input', 'linkedCell', 'note', 'output', 'warningText'],
+    [
+      'calculation',
+      'checkCell',
+      'explanatoryText',
+      'input',
+      'linkedCell',
+      'note',
+      'output',
+      'warningText',
+    ],
     6,
   ],
   ['Titles and Headings', ['heading1', 'heading2', 'heading3', 'heading4', 'title', 'total'], 6],
@@ -195,18 +241,7 @@ export function formatTableEntries(editor: Editor): MenuEntry[] {
     if (inTable !== undefined) {
       editor.apply({ type: 'setTableStyle', table: inTable.id, style: { preset, color } });
     } else {
-      const taken = editor.sheets.flatMap(({ id }) =>
-        editor.workbook.tables(id).map(({ name }) => name),
-      );
-      editor.apply({
-        type: 'addStyledTable',
-        sheet: editor.sheet,
-        id: crypto.randomUUID(),
-        name: freeTableName(taken),
-        range: rangeToConvert(editor),
-        hasHeader: true,
-        style: { preset, color },
-      });
+      convertToTable(editor, { preset, color });
     }
     editor.focusGrid();
   };

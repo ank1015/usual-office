@@ -23,12 +23,12 @@ corner, above the row headers and before the column headers, is a button named "
 
 A new sheet has 1000 rows and 26 columns (A to Z): the grid has as many as the sheet's size says.
 Each column is as wide, and each row as tall, as the sheet's layout says: a new sheet's columns are
-100 pixels wide and its rows 21 pixels tall.
+64 pixels wide and its rows 20 pixels tall, as Excel's.
 
 The grid element is what scrolls, in both directions; the headers stay where they are as it does
 (the column headers at its top, the row headers at its left). Only the cells in view, and at most 10 rows
 and 10 columns around them, are in the page, whatever the sheet's size: with the default sizes
-(100 × 21 pixels), that is never more than 2,000 cells in a window up to 1920 × 1080. A sheet of
+(64 × 20 pixels), that is never more than 2,500 cells in a window up to 1920 × 1080. A sheet of
 100,000 rows scrolls as one of 1000 does.
 
 ### SHEETS-GRID-002: Adding rows

@@ -308,10 +308,10 @@ test.describe('zoom', () => {
     await page.mouse.down();
     await page.mouse.move(edge.x + edge.width / 2 + 100, edge.y + edge.height / 2, { steps: 4 });
     await page.mouse.up();
-    // 100 window pixels at 200% are 50 of the column's: 150 wide, drawn 300.
+    // 100 window pixels at 200% are 50 of the column's: 114 wide, drawn 228.
     await expect
       .poll(async () => (await box(page.getByRole('columnheader', { name: 'B' }))).width)
-      .toBeCloseTo(300, 0);
+      .toBeCloseTo(228, 0);
     // The divider dragged to the end of column A freezes it.
     const divider = await box(page.getByRole('separator', { name: 'Frozen columns', exact: true }));
     const a = await box(cell(page, 'A1'));
@@ -330,7 +330,7 @@ test.describe('zoom', () => {
     ]);
     await setZoom(page, '200%');
     const corner = await box(cell(page, 'A1'));
-    expect(corner.width).toBeCloseTo(200, 0);
+    expect(corner.width).toBeCloseTo(128, 0);
     // The first scrolled cell starts right after the frozen ones.
     const b2 = await box(cell(page, 'B2'));
     expect(b2.x).toBeCloseTo(corner.x + corner.width, 0);

@@ -656,100 +656,100 @@ export function Grid() {
         </button>
       </div>
       <div className="x-main">
-      <div
-        ref={viewport.ref}
-        className="grid"
-        data-direction={rtl ? 'rtl' : undefined}
-        role="grid"
-        aria-label="Sheet"
-        aria-rowcount={rowCount + 1}
-        aria-colcount={columnCount + 1}
-        style={{
-          scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
-        }}
-        onScroll={viewport.sync}
-        onPointerDown={startDrag}
-        onPointerMove={onDragMove}
-        onPointerUp={endDrag}
-        onLostPointerCapture={(e) => {
-          drag.current = undefined;
-          if (dragPointer.current === e.pointerId) {
-            dragPointer.current = undefined;
-            scroller.stop();
-            formula.pointerUp(e);
-          }
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          const target = hit(e.clientX, e.clientY);
-          if (target === undefined) return;
-          if (target.kind !== 'cell') {
-            const { kind, at } = target;
-            // Right-clicking a header outside the selected columns (rows) selects it first.
-            const selected = ranges.some((r) =>
-              kind === 'row'
-                ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
-                : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
-            );
-            if (!selected) {
-              commit();
-              setSelection({
-                active: at,
-                prior: [],
-                last: across(between(at, at), kind, rowCount, columnCount),
-              });
+        <div
+          ref={viewport.ref}
+          className="grid"
+          data-direction={rtl ? 'rtl' : undefined}
+          role="grid"
+          aria-label="Sheet"
+          aria-rowcount={rowCount + 1}
+          aria-colcount={columnCount + 1}
+          style={{
+            scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+          }}
+          onScroll={viewport.sync}
+          onPointerDown={startDrag}
+          onPointerMove={onDragMove}
+          onPointerUp={endDrag}
+          onLostPointerCapture={(e) => {
+            drag.current = undefined;
+            if (dragPointer.current === e.pointerId) {
+              dragPointer.current = undefined;
+              scroller.stop();
+              formula.pointerUp(e);
             }
-            setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
-            return;
-          }
-          // Right-clicking outside the selection selects the cell first, as Sheets does.
-          if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
-            commit();
-            setSelection(selectCell(merges, target.at));
-          }
-          editor.setContextMenu({ x: e.clientX, y: e.clientY });
-        }}
-        onDoubleClick={(e) => {
-          const target = hit(e.clientX, e.clientY);
-          if (target?.kind !== 'cell' || editing !== undefined) return;
-          // A merged cell is edited in its top-left; a dropdown's opens its picker.
-          const at = topLeft(merges, target.at);
-          if (openPickerAt(editor, at)) return;
-          setEditing(data.get(at.row, at.col)?.input ?? '');
-        }}
-      >
-        <GridWindow
-          rows={rows}
-          cols={cols}
-          rtl={rtl}
-          viewport={viewport}
-          selection={selection}
-          cellAt={data.get}
-          formatAt={(row, col) => formats.get(cellKey(row, col))}
-          nextInputColumn={data.nextInputColumn}
-          editing={formula.cellEditing}
-          merges={merges}
-          borders={editor.view.borders}
-          frozenRows={layout.frozenRows}
-          frozenColumns={layout.frozenColumns}
-          fill={fill}
-          onResize={onResize}
-          onFit={onFit}
-          onShow={onShow}
-          onFreeze={onFreeze}
-          onSelectAll={() => {
-            commit();
-            setSelection({ active: ORIGIN, prior: [], last: all });
-            focusCells();
           }}
-          onAppendRows={(size) => {
-            commit();
-            onAppendRows(size);
-            focusCells();
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const target = hit(e.clientX, e.clientY);
+            if (target === undefined) return;
+            if (target.kind !== 'cell') {
+              const { kind, at } = target;
+              // Right-clicking a header outside the selected columns (rows) selects it first.
+              const selected = ranges.some((r) =>
+                kind === 'row'
+                  ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                  : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+              );
+              if (!selected) {
+                commit();
+                setSelection({
+                  active: at,
+                  prior: [],
+                  last: across(between(at, at), kind, rowCount, columnCount),
+                });
+              }
+              setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+              return;
+            }
+            // Right-clicking outside the selection selects the cell first, as Sheets does.
+            if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
+              commit();
+              setSelection(selectCell(merges, target.at));
+            }
+            editor.setContextMenu({ x: e.clientX, y: e.clientY });
           }}
-        />
-      </div>
-      <TaskPaneHost />
+          onDoubleClick={(e) => {
+            const target = hit(e.clientX, e.clientY);
+            if (target?.kind !== 'cell' || editing !== undefined) return;
+            // A merged cell is edited in its top-left; a dropdown's opens its picker.
+            const at = topLeft(merges, target.at);
+            if (openPickerAt(editor, at)) return;
+            setEditing(data.get(at.row, at.col)?.input ?? '');
+          }}
+        >
+          <GridWindow
+            rows={rows}
+            cols={cols}
+            rtl={rtl}
+            viewport={viewport}
+            selection={selection}
+            cellAt={data.get}
+            formatAt={(row, col) => formats.get(cellKey(row, col))}
+            nextInputColumn={data.nextInputColumn}
+            editing={formula.cellEditing}
+            merges={merges}
+            borders={editor.view.borders}
+            frozenRows={layout.frozenRows}
+            frozenColumns={layout.frozenColumns}
+            fill={fill}
+            onResize={onResize}
+            onFit={onFit}
+            onShow={onShow}
+            onFreeze={onFreeze}
+            onSelectAll={() => {
+              commit();
+              setSelection({ active: ORIGIN, prior: [], last: all });
+              focusCells();
+            }}
+            onAppendRows={(size) => {
+              commit();
+              onAppendRows(size);
+              focusCells();
+            }}
+          />
+        </div>
+        <TaskPaneHost />
       </div>
       {headerMenu === undefined ? null : (
         <HeaderMenu

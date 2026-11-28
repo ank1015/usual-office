@@ -34,13 +34,7 @@ import type { MenuEntry } from '../menu.tsx';
 import { colorEntries } from './colors.tsx';
 import { conditionalEntries, openHighlightRules } from './conditional.tsx';
 import { openFormatCells } from './FormatCellsPane.tsx';
-import {
-  activeFormat,
-  formatSelection,
-  setFormat,
-  stepFont,
-  toggle,
-} from './format.ts';
+import { activeFormat, formatSelection, setFormat, stepFont, toggle } from './format.ts';
 import { mergeEntries, mergeOrUnmerge } from './merge.tsx';
 import { cellStylesEntries, formatTableEntries } from './galleries.tsx';
 import { renameActiveSheet } from '../../bottom/SheetTabs.tsx';
@@ -282,12 +276,7 @@ function AlignmentButtons({ editor, close }: { editor: Editor; close: () => void
   const format = activeFormat(editor);
   const horizontal = format.horizontalAlign;
   const vertical = format.verticalAlign ?? 'bottom';
-  const button = (
-    label: string,
-    icon: string,
-    on: boolean,
-    run: () => void,
-  ) => (
+  const button = (label: string, icon: string, on: boolean, run: () => void) => (
     <button
       key={label}
       type="button"
@@ -683,7 +672,12 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       axis === 'row' ? [last.startRow, last.endRow] : [last.startCol, last.endCol];
     const from = Math.min(start, ...hidden);
     const to = Math.max(end, ...hidden);
-    editor.apply({ type: axis === 'row' ? 'showRows' : 'showColumns', sheet, start: from, end: to });
+    editor.apply({
+      type: axis === 'row' ? 'showRows' : 'showColumns',
+      sheet,
+      start: from,
+      end: to,
+    });
   };
   return [
     { type: 'heading', label: 'Cell Size' },
@@ -886,8 +880,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Custom Sort',
       icon: 'custom-sort',
-      run: () =>
-        openDialog((close) => <CustomSort range={sortRange(editor)} close={close} />),
+      run: () => openDialog((close) => <CustomSort range={sortRange(editor)} close={close} />),
     },
     { type: 'divider' },
     {
@@ -916,9 +909,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
 
 /** The names defined in the workbook that a Go To can reach from the open sheet. */
 export function reachableNames(editor: Editor) {
-  return editor.workbook
-    .definedNames()
-    .filter((n) => n.sheet === editor.sheet || n.sheet === '');
+  return editor.workbook.definedNames().filter((n) => n.sheet === editor.sheet || n.sheet === '');
 }
 
 /** The range a reference (A1, B2:D5, =Sheet1!$A$1) or a defined name is, on the open sheet. */

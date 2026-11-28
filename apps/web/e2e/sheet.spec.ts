@@ -76,7 +76,7 @@ test('a label wider than the default column remains readable', async ({ page }) 
     });
   const a1Box = await a1.boundingBox();
   if (!a1Box) throw new Error('A1 is not shown');
-  expect(a1Box.width).toBe(100);
+  expect(a1Box.width).toBe(64);
   const inEmptySpace = await label();
   expect(inEmptySpace.clipped).toBe(false);
   expect(inEmptySpace.right).toBeGreaterThan(a1Box.x + a1Box.width);
@@ -95,8 +95,9 @@ test('clicking a partially visible cell reveals it without scrolling during a ra
   await page.setViewportSize({ width: 1280, height: 820 });
   await newSpreadsheet(page);
   const sheet = page.getByRole('grid', { name: 'Sheet', exact: true });
-  const m1 = cell(page, 'M1');
-  const l2 = cell(page, 'L2');
+  // The last column partly in view at 1280 pixels, and the one before it.
+  const m1 = cell(page, 'T1');
+  const l2 = cell(page, 'S2');
   const name = page.getByRole('textbox', { name: 'Name box', exact: true });
   await expect(m1).toBeInViewport();
   await expect(l2).toBeInViewport({ ratio: 1 });
@@ -110,15 +111,15 @@ test('clicking a partially visible cell reveals it without scrolling during a ra
 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await expect(name).toHaveValue('M1');
+  await expect(name).toHaveValue('T1');
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
   await page.mouse.move(l2Box.x + l2Box.width / 2, l2Box.y + l2Box.height / 2, { steps: 4 });
   await page.mouse.up();
-  await expect(name).toHaveValue('L1:M2');
+  await expect(name).toHaveValue('S1:T2');
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
 
   await page.mouse.click(start.x, start.y);
-  await expect(name).toHaveValue('M1');
+  await expect(name).toHaveValue('T1');
   await expect(m1).toBeInViewport({ ratio: 1 });
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(m1Box.x + m1Box.width - right);
 });

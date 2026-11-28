@@ -32,7 +32,12 @@ test.describe('at 1512 × 806', () => {
   test('the parts are where Excel has them', async ({ page }) => {
     await newSpreadsheet(page);
     await at(page.getByRole('link', { name: 'Back to the workspace' }), { x: 0, y: 0, height: 48 });
-    await at(page.getByRole('search', { name: 'Search' }), { x: 531, y: 8, width: 450, height: 32 });
+    await at(page.getByRole('search', { name: 'Search' }), {
+      x: 531,
+      y: 8,
+      width: 450,
+      height: 32,
+    });
     const tabs = page.getByRole('tablist', { name: 'Workbook commands' });
     await at(tabs.getByRole('tab', { name: 'Home' }), { y: 48, height: 32 });
     await at(page.getByRole('button', { name: 'File', exact: true }), { y: 48, height: 32 });
@@ -124,7 +129,10 @@ test('narrowing the window moves groups into the overflow menu, from the right',
   await expect(more.getByRole('menuitem', { name: 'AutoSum', exact: true })).toBeVisible();
   // An item that has a menu opens it as a submenu.
   await more.getByRole('menuitem', { name: 'Clear', exact: true }).click();
-  await page.getByRole('menu', { name: 'Clear' }).getByRole('menuitem', { name: 'Clear Contents' }).click();
+  await page
+    .getByRole('menu', { name: 'Clear' })
+    .getByRole('menuitem', { name: 'Clear Contents' })
+    .click();
   await expect(cell(page, 'A1')).toHaveText('');
 
   // Wider again, the groups come back.
@@ -174,10 +182,10 @@ test('zoom steps and its menu, and the formula bar expands', async ({ page }) =>
   await newSpreadsheet(page);
   const zoom = page.getByRole('group', { name: 'Zoom' });
   await zoom.getByRole('button', { name: 'Zoom in' }).click();
-  await expect(zoom.getByRole('button', { name: 'Zoom' })).toHaveText('110%');
+  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
   await zoom.getByRole('button', { name: 'Zoom', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '75%' }).click();
-  await expect(zoom.getByRole('button', { name: 'Zoom' })).toHaveText('75%');
+  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('75%');
 
   const bar = page.getByRole('textbox', { name: 'Cell input' });
   const before = (await bar.boundingBox())?.height ?? 0;

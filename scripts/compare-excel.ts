@@ -20,9 +20,57 @@ const port = Number(process.env['PREVIEW_PORT'] ?? 4990);
 const reference = join(root, 'spec', 'reference', 'excel', '01-home-full-1512x806.jpg');
 const size = { width: 1512, height: 806 };
 
+const dataUrl = (bytes: Buffer, type: string) => `data:${type};base64,${bytes.toString('base64')}`;
+
+/**
+ * Run in the page: Excel's screenshot above ours, and where they differ, in red. Written as the
+ * page's own JavaScript, as it runs there.
+ */
+const COMPOSE = `async ({ excel, mine, width, height }) => {
+  const load = (src) => new Promise((done) => {
+    const img = new Image();
+    img.addEventListener('load', () => done(img));
+    img.src = src;
+  });
+  const [a, b] = await Promise.all([load(excel), load(mine)]);
+  const both = document.createElement('canvas');
+  both.width = width;
+  both.height = height * 2;
+  const bc = both.getContext('2d');
+  bc.drawImage(a, 0, 0, width, height);
+  bc.drawImage(b, 0, height, width, height);
+  const diff = document.createElement('canvas');
+  diff.width = width;
+  diff.height = height;
+  const dc = diff.getContext('2d');
+  dc.drawImage(a, 0, 0, width, height);
+  const pa = dc.getImageData(0, 0, width, height).data;
+  dc.drawImage(b, 0, 0, width, height);
+  const pb = dc.getImageData(0, 0, width, height).data;
+  const pd = dc.createImageData(width, height);
+  for (let i = 0; i < pa.length; i += 4) {
+    const d = Math.abs(pa[i] - pb[i]) + Math.abs(pa[i + 1] - pb[i + 1]) + Math.abs(pa[i + 2] - pb[i + 2]);
+    const faint = 200 + (pa[i] + pa[i + 1] + pa[i + 2]) / 15;
+    pd.data[i] = d > 48 ? 230 : faint;
+    pd.data[i + 1] = d > 48 ? 30 : faint;
+    pd.data[i + 2] = d > 48 ? 30 : faint;
+    pd.data[i + 3] = 255;
+  }
+  dc.putImageData(pd, 0, 0);
+  return { both: both.toDataURL('image/png'), diff: diff.toDataURL('image/png') };
+}`;
+
 const server = spawn(
   'pnpm',
-  ['--filter', '@usual-office/web', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'],
+  [
+    '--filter',
+    '@usual-office/web',
+    'preview',
+    '--port',
+    String(port),
+    '--strictPort',
+    '--bypass-lock',
+  ],
   // In a group of its own, so that stopping it stops vite too.
   { cwd: root, stdio: 'ignore', detached: true },
 );
@@ -74,55 +122,18 @@ try {
   for (const [file, clip] of corners) await zoomed.screenshot({ path: join(out, file), clip });
 
   // Side by side and the difference, drawn in a canvas.
-  const toData = (bytes: Buffer, type: string) => `data:${type};base64,${bytes.toString('base64')}`;
-  const composite = await page.evaluate(
-    async ({ excel, mine, width, height }) => {
-      const load = (src: string) =>
-        new Promise<HTMLImageElement>((done) => {
-          const img = new Image();
-          img.onload = () => done(img);
-          img.src = src;
-        });
-      const [a, b] = await Promise.all([load(excel), load(mine)]);
-      const both = document.createElement('canvas');
-      both.width = width;
-      both.height = height * 2;
-      const bc = both.getContext('2d')!;
-      bc.drawImage(a, 0, 0, width, height);
-      bc.drawImage(b, 0, height, width, height);
-      const diff = document.createElement('canvas');
-      diff.width = width;
-      diff.height = height;
-      const dc = diff.getContext('2d')!;
-      dc.drawImage(a, 0, 0, width, height);
-      const pa = dc.getImageData(0, 0, width, height);
-      dc.drawImage(b, 0, 0, width, height);
-      const pb = dc.getImageData(0, 0, width, height);
-      const pd = dc.createImageData(width, height);
-      for (let i = 0; i < pa.data.length; i += 4) {
-        const d =
-          Math.abs(pa.data[i]! - pb.data[i]!) +
-          Math.abs(pa.data[i + 1]! - pb.data[i + 1]!) +
-          Math.abs(pa.data[i + 2]! - pb.data[i + 2]!);
-        const grey = (pa.data[i]! + pa.data[i + 1]! + pa.data[i + 2]!) / 3;
-        const faint = 200 + grey / 5;
-        pd.data[i] = d > 48 ? 230 : faint;
-        pd.data[i + 1] = d > 48 ? 30 : faint;
-        pd.data[i + 2] = d > 48 ? 30 : faint;
-        pd.data[i + 3] = 255;
-      }
-      dc.putImageData(pd, 0, 0);
-      return { both: both.toDataURL('image/png'), diff: diff.toDataURL('image/png') };
-    },
-    {
-      excel: toData(readFileSync(reference), 'image/jpeg'),
-      mine: toData(ours, 'image/png'),
-      width: size.width,
-      height: size.height,
-    },
-  );
-  const save = (file: string, dataUrl: string) =>
-    writeFileSync(join(out, file), Buffer.from(dataUrl.split(',')[1] ?? '', 'base64'));
+  const images = {
+    excel: dataUrl(readFileSync(reference), 'image/jpeg'),
+    mine: dataUrl(ours, 'image/png'),
+    width: size.width,
+    height: size.height,
+  };
+  const composite = (await page.evaluate(`(${COMPOSE})(${JSON.stringify(images)})`)) as {
+    both: string;
+    diff: string;
+  };
+  const save = (file: string, png: string) =>
+    writeFileSync(join(out, file), Buffer.from(png.split(',')[1] ?? '', 'base64'));
   save('side-by-side.png', composite.both);
   save('diff.png', composite.diff);
   await browser.close();

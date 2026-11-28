@@ -38,8 +38,20 @@
 //   colour grid). Start a menu with its heading when Excel's has one.
 // - Dialogs and task panes: never in a control's state (the control may be in the overflow
 //   menu, which closes). `openDialog((close) => <RibbonDialog title close submit>…)` and
-//   `openPane({ id, title, render })` from `hosts.tsx` show them. `RibbonDialog` is Excel's
-//   dialog: a centred card over a dimmed page, green title, ✕, a green primary button.
+//   `openPane({ id, title, render, menu? })` from `hosts.tsx` show them, one of each at a time.
+//   `RibbonDialog` is Excel's dialog: a centred card over a dimmed page, green title, ✕ and
+//   Escape cancel, a green primary button (`action`, `submit`), `buttons` for more; its fields
+//   are `RibbonField`s. A pane is Excel's task pane: 320px on the right of the grid, which
+//   narrows, with its title, ⋯ (`menu`) and ✕; Escape closes it. Format Cells
+//   (`home/FormatCellsPane.tsx`) is an example: cards, each opening a page.
+// - Any dropdown of your own (a box that is not a ribbon control): `useDropdown()` and
+//   `<Dropdown state label>{() => <MenuEntries entries={…} />}</Dropdown>` from `menu.tsx`.
+// - Look and motion: `excel.css` has Excel's colours as `--x-…` tokens on `.editor`, Fluent's
+//   motion (`--x-ease`, `--x-fast` 167ms, `--x-normal` 267ms, `--x-slow` 367ms) and the classes
+//   of menus (`x-menu`), dialogs (`x-dialog`), panes (`x-pane`) and tooltips; a tab adds
+//   only what is its own, in its own CSS file.
+// - Icons: `Icon.tsx` says how to draw one. A tab keeps its own sprite,
+//   `public/ribbon-<tab>.svg`, and names its icons `<tab>:<name>`.
 //
 // Every control registers itself for the search box (`commands.ts`), with its tab and group,
 // while mounted: a tab needs nothing more for its commands to be found and run by name. In the
@@ -73,6 +85,7 @@ import {
   entriesOf,
   focusFirst,
   MenuCloseContext as MenuCloseContextValue,
+  placeUnder,
   type MenuEntry,
   MenuEntries,
   MenuItemView,
@@ -108,7 +121,9 @@ function useCommand(command: Omit<Command, 'tab' | 'group'>) {
   const tab = useContext(TabContext);
   const group = useContext(GroupContext);
   const latest = useRef({ ...command, tab, group });
-  latest.current = { ...command, tab, group };
+  useLayoutEffect(() => {
+    latest.current = { ...command, tab, group };
+  });
   useEffect(() => {
     if (place === 'menu' || tab === '') return;
     return registerCommand(() => latest.current);
@@ -140,7 +155,15 @@ type Common = {
   keywords?: string[] | undefined;
 };
 
-function Face({ icon, text, label }: { icon?: IconRef | undefined; text?: boolean | string | undefined; label: string }) {
+function Face({
+  icon,
+  text,
+  label,
+}: {
+  icon?: IconRef | undefined;
+  text?: boolean | string | undefined;
+  label: string;
+}) {
   return (
     <>
       {icon === undefined ? null : <Icon icon={icon} />}
@@ -308,12 +331,7 @@ export function SplitButton({
       >
         <Chevron />
       </button>
-      <Dropdown
-        state={state}
-        label={menuLabel ?? label}
-        role={menuRole}
-        className={menuClassName}
-      >
+      <Dropdown state={state} label={menuLabel ?? label} role={menuRole} className={menuClassName}>
         {() => <MenuEntries entries={menu()} />}
       </Dropdown>
     </span>
@@ -372,12 +390,7 @@ export function MenuButton({
         <Face icon={icon} text={text} label={label} />
         {chevron ? <Chevron /> : null}
       </button>
-      <Dropdown
-        state={state}
-        label={menuLabel ?? label}
-        role={menuRole}
-        className={menuClassName}
-      >
+      <Dropdown state={state} label={menuLabel ?? label} role={menuRole} className={menuClassName}>
         {() => <MenuEntries entries={menu()} />}
       </Dropdown>
     </>
@@ -511,9 +524,7 @@ export function ComboBox({
       if (box.current) state.show(box.current);
       requestAnimationFrame(() => {
         const menuEl = state.ref.current;
-        menuEl
-          ?.querySelector<HTMLElement>('[aria-checked="true"], [role^="menuitem"]')
-          ?.focus();
+        menuEl?.querySelector<HTMLElement>('[aria-checked="true"], [role^="menuitem"]')?.focus();
       });
     }
   }
@@ -589,10 +600,11 @@ export function Group({
   const overflow = useContext(OverflowContext);
   const el = useRef<HTMLDivElement>(null);
   const hasMore = more !== undefined;
+  const register = overflow?.register;
   useLayoutEffect(() => {
-    if (overflow === null || el.current === null) return;
-    return overflow.register(id, el.current, hasMore);
-  }, [overflow?.register, id, hasMore]);
+    if (register === undefined || el.current === null) return;
+    return register(id, el.current, hasMore);
+  }, [register, id, hasMore]);
   const hidden = overflow?.hidden.has(id) ?? false;
   const slot = overflow?.slots.get(id);
   return (
@@ -617,22 +629,100 @@ export function Group({
   );
 }
 
+type GroupEntry = { el: HTMLElement; more: boolean; width: number };
+
+type Layout = {
+  /** The groups moved into the overflow menu. */
+  hidden: ReadonlySet<string>;
+  /** The groups the overflow menu shows, in order: those hidden, and those with `more`. */
+  listed: string[];
+  anyMore: boolean;
+};
+
+/**
+ * Which groups fit a tab's row: measured from the right, as Excel moves them into ⋯. Groups
+ * register themselves; their widths are kept while they are hidden.
+ */
+class RowFit {
+  readonly groups = new Map<string, GroupEntry>();
+  row: HTMLElement | null = null;
+  observer: ResizeObserver | null = null;
+  readonly set: (layout: (old: Layout) => Layout) => void;
+  constructor(set: (layout: (old: Layout) => Layout) => void) {
+    this.set = set;
+  }
+
+  register = (id: string, el: HTMLElement, more: boolean) => {
+    this.groups.set(id, { el, more, width: el.getBoundingClientRect().width });
+    this.observer?.observe(el);
+    queueMicrotask(this.measure);
+    return () => {
+      this.groups.delete(id);
+      this.observer?.unobserve(el);
+      queueMicrotask(this.measure);
+    };
+  };
+
+  /** Watches the row and its groups' sizes; returns how to stop. */
+  attach = (box: HTMLElement) => {
+    const watch = new ResizeObserver(() => this.measure());
+    this.row = box;
+    this.observer = watch;
+    watch.observe(box);
+    for (const group of this.groups.values()) watch.observe(group.el);
+    this.measure();
+    return () => watch.disconnect();
+  };
+
+  measure = () => {
+    const box = this.row;
+    if (box === null || box.clientWidth === 0) return;
+    const entries = [...this.groups.entries()].toSorted(([, a], [, b]) =>
+      a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+    for (const [, group] of entries) {
+      if (!group.el.hidden) group.width = group.el.getBoundingClientRect().width;
+    }
+    const total = entries.reduce((sum, [, g]) => sum + g.width, 0);
+    const anyMore = entries.some(([, g]) => g.more);
+    const room = box.clientWidth - (anyMore || total > box.clientWidth ? OVERFLOW_WIDTH : 0);
+    const hidden = new Set<string>();
+    let used = 0;
+    for (const [id, group] of entries) {
+      used += group.width;
+      if (used > room || hidden.size > 0) hidden.add(id);
+    }
+    const listed = entries.filter(([id, g]) => hidden.has(id) || g.more).map(([id]) => id);
+    this.set((old) =>
+      old.anyMore === anyMore &&
+      old.listed.join() === listed.join() &&
+      old.hidden.size === hidden.size &&
+      [...hidden].every((id) => old.hidden.has(id))
+        ? old
+        : { hidden, listed, anyMore },
+    );
+  };
+}
+
 /** A tab's row of groups, with the ⋯ overflow menu taking those that do not fit. */
-export function RibbonTab({ children, label }: { children: ReactNode; label?: string }) {
+export function RibbonTab({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label?: string | undefined;
+}) {
   const tab = useContext(TabContext);
   const row = useRef<HTMLDivElement>(null);
   const more = useDropdown();
   const moreButton = useRef<HTMLButtonElement>(null);
-  const groups = useRef(new Map<string, { el: HTMLElement; more: boolean; width: number }>());
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [anyMore, setAnyMore] = useState(false);
-  const [order, setOrder] = useState<string[]>([]);
+  const [layout, setLayout] = useState<Layout>({ hidden: new Set(), listed: [], anyMore: false });
+  const [fit] = useState(() => new RowFit(setLayout));
   const [slots, setSlots] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
-  const measure = useRef(() => {});
   // Each slot's ref callback, kept: a new one each render would empty and fill it each time.
-  const slotRefs = useRef(new Map<string, (el: HTMLDivElement | null) => void>());
+  const [slotRefs] = useState(() => new Map<string, (el: HTMLDivElement | null) => void>());
   const slotRef = (id: string) => {
-    let callback = slotRefs.current.get(id);
+    let callback = slotRefs.get(id);
     if (callback === undefined) {
       callback = (el) =>
         setSlots((old) => {
@@ -644,83 +734,40 @@ export function RibbonTab({ children, label }: { children: ReactNode; label?: st
           }
           return old.get(id) === el ? old : new Map(old).set(id, el);
         });
-      slotRefs.current.set(id, callback);
+      slotRefs.set(id, callback);
     }
     return callback;
   };
 
-  measure.current = () => {
-    const box = row.current;
-    if (box === null || box.clientWidth === 0) return;
-    const entries = [...groups.current.entries()].sort(([, a], [, b]) =>
-      a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-    );
-    for (const [, group] of entries) {
-      if (!group.el.hidden) group.width = group.el.getBoundingClientRect().width;
-    }
-    const total = entries.reduce((sum, [, g]) => sum + g.width, 0);
-    const withMore = entries.some(([, g]) => g.more);
-    const room = box.clientWidth - (withMore || total > box.clientWidth ? OVERFLOW_WIDTH : 0);
-    const next = new Set<string>();
-    let used = 0;
-    for (const [id, group] of entries) {
-      used += group.width;
-      if (used > room || next.size > 0) next.add(id);
-    }
-    const ids = entries.map(([id]) => id);
-    setOrder((old) => (old.join() === ids.join() ? old : ids));
-    setAnyMore(withMore);
-    setHidden((old) =>
-      old.size === next.size && [...next].every((id) => old.has(id)) ? old : next,
-    );
-  };
-
-  const [overflow] = useState(() => ({
-    register(id: string, el: HTMLElement, hasMore: boolean) {
-      groups.current.set(id, { el, more: hasMore, width: el.getBoundingClientRect().width });
-      observer.current?.observe(el);
-      queueMicrotask(() => measure.current());
-      return () => {
-        groups.current.delete(id);
-        observer.current?.unobserve(el);
-        queueMicrotask(() => measure.current());
-      };
-    },
-  }));
-  const observer = useRef<ResizeObserver | null>(null);
-
   useLayoutEffect(() => {
     const box = row.current;
     if (box === null) return;
-    const watch = new ResizeObserver(() => measure.current());
-    observer.current = watch;
-    watch.observe(box);
-    for (const group of groups.current.values()) watch.observe(group.el);
-    measure.current();
-    return () => watch.disconnect();
-  }, []);
+    return fit.attach(box);
+  }, [fit]);
 
   // The overflow menu's items are drawn by its groups, into their slots, after it opens: then
   // it is placed again, and its first item takes the keyboard.
+  const menuRef = more.ref;
+  const menuOpen = more.open;
+  const listed = layout.listed.length;
   useLayoutEffect(() => {
-    const menu = more.ref.current;
-    if (!more.open || menu === null) return;
-    more.place();
+    const menu = menuRef.current;
+    const button = moreButton.current;
+    // Each group draws its items once its slot is there.
+    if (!menuOpen || menu === null || button === null || slots.size < listed) return;
+    placeUnder(menu, button);
     if (!menu.contains(document.activeElement)) focusFirst(menu);
-  }, [slots, more.open]);
+  }, [slots, listed, menuOpen, menuRef]);
 
   const value: Overflow = {
-    register: overflow.register,
-    hidden,
+    register: fit.register,
+    hidden: layout.hidden,
     slots,
     openOverflow: () => {
       if (moreButton.current) more.show(moreButton.current);
     },
   };
-  const showMore = anyMore || hidden.size > 0;
-  const shownSlots = order.filter(
-    (id) => hidden.has(id) || groups.current.get(id)?.more === true,
-  );
+  const showMore = layout.anyMore || layout.hidden.size > 0;
 
   return (
     <OverflowContext value={value}>
@@ -743,12 +790,8 @@ export function RibbonTab({ children, label }: { children: ReactNode; label?: st
             </button>
             <Dropdown state={more} label="More options" className="x-overflow-menu">
               {() =>
-                shownSlots.map((id) => (
-                  <div
-                    key={id}
-                    className="x-overflow-group"
-                    ref={slotRef(id)}
-                  />
+                layout.listed.map((id) => (
+                  <div key={id} className="x-overflow-group" ref={slotRef(id)} />
                 ))
               }
             </Dropdown>
@@ -801,6 +844,12 @@ export function RibbonDialog({
     const dialog = ref.current;
     const input = cellInput.current;
     dialog?.showModal();
+    // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
+    dialog
+      ?.querySelector<HTMLElement>(
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), select, textarea), .sheet-dialog-buttons .primary',
+      )
+      ?.focus();
     return () => {
       if (dialog?.open) dialog.close();
       // Chromium can restore the input as active when a modal is removed without
@@ -875,6 +924,13 @@ export function RibbonDialog({
  * whose controls are the older toolbar's (`toolbar/tools.tsx`). Being rebuilt, a tab uses
  * `Group` instead.
  */
-export function RibbonGroup({ label, children }: { label: string; children: ReactNode; width?: number }) {
+export function RibbonGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+  width?: number;
+}) {
   return <Group name={label}>{children}</Group>;
 }

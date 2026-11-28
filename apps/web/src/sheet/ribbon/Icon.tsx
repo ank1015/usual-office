@@ -18,7 +18,9 @@ export function Icon({ icon, size = 20 }: { icon: IconRef; size?: number }) {
   if (typeof icon !== 'string') return icon;
   const colon = icon.indexOf(':');
   const href =
-    colon === -1 ? `/ribbon.svg#${icon}` : `/ribbon-${icon.slice(0, colon)}.svg#${icon.slice(colon + 1)}`;
+    colon === -1
+      ? `/ribbon.svg#${icon}`
+      : `/ribbon-${icon.slice(0, colon)}.svg#${icon.slice(colon + 1)}`;
   return (
     <svg className="x-icon" width={size} height={size} aria-hidden="true">
       <use href={href} />

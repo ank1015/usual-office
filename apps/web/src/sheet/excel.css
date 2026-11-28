@@ -159,6 +159,8 @@
   background: #fafafa;
   box-shadow: 0 0 1px rgb(0 0 0 / 22%);
   transform: translateX(-50%);
+  /* Its results drop over the ribbon. */
+  z-index: 30;
 }
 
 .x-search:focus-within {
@@ -567,7 +569,6 @@
   border-radius: 0 4px 4px 0;
 }
 
-
 .x-overflow-group:empty {
   display: none;
 }
@@ -798,13 +799,13 @@
 
 .x-style-tile {
   display: block;
-  width: 72px;
-  height: 20px;
+  width: 74px;
+  height: 22px;
   overflow: hidden;
   padding: 0 3px;
   color: var(--x-text);
   font-family: var(--x-cell-font);
-  font-size: 11pt;
+  font-size: 9.5pt;
   line-height: 20px;
   text-align: left;
   white-space: nowrap;
@@ -1344,6 +1345,7 @@
 .editor .x-name-box {
   display: flex;
   flex: 0 0 124px;
+  min-width: 0;
   align-items: center;
   height: 24px;
   padding: 0;
@@ -1354,7 +1356,7 @@
 
 .editor .x-name-box input {
   flex: 1;
-  width: auto;
+  width: 0;
   min-width: 0;
   height: 100%;
   padding: 0 0 0 4px;
@@ -1454,6 +1456,7 @@
   --head: var(--x-page);
   margin-top: 14px;
   background: var(--x-surface);
+  color: #000;
   font-family: var(--x-cell-font);
 }
 
@@ -1476,6 +1479,9 @@
 }
 
 .editor .grid-row-header {
+  /* Excel's row numbers sit at the header's right. */
+  place-items: center end;
+  padding-right: 4px;
   box-shadow: inset -1px 0 var(--x-header-line);
 }
 
@@ -1610,7 +1616,8 @@
 .editor .x-sheet-bar .sheet-tabs {
   gap: 0;
   margin: 0;
-  padding: 0;
+  /* Room for a tab's fraction of a pixel, so that the last one scrolls wholly into view. */
+  padding: 0 1px 0 0;
 }
 
 .editor .x-sheet-bar .sheet-tabs [role='tab'] {
@@ -1664,6 +1671,9 @@
 }
 
 .editor .x-status-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: 2px;
   height: 22px;
   min-height: 22px;
@@ -1672,6 +1682,10 @@
   background: var(--x-surface);
   color: var(--x-status-text);
   font-size: 12px;
+}
+
+.x-status-bar > .status-spacer {
+  flex: 1;
 }
 
 .x-status-button {

@@ -72,7 +72,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           >
             <Icon icon="waffle" />
           </a>
-          <img className="x-logo" src="/icon.svg" width="24" height="24" alt="" />
+          <img className="x-logo" src="/icon.svg" width="24" height="24" alt="Usual Office" />
           <input
             className="sheet-title"
             aria-label="File name"
@@ -91,7 +91,13 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           <span
             role="status"
             className="sheet-status x-saved"
-            data-state={statuses.includes('failed') ? 'failed' : statuses.includes('saving') ? 'saving' : 'saved'}
+            data-state={
+              statuses.includes('failed')
+                ? 'failed'
+                : statuses.includes('saving')
+                  ? 'saving'
+                  : 'saved'
+            }
             data-tip={message}
           >
             <Icon

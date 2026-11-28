@@ -170,8 +170,14 @@ function placeBeside(menu: HTMLElement, item: HTMLElement) {
  */
 export function placeUnder(menu: HTMLElement, button: HTMLElement) {
   const at = button.getBoundingClientRect();
-  const { width, height } = menu.getBoundingClientRect();
-  const below = at.bottom + 4 + height <= innerHeight - 4 || at.top < height + 8;
+  menu.style.maxHeight = '';
+  const { width, height: full } = menu.getBoundingClientRect();
+  const spaceBelow = innerHeight - at.bottom - 8;
+  const spaceAbove = at.top - 8;
+  const below = full <= spaceBelow || spaceBelow >= spaceAbove;
+  // Taller than the room it has: it scrolls.
+  const height = Math.min(full, below ? spaceBelow : spaceAbove);
+  if (height < full) menu.style.maxHeight = `${height}px`;
   menu.style.left = `${Math.max(4, Math.min(at.left, innerWidth - width - 4))}px`;
   menu.style.top = `${below ? at.bottom + 4 : Math.max(4, at.top - height - 4)}px`;
   menu.dataset['side'] = below ? 'bottom' : 'top';
@@ -401,7 +407,9 @@ export function MenuItemView({
         type="button"
         role={radio ? 'menuitemradio' : 'menuitem'}
         aria-checked={radio ? entry.checked : undefined}
-        aria-label={entry.ariaLabel}
+        // The name is the label: the shortcut and note beside it are not part of it.
+        aria-label={entry.ariaLabel ?? entry.label}
+        aria-keyshortcuts={entry.shortcut}
         aria-haspopup={hasSub && !split ? 'menu' : undefined}
         aria-expanded={hasSub && !split ? open : undefined}
         aria-disabled={entry.disabled ? 'true' : undefined}

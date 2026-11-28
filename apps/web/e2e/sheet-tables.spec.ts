@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { convertToTable } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto('/');
@@ -48,7 +50,7 @@ async function taskTable(page: Page) {
   await cell(page, 'B2').click();
   await typeRows(page, TASKS);
   await cell(page, 'C3').click();
-  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await convertToTable(page);
   await expect(tab(page, 'Table1')).toBeVisible();
 }
 
@@ -147,7 +149,7 @@ test('a column type formats its cells and flags what does not fit', async ({ pag
     ['Ink', '2'],
   ]);
   await cell(page, 'A1').click();
-  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await convertToTable(page);
   await expectType(page, 'Amount', 'Number');
 
   await columnType(page, 'Amount', 'Percent');
@@ -175,7 +177,7 @@ test('checkboxes toggle with a click and with Space', async ({ page }) => {
     ['B', 'FALSE'],
   ]);
   await cell(page, 'A1').click();
-  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await convertToTable(page);
   const b2 = page.getByRole('checkbox', { name: 'B2' });
   const b3 = page.getByRole('checkbox', { name: 'B3' });
 
@@ -207,7 +209,7 @@ test('a rating column shows stars to click', async ({ page }) => {
   await typeRows(page, [['Film', 'Stars'], ['Up', '4'], ['Cars']]);
   await cell(page, 'A1').click();
   await cell(page, 'B3').click({ modifiers: ['Shift'] });
-  await page.getByRole('button', { name: 'Convert to table' }).click();
+  await convertToTable(page);
   await columnType(page, 'Stars', 'Rating');
   const up = page.getByRole('group', { name: 'B2', exact: true });
   await expect(up.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');

@@ -5,6 +5,11 @@ import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
+import { convertToTable, toggleFilter } from './ribbon.ts';
+
+// Excel's reference window, where Home shows all its groups (spec/reference/excel).
+test.use({ viewport: { width: 1512, height: 806 } });
+
 loadCoreSync(
   readFileSync(new URL('../../../packages/core/wasm/usual_wasm_bg.wasm', import.meta.url)),
 );
@@ -355,7 +360,9 @@ test.describe('copy and cut, with rows a filter hides', () => {
     await expect(cell(page, 'C10')).toHaveText('two');
     await expect(cell(page, 'A1')).toHaveText('');
     await expect(cell(page, 'A4')).toHaveText('');
-    await page.getByRole('button', { name: 'Create a filter' }).click();
+    // Wide enough for Home's Sort & Filter.
+    await page.setViewportSize({ width: 1512, height: 820 });
+    await toggleFilter(page);
     await expect(cell(page, 'A3')).toHaveText('drop');
     await expect(cell(page, 'A6')).toHaveText('drop');
   });
@@ -417,7 +424,7 @@ test.describe('the fill handle, with links and merged cells', () => {
 });
 
 test.describe('tables', () => {
-  test('Convert to table is off with the active cell in a table; a dropdown opens on Enter and on a double-click', async ({
+  test('Convert to table does nothing with the active cell in a table; a dropdown opens on Enter and on a double-click', async ({
     page,
   }) => {
     await open(page, {
@@ -430,15 +437,11 @@ test.describe('tables', () => {
       B5: 'Ship',
       C5: 'Open',
     });
-    const convert = page.getByRole('button', { name: 'Convert to table' });
     await cell(page, 'B3').click();
-    await convert.click();
+    await convertToTable(page);
     await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
-    await expect(convert).toBeDisabled();
-    await page.keyboard.press('ControlOrMeta+Alt+t');
+    await convertToTable(page);
     await expect(page.getByRole('button', { name: 'Table2', exact: true })).toHaveCount(0);
-    await cell(page, 'H10').click();
-    await expect(convert).toBeEnabled();
 
     await cell(page, 'C4').click({ position: { x: 3, y: 3 } });
     await page.keyboard.press('Enter');
@@ -499,23 +502,25 @@ test.describe('the selection summary', () => {
       },
     ]);
     await selectRange(page, 'A1:A4');
-    const summary = page.getByRole('button', { name: /^(Sum|Average|Min|Max|Count)/ });
-    await expect(summary).toHaveText('Sum: $4,503.40');
+    const summary = page
+      .getByRole('group', { name: 'Workbook status' })
+      .getByRole('button', { name: /^Average/ });
+    await expect(summary).toHaveText('Average: $1,501.13Count: 4Sum: $4,503.40');
     await summary.click();
-    const menu = page.getByRole('menu', { name: 'Selection summary' });
+    const menu = page.getByRole('menu', { name: 'Customize Status Bar' });
     await expect(menu.getByRole('menuitemradio')).toHaveText([
-      'Sum: $4,503.40',
-      'Average: $1,501.13',
-      'Min: $5.00',
-      'Max: $3,298.40',
-      'Count: 4',
-      'Count numbers: 3',
+      'Average$1,501.13',
+      'Count4',
+      'Numerical Count3',
+      'Minimum$5.00',
+      'Maximum$3,298.40',
+      'Sum$4,503.40',
     ]);
     // Escape at once closes it: the menu has the keyboard as soon as it opens.
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     // The first number decides: here the percentage.
     await selectRange(page, 'A4:B4');
-    await expect(summary).toHaveText('Sum: 700.00%');
+    await expect(summary).toHaveText('Average: 350.00%Count: 2Sum: 700.00%');
   });
 });

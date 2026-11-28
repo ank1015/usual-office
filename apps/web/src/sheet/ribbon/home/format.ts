@@ -164,21 +164,20 @@ export const numberShortcuts: Shortcut[] = (
 }));
 
 /** The Number Format box's choices, as Excel lists them, with what each sets. */
-export const NUMBER_FORMATS: { name: string; icon: string; format: () => NumberFormat | null }[] =
-  [
-    { name: 'General', icon: 'nf-general', format: () => null },
-    { name: 'Number', icon: 'nf-number', format: () => ({ kind: 'number' }) },
-    { name: 'Currency', icon: 'nf-currency', format: () => ({ kind: 'currency' }) },
-    { name: 'Accounting', icon: 'nf-accounting', format: () => ({ kind: 'accounting' }) },
-    { name: 'Short Date', icon: 'nf-short-date', format: () => homeNumberFormat('shortDate') },
-    { name: 'Long Date', icon: 'nf-long-date', format: () => homeNumberFormat('longDate') },
-    { name: 'Time', icon: 'nf-time', format: () => ({ kind: 'time' }) },
-    { name: 'Comma', icon: 'nf-comma', format: () => homeNumberFormat('comma') },
-    { name: 'Percentage', icon: 'nf-percent', format: () => ({ kind: 'percent' }) },
-    { name: 'Fraction', icon: 'nf-fraction', format: () => homeNumberFormat('fraction') },
-    { name: 'Scientific', icon: 'nf-scientific', format: () => ({ kind: 'scientific' }) },
-    { name: 'Text', icon: 'nf-text', format: () => ({ kind: 'text' }) },
-  ];
+export const NUMBER_FORMATS: { name: string; icon: string; format: () => NumberFormat | null }[] = [
+  { name: 'General', icon: 'nf-general', format: () => null },
+  { name: 'Number', icon: 'nf-number', format: () => ({ kind: 'number' }) },
+  { name: 'Currency', icon: 'nf-currency', format: () => ({ kind: 'currency' }) },
+  { name: 'Accounting', icon: 'nf-accounting', format: () => ({ kind: 'accounting' }) },
+  { name: 'Short Date', icon: 'nf-short-date', format: () => homeNumberFormat('shortDate') },
+  { name: 'Long Date', icon: 'nf-long-date', format: () => homeNumberFormat('longDate') },
+  { name: 'Time', icon: 'nf-time', format: () => ({ kind: 'time' }) },
+  { name: 'Comma', icon: 'nf-comma', format: () => homeNumberFormat('comma') },
+  { name: 'Percentage', icon: 'nf-percent', format: () => ({ kind: 'percent' }) },
+  { name: 'Fraction', icon: 'nf-fraction', format: () => homeNumberFormat('fraction') },
+  { name: 'Scientific', icon: 'nf-scientific', format: () => ({ kind: 'scientific' }) },
+  { name: 'Text', icon: 'nf-text', format: () => ({ kind: 'text' }) },
+];
 
 const sameFormat = (a: NumberFormat | null, b: NumberFormat | undefined) =>
   JSON.stringify(a ?? undefined) === JSON.stringify(b);

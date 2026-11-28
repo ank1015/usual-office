@@ -129,7 +129,12 @@ export function mergeEntries(editor: Editor): MenuEntry[] {
       disabled: !c.across,
       run: () => merge(editor, 'horizontally'),
     },
-    { label: 'Merge Cells', icon: 'merge-cells', disabled: !c.all, run: () => merge(editor, 'all') },
+    {
+      label: 'Merge Cells',
+      icon: 'merge-cells',
+      disabled: !c.all,
+      run: () => merge(editor, 'all'),
+    },
     {
       label: 'Unmerge Cells',
       icon: 'unmerge-cells',

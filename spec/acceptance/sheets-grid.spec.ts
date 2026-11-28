@@ -192,11 +192,11 @@ async function expectFirstWholeRow(page: Page, row: number) {
   }).toPass({ timeout: 5000 });
 }
 
-async function atMost2000Cells(page: Page, visibleAddress: string) {
+async function atMost2500Cells(page: Page, visibleAddress: string) {
   // Wait for the view we scrolled to, not just any cell from a previous render.
   await expect(cell(page, visibleAddress)).toBeInViewport({ ratio: 1 });
   expect(await page.getByRole('gridcell', { includeHidden: true }).count()).toBeLessThanOrEqual(
-    2000,
+    2500,
   );
 }
 
@@ -265,11 +265,11 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     await expect(cell(page, 'Z1000')).toBeInViewport({ ratio: 1 });
   });
 
-  test('columns are 100 pixels wide and rows 21 tall', async ({ page }) => {
+  test('columns are 64 pixels wide and rows 20 tall, as Excel’s', async ({ page }) => {
     await newSpreadsheet(page);
     const b2 = await box(cell(page, 'B2'));
-    expect(b2.width).toBeCloseTo(100, 1);
-    expect(b2.height).toBeCloseTo(21, 1);
+    expect(b2.width).toBeCloseTo(64, 1);
+    expect(b2.height).toBeCloseTo(20, 1);
   });
 
   test('the grid uses the saved sheet size and non-default row and column sizes', async ({
@@ -300,7 +300,7 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     const a = await box(columnHeader(page, 'A'));
     const row1 = await box(rowHeader(page, '1'));
     // Move 19 default row heights. Row 21 is fully inside the resulting view.
-    await scrollGrid(page, 19 * 21);
+    await scrollGrid(page, 19 * 20);
     await expect(cell(page, 'A21')).toBeInViewport({ ratio: 1 });
     await expect(rowHeader(page, '1')).not.toBeInViewport();
     await expect(columnHeader(page, 'A')).toBeInViewport({ ratio: 1 });
@@ -313,27 +313,27 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     await endAtRow(page, 1000);
   });
 
-  test('at most 2,000 default-sized cells in a 1920 × 1080 window, even with 100,000 rows', async ({
+  test('at most 2,500 default-sized cells in a 1920 × 1080 window, even with 100,000 rows', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await newSpreadsheet(page);
-    await atMost2000Cells(page, 'A1');
+    await atMost2500Cells(page, 'A1');
     await expect(
       grid(page).getByRole('gridcell', { name: 'Z1000', exact: true, includeHidden: true }),
     ).toHaveCount(0);
-    // At 499 × 21px, row 501 is a little below the top of the visible body.
-    await scrollGrid(page, 499 * 21);
-    await atMost2000Cells(page, 'A501');
+    // At 499 × 20px, row 501 is a little below the top of the visible body.
+    await scrollGrid(page, 499 * 20);
+    await atMost2500Cells(page, 'A501');
     await expect(
       grid(page).getByRole('gridcell', { name: 'A1', exact: true, includeHidden: true }),
     ).toHaveCount(0);
 
     // 1000 + 99,000 rows.
     await appendRows(page, 99000, 100000);
-    await atMost2000Cells(page, 'A100000');
-    await scrollGrid(page, 49999 * 21);
-    await atMost2000Cells(page, 'A50001');
+    await atMost2500Cells(page, 'A100000');
+    await scrollGrid(page, 49999 * 20);
+    await atMost2500Cells(page, 'A50001');
   });
 
   test('the grid renders only the view and up to ten extra rows and columns around it', async ({
@@ -341,7 +341,7 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
   }) => {
     await openLayout(page, { rowCount: 1000, columnCount: 80 });
     // Scroll past 39 rows and 20 columns. V41 is one cell in from the top left.
-    await scrollGrid(page, { top: 39 * 21, left: 20 * 100 });
+    await scrollGrid(page, { top: 39 * 20, left: 20 * 64 });
     await expect(cell(page, 'V41')).toBeInViewport({ ratio: 1 });
     const bounds = await bodyBounds(page, '41', 'V');
     const outside = await grid(page)
@@ -849,7 +849,7 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     );
     // Scroll past 40 default rows. From A50, ten rows are enough to reach A60; rows 50–59 alone
     // fit wholly in the view. The final 2,000px row cannot fit.
-    await scrollGrid(page, 40 * 21);
+    await scrollGrid(page, 40 * 20);
     await expect(cell(page, 'A50')).toBeInViewport({ ratio: 1 });
     await select(page, 'A50');
     expect(await wholeRowsInView(page, 50)).toBeGreaterThanOrEqual(10);

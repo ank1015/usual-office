@@ -27,8 +27,8 @@ export const bottomShortcuts: Shortcut[] = [
   { keys: ['alt+arrowup', 'mod+shift+pageup'], run: (editor) => stepSheet(editor, -1) },
 ];
 
-/** Excel's zoom choices. */
-const ZOOMS = [50, 75, 100, 125, 150, 200];
+/** The zoom menu's choices. */
+const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
 
 function useFullScreen() {
   const [on, setOn] = useState(() => document.fullscreenElement !== null);
@@ -93,7 +93,16 @@ export function BottomBar() {
           className="x-bar-button"
           aria-label="Add sheet"
           data-tip="Add sheet"
-          onClick={addSheet}
+          // On the press: a rename under way finishes first (its box leaving moves this button).
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            addSheet();
+          }}
+          onClick={(e) => {
+            if (e.detail === 0) addSheet();
+          }}
         >
           <Icon icon="add" size={16} />
         </button>

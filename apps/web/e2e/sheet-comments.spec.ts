@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { insertComment } from './ribbon.ts';
+
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const NOW = new Date('2026-11-28T16:21:00Z');
@@ -31,10 +33,10 @@ async function saved(page: Page) {
   await expect(page.getByRole('status')).toHaveText('All changes saved');
 }
 
-/** Writes a new thread on a cell, from the toolbar. */
+/** Writes a new thread on a cell, by Insert comment's keys. */
 async function comment(page: Page, address: string, text: string) {
   await cell(page, address).click();
-  await page.getByRole('button', { name: 'Insert comment' }).click();
+  await insertComment(page);
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
   await page.keyboard.type(text);
   await card(page).getByRole('button', { name: 'Comment', exact: true }).click();
@@ -46,7 +48,7 @@ test('Insert comment writes a thread on the cell, marked by a triangle; undo and
 }) => {
   await newSpreadsheet(page);
   await cell(page, 'B2').click();
-  await page.getByRole('button', { name: 'Insert comment' }).click();
+  await insertComment(page);
   const box = card(page).getByRole('textbox', { name: 'Comment' });
   await expect(box).toBeFocused();
   // Nothing to post yet.
@@ -198,7 +200,7 @@ test('resolving a thread hides it and its triangle; undo brings it back', async 
   await expect(mark(page, 'B3')).toHaveCount(0);
 
   // A new comment on the cell starts a new thread.
-  await page.getByRole('button', { name: 'Insert comment' }).click();
+  await insertComment(page);
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
   await page.keyboard.type('Again');
   await page.keyboard.press('ControlOrMeta+Enter');
@@ -360,9 +362,9 @@ test('the triangle is drawn in the pane that holds the cell, and on a merged cel
   await page.getByRole('grid', { name: 'Sheet' }).evaluate((el) => el.scrollTo(0, 0));
   await cell(page, 'E3').click();
   await cell(page, 'F4').click({ modifiers: ['Shift'] });
-  await page.getByRole('button', { name: 'Merge cells' }).click();
+  await page.getByRole('button', { name: 'Merge & Center', exact: true }).click();
   await comment(page, 'E3', 'Merged');
   expect(await cornerOf(page, 'E3')).toEqual({ right: 0, top: 0 });
   const merged = await cell(page, 'E3').boundingBox();
-  expect(merged?.width).toBe(200);
+  expect(merged?.width).toBe(128);
 });

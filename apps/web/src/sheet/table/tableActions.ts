@@ -6,6 +6,7 @@ import {
   type CellView,
   type Op,
   type Range,
+  type TableStyle,
   type TableView,
   toA1,
   type Workbook,
@@ -99,22 +100,24 @@ export function canConvertToTable(editor: Editor) {
   return tableAt(sheetTables(editor), row, col) === undefined;
 }
 
-/** Format → Convert to table (Ctrl/⌘+Alt+T). */
-export function convertToTable(editor: Editor) {
+/** Convert to table (Ctrl/⌘+Alt+T), and Home's Format As Table, which gives it a `style`. */
+export function convertToTable(editor: Editor, style?: TableStyle) {
   if (!canConvertToTable(editor)) return;
   const { sheet, view } = editor;
   const range = rangeToConvert(editor);
   const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
-  editor.apply(
-    convertOps(
+  const id = crypto.randomUUID();
+  editor.apply([
+    ...convertOps(
       sheet,
       range,
-      crypto.randomUUID(),
+      id,
       freeTableName(tableNames(editor)),
       (row, col) => byPlace.get(cellKey(row, col)),
       (row, col) => view.formats.get(cellKey(row, col)),
     ),
-  );
+    ...(style === undefined ? [] : [{ type: 'setTableStyle', table: id, style } as const]),
+  ]);
   editor.focusGrid();
 }
 

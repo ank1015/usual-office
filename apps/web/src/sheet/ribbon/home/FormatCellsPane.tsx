@@ -23,9 +23,19 @@ import { OFFICE_FONTS } from './fonts.tsx';
 export type FormatPage = 'number' | 'alignment' | 'font' | 'border';
 
 const CARDS: { page: FormatPage; title: string; text: string; icon: string }[] = [
-  { page: 'number', title: 'Number', text: 'Format numbers as currency, date etc.', icon: 'nf-number' },
+  {
+    page: 'number',
+    title: 'Number',
+    text: 'Format numbers as currency, date etc.',
+    icon: 'nf-number',
+  },
   { page: 'alignment', title: 'Alignment', text: 'Align and rotate Text', icon: 'more-alignment' },
-  { page: 'font', title: 'Font', text: 'Font styles, weights, colors and sizes', icon: 'font-styles' },
+  {
+    page: 'font',
+    title: 'Font',
+    text: 'Font styles, weights, colors and sizes',
+    icon: 'font-styles',
+  },
   { page: 'border', title: 'Border', text: 'Format Cell border styles', icon: 'more-borders' },
 ];
 
@@ -161,11 +171,13 @@ function AlignmentPage() {
       <label className="x-pane-field">
         Horizontal
         <select
+          aria-label="Horizontal"
           value={format.horizontalAlign ?? 'general'}
           onChange={(e) => {
             const v = e.currentTarget.value;
             patch(editor, {
-              horizontalAlign: v === 'general' ? null : (v as CellFormat['horizontalAlign'] & string),
+              horizontalAlign:
+                v === 'general' ? null : (v as CellFormat['horizontalAlign'] & string),
             });
           }}
         >
@@ -178,6 +190,7 @@ function AlignmentPage() {
       <label className="x-pane-field">
         Vertical
         <select
+          aria-label="Vertical"
           value={format.verticalAlign ?? 'bottom'}
           onChange={(e) =>
             patch(editor, {
@@ -193,6 +206,7 @@ function AlignmentPage() {
       <label className="x-pane-field">
         Indent
         <input
+          aria-label="Indent"
           type="number"
           min={0}
           max={15}
@@ -206,6 +220,7 @@ function AlignmentPage() {
       <label className="x-pane-field">
         Text control
         <select
+          aria-label="Text control"
           value={format.wrap ?? 'overflow'}
           onChange={(e) => {
             const v = e.currentTarget.value as NonNullable<CellFormat['wrap']>;
@@ -256,12 +271,15 @@ function FontPage() {
   const editor = useEditor();
   const format = activeFormat(editor);
   const [size, setSize] = useState<string>();
-  const style = `${format.bold ? 'Bold' : ''}${format.bold && format.italic ? ' ' : ''}${format.italic ? 'Italic' : ''}` || 'Regular';
+  const style =
+    `${format.bold ? 'Bold' : ''}${format.bold && format.italic ? ' ' : ''}${format.italic ? 'Italic' : ''}` ||
+    'Regular';
   return (
     <>
       <label className="x-pane-field">
         Font
         <select
+          aria-label="Font"
           value={format.fontFamily ?? ''}
           onChange={(e) => patch(editor, { fontFamily: e.currentTarget.value || null })}
         >
@@ -276,6 +294,7 @@ function FontPage() {
       <label className="x-pane-field">
         Font style
         <select
+          aria-label="Font style"
           value={style}
           onChange={(e) => {
             const v = e.currentTarget.value;
@@ -294,6 +313,7 @@ function FontPage() {
       <label className="x-pane-field">
         Size
         <input
+          aria-label="Size"
           inputMode="decimal"
           value={size ?? String(format.fontSize ?? DEFAULT_FONT_SIZE)}
           onChange={(e) => setSize(e.currentTarget.value)}
@@ -307,6 +327,7 @@ function FontPage() {
       <label className="x-pane-field">
         Underline
         <select
+          aria-label="Underline"
           value={format.doubleUnderline ? 'double' : format.underline ? 'single' : 'none'}
           onChange={(e) => {
             const v = e.currentTarget.value;
@@ -324,6 +345,7 @@ function FontPage() {
       <label className="x-pane-field">
         Color
         <input
+          aria-label="Color"
           type="color"
           value={format.textColor ?? '#000000'}
           onChange={(e) => patch(editor, { textColor: e.currentTarget.value })}
@@ -335,7 +357,9 @@ function FontPage() {
           <input
             type="checkbox"
             checked={format.strikethrough === true}
-            onChange={(e) => patch(editor, { strikethrough: e.currentTarget.checked ? true : null })}
+            onChange={(e) =>
+              patch(editor, { strikethrough: e.currentTarget.checked ? true : null })
+            }
           />
           Strikethrough
         </label>
@@ -353,7 +377,9 @@ function FontPage() {
           <input
             type="checkbox"
             checked={format.baseline === 'subscript'}
-            onChange={(e) => patch(editor, { baseline: e.currentTarget.checked ? 'subscript' : null })}
+            onChange={(e) =>
+              patch(editor, { baseline: e.currentTarget.checked ? 'subscript' : null })
+            }
           />
           Subscript
         </label>
@@ -398,7 +424,15 @@ function BorderPage() {
       <div className="x-pane-field">
         Presets
         <div className="x-pane-buttons">
-          <button type="button" onClick={() => set(SIDES.map(([s]) => s), false)}>
+          <button
+            type="button"
+            onClick={() =>
+              set(
+                SIDES.map(([s]) => s),
+                false,
+              )
+            }
+          >
             None
           </button>
           <button type="button" onClick={() => set(['top', 'bottom', 'left', 'right'], true)}>
@@ -411,7 +445,11 @@ function BorderPage() {
       </div>
       <label className="x-pane-field">
         Line style
-        <select value={style} onChange={(e) => setStyle(e.currentTarget.value as BorderStyle)}>
+        <select
+          aria-label="Line style"
+          value={style}
+          onChange={(e) => setStyle(e.currentTarget.value as BorderStyle)}
+        >
           {LINES.map(([s, name]) => (
             <option key={s} value={s}>
               {name}
@@ -421,7 +459,12 @@ function BorderPage() {
       </label>
       <label className="x-pane-field">
         Color
-        <input type="color" value={color} onChange={(e) => setColor(e.currentTarget.value)} />
+        <input
+          aria-label="Color"
+          type="color"
+          value={color}
+          onChange={(e) => setColor(e.currentTarget.value)}
+        />
       </label>
       <div className="x-pane-field">
         Border

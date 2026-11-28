@@ -27,7 +27,9 @@ export function AllSheets() {
             entries={editor.sheets.map(({ id, name, hidden }) => ({
               label: name,
               checked: id === editor.sheet,
-              ...(hidden ? { ariaLabel: `${name} (hidden)`, style: { color: 'var(--x-disabled)' } } : {}),
+              ...(hidden
+                ? { ariaLabel: `${name} (hidden)`, style: { color: 'var(--x-disabled)' } }
+                : {}),
               run: () => {
                 if (hidden && !editor.apply({ type: 'showSheet', sheet: id })) return;
                 editor.openSheet(id);

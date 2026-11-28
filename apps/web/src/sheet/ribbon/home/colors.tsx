@@ -177,8 +177,7 @@ export function colorEntries({
     {
       label: 'More Colors...',
       icon: 'more-colors',
-      run: () =>
-        openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />),
+      run: () => openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />),
     },
     { type: 'divider' },
     { label: 'Eyedropper', icon: 'eyedropper', disabled: true },

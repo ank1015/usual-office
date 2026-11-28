@@ -15,7 +15,9 @@ function formulaBar(page: Page) {
 }
 
 function tool(page: Page, name: string) {
-  return page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name });
+  return page
+    .getByRole('toolbar', { name: 'Formatting' })
+    .getByRole('button', { name, exact: true });
 }
 
 async function saved(page: Page) {
@@ -27,11 +29,22 @@ async function typeDown(page: Page, inputs: string[]) {
   for (const input of inputs) await page.keyboard.type(`${input}\n`);
 }
 
-async function moreFormats(page: Page) {
-  await tool(page, 'More formats').click();
-  const menu = page.getByRole('menu', { name: 'More formats' });
+/** Opens the Number Format box's list. */
+async function numberFormats(page: Page) {
+  await tool(page, 'Number Format list').click();
+  const menu = page.getByRole('menu', { name: 'Number Format' });
   await expect(menu).toBeVisible();
   return menu;
+}
+
+/** Opens Format Cells on its Number page, as More Number Formats... does. */
+async function moreNumberFormats(page: Page) {
+  await (
+    await numberFormats(page)
+  )
+    .getByRole('menuitem', { name: 'More Number Formats...' })
+    .click();
+  return page.getByRole('complementary', { name: 'Format Cells' });
 }
 
 test('typed numbers, dates and times are read as Sheets reads them', async ({ page }) => {
@@ -80,21 +93,21 @@ test('typed numbers, dates and times are read as Sheets reads them', async ({ pa
   await expect(cell(page, 'A7')).toHaveText('1/2/2027 15:59:00');
 });
 
-test('currency, percent and decimal places from the toolbar, each undone', async ({ page }) => {
+test('currency, percent and decimal places from Home, each undone', async ({ page }) => {
   await newSpreadsheet(page);
   await typeDown(page, ['1234.5']);
   await cell(page, 'A1').click();
   const a1 = cell(page, 'A1');
   await expect(a1).toHaveText('1234.5');
 
-  await tool(page, 'Format as currency').click();
+  await (await numberFormats(page)).getByRole('menuitemradio', { name: 'Currency' }).click();
   await expect(a1).toHaveText('$1,234.50');
-  await tool(page, 'Increase decimal places').click();
+  await tool(page, 'Increase Decimal').click();
   await expect(a1).toHaveText('$1,234.500');
-  await tool(page, 'Decrease decimal places').click();
-  await tool(page, 'Decrease decimal places').click();
+  await tool(page, 'Decrease Decimal').click();
+  await tool(page, 'Decrease Decimal').click();
   await expect(a1).toHaveText('$1,234.5');
-  await tool(page, 'Format as percent').click();
+  await (await numberFormats(page)).getByRole('menuitemradio', { name: 'Percentage' }).click();
   await expect(a1).toHaveText('123450.00%');
   await expect(formulaBar(page)).toHaveValue('123450%');
 
@@ -107,7 +120,8 @@ test('currency, percent and decimal places from the toolbar, each undone', async
   await expect(a1).toHaveText('$1,234.50');
   await tool(page, 'Undo').click();
   await expect(a1).toHaveText('1234.5');
-  await tool(page, 'Redo').click();
+  await tool(page, 'Undo options').click();
+  await page.getByRole('menu', { name: 'Undo' }).getByRole('menuitem', { name: 'Redo' }).click();
   await expect(a1).toHaveText('$1,234.50');
 });
 
@@ -115,71 +129,78 @@ test('decimal places on an automatic number turn it into a number format', async
   await newSpreadsheet(page);
   await typeDown(page, ['5', '1234.5678']);
   await cell(page, 'A1').click();
-  await tool(page, 'Increase decimal places').click();
+  await tool(page, 'Increase Decimal').click();
   await expect(cell(page, 'A1')).toHaveText('5.0');
   await cell(page, 'A2').click();
-  await tool(page, 'Decrease decimal places').click();
+  await tool(page, 'Decrease Decimal').click();
   await expect(cell(page, 'A2')).toHaveText('1,234.568');
   // The whole selection takes the active cell's new format.
   await cell(page, 'A1').click();
   await cell(page, 'A2').click({ modifiers: ['Shift'] });
-  await tool(page, 'Increase decimal places').click();
+  await tool(page, 'Increase Decimal').click();
   await expect(cell(page, 'A1')).toHaveText('5.00');
   await expect(cell(page, 'A2')).toHaveText('1,234.57');
 });
 
-test('the More formats menu lists every format with an example', async ({ page }) => {
+test('the Number Format list has Excel’s formats, each with the active cell in it', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await typeDown(page, ['46389']);
   await cell(page, 'A1').click();
-  const menu = await moreFormats(page);
-  const items = menu.getByRole('menuitemradio');
-  await expect(items).toHaveText([
-    'Automatic',
-    'Plain text',
-    'Number1,000.12',
-    'Percent10.12%',
-    'Scientific1.01E+03',
-    'Accounting$ (1,000.12)',
-    'Financial(1,000.12)',
-    'Currency$1,000.12',
-    'Currency rounded$1,000',
-    'Date9/26/2008',
-    'Time3:59:00 PM',
-    'Date time9/26/2008 15:59:00',
-    'Duration24:01:00',
+  await expect(tool(page, 'Number Format list')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('General');
+  const menu = await numberFormats(page);
+  await expect(menu.getByRole('menuitemradio')).toHaveText([
+    'General46389',
+    /^Number46,?389\.00$/,
+    /^Currency\$46,389\.00$/,
+    /^Accounting/,
+    'Short Date1/2/2027',
+    /^Long Date.*2027/,
+    /^Time/,
+    /^Comma/,
+    /^Percentage4638900(\.00)?%$/,
+    /^Fraction/,
+    /^Scientific4\.64E\+04$/,
+    'Text46389',
   ]);
-  await expect(menu.getByRole('menuitemradio', { name: 'Automatic' })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: 'General' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await expect(menu.getByRole('menuitem', { name: 'Custom number format…' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'More Number Formats...' })).toBeVisible();
 
-  await menu
-    .getByRole('menuitemradio', { name: /^Date\b/ })
-    .first()
-    .click();
+  await menu.getByRole('menuitemradio', { name: 'Short Date' }).click();
   await expect(menu).toBeHidden();
   await expect(cell(page, 'A1')).toHaveText('1/2/2027');
   await expect(formulaBar(page)).toHaveValue('1/2/2027');
+  await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('Short Date');
 
-  const again = await moreFormats(page);
-  await expect(again.getByRole('menuitemradio', { name: /^Date ?9\// })).toHaveAttribute(
+  const again = await numberFormats(page);
+  await expect(again.getByRole('menuitemradio', { name: 'Short Date' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await expect(again.getByRole('menuitemradio', { name: 'Automatic' })).toHaveAttribute(
+  await expect(again.getByRole('menuitemradio', { name: 'General' })).toHaveAttribute(
     'aria-checked',
     'false',
   );
-  await again.getByRole('menuitemradio', { name: 'Automatic' }).click();
+  await again.getByRole('menuitemradio', { name: 'General' }).click();
   await expect(cell(page, 'A1')).toHaveText('46389');
+
+  // A format's name typed in the box applies it.
+  const box = page.getByRole('combobox', { name: 'Number Format' });
+  await box.click();
+  await box.fill('percentage');
+  await box.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText(/^4638900(\.00)?%$/);
 });
 
 test('plain text keeps what is typed as text', async ({ page }) => {
   await newSpreadsheet(page);
-  const menu = await moreFormats(page);
-  await menu.getByRole('menuitemradio', { name: 'Plain text' }).click();
+  const menu = await numberFormats(page);
+  await menu.getByRole('menuitemradio', { name: 'Text' }).click();
   await page.keyboard.type('00123\n');
   await expect(cell(page, 'A1')).toHaveText('00123');
   await expect(cell(page, 'A1').locator('span')).toHaveCSS('text-align', 'left');
@@ -191,15 +212,11 @@ test('a custom number format, previewed then applied', async ({ page }) => {
   await newSpreadsheet(page);
   await typeDown(page, ['-1234.5']);
   await cell(page, 'A1').click();
-  const menu = await moreFormats(page);
-  await menu.getByRole('menuitem', { name: 'Custom number format…' }).click();
-
-  const dialog = page.getByRole('dialog', { name: 'Custom number formats' });
-  await expect(dialog).toBeVisible();
-  const pattern = dialog.getByRole('textbox', { name: 'Custom number format' });
-  await expect(pattern).toBeFocused();
-  const apply = dialog.getByRole('button', { name: 'Apply' });
-  const preview = dialog.getByRole('status', { name: 'Preview' });
+  const pane = await moreNumberFormats(page);
+  await expect(pane).toBeVisible();
+  const pattern = pane.getByRole('textbox', { name: 'Custom number format' });
+  const apply = pane.getByRole('button', { name: 'Apply' });
+  const preview = pane.getByRole('status', { name: 'Preview' });
 
   await pattern.fill('"open');
   await expect(apply).toBeDisabled();
@@ -207,17 +224,19 @@ test('a custom number format, previewed then applied', async ({ page }) => {
   await expect(preview).toHaveText('(1,234.5 kg)');
   await expect(preview).toHaveCSS('color', 'rgb(255, 0, 0)');
   await apply.click();
-  await expect(dialog).toBeHidden();
   await expect(cell(page, 'A1')).toHaveText('(1,234.5 kg)');
   await expect(cell(page, 'A1').locator('span')).toHaveCSS('color', 'rgb(255, 0, 0)');
+  await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('Custom');
+  // Escape closes the pane, and the keyboard is back on the cells.
+  await pattern.press('Escape');
+  await expect(pane).toBeHidden();
   await expect(formulaBar(page)).toBeFocused();
 
-  // It opens with the cell's pattern; Escape closes it, changing nothing.
-  await (await moreFormats(page)).getByRole('menuitem', { name: 'Custom number format…' }).click();
+  // It opens with the cell's pattern.
+  await moreNumberFormats(page);
   await expect(pattern).toHaveValue('#,##0.0" kg";[Red](#,##0.0" kg")');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(formulaBar(page)).toBeFocused();
+  await pane.getByRole('button', { name: 'Close' }).click();
+  await expect(pane).toBeHidden();
 
   await tool(page, 'Undo').click();
   await expect(cell(page, 'A1')).toHaveText('-1234.5');
@@ -250,22 +269,22 @@ test('formula results show in their cell’s format', async ({ page }) => {
   // With no format of its own, the result takes A1's currency, as in Sheets.
   await expect(cell(page, 'B1')).toHaveText('$30.00');
   await cell(page, 'B1').click();
-  await tool(page, 'Format as percent').click();
+  await (await numberFormats(page)).getByRole('menuitemradio', { name: 'Percentage' }).click();
   await expect(cell(page, 'B1')).toHaveText('3000.00%');
   await expect(formulaBar(page)).toHaveValue('=A1*3');
 });
 
 test('accounting puts the $ at the cell’s left and the amount at its right', async ({ page }) => {
   await newSpreadsheet(page);
-  await typeDown(page, ['1234.5']);
+  await typeDown(page, ['5']);
   await cell(page, 'A1').click();
-  const menu = await moreFormats(page);
-  await menu.getByRole('menuitemradio', { name: /^Accounting/ }).click();
+  const menu = await numberFormats(page);
+  await menu.getByRole('menuitemradio', { name: 'Accounting' }).click();
   const a1 = cell(page, 'A1');
-  await expect(a1).toHaveText('$ 1,234.50');
+  await expect(a1).toHaveText('$ 5.00');
   const box = await a1.boundingBox();
   const dollar = await a1.getByText('$', { exact: true }).boundingBox();
-  const amount = await a1.getByText('1,234.50').boundingBox();
+  const amount = await a1.getByText('5.00').boundingBox();
   if (!box || !dollar || !amount) throw new Error('Not shown');
   // The fill takes up the room between them, as wide as the cell is.
   expect(dollar.x - box.x).toBeLessThan(16);
@@ -283,11 +302,9 @@ test('fractions show as fractions, and a whole number and a fraction typed is re
   await cell(page, 'A1').click();
   await expect(formulaBar(page)).toHaveValue('1.25');
   // A fixed denominator, by a custom format.
-  const menu = await moreFormats(page);
-  await menu.getByRole('menuitem', { name: 'Custom number format…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Custom number formats' });
-  await dialog.getByRole('textbox', { name: 'Custom number format' }).fill('# ?/8');
-  await dialog.getByRole('button', { name: 'Apply' }).click();
+  const pane = await moreNumberFormats(page);
+  await pane.getByRole('textbox', { name: 'Custom number format' }).fill('# ?/8');
+  await pane.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'A1')).toHaveText('1 2/8');
 });
 

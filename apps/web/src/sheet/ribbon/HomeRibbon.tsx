@@ -4,12 +4,11 @@
 // Decrease and Increase Decimal | Conditional Formatting · Cell Styles · Format As Table |
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
-import type { Border } from '@usual-office/core';
+import { type Border, formatNumber, type NumberFormat } from '@usual-office/core';
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import {
-  copyFromMenu,
   paintSelection,
   painting,
   pasteFromMenu,
@@ -30,6 +29,7 @@ import {
 } from './controls.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
+  activeCell,
   activeFormat,
   changePlaces,
   formatSelection,
@@ -67,6 +67,8 @@ import {
 import { openFormatCells } from './home/FormatCellsPane.tsx';
 
 const DEFAULT_PEN: Border = { style: 'solid', color: '#000000' };
+/** What Borders' main part draws until another is chosen: Excel's Bottom Border. */
+const BOTTOM_BORDER = { preset: 'bottom', name: 'Bottom Border', icon: 'border-bottom' } as const;
 
 /** Paint format waits for the next selection, then gives it the format it took, once. */
 function usePaintFormat() {
@@ -97,11 +99,14 @@ function usePaintFormat() {
 export function HomeRibbon() {
   const editor = useEditor();
   const format = activeFormat(editor);
+  const value = activeCell(editor)?.value;
+  const example = (shown: NumberFormat | null) =>
+    value?.type === 'number'
+      ? formatNumber(value.value, shown ?? undefined).text.trim()
+      : undefined;
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
-  const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(
-    BORDER_PRESETS.find((b) => b.preset === 'bottom') ?? BORDER_PRESETS[0]!,
-  );
+  const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);
   const [pen, setPen] = useState<Border>(DEFAULT_PEN);
   const [fill, setFill] = useState('#ffff00');
   const [fontColor, setFontColor] = useState('#ff0000');
@@ -133,8 +138,20 @@ export function HomeRibbon() {
           arrowDisabled={!editor.canUndo && !editor.canRedo}
           onClick={editor.undo}
           menu={() => [
-            { label: 'Undo', icon: 'undo', shortcut: 'mod+z', disabled: !editor.canUndo, run: editor.undo },
-            { label: 'Redo', icon: 'redo', shortcut: 'mod+y', disabled: !editor.canRedo, run: editor.redo },
+            {
+              label: 'Undo',
+              icon: 'undo',
+              shortcut: 'mod+z',
+              disabled: !editor.canUndo,
+              run: editor.undo,
+            },
+            {
+              label: 'Redo',
+              icon: 'redo',
+              shortcut: 'mod+y',
+              disabled: !editor.canRedo,
+              run: editor.redo,
+            },
           ]}
         />
         <SplitButton
@@ -276,6 +293,9 @@ export function HomeRibbon() {
             ...NUMBER_FORMATS.map(({ name, icon, format: make }) => ({
               label: name,
               icon,
+              checked: numberFormatName(format.numberFormat) === name,
+              // The active cell's number in each, as Excel's desktop list shows it.
+              note: example(make()),
               run: () => formatSelection(editor, { numberFormat: make() }),
             })),
             { type: 'divider' as const },
@@ -290,11 +310,21 @@ export function HomeRibbon() {
         <SplitButton
           label="Accounting Number Format"
           icon="accounting"
-          onClick={() => formatSelection(editor, { numberFormat: accountingFormat('accountingDollar') })}
+          onClick={() =>
+            formatSelection(editor, { numberFormat: accountingFormat('accountingDollar') })
+          }
           menu={() => accountingEntries(editor)}
         />
-        <Button label="Decrease Decimal" icon="decrease-decimal" onClick={() => changePlaces(editor, false)} />
-        <Button label="Increase Decimal" icon="increase-decimal" onClick={() => changePlaces(editor, true)} />
+        <Button
+          label="Decrease Decimal"
+          icon="decrease-decimal"
+          onClick={() => changePlaces(editor, false)}
+        />
+        <Button
+          label="Increase Decimal"
+          icon="increase-decimal"
+          onClick={() => changePlaces(editor, true)}
+        />
       </Group>
       <Group name="Styles">
         <MenuButton
@@ -317,9 +347,7 @@ export function HomeRibbon() {
       </Group>
       <Group
         name="Cells"
-        more={
-          <MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />
-        }
+        more={<MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />}
       >
         <SplitButton
           label="Insert"
@@ -340,7 +368,11 @@ export function HomeRibbon() {
           onClick={() => autoSum(editor, 'SUM')}
           menu={() => autoSumEntries(editor)}
         />
-        <MenuButton label="Sort & Filter" icon="sort-filter" menu={() => sortFilterEntries(editor)} />
+        <MenuButton
+          label="Sort & Filter"
+          icon="sort-filter"
+          menu={() => sortFilterEntries(editor)}
+        />
         <MenuButton label="Find & Select" icon="find" menu={() => findEntries(editor)} />
       </Group>
     </RibbonTab>

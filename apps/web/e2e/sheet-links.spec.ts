@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import { loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
+import { insertLink } from './ribbon.ts';
+
 loadCoreSync(
   readFileSync(new URL('../../../packages/core/wasm/usual_wasm_bg.wasm', import.meta.url)),
 );
@@ -68,10 +70,12 @@ const twoSheets = (sheet: string): Op[] => [
   { type: 'addSheet', id: 'sheet-2', name: 'Totals' },
 ];
 
-test('the toolbar inserts a link on a cell: shown as a link, undone, kept', async ({ page }) => {
+test('Insert link’s keys insert a link on a cell: shown as a link, undone, kept', async ({
+  page,
+}) => {
   await open(page, twoSheets);
   await cell(page, 'A1').click();
-  await page.getByRole('button', { name: 'Insert link' }).click();
+  await insertLink(page);
 
   await expect(box(page)).toBeVisible();
   await expect(box(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Docs');

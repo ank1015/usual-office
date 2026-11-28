@@ -4,7 +4,10 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
+
 import { type ChartSpec, loadCoreSync, type Op, Workbook } from '@usual-office/core';
+
+import { insertChart, redo } from './ribbon.ts';
 
 loadCoreSync(
   readFileSync(new URL('../../../packages/core/wasm/usual_wasm_bg.wasm', import.meta.url)),
@@ -112,7 +115,7 @@ test('Insert chart makes a column chart of the selection, beside it, with the ed
 }) => {
   await open(page);
   await selectRange(page, 'A1:C4');
-  await page.getByRole('button', { name: 'Insert chart' }).click();
+  await insertChart(page, 'A1');
 
   await expect(marks(page)).toHaveCount(6);
   await expect(marks(page).first()).toHaveAccessibleName('Jan, Sales: 10');
@@ -153,7 +156,7 @@ test('one cell selected charts the data around it; dates make a line chart', asy
     C5: '7',
   });
   await cell(page, 'C4').click();
-  await page.getByRole('button', { name: 'Insert chart' }).click();
+  await insertChart(page, 'C4');
   await expect(sidebar(page).getByRole('combobox', { name: 'Chart type' })).toHaveValue('line');
   await expect(sidebar(page).getByRole('textbox', { name: 'Data range' })).toHaveValue('B2:C5');
   await expect(marks(page)).toHaveCount(3);
@@ -191,7 +194,7 @@ test('each type draws a mark per value', async ({ page }) => {
 test('a scatter chart draws a point per pair of numbers, on two value axes', async ({ page }) => {
   await open(page, { A1: '1', B1: '5', A2: '2', B2: '7', A3: '4', B3: '9', A4: '8' });
   await selectRange(page, 'A1:B4');
-  await page.getByRole('button', { name: 'Insert chart' }).click();
+  await insertChart(page, 'A1');
   await expect(sidebar(page).getByRole('combobox', { name: 'Chart type' })).toHaveValue('scatter');
   // A4 has no y: no point.
   await expect(marks(page)).toHaveCount(3);
@@ -238,7 +241,7 @@ test('the chart editor edits the chart, each change undone as one', async ({ pag
   await sidebar(page).getByRole('button', { name: 'Remove Jan' }).click();
   await expect(marks(page, 'Sales by month')).toHaveCount(4);
 
-  const undo = page.getByRole('button', { name: 'Undo' });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
   await undo.click();
   await expect(marks(page, 'Sales by month')).toHaveCount(6);
   await undo.click();
@@ -250,7 +253,7 @@ test('the chart editor edits the chart, each change undone as one', async ({ pag
   await undo.click();
   await expect(chart(page)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Redo' }).click();
+  await redo(page);
   await saved(page);
   await page.reload();
   await expect(chart(page, 'Sales by month')).toBeVisible();
@@ -346,7 +349,7 @@ test('with rows frozen, a chart is drawn whole and new charts go below the froze
 
   await grid.evaluate((el) => el.scrollTo(0, 0));
   await selectRange(page, 'A3:C6');
-  await page.getByRole('button', { name: 'Insert chart' }).click();
+  await insertChart(page, 'A3');
   const inserted = page.getByRole('figure', { name: 'Chart' }).nth(1);
   const a4 = await box(cell(page, 'A4'));
   const frame = await box(inserted);
@@ -414,7 +417,7 @@ test('Delete removes the selected chart; its menu deletes and downloads it', asy
   await chart(page, 'Sales').click();
   await page.keyboard.press('Delete');
   await expect(chart(page, 'Sales')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(chart(page, 'Sales')).toBeVisible();
 
   await chart(page, 'Sales').click();
@@ -492,10 +495,10 @@ test('Customize sets the style, data labels and a trendline, kept on reload', as
   await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();
 
   // Each change is undone as one.
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Redo' }).click();
+  await redo(page);
   await saved(page);
   await page.reload();
   await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();

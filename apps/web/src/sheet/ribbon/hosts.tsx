@@ -4,7 +4,7 @@
 // is closed. They are kept outside React (like `panels.ts`) so that search, shortcuts and
 // menus can open them too.
 
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { Icon } from './Icon.tsx';
@@ -83,10 +83,8 @@ export function TaskPaneHost() {
   const { pane } = useHosts();
   const { focusGrid } = useEditor();
   // A pane already open when the grid is made again (another sheet opened) does not slide in.
-  const first = useRef(state.pane?.id);
-  useEffect(() => {
-    if (pane === undefined) first.current = undefined;
-  }, [pane]);
+  const [first, setFirst] = useState(() => state.pane?.id);
+  if (pane === undefined && first !== undefined) setFirst(undefined);
   if (pane === undefined) return null;
   const close = () => {
     closePane();
@@ -97,7 +95,7 @@ export function TaskPaneHost() {
       key={pane.id}
       title={pane.title}
       menu={pane.menu}
-      still={pane.id === first.current}
+      still={pane.id === first}
       close={close}
     >
       {pane.render(close)}

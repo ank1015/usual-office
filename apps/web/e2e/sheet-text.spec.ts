@@ -1,5 +1,8 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+// Excel's reference window, where Home shows all its groups (spec/reference/excel).
+test.use({ viewport: { width: 1512, height: 806 } });
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
@@ -24,7 +27,39 @@ function tool(page: Page, name: string) {
 }
 
 function sizeBox(page: Page) {
-  return toolbar(page).getByRole('textbox', { name: 'Font size', exact: true });
+  return toolbar(page).getByRole('combobox', { name: 'Font Size', exact: true });
+}
+
+function fontBox(page: Page) {
+  return toolbar(page).getByRole('combobox', { name: 'Font', exact: true });
+}
+
+/** Opens the Font box's list, with Office Fonts unfolded. */
+async function fonts(page: Page) {
+  await tool(page, 'Font list').click();
+  const menu = page.getByRole('menu', { name: 'Font' });
+  const office = menu.getByRole('button', { name: 'Office Fonts' });
+  if ((await office.getAttribute('aria-expanded')) === 'false') await office.click();
+  return menu;
+}
+
+/** Chooses an item of More Font Options. */
+async function moreFont(page: Page, item: string) {
+  await tool(page, 'More Font Options').click();
+  await page
+    .getByRole('menu', { name: 'More Font Options' })
+    .getByRole('menuitem', { name: item, exact: true })
+    .click();
+}
+
+/** Picks a colour from Font Color's or Fill Color's dropdown. */
+async function pick(page: Page, which: 'Font Color' | 'Fill Color', color: string) {
+  await toolbar(page)
+    .getByRole('button', { name: `${which} options` })
+    .click();
+  const picker = page.getByRole('dialog', { name: which });
+  await picker.getByRole('menuitemradio', { name: color, exact: true }).click();
+  await expect(picker).toBeHidden();
 }
 
 function cellInput(page: Page) {
@@ -40,65 +75,69 @@ async function fill(page: Page, values: string[]) {
   for (const value of values) await page.keyboard.type(`${value}\n`);
 }
 
-/** The colour of the bar under a colour tool's icon. */
+/** The colour of the bar under a colour tool's icon: what its main part applies. */
 function bar(at: Locator) {
-  return at.evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
+  return at.evaluate((el) => getComputedStyle(el).getPropertyValue('--swatch'));
 }
 
 const strikeKeys = process.platform === 'darwin' ? 'Meta+Shift+X' : 'Alt+Shift+5';
 
-test('the font menu lists the fonts, each in itself, and sets the font of every selected range', async ({
+test('the font list has Excel’s fonts, each in itself, and sets the font of every selected range', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await fill(page, ['one', 'two', 'three']);
   await cell(page, 'A1').click();
-  await expect(tool(page, 'Font')).toHaveText(/^\s*Inter\s*$/);
+  await expect(fontBox(page)).toHaveValue('Calibri (Body)');
 
-  await tool(page, 'Font').click();
+  await tool(page, 'Font list').click();
   const menu = page.getByRole('menu', { name: 'Font' });
-  const items = menu.getByRole('menuitemradio');
-  const fonts = [
-    'Inter',
-    'Arial',
-    'Georgia',
-    'Times New Roman',
-    'Courier New',
-    'Verdana',
-    'Trebuchet MS',
-  ];
-  await expect(items).toHaveText(fonts);
-  for (const font of fonts) {
-    const item = menu.getByRole('menuitemradio', { name: font });
+  // Most Recently Used has the theme's fonts; Office Fonts is folded.
+  await expect(menu.getByRole('menuitemradio')).toHaveText([
+    'Calibri LightHeadings',
+    'CalibriBody',
+  ]);
+  await expect(menu.getByRole('menuitemradio', { name: 'Calibri', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await menu.getByRole('button', { name: 'Office Fonts' }).click();
+  for (const font of ['Arial', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana']) {
+    const item = menu.getByRole('menuitemradio', { name: font, exact: true });
     await expect(item).toHaveCSS('font-family', new RegExp(`^"?${font}"?,`));
-    await expect(item).toHaveAttribute('aria-checked', String(font === 'Inter'));
+    await expect(item).toHaveAttribute('aria-checked', 'false');
   }
 
   // A1, and A3 added with Ctrl/⌘.
   await page.keyboard.press('Escape');
   await expect(cellInput(page)).toBeFocused();
   await cell(page, 'A3').click({ modifiers: ['ControlOrMeta'] });
-  await tool(page, 'Font').click();
-  await menu.getByRole('menuitemradio', { name: 'Georgia' }).click();
+  await (await fonts(page)).getByRole('menuitemradio', { name: 'Georgia' }).click();
   await expect(menu).toBeHidden();
   await expect(cellInput(page)).toBeFocused();
   await expect(text(page, 'A1')).toHaveCSS('font-family', /^Georgia,/);
   await expect(text(page, 'A3')).toHaveCSS('font-family', /^Georgia,/);
-  await expect(text(page, 'A2')).toHaveCSS('font-family', /^Inter,/);
-  await expect(tool(page, 'Font')).toHaveText(/^\s*Georgia\s*$/);
+  await expect(text(page, 'A2')).toHaveCSS('font-family', /^Calibri,/);
+  await expect(fontBox(page)).toHaveValue('Georgia');
 
-  await tool(page, 'Font').click();
+  await fonts(page);
   await expect(menu.getByRole('menuitemradio', { name: 'Georgia' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await expect(menu.getByRole('menuitemradio', { name: 'Inter' })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: 'Calibri' }).first()).toHaveAttribute(
     'aria-checked',
     'false',
   );
   await page.keyboard.press('Escape');
   await cell(page, 'A2').click();
-  await expect(tool(page, 'Font')).toHaveText(/^\s*Inter\s*$/);
+  await expect(fontBox(page)).toHaveValue('Calibri (Body)');
+
+  // A font typed in the box applies on Enter.
+  await fontBox(page).click();
+  await fontBox(page).fill('Verdana');
+  await fontBox(page).press('Enter');
+  await expect(text(page, 'A2')).toHaveCSS('font-family', /^Verdana,/);
 });
 
 test('a size typed in the font size box applies on Enter or on leaving it; others are refused', async ({
@@ -108,7 +147,7 @@ test('a size typed in the font size box applies on Enter or on leaving it; other
   await fill(page, ['one', 'two']);
   await cell(page, 'A1').click();
   const box = sizeBox(page);
-  await expect(box).toHaveValue('10');
+  await expect(box).toHaveValue('11');
 
   await box.click();
   await expect(box).toBeFocused();
@@ -143,7 +182,7 @@ test('a size typed in the font size box applies on Enter or on leaving it; other
   await page.keyboard.type('12');
   await cell(page, 'A2').click();
   await expect(text(page, 'A1')).toHaveCSS('font-size', '16px');
-  await expect(box).toHaveValue('10');
+  await expect(box).toHaveValue('11');
   await expect(cellInput(page)).toBeFocused();
   await page.keyboard.type('x\n');
   await expect(cell(page, 'A2')).toHaveText('x');
@@ -161,22 +200,22 @@ test('a size typed in the font size box applies on Enter or on leaving it; other
   await expect(text(page, 'A1')).toHaveCSS('font-size', '14px');
 });
 
-test('− and + step through Sheets’ font sizes from the current size', async ({ page }) => {
+test('Grow Font and Shrink Font step through Excel’s font sizes from the current size', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await fill(page, ['one']);
   await cell(page, 'A1').click();
   const box = sizeBox(page);
-  const minus = tool(page, 'Decrease font size');
-  const plus = tool(page, 'Increase font size');
 
-  for (const size of ['11', '12', '14', '18', '24', '36', '48', '72', '96']) {
-    await plus.click();
+  for (const size of ['12', '14', '16', '18', '20', '22', '24', '26', '28', '36', '48', '72']) {
+    await moreFont(page, 'Grow Font');
     await expect(box).toHaveValue(size);
   }
-  await expect(text(page, 'A1')).toHaveCSS('font-size', '128px');
+  await expect(text(page, 'A1')).toHaveCSS('font-size', '96px');
   await expect(cellInput(page)).toBeFocused();
-  for (const size of ['72', '48', '36', '24', '18', '14', '12', '11', '10', '9', '8', '7', '6']) {
-    await minus.click();
+  for (const size of ['48', '36', '28', '26', '24', '22', '20', '18', '16', '14', '12', '11']) {
+    await moreFont(page, 'Shrink Font');
     await expect(box).toHaveValue(size);
   }
 
@@ -184,16 +223,16 @@ test('− and + step through Sheets’ font sizes from the current size', async 
   await box.click();
   await page.keyboard.type('13');
   await page.keyboard.press('Enter');
-  await plus.click();
+  await moreFont(page, 'Grow Font');
   await expect(box).toHaveValue('14');
   await box.click();
   await page.keyboard.type('13');
   await page.keyboard.press('Enter');
-  await minus.click();
+  await moreFont(page, 'Shrink Font');
   await expect(box).toHaveValue('12');
 });
 
-test('Bold, Italic and Strikethrough show the active cell and toggle every selected cell', async ({
+test('Bold, Italic and Strikethrough toggle every selected cell, as the active cell has them', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -203,33 +242,31 @@ test('Bold, Italic and Strikethrough show the active cell and toggle every selec
     ['Italic', 'font-style', 'italic'],
     ['Strikethrough', 'text-decoration-line', 'line-through'],
   ];
+  const press = (name: string) =>
+    name === 'Bold' ? tool(page, 'Bold').click() : moreFont(page, name);
   for (const [name, property, on] of checks) {
-    const button = tool(page, name);
     // A2 has it; A1, the active cell, does not: all get it.
     await cell(page, 'A2').click();
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await press(name);
+    if (name === 'Bold') await expect(tool(page, 'Bold')).toHaveAttribute('aria-pressed', 'true');
     await expect(text(page, 'A2')).toHaveCSS(property, on);
     await expect(cellInput(page)).toBeFocused();
 
     await cell(page, 'A1').click();
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    if (name === 'Bold') await expect(tool(page, 'Bold')).toHaveAttribute('aria-pressed', 'false');
     await cell(page, 'A2').click({ modifiers: ['Shift'] });
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await press(name);
     await expect(text(page, 'A1')).toHaveCSS(property, on);
     await expect(text(page, 'A2')).toHaveCSS(property, on);
 
     // The active cell has it: all lose it.
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await press(name);
     await expect(text(page, 'A1')).not.toHaveCSS(property, on);
     await expect(text(page, 'A2')).not.toHaveCSS(property, on);
   }
 });
 
-test('text color and fill color pick from the palette, show it under the icon, and reset', async ({
+test('font color and fill color pick from Excel’s colours, show the last under the icon, and reset', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -237,41 +274,39 @@ test('text color and fill color pick from the palette, show it under the icon, a
   await cell(page, 'A1').click();
   await cell(page, 'A2').click({ modifiers: ['Shift'] });
 
-  const textColor = tool(page, 'Text color');
-  expect(await bar(textColor)).toBe('rgb(0, 0, 0)');
-  await textColor.click();
-  const picker = page.getByRole('dialog', { name: 'Text color' });
-  await expect(picker).toBeVisible();
-  await picker.getByRole('button', { name: '#ff0000' }).click();
-  await expect(picker).toBeHidden();
+  // The main parts apply Excel's first colours: red text, yellow fill.
+  const fontColor = tool(page, 'Font Color');
+  expect(await bar(fontColor)).toBe('#ff0000');
+  await pick(page, 'Font Color', 'Blue');
   await expect(cellInput(page)).toBeFocused();
-  await expect(text(page, 'A1')).toHaveCSS('color', 'rgb(255, 0, 0)');
-  await expect(text(page, 'A2')).toHaveCSS('color', 'rgb(255, 0, 0)');
-  await expect.poll(() => bar(textColor)).toBe('rgb(255, 0, 0)');
-  await textColor.click();
-  await expect(picker.getByRole('button', { name: '#ff0000' })).toHaveAttribute(
-    'aria-pressed',
+  await expect(text(page, 'A1')).toHaveCSS('color', 'rgb(0, 112, 192)');
+  await expect(text(page, 'A2')).toHaveCSS('color', 'rgb(0, 112, 192)');
+  await expect.poll(() => bar(fontColor)).toBe('#0070c0');
+  await toolbar(page).getByRole('button', { name: 'Font Color options' }).click();
+  const picker = page.getByRole('dialog', { name: 'Font Color' });
+  await expect(picker.getByRole('menuitemradio', { name: 'Blue', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true',
   );
-  await picker.getByRole('menuitem', { name: 'Reset' }).click();
-  await expect(text(page, 'A1')).toHaveCSS('color', 'rgb(31, 31, 31)');
-  await expect.poll(() => bar(textColor)).toBe('rgb(0, 0, 0)');
+  await picker.getByRole('menuitem', { name: 'Automatic' }).click();
+  await expect(text(page, 'A1')).toHaveCSS('color', 'rgb(0, 0, 0)');
+  // The main part applies the last colour chosen.
+  await fontColor.click();
+  await expect(text(page, 'A1')).toHaveCSS('color', 'rgb(0, 112, 192)');
 
-  const fillColor = tool(page, 'Fill color');
-  expect(await bar(fillColor)).toBe('rgba(0, 0, 0, 0)');
-  await fillColor.click();
-  const fills = page.getByRole('dialog', { name: 'Fill color' });
-  await fills.getByRole('button', { name: '#fff2cc' }).click();
-  await expect(fills).toBeHidden();
+  const fillColor = tool(page, 'Fill Color');
+  expect(await bar(fillColor)).toBe('#ffff00');
+  await pick(page, 'Fill Color', 'Gold, Accent 4, Lighter 80%');
   await expect(cellInput(page)).toBeFocused();
   await expect(cell(page, 'A1')).toHaveCSS('background-color', 'rgb(255, 242, 204)');
   await expect(cell(page, 'A2')).toHaveCSS('background-color', 'rgb(255, 242, 204)');
-  await expect.poll(() => bar(fillColor)).toBe('rgb(255, 242, 204)');
-  await cell(page, 'B1').click();
-  await expect.poll(() => bar(fillColor)).toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => bar(fillColor)).toBe('#fff2cc');
   await cell(page, 'A1').click();
-  await fillColor.click();
-  await fills.getByRole('menuitem', { name: 'Reset' }).click();
+  await toolbar(page).getByRole('button', { name: 'Fill Color options' }).click();
+  await page
+    .getByRole('dialog', { name: 'Fill Color' })
+    .getByRole('menuitem', { name: 'No Fill' })
+    .click();
   await expect(cell(page, 'A1')).not.toHaveCSS('background-color', 'rgb(255, 242, 204)');
   await expect(cell(page, 'A2')).toHaveCSS('background-color', 'rgb(255, 242, 204)');
 });
@@ -297,17 +332,16 @@ test('the shortcuts format the selection', async ({ page }) => {
   }
   await page.keyboard.press(strikeKeys);
   await expect(text(page, 'A2')).toHaveCSS('text-decoration-line', 'line-through');
-  await expect(tool(page, 'Strikethrough')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press(strikeKeys);
   await expect(text(page, 'A2')).toHaveCSS('text-decoration-line', 'none');
 
   await page.keyboard.press('ControlOrMeta+Shift+Period');
-  await expect(sizeBox(page)).toHaveValue('11');
-  await page.keyboard.press('ControlOrMeta+Shift+Period');
   await expect(sizeBox(page)).toHaveValue('12');
-  await expect(text(page, 'A2')).toHaveCSS('font-size', '16px');
+  await page.keyboard.press('ControlOrMeta+Shift+Period');
+  await expect(sizeBox(page)).toHaveValue('14');
+  await expect(text(page, 'A2')).toHaveCSS('font-size', '18.6667px');
   await page.keyboard.press('ControlOrMeta+Shift+Comma');
-  await expect(sizeBox(page)).toHaveValue('11');
+  await expect(sizeBox(page)).toHaveValue('12');
   // The selection is still there: the keys did not move it or type.
   await expect(cell(page, 'A2')).toHaveText('two');
   await expect(cell(page, 'A2')).toHaveAttribute('aria-selected', 'true');
@@ -333,7 +367,7 @@ test('the shortcuts work while a cell is edited, on that cell, and the edit goes
   await expect(cell(page, 'A1')).toHaveText('Title');
   await expect(text(page, 'A1')).toHaveCSS('font-weight', '600');
   await expect(text(page, 'A1')).toHaveCSS('text-decoration-line', 'line-through');
-  await expect(text(page, 'A1')).toHaveCSS('font-size', '14.6667px');
+  await expect(text(page, 'A1')).toHaveCSS('font-size', '16px');
   // Only the edited cell.
   await expect(text(page, 'A2')).toHaveCSS('font-weight', '400');
 });
@@ -361,8 +395,8 @@ test('a format is undone and redone as one change, on every range', async ({ pag
   await page.keyboard.press('Enter');
   await expect(text(page, 'A1')).toHaveCSS('font-size', '32px');
   await page.keyboard.press('ControlOrMeta+Z');
-  await expect(text(page, 'A1')).toHaveCSS('font-size', '13.3333px');
-  await expect(sizeBox(page)).toHaveValue('10');
+  await expect(text(page, 'A1')).toHaveCSS('font-size', '14.6667px');
+  await expect(sizeBox(page)).toHaveValue('11');
   await expect(text(page, 'A1')).toHaveCSS('font-weight', '600');
 });
 
@@ -370,25 +404,16 @@ test('text formats are kept after a reload', async ({ page }) => {
   await newSpreadsheet(page);
   await fill(page, ['Total']);
   await cell(page, 'A1').click();
-  await tool(page, 'Font').click();
-  await page.getByRole('menuitemradio', { name: 'Courier New' }).click();
+  await (await fonts(page)).getByRole('menuitemradio', { name: 'Courier New' }).click();
   await sizeBox(page).click();
   await page.keyboard.type('14');
   await page.keyboard.press('Enter');
   await tool(page, 'Bold').click();
-  await tool(page, 'Italic').click();
+  await moreFont(page, 'Italic');
   await page.keyboard.press('ControlOrMeta+U');
-  await tool(page, 'Strikethrough').click();
-  await tool(page, 'Text color').click();
-  await page
-    .getByRole('dialog', { name: 'Text color' })
-    .getByRole('button', { name: '#0000ff' })
-    .click();
-  await tool(page, 'Fill color').click();
-  await page
-    .getByRole('dialog', { name: 'Fill color' })
-    .getByRole('button', { name: '#d9ead3' })
-    .click();
+  await moreFont(page, 'Strikethrough');
+  await pick(page, 'Font Color', 'Blue');
+  await pick(page, 'Fill Color', 'Green, Accent 6, Lighter 80%');
   await saved(page);
 
   await page.reload();
@@ -399,11 +424,9 @@ test('text formats are kept after a reload', async ({ page }) => {
   await expect(a1).toHaveCSS('font-weight', '600');
   await expect(a1).toHaveCSS('font-style', 'italic');
   await expect(a1).toHaveCSS('text-decoration-line', 'underline line-through');
-  await expect(a1).toHaveCSS('color', 'rgb(0, 0, 255)');
-  await expect(cell(page, 'A1')).toHaveCSS('background-color', 'rgb(217, 234, 211)');
-  await expect(tool(page, 'Font')).toHaveText(/^\s*Courier New\s*$/);
+  await expect(a1).toHaveCSS('color', 'rgb(0, 112, 192)');
+  await expect(cell(page, 'A1')).toHaveCSS('background-color', 'rgb(226, 240, 217)');
+  await expect(fontBox(page)).toHaveValue('Courier New');
   await expect(sizeBox(page)).toHaveValue('14');
-  for (const name of ['Bold', 'Italic', 'Strikethrough']) {
-    await expect(tool(page, name)).toHaveAttribute('aria-pressed', 'true');
-  }
+  await expect(tool(page, 'Bold')).toHaveAttribute('aria-pressed', 'true');
 });

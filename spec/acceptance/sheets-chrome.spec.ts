@@ -1,4 +1,4 @@
-// The acceptance tests of spec/sheets/chrome.md.
+// The acceptance tests of spec/sheets/chrome.md, in the editor's Excel look (spec/sheets/ribbon.md).
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -76,11 +76,13 @@ test('[SHEETS-CHROME-001] the editor fills the window and the grid scrolls witho
     const sheet = await box(grid(page));
     const bottom = await rowBox(addSheet(page), tabs(page));
 
+    // Excel's parts, with its gaps between them: the ribbon's card and the formula bar 4
+    // pixels below what is above them, the grid 14.
     expect(header.top).toBe(0);
     expect(tabRow.top).toBeCloseTo(header.bottom, 0);
-    expect(bar.top).toBeCloseTo(tabRow.bottom, 0);
-    expect(formula.top).toBeCloseTo(bar.bottom, 0);
-    expect(sheet.top).toBeCloseTo(formula.bottom, 0);
+    expect(bar.top).toBeCloseTo(tabRow.bottom + 4, 0);
+    expect(formula.top).toBeCloseTo(bar.bottom + 4, 0);
+    expect(sheet.top).toBeCloseTo(formula.bottom + 14, 0);
     expect(bottom.top).toBeCloseTo(sheet.bottom, 0);
     const status = await box(footerStatus(page));
     expect(bottom.bottom).toBeCloseTo(status.top, 0);
@@ -154,15 +156,16 @@ test('[SHEETS-CHROME-001] overflow scrolls the tab list, not the bottom bar or p
   await expect(first).toHaveAttribute('aria-selected', 'true');
 });
 
-test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, the status', async ({
+test('[SHEETS-CHROME-002] the header: the app launcher back to the workspace, the logo, the name, the status', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   const back = backLink(page);
   await expect(back).toBeVisible();
+  const logo = page.getByRole('img', { name: 'Usual Office', exact: true });
   // Verify the tiled U of Logo A, whether rendered via an image, SVG, or CSS.
   await expect(async () => {
-    const screenshot = (await back.screenshot()).toString('base64');
+    const screenshot = (await logo.screenshot()).toString('base64');
     const tiles = await page.evaluate(async (png) => {
       const image = new Image();
       image.src = `data:image/png;base64,${png}`;
@@ -201,16 +204,18 @@ test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, 
         ),
       );
     }, screenshot);
-    expect(tiles, 'the link shows Logo A').toEqual([
+    expect(tiles, 'the bar shows Logo A').toEqual([
       ['ink', 'blank', 'ink'],
       ['ink', 'blank', 'ink'],
       ['ink', 'green', 'ink'],
     ]);
   }).toPass({ timeout: 5000 });
   const backAt = await box(back);
+  const logoAt = await box(logo);
   const nameAt = await box(page.getByRole('textbox', { name: 'File name' }));
   const statusAt = await box(page.getByRole('status'));
-  expect(backAt.right).toBeLessThanOrEqual(nameAt.left);
+  expect(backAt.right).toBeLessThanOrEqual(logoAt.left);
+  expect(logoAt.right).toBeLessThanOrEqual(nameAt.left);
   expect(nameAt.right).toBeLessThanOrEqual(statusAt.left);
   expect(Math.max(backAt.top, nameAt.top, statusAt.top)).toBeLessThan(
     Math.min(backAt.bottom, nameAt.bottom, statusAt.bottom),
@@ -223,81 +228,83 @@ test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, 
 test('[SHEETS-CHROME-003] the Home ribbon keeps accessible formatting controls', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
   await newSpreadsheet(page);
   for (const name of [
     'Undo',
-    'Print',
-    'Paint format',
-    'Zoom',
-    'More formats',
-    'Font',
+    'Paste',
+    'Format Painter',
     'Bold',
-    'Italic',
-    'Strikethrough',
-    'Text color',
-    'Fill color',
     'Borders',
-    'Merge cells',
-    'Horizontal align',
-    'Vertical align',
-    'Text wrapping',
-    'Text rotation',
-    'Insert link',
-    'Insert comment',
-    'Insert chart',
-    'Create a filter',
-    'Convert to table',
-    'Functions',
+    'Fill Color',
+    'Font Color',
+    'More Font Options',
+    'Alignment',
+    'Wrap Text',
+    'Merge & Center',
+    'Accounting Number Format',
+    'Decrease Decimal',
+    'Increase Decimal',
+    'Conditional Formatting',
+    'Cell Styles',
+    'Format As Table',
+    'Insert',
+    'Format',
+    'AutoSum',
+    'Sort & Filter',
+    'Find & Select',
   ]) {
     await expect(toolbar(page).getByRole('button', { name, exact: true })).toBeVisible();
   }
-  await expect(toolbar(page).getByRole('button', { name: 'Zoom' })).toHaveText(/^\s*100%\s*$/);
-  await expect(toolbar(page).getByRole('button', { name: 'Font', exact: true })).toHaveText(
-    /^\s*Inter\s*$/,
+  await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveText(/^\s*100%\s*$/);
+  await expect(toolbar(page).getByRole('combobox', { name: 'Font', exact: true })).toHaveValue(
+    'Calibri (Body)',
   );
-  await expect(toolbar(page).getByRole('textbox', { name: 'Font size', exact: true })).toHaveValue(
-    '10',
+  await expect(toolbar(page).getByRole('combobox', { name: 'Font Size', exact: true })).toHaveValue(
+    '11',
   );
-  for (const name of ['Bold', 'Italic', 'Strikethrough']) {
-    await expect(toolbar(page).getByRole('button', { name, exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-  }
+  await expect(toolbar(page).getByRole('combobox', { name: 'Number Format' })).toHaveValue(
+    'General',
+  );
+  await expect(toolbar(page).getByRole('button', { name: 'Bold', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
 });
 
 test('[SHEETS-CHROME-003] narrow ribbons keep overflowing commands reachable', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await newSpreadsheet(page);
-  const find = toolbar(page).getByRole('button', { name: 'Search', exact: true });
-  const functions = toolbar(page).getByRole('button', { name: 'Functions', exact: true });
-  await expect(find).toBeInViewport();
-  await functions.click();
-  await expect(page.getByRole('menu', { name: 'Functions', exact: true })).toBeVisible();
-  await expect(functions).toBeInViewport();
+  const more = toolbar(page).getByRole('button', { name: 'More options', exact: true });
+  await expect(more).toBeInViewport();
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'More options', exact: true });
+  await expect(menu.getByRole('menuitem', { name: 'Find & Select' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Find & Select' }).click();
+  await expect(page.getByRole('menu', { name: 'Find & Select', exact: true })).toBeVisible();
+  await expect(more).toBeInViewport();
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });
 
-test('[SHEETS-CHROME-004] Hide the toolbar hides it, Show the toolbar brings it back', async ({
-  page,
-}) => {
+test('[SHEETS-CHROME-004] Collapse hides the ribbon, a tab brings it back', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
   // Use a cell other than the initial selection: resetting to A1 must not pass.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowDown');
   await expect(cell(page, 'B2')).toHaveAttribute('aria-selected', 'true');
-  const barHeight = (await box(toolbar(page))).height;
+  const barHeight = (await box(toolbar(page))).height + 4;
   const formulaBefore = await rowBox(nameBox(page), cellInput(page));
   const gridBefore = await box(grid(page));
 
-  await page.getByRole('button', { name: 'Hide the toolbar' }).click();
+  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
   await expect(toolbar(page)).toBeHidden();
-  const show = page.getByRole('button', { name: 'Show the toolbar' });
+  const show = page.getByRole('button', { name: 'Show the ribbon' });
   await expect(show).toBeVisible();
   const tabRow = await box(commandTabs(page));
   const formulaAfter = await rowBox(nameBox(page), cellInput(page));
-  expect(formulaAfter.top).toBeCloseTo(tabRow.bottom, 0);
+  expect(formulaAfter.top).toBeCloseTo(tabRow.bottom + 4, 0);
   expect(formulaBefore.top - formulaAfter.top).toBeCloseTo(barHeight, 0);
   expect((await box(grid(page))).height - gridBefore.height).toBeCloseTo(barHeight, 0);
 
@@ -305,9 +312,9 @@ test('[SHEETS-CHROME-004] Hide the toolbar hides it, Show the toolbar brings it 
   await page.keyboard.press('Enter');
   await expect(cell(page, 'B2')).toHaveText('7');
 
-  // Enter moved the selection to B3; show returns the keyboard to that cell.
+  // Enter moved the selection to B3; showing returns the keyboard to that cell.
   await expect(cell(page, 'B3')).toHaveAttribute('aria-selected', 'true');
-  await show.click();
+  await commandTabs(page).getByRole('tab', { name: 'Home' }).click();
   await expect(toolbar(page)).toBeVisible();
   await expect(show).toBeHidden();
   expect((await rowBox(nameBox(page), cellInput(page))).top).toBeCloseTo(formulaBefore.top, 0);
@@ -316,14 +323,15 @@ test('[SHEETS-CHROME-004] Hide the toolbar hides it, Show the toolbar brings it 
   await page.keyboard.press('Enter');
   await expect(cell(page, 'B3')).toHaveText('8');
 
-  // Not kept: hidden again, then opened again, the toolbar is shown.
-  await page.getByRole('button', { name: 'Hide the toolbar' }).click();
+  // Not kept: collapsed again, then opened again, the ribbon is shown.
+  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
   await expect(toolbar(page)).toBeHidden();
   await expect(page.getByRole('status')).toHaveText('All changes saved');
   await page.reload();
   await expect(grid(page)).toBeVisible();
   await expect(toolbar(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show the toolbar' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Show the ribbon' })).toBeHidden();
 });
 
 test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input', async ({
@@ -335,7 +343,7 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
 
   const bar = await box(toolbar(page));
   const name = await box(nameBox(page));
-  const fx = await box(page.getByText('fx', { exact: true }));
+  const fx = await box(page.getByRole('button', { name: 'Insert function' }));
   const input = await box(cellInput(page));
   const sheet = await box(grid(page));
   // Below the toolbar, above the grid; from the left: the name box, fx, the cell input.
@@ -345,8 +353,8 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
   }
   expect(name.right).toBeLessThanOrEqual(fx.left);
   expect(fx.right).toBeLessThanOrEqual(input.left);
-  // The cell input takes the rest of the row.
-  expect(input.right).toBeGreaterThan(1280 - 32);
+  // The cell input takes the rest of the row, but for Excel's ⌄ that expands the bar.
+  expect(input.right).toBeGreaterThan(1280 - 48);
 
   await page.keyboard.press('ArrowRight');
   await expect(nameBox(page)).toHaveValue('B1');
@@ -362,7 +370,7 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
   await expect(cellInput(page)).toHaveValue('=6*2');
 });
 
-test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs', async ({
+test('[SHEETS-CHROME-006] the sheet bar: All sheets, the tabs, then Add sheet', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -374,12 +382,12 @@ test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs',
   const tabsAt = await box(list);
   for (const part of [add, allAt, tabsAt])
     expect(part.top).toBeGreaterThanOrEqual(sheet.bottom - 1);
-  expect(add.right).toBeLessThanOrEqual(allAt.left);
   expect(allAt.right).toBeLessThanOrEqual(tabsAt.left);
+  expect(tabsAt.right).toBeLessThanOrEqual(add.left);
   expect(Math.max(add.top, allAt.top, tabsAt.top)).toBeLessThan(
     Math.min(add.bottom, allAt.bottom, tabsAt.bottom),
   );
-  // Add sheet is before the tab list, not in it.
+  // Add sheet is after the tab list, not in it.
   await expect(list.getByRole('button', { name: 'Add sheet' })).toHaveCount(0);
   await addSheet(page).click();
   // Sheet1 already exists, so SHEETS-TABS-002 requires Sheet2, appended and opened.
@@ -387,7 +395,7 @@ test('[SHEETS-CHROME-006] the bottom bar: Add sheet, All sheets, then the tabs',
   await expect(list.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('[SHEETS-CHROME-007] the cells show their text in Inter, at 10 points', async ({ page }) => {
+test('[SHEETS-CHROME-007] the cells show their text in Calibri, at 11 points', async ({ page }) => {
   await newSpreadsheet(page);
   await page.keyboard.type('Rent');
   await page.keyboard.press('Enter');
@@ -410,16 +418,17 @@ test('[SHEETS-CHROME-007] the cells show their text in Inter, at 10 points', asy
             ?.trim()
             .replace(/^["']|["']$/g, '')
             .toLowerCase();
-          const fonts = await document.fonts.load(`${fontSize} Inter`, 'Rent');
-          // 10 points is 10 × 96 / 72 = 13⅓ CSS pixels.
+          // Calibri, or Carlito standing in for it (src/fonts.css).
+          const fonts = await document.fonts.load(`${fontSize} Calibri`, 'Rent');
+          // 11 points is 11 × 96 / 72 = 14⅔ CSS pixels.
           return {
             family,
-            interLoaded: fonts.some((font) => font.status === 'loaded'),
-            tenPoints: Math.abs(parseFloat(fontSize) - 40 / 3) < 0.05,
+            calibriLoaded: fonts.length === 0 || fonts.some((font) => font.status === 'loaded'),
+            elevenPoints: Math.abs(parseFloat(fontSize) - 44 / 3) < 0.05,
           };
         }
         return null;
       }),
     )
-    .toEqual({ family: 'inter', interLoaded: true, tenPoints: true });
+    .toEqual({ family: 'calibri', calibriLoaded: true, elevenPoints: true });
 });

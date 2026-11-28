@@ -3,6 +3,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { redo } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
@@ -23,7 +25,7 @@ async function saved(page: Page) {
 }
 
 async function undo(page: Page) {
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
 }
 
 /** Adds sheets until the tabs are Sheet1 … SheetN. */
@@ -108,7 +110,7 @@ test('Delete asks first, then deletes; undo brings it back', async ({ page }) =>
   await expect(tab(page, 'Sheet2')).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'A1')).toHaveText('two');
 
-  await page.getByRole('button', { name: 'Redo' }).click();
+  await redo(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1']);
   await saved(page);
   await page.reload();
@@ -136,8 +138,8 @@ test('Duplicate opens a copy after the sheet; Rename edits the name', async ({ p
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Copy of Sheet1', 'Sheet2']);
   await undo(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Sheet2']);
-  await page.getByRole('button', { name: 'Redo' }).click();
-  await page.getByRole('button', { name: 'Redo' }).click();
+  await redo(page);
+  await redo(page);
   await saved(page);
   await page.reload();
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Backup', 'Sheet2']);
@@ -209,7 +211,7 @@ test('a hidden sheet has no tab; All sheets lists it, and choosing it shows it',
 
   await undo(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Sheet2', 'Sheet3']);
-  await page.getByRole('button', { name: 'Redo' }).click();
+  await redo(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Sheet3']);
   await saved(page);
   await page.reload();
@@ -294,9 +296,13 @@ test('tabs reorder by dragging', async ({ page }) => {
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet2', 'Sheet3', 'Sheet1']);
 });
 
-test('the selection summary: Sum by default, another chosen from its menu', async ({ page }) => {
+test('the selection summary: Average, Count and Sum, as Excel; Customize Status Bar chooses', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
-  const summary = page.getByRole('button', { name: /^(Sum|Average|Min|Max|Count)/ });
+  const summary = page
+    .getByRole('group', { name: 'Workbook status' })
+    .getByRole('button', { name: /^(Sum|Average|Min|Max|Count|Numerical)|Customize Status Bar/ });
   await page.keyboard.type('1000\n2000.5\nrent\n');
   await cell(page, 'A1').click();
   // One cell: nothing to summarise.
@@ -305,23 +311,25 @@ test('the selection summary: Sum by default, another chosen from its menu', asyn
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Sum: 3,000.5');
+  await expect(summary).toHaveText('Average: 1,500.25Count: 3Sum: 3,000.5');
 
   await summary.click();
-  const menu = page.getByRole('menu', { name: 'Selection summary' });
+  const menu = page.getByRole('menu', { name: 'Customize Status Bar' });
   await expect(menu.getByRole('menuitemradio')).toHaveText([
-    'Sum: 3,000.5',
-    'Average: 1,500.25',
-    'Min: 1,000',
-    'Max: 2,000.5',
-    'Count: 3',
-    'Count numbers: 2',
+    'Average1,500.25',
+    'Count3',
+    'Numerical Count2',
+    'Minimum1,000',
+    'Maximum2,000.5',
+    'Sum3,000.5',
   ]);
-  await expect(menu.getByRole('menuitemradio', { name: 'Sum: 3,000.5' })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: /^Sum/ })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await menu.getByRole('menuitemradio', { name: 'Average: 1,500.25' }).click();
+  await menu.getByRole('menuitemradio', { name: /^Sum/ }).click();
+  await menu.getByRole('menuitemradio', { name: /^Count/ }).click();
+  await page.keyboard.press('Escape');
   await expect(summary).toHaveText('Average: 1,500.25');
 
   // It follows the selection, and the values.
@@ -339,10 +347,10 @@ test('the selection summary: Sum by default, another chosen from its menu', asyn
   await page.keyboard.press('Control+z');
   await expect(summary).toHaveText('Average: 1,000');
 
-  // Text only: the count.
+  // Text only: no average, and the count not chosen: nothing shown but the menu's button.
   await cell(page, 'A3').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Count: 1');
+  await expect(summary).toHaveText('');
 
   // The choice is kept while the editor is open, not after.
   await cell(page, 'A1').click();
@@ -352,7 +360,7 @@ test('the selection summary: Sum by default, another chosen from its menu', asyn
   await page.reload();
   await cell(page, 'A1').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Sum: 3,000.5');
+  await expect(summary).toHaveText('Average: 1,500.25Count: 2Sum: 3,000.5');
 });
 
 test('Alt+↓ / Alt+↑ and Ctrl+Shift+PageDown / PageUp go to the next and previous sheet', async ({

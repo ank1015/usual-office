@@ -2,7 +2,7 @@
 // their menus) by name, and runs the one chosen, on its tab. Option+Q (Alt+Q) puts the keyboard
 // in it.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useEditor } from '../editor.tsx';
@@ -77,7 +77,7 @@ function search(query: string): Result[] {
   const first = typed[0] ?? '';
   return results
     .map((r, i) => ({ r, i, starts: r.label.toLowerCase().startsWith(first) ? 0 : 1 }))
-    .sort((a, b) => a.starts - b.starts || a.i - b.i)
+    .toSorted((a, b) => a.starts - b.starts || a.i - b.i)
     .slice(0, MOST)
     .map(({ r }) => r);
 }
@@ -89,8 +89,8 @@ export function SearchBox() {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
-  // The commands are read again on each search: they change as the editor does.
-  const results = useMemo(() => (open ? search(query) : []), [open, query, editor.version]);
+  // The commands are read again on each render: they change as the editor does.
+  const results = open ? search(query) : [];
 
   useEffect(() => {
     // Captured, before the cells take Option+Q as typing (on a Mac it types œ).
@@ -123,7 +123,12 @@ export function SearchBox() {
   const active = results[Math.min(at, results.length - 1)];
 
   return (
-    <div className="x-search" role="search" aria-label="Search" data-open={open && results.length > 0 ? true : undefined}>
+    <div
+      className="x-search"
+      role="search"
+      aria-label="Search"
+      data-open={open && results.length > 0 ? true : undefined}
+    >
       <Icon icon="search" size={16} />
       <input
         ref={input}
@@ -132,7 +137,9 @@ export function SearchBox() {
         aria-label="Search for tools, help, and more"
         aria-expanded={open && results.length > 0}
         aria-controls={`${id}-results`}
-        aria-activedescendant={active === undefined ? undefined : `${id}-${results.indexOf(active)}`}
+        aria-activedescendant={
+          active === undefined ? undefined : `${id}-${results.indexOf(active)}`
+        }
         placeholder={`Search for tools, help, and more (${IS_MAC ? 'Option' : 'Alt'} + Q)`}
         value={query}
         onFocus={() => setOpen(true)}

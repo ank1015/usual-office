@@ -34,7 +34,7 @@ test('the Font and Font Size boxes take a choice or what is typed', async ({ pag
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Font list' }).click();
   const fonts = menu(page, 'Font');
-  await expect(fonts.getByRole('menuitemradio', { name: 'Calibri' })).toHaveAttribute(
+  await expect(fonts.getByRole('menuitemradio', { name: 'Calibri', exact: true })).toHaveAttribute(
     'aria-checked',
     'true',
   );
@@ -99,7 +99,7 @@ test('the Number Format box and Accounting set the cells’ formats', async ({ p
   await page.keyboard.type('0.5\n');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Number Format list' }).click();
-  await menu(page, 'Number Format').getByRole('menuitem', { name: 'Percentage' }).click();
+  await menu(page, 'Number Format').getByRole('menuitemradio', { name: 'Percentage' }).click();
   await expect(cell(page, 'A1')).toHaveText(/50(\.00)?%/);
   await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('Percentage');
 
@@ -119,17 +119,23 @@ test('Conditional Formatting highlights cells greater than a value', async ({ pa
   await menu(page, 'Conditional Formatting')
     .getByRole('menuitem', { name: 'Highlight Cell Rules' })
     .click();
-  await menu(page, 'Highlight Cell Rules').getByRole('menuitem', { name: 'Greater Than...' }).click();
+  await menu(page, 'Highlight Cell Rules')
+    .getByRole('menuitem', { name: 'Greater Than...' })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Greater Than' });
   await dialog.getByRole('textbox', { name: 'Value' }).fill('5');
   await dialog.getByRole('button', { name: 'OK' }).click();
+  await cell(page, 'C5').click();
   await expect(cell(page, 'A2')).toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await expect(cell(page, 'A1')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
 
   await page.getByRole('button', { name: 'Conditional Formatting' }).click();
-  await menu(page, 'Conditional Formatting').getByRole('menuitem', { name: 'Manage Rules' }).click();
+  await menu(page, 'Conditional Formatting')
+    .getByRole('menuitem', { name: 'Manage Rules' })
+    .click();
   const pane = page.getByRole('complementary', { name: 'Conditional Formatting' });
-  await pane.getByRole('button', { name: /^Remove/ }).click();
+  await expect(pane.getByRole('listitem')).toHaveText([/^Cell Value greater than 5/]);
+  await pane.getByRole('button', { name: 'Delete Rule' }).click();
   await expect(cell(page, 'A2')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await pane.getByRole('button', { name: 'Close' }).click();
   await expect(pane).toBeHidden();
@@ -147,7 +153,7 @@ test('Format As Table makes a table of the data', async ({ page }) => {
   await page.keyboard.type('Name\tScore\nAda\t3\n');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Format As Table' }).click();
-  await page.getByRole('menuitem', { name: 'Medium 2' }).click();
+  await page.getByRole('menuitem', { name: 'Medium 2', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
 });
 
@@ -228,7 +234,8 @@ test('AutoSum sums the numbers above', async ({ page }) => {
   await page.getByRole('button', { name: 'AutoSum options' }).click();
   await menu(page, 'AutoSum').getByRole('menuitem', { name: 'Max' }).click();
   await page.keyboard.press('Enter');
-  await expect(cell(page, 'B3')).toHaveText(/^0$|^$/);
+  // The number left of it: A3.
+  await expect(cell(page, 'B3')).toHaveText('3');
 });
 
 test('Find & Select goes to a cell', async ({ page }) => {
@@ -271,5 +278,5 @@ test('Clear, in the overflow, clears what it says', async ({ page }) => {
 test('a tooltip gives a control’s name and shortcut', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Bold', exact: true }).hover();
-  await expect(page.locator('.x-tooltip')).toHaveText(/^Bold \((⌘|Ctrl\+)B\)$/);
+  await expect(page.locator('.x-tooltip')).toHaveText(/^Bold \((⌘|Ctrl)\+B\)$/);
 });
