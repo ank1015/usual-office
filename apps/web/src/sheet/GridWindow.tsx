@@ -3,6 +3,10 @@ import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
 import { CopyMark } from './CopyMark.tsx';
+import { useEditor } from './editor.tsx';
+import { FormulaRanges } from './formula/FormulaRanges.tsx';
+import { FormulaText } from './formula/FormulaText.tsx';
+import { isFormula } from './formula/tokens.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -253,6 +257,7 @@ export function GridWindow({
         colItems={scrollingColumns}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
+      <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
       {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
         <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
           <form
@@ -316,6 +321,8 @@ function GridPane({
   nextInputColumn,
   editing,
 }: PaneProps) {
+  const { showFormulas } = useEditor();
+
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
     if (row === active.row && col < active.col && editing !== undefined) {
@@ -335,7 +342,12 @@ function GridPane({
           style={{ top, height }}
         >
           {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
-            const value = cellAt(row, col)?.value;
+            const input = cellAt(row, col)?.input;
+            // With formulas shown (Ctrl+`), a formula is shown as text, as typed.
+            const value: Value | undefined =
+              showFormulas && isFormula(input)
+                ? { type: 'text', value: input }
+                : cellAt(row, col)?.value;
             const look = cellLook(formatAt(row, col), value);
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
@@ -366,7 +378,7 @@ function GridPane({
                     className={maxWidth === undefined ? undefined : 'grid-label'}
                     style={{ ...look.text, maxWidth, paddingInline: Math.min(4, (width - 1) / 2) }}
                   >
-                    {text}
+                    {shown && isFormula(text) ? <FormulaText text={text} /> : text}
                   </span>
                 ) : null}
               </div>

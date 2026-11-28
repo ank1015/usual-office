@@ -14,7 +14,7 @@ import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
-function Entries({ entries, close }: { entries: MenuEntry[]; close: () => void }) {
+export function Entries({ entries, close }: { entries: MenuEntry[]; close: () => void }) {
   // The submenu open, by its item's label.
   const [open, setOpen] = useState<string>();
   return entries.map((entry, i) =>
