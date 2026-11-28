@@ -62,3 +62,8 @@ prompt and warning when applicable. Split and duplicate cleanup show a preview b
 the changes. The group and ungroup menus operate on the selected rows or columns, and groups
 can be opened and closed. External queries, linked workbooks and live data types need
 connection services.
+
+### SHEETS-RIBBON-007: Selection colors
+
+The selected cells and their row and column headers share the ribbon's soft purple accent.
+The selection border and active cell outline use the ribbon's stronger purple accent.

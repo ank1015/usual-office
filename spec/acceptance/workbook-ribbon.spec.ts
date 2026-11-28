@@ -80,3 +80,22 @@ test('[SHEETS-RIBBON-003] an inserted checkbox toggles in the grid and is undoab
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(checkbox).toHaveAttribute('aria-checked', 'false');
 });
+
+test('[SHEETS-RIBBON-007] a selected range uses a consistent purple accent', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  const name = page.getByRole('textbox', { name: 'Name box' });
+  await name.fill('B4:H20');
+  await name.press('Enter');
+  const inside = page.getByRole('gridcell', { name: 'C5', exact: true });
+  const column = page.getByRole('columnheader', { name: 'C', exact: true });
+  const row = page.getByRole('rowheader', { name: '5', exact: true });
+  const active = page.getByRole('gridcell', { name: 'B4', exact: true });
+  await expect(inside).toHaveAttribute('aria-selected', 'true');
+  for (const area of [inside, column, row]) {
+    await expect(area).toHaveCSS('background-color', 'rgb(236, 230, 248)');
+  }
+  await expect(active).toHaveCSS('outline-color', 'rgb(104, 80, 164)');
+  await page.keyboard.press('F2');
+  await expect(active).toHaveCSS('background-color', 'rgb(236, 230, 248)');
+});
