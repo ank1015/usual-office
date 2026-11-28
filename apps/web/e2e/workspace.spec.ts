@@ -157,14 +157,16 @@ test('the last actual open wins even with identical timestamps', async ({ page }
   );
 });
 
-test('search matches Greek sigma forms and treats punctuation literally', async ({ page }) => {
+test('search uses locale lowercasing and treats punctuation literally', async ({ page }) => {
   await page.goto('/');
   await create(page, 'ΛΟΓΟΣ [budget]');
   const search = page.getByRole('searchbox', { name: 'Search files' });
-  await search.fill('Σ [');
+  await search.fill('ΛΟΓΟΣ [');
   await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
   await search.fill('ς [');
   await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
+  await search.fill('σ [');
+  await expect(page.getByText('No files match')).toBeVisible();
 });
 
 test.describe('with a Turkish browser locale', () => {
@@ -184,21 +186,18 @@ test.describe('with a Turkish browser locale', () => {
   });
 });
 
-test('desktop file actions open alongside the source row', async ({ page }) => {
+test('file actions open below their button when there is room', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');
-  await create(page, 'Earlier file');
-  await create(page, 'Current file');
-  const trigger = page.getByRole('button', { name: 'More actions for Current file' });
-  const popup = await menu(page, 'Current file');
-  const positions = await popup.evaluate((node) => {
-    const row = node.closest('tr');
-    if (row === null) throw new Error('The menu has no file row');
-    const rect = row.getBoundingClientRect();
-    return { top: node.getBoundingClientRect().top, rowTop: rect.top };
-  });
-  expect(positions.top).toBeGreaterThanOrEqual(positions.rowTop - 8);
-  expect(positions.top).toBeLessThanOrEqual(positions.rowTop + 12);
+  await create(page, 'Budget');
+  const trigger = page.getByRole('button', { name: 'More actions for Budget' });
+  const popup = await menu(page, 'Budget');
+  const button = await trigger.boundingBox();
+  const panel = await popup.boundingBox();
+  if (button === null || panel === null) throw new Error('The button and menu must be visible');
+  expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
+  expect(panel.y + panel.height).toBeLessThanOrEqual(720);
+  expect(panel.x + panel.width).toBeCloseTo(button.x + button.width, 0);
   await trigger.click();
   await expect(popup).toHaveCount(0);
 });

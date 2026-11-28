@@ -149,16 +149,11 @@ export function Workspace({ blocked }: { blocked: boolean }) {
     setFiles((now) => now?.filter(({ id }) => id !== file.id));
   }
 
-  // Fold locale-specific pairs first (such as Turkish I/ı), then Unicode variants such as σ/ς.
-  // Escape the query so the matcher still finds a literal substring.
   const locale = navigator.language;
-  const match = new RegExp(
-    query.toLocaleLowerCase(locale).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    'iu',
-  );
+  const lower = query.toLocaleLowerCase(locale);
   const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
   const listed = files
-    ?.filter(({ name }) => match.test(name.toLocaleLowerCase(locale)))
+    ?.filter(({ name }) => name.toLocaleLowerCase(locale).includes(lower))
     .toSorted((a, b) =>
       sort === 'name'
         ? collator.compare(a.name, b.name)
