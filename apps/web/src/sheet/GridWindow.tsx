@@ -1,8 +1,15 @@
-import { type CellFormat, type CellView, type Range, toA1 } from '@usual-office/core';
+import {
+  type BorderLines,
+  type CellFormat,
+  type CellView,
+  type Range,
+  toA1,
+} from '@usual-office/core';
 import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
 import { CopyMark } from './CopyMark.tsx';
+import { GridBorders } from './GridBorders.tsx';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -13,7 +20,8 @@ import {
   type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
-import { contains, type Dimension, type Selection } from './gridSelection.ts';
+import { GridMerges, type GridPlacement } from './GridMerges.tsx';
+import { contains, type Dimension, mergeAt, mergesIn, type Selection } from './gridSelection.ts';
 import { useGridResize } from './useGridResize.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
@@ -40,6 +48,8 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  merges: Range[];
+  borders: BorderLines;
   frozenRows: number;
   frozenColumns: number;
   onSelectAll: () => void;
@@ -97,6 +107,8 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  merges,
+  borders,
   frozenRows,
   frozenColumns,
   onSelectAll,
@@ -155,7 +167,18 @@ export function GridWindow({
   const addRows =
     count >= 1 && count <= MAX_ROWS_TO_ADD ? Math.min(count, MAX_ROWS - rows.count) : 0;
 
-  const pane = { rows, cols, ranges, active, cellAt, formatAt, nextInputColumn, editing };
+  const pane = {
+    rows,
+    cols,
+    ranges,
+    active,
+    cellAt,
+    formatAt,
+    nextInputColumn,
+    editing,
+    merges,
+    borders,
+  };
   const headers = { ranges, resize, onFit, onShow };
 
   return (
@@ -286,7 +309,28 @@ type PaneProps = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  merges: Range[];
+  borders: BorderLines;
 };
+
+/** Where the pane's rows and columns are, for what is drawn over them. */
+function placementOf(rows: GridAxis, cols: GridAxis, rowItems: PaneRow[], colItems: PaneColumn[]) {
+  const [firstRow, lastRow] = [rowItems[0], rowItems.at(-1)];
+  const [firstCol, lastCol] = [colItems[0], colItems.at(-1)];
+  if (!firstRow || !lastRow || !firstCol || !lastCol) return;
+  return {
+    rows,
+    cols,
+    window: {
+      startRow: firstRow.index,
+      endRow: lastRow.index,
+      startCol: firstCol.index,
+      endCol: lastCol.index,
+    },
+    left: firstCol.left - firstCol.offset,
+    top: firstRow.top - firstRow.offset,
+  } satisfies GridPlacement;
+}
 
 /**
  * One pane of cells. Anything drawn over the cells (borders, merges, markers) belongs in here
@@ -306,9 +350,18 @@ function GridPane({
   formatAt,
   nextInputColumn,
   editing,
+  merges,
+  borders,
 }: PaneProps) {
+  const placement = placementOf(rows, cols, renderedRows, renderedCols);
+  const shownMerges = placement ? mergesIn(merges, placement.window) : [];
+
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
+    for (const m of shownMerges) {
+      if (m.startRow <= row && row <= m.endRow && m.startCol > col)
+        stop = Math.min(stop, m.startCol);
+    }
     if (row === active.row && col < active.col && editing !== undefined) {
       stop = Math.min(stop, active.col);
     }
@@ -326,14 +379,16 @@ function GridPane({
           style={{ top, height }}
         >
           {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
+            // A merged cell is drawn whole by GridMerges.
+            if (mergeAt(shownMerges, row, col)) return null;
             const cell = cellAt(row, col);
             const value = cell?.value;
-            const look = cellLook(formatAt(row, col), value);
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
             const text = shown ? editing : cell === undefined ? undefined : display(cell);
+            const look = cellLook(formatAt(row, col), value, text);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
               !shown &&
@@ -372,6 +427,21 @@ function GridPane({
           })}
         </div>
       ))}
+      {placement ? (
+        <>
+          <GridMerges
+            {...placement}
+            merges={shownMerges}
+            ranges={ranges}
+            active={active}
+            editing={editing}
+            cellAt={cellAt}
+            formatAt={formatAt}
+            display={display}
+          />
+          <GridBorders {...placement} borders={borders} merges={shownMerges} />
+        </>
+      ) : null}
     </div>
   );
 }

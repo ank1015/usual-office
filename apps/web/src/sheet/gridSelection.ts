@@ -31,20 +31,102 @@ export function across(range: Range, kind: SelectionKind, rows: number, columns:
   return range;
 }
 
-export function extend(selection: Selection, axis: Dimension, move: (from: CellRef) => CellRef) {
+/**
+ * Moves the far edge of the selection's last range along an axis. `anchor` is what the active
+ * cell takes up: itself, or the merged cell it is the top-left of. The edge on the anchor's side
+ * stays; the far edge moves, and once it passes the anchor, the range turns round it.
+ */
+export function extend(
+  selection: Selection,
+  axis: Dimension,
+  move: (from: CellRef) => CellRef,
+  anchor: Range = between(selection.active, selection.active),
+) {
   const { active, last } = selection;
   const start = axis === 'row' ? 'startRow' : 'startCol';
   const end = axis === 'row' ? 'endRow' : 'endCol';
-  const here = active[axis];
-  const farIsStart = here === last[end] && here !== last[start];
+  const low = anchor[start];
+  const high = anchor[end];
+  const farIsStart = last[end] === high && last[start] !== low;
   const far = last[farIsStart ? start : end];
   const moved = move({ ...active, [axis]: far })[axis];
-  const crossed = farIsStart ? moved > here : moved < here;
-  const opposite = crossed ? here : last[farIsStart ? end : start];
+  const crossed = farIsStart ? moved > low : moved < high;
+  const [from, to] = crossed
+    ? [Math.min(moved, low), Math.max(moved, high)]
+    : farIsStart
+      ? [moved, last[end]]
+      : [last[start], moved];
   return {
     ...selection,
-    last: { ...last, [start]: Math.min(moved, opposite), [end]: Math.max(moved, opposite) },
+    last: { ...last, [start]: Math.min(from, to), [end]: Math.max(from, to) },
   };
+}
+
+export function sameRange(a: Range, b: Range) {
+  return (
+    a.startRow === b.startRow &&
+    a.startCol === b.startCol &&
+    a.endRow === b.endRow &&
+    a.endCol === b.endCol
+  );
+}
+
+function overlaps(a: Range, b: Range) {
+  return (
+    a.startRow <= b.endRow &&
+    b.startRow <= a.endRow &&
+    a.startCol <= b.endCol &&
+    b.startCol <= a.endCol
+  );
+}
+
+/** The merged cell that covers a cell, if one does. */
+export function mergeAt(merges: Range[], row: number, col: number): Range | undefined {
+  return merges.find((merge) => contains(merge, row, col));
+}
+
+/** The cell a selection lands on: the top-left of the merged cell covering it, or itself. */
+export function topLeft(merges: Range[], at: CellRef): CellRef {
+  const merge = mergeAt(merges, at.row, at.col);
+  return merge === undefined ? at : { row: merge.startRow, col: merge.startCol };
+}
+
+/** What a cell takes up: the merged cell covering it, or itself. */
+export function cellArea(merges: Range[], at: CellRef): Range {
+  return mergeAt(merges, at.row, at.col) ?? between(at, at);
+}
+
+/** Grows a range until each merged cell it touches is wholly inside it, as Sheets selects. */
+export function growToMerges(range: Range, merges: Range[]): Range {
+  let grown = range;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const merge of merges) {
+      if (!overlaps(grown, merge)) continue;
+      const next = {
+        startRow: Math.min(grown.startRow, merge.startRow),
+        startCol: Math.min(grown.startCol, merge.startCol),
+        endRow: Math.max(grown.endRow, merge.endRow),
+        endCol: Math.max(grown.endCol, merge.endCol),
+      };
+      if (!sameRange(next, grown)) {
+        grown = next;
+        changed = true;
+      }
+    }
+  }
+  return grown;
+}
+
+/** Selects one cell, or the whole merged cell covering it, from its top-left. */
+export function selectCell(merges: Range[], at: CellRef): Selection {
+  const area = cellArea(merges, at);
+  return { active: { row: area.startRow, col: area.startCol }, prior: [], last: area };
+}
+
+/** The merged cells any part of which is in the range. */
+export function mergesIn(merges: Range[], range: Range): Range[] {
+  return merges.filter((merge) => overlaps(merge, range));
 }
 
 export function parseSelection(input: string, rows: number, columns: number) {
