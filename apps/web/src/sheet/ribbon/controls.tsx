@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 
@@ -42,15 +42,25 @@ export function RibbonDialog({
   action?: string;
   disabled?: boolean;
 }) {
-  const { focusGrid } = useEditor();
+  const { cellInput, focusGrid, error } = useEditor();
+  const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => {
       if (dialog?.open) dialog.close();
+      // Chromium can restore the input as active when a modal is removed without
+      // restoring its editing focus. Keep any focus a command gave to another control.
+      queueMicrotask(() => {
+        const input = cellInput.current;
+        if (input && document.activeElement === input) {
+          input.blur();
+          input.focus({ preventScroll: true });
+        }
+      });
     };
-  }, []);
+  }, [cellInput]);
 
   function dismiss() {
     ref.current?.close();
@@ -75,7 +85,14 @@ export function RibbonDialog({
     >
       <form onSubmit={onSubmit}>
         <h2>{title}</h2>
-        <div className="ribbon-dialog-fields">{children}</div>
+        <div className="ribbon-dialog-fields">
+          {children}
+          {error && error !== previousError ? (
+            <p className="ribbon-error" role="alert">
+              {error.message}
+            </p>
+          ) : null}
+        </div>
         <div className="sheet-dialog-buttons ribbon-dialog-actions">
           <button type="button" onClick={dismiss}>
             {submit === undefined ? 'Close' : 'Cancel'}

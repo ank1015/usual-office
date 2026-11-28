@@ -1,6 +1,5 @@
 /* Workbook chrome, separate from the grid's rendering and geometry. */
 .editor {
-  --ink: #282434;
   --line: #e6e1e9;
   --hover: #f0edf5;
   --accent: #6850a4;

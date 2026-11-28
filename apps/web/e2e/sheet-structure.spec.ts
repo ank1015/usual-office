@@ -186,7 +186,7 @@ test('Resize column sets a width in pixels, or fits the data', async ({ page }) 
   await columnHeader(page, 'B').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Resize column' }).click();
   await page.getByRole('textbox', { name: 'Column width in pixels' }).fill('40');
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   expect((await columnHeader(page, 'B').boundingBox())?.width).toBe(180);
 });
