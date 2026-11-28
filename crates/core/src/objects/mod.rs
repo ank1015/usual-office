@@ -66,10 +66,10 @@ pub(crate) fn derive_id(source_sheet: &str, copy_sheet: &str, id: &str) -> Strin
     format!("{copy_sheet}:{base}")
 }
 
-/// A value as text, as filters by value and chart labels compare and show it: a number in its
-/// shortest decimal form, a boolean as `TRUE` or `FALSE`, an error as written, empty as "".
+/// A value as text, as chart labels and table dropdowns show it: a number in its shortest
+/// decimal form, a boolean as `TRUE` or `FALSE`, an error as written, empty as "".
 ///
-/// It does not apply the cell's number format: one place to change when it should.
+/// It does not apply the cell's number format (filters do: see `filter.rs`).
 pub(crate) fn value_text(value: &Value) -> String {
     match value {
         Value::Number(n) => {

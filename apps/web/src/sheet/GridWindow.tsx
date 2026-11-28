@@ -13,6 +13,7 @@ import { CommentMarks } from './comments/CommentMarks.tsx';
 import { CopyMark } from './CopyMark.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
+import { FilterMarks } from './filter/FilterMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
@@ -467,6 +468,7 @@ function GridPane({
             display={display}
           />
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
+          <FilterMarks {...placement} />
         </>
       ) : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />

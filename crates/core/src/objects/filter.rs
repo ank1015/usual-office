@@ -5,9 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::value_text;
 use crate::format::normalize_color;
 use crate::formula::{Place, evaluate};
+use crate::numfmt::display;
 use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook, translate_formula};
 
 /// A sheet's filter.
@@ -38,8 +38,9 @@ pub struct ColumnFilter {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilterCriteria {
-    /// Filter by values: the values whose rows are hidden, as text as the filter lists them
-    /// (a number in its shortest form, `TRUE`/`FALSE`, "" for blanks). Compared exactly.
+    /// Filter by values: the values whose rows are hidden, as text as their cells show them,
+    /// by their number format (`$1,234.50`, `1/2/2027`, `TRUE`, "" for blanks), as Sheets
+    /// lists them. Compared exactly.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub hidden_values: Vec<String>,
@@ -78,7 +79,8 @@ pub enum ColorTarget {
     Text,
 }
 
-/// Sheets' filter conditions. Text conditions compare the value as text, without case, except
+/// Sheets' filter conditions. Text conditions compare the text the cell shows (by its number
+/// format), without case, except
 /// `textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows
 /// every value but the number). Dates are day numbers, as cells hold them (1 is 31 December
 /// 1899, as in Sheets): `dateIs` compares the day, ignoring the time. `between` includes both
@@ -201,15 +203,16 @@ impl Condition {
         }
     }
 
-    /// Whether a value meets the condition. A custom formula is decided by the caller.
-    fn holds(&self, value: &Value) -> bool {
+    /// Whether a value, which its cell shows as `text`, meets the condition. A custom formula
+    /// is decided by the caller.
+    fn holds(&self, value: &Value, text: &str) -> bool {
         let empty =
             matches!(value, Value::Empty) || matches!(value, Value::Text(t) if t.is_empty());
         let number = match value {
             Value::Number(n) => Some(*n),
             _ => None,
         };
-        let folded = || value_text(value).to_lowercase();
+        let folded = || text.to_lowercase();
         let num = |test: &dyn Fn(f64) -> bool| number.is_some_and(test);
         match self {
             Self::IsEmpty => empty,
@@ -218,7 +221,7 @@ impl Condition {
             Self::TextDoesNotContain { value } => !folded().contains(&value.to_lowercase()),
             Self::TextStartsWith { value } => folded().starts_with(&value.to_lowercase()),
             Self::TextEndsWith { value } => folded().ends_with(&value.to_lowercase()),
-            Self::TextIsExactly { value: wanted } => value_text(value) == *wanted,
+            Self::TextIsExactly { value: wanted } => text == wanted,
             Self::DateIs { date } => num(&|n| same(n.floor(), date.floor())),
             Self::DateIsBefore { date } => num(&|n| n < date.floor()),
             Self::DateIsAfter { date } => num(&|n| n.floor() > date.floor()),
@@ -349,12 +352,10 @@ impl Workbook {
             col: filter.column,
         };
         let value = self.value_at(sheet, at);
+        let format = self.sheets[sheet].formats.get(at);
+        let text = display(&value, format.and_then(|f| f.number_format.as_ref())).text;
         let criteria = &filter.criteria;
-        if !criteria.hidden_values.is_empty()
-            && criteria
-                .hidden_values
-                .binary_search(&value_text(&value))
-                .is_ok()
+        if !criteria.hidden_values.is_empty() && criteria.hidden_values.binary_search(&text).is_ok()
         {
             return false;
         }
@@ -368,14 +369,13 @@ impl Workbook {
                         _ => false,
                     }
                 }
-                condition => condition.holds(&value),
+                condition => condition.holds(&value, &text),
             };
             if !holds {
                 return false;
             }
         }
         if let Some(color) = &criteria.color {
-            let format = self.sheets[sheet].formats.get(at);
             let has = match color.target {
                 ColorTarget::Fill => format
                     .and_then(|f| f.fill_color.as_deref())

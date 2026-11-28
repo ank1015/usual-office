@@ -1,6 +1,6 @@
 use usual_core::{
     Change, ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria, FormatPatch,
-    InsertShift, Op, Workbook,
+    InsertShift, NumberFormat, NumberFormatKind, Op, Workbook,
 };
 
 use super::{SHEET, apply, filled, range, refused, round_trips, set};
@@ -271,6 +271,62 @@ fn the_hidden_rows_follow_every_edit() {
     assert_eq!(hidden(&workbook), [3, 4]);
     apply(&mut workbook, set(SHEET, 2, 1, "1"));
     assert_eq!(hidden(&workbook), [2, 3, 4]);
+}
+
+#[test]
+fn values_and_text_conditions_compare_the_text_cells_show_by_their_number_format() {
+    // Typed so, the amounts get currency and the dates a date format.
+    let mut workbook = filled(&[
+        &["Amount", "Date"],
+        &["$1,234.50", "1/2/2027"],
+        &["$10", "1/3/2027"],
+        &["0.5", "1/2/2027"],
+    ]);
+    apply(&mut workbook, filter_on(range(0, 0, 3, 1)));
+    apply(&mut workbook, hiding(0, &["$1,234.50"]));
+    assert_eq!(hidden(&workbook), [1]);
+    // The plain value is not what the cell shows.
+    apply(&mut workbook, hiding(0, &["1234.5"]));
+    assert!(hidden(&workbook).is_empty());
+    apply(&mut workbook, hiding(0, &[]));
+    apply(&mut workbook, hiding(1, &["1/2/2027"]));
+    assert_eq!(hidden(&workbook), [1, 3]);
+    apply(&mut workbook, hiding(1, &[]));
+    apply(
+        &mut workbook,
+        Op::SetFormat {
+            sheet: SHEET.into(),
+            range: range(3, 0, 3, 0),
+            format: FormatPatch {
+                number_format: Change::Set(NumberFormat {
+                    kind: NumberFormatKind::Percent,
+                    pattern: None,
+                }),
+                ..FormatPatch::default()
+            },
+        },
+    );
+    apply(
+        &mut workbook,
+        condition(0, Condition::TextContains { value: "%".into() }),
+    );
+    assert_eq!(hidden(&workbook), [1, 2]);
+    apply(
+        &mut workbook,
+        condition(
+            0,
+            Condition::TextIsExactly {
+                value: "$10.00".into(),
+            },
+        ),
+    );
+    assert_eq!(hidden(&workbook), [1, 3]);
+    // Number conditions still compare the number.
+    apply(
+        &mut workbook,
+        condition(0, Condition::GreaterThan { value: 100.0 }),
+    );
+    assert_eq!(hidden(&workbook), [2, 3]);
 }
 
 #[test]

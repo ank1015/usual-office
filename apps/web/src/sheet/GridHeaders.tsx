@@ -4,6 +4,7 @@
 import { type Range, toA1 } from '@usual-office/core';
 import type { PointerEvent } from 'react';
 
+import { useSheetFilter } from './filter/sheetFilter.ts';
 import type { GridAxis, HiddenRun } from './gridGeometry.ts';
 import type { Dimension } from './gridSelection.ts';
 import type { PaneColumn, PaneRow } from './GridWindow.tsx';
@@ -67,6 +68,7 @@ export function ColumnHeaders({
   end = Infinity,
 }: Shared & { items: PaneColumn[] }) {
   const dragging = resize.resizing?.axis === 'col' ? resize.resizing.index : undefined;
+  const filter = useSheetFilter().filter?.range;
   return (
     <>
       {items.map(({ index, left, size, label }) => (
@@ -76,6 +78,7 @@ export function ColumnHeaders({
           aria-colindex={index + 2}
           className="grid-header grid-column-header"
           data-on={ranges.some((r) => r.startCol <= index && index <= r.endCol)}
+          data-filter={filter !== undefined && filter.startCol <= index && index <= filter.endCol}
           style={{ left, width: size }}
         >
           {label}
@@ -127,6 +130,7 @@ export function RowHeaders({
   end = Infinity,
 }: Shared & { items: PaneRow[] }) {
   const dragging = resize.resizing?.axis === 'row' ? resize.resizing.index : undefined;
+  const filter = useSheetFilter().filter?.range;
   return (
     <div className="grid-row-headers">
       {items.map(({ index: row, top, size: height }) => (
@@ -142,6 +146,7 @@ export function RowHeaders({
             aria-colindex={1}
             className="grid-header grid-row-header"
             data-on={ranges.some((r) => r.startRow <= row && row <= r.endRow)}
+            data-filter={filter !== undefined && filter.startRow <= row && row <= filter.endRow}
             style={{ fontSize: row + 1 >= 1_000_000 ? 10 : undefined }}
           >
             {row + 1}
