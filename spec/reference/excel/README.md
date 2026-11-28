@@ -11,17 +11,17 @@ bar, the grid, the sheet bar and the status bar. Same sizes, same look, same the
 
 ## Measured (CSS pixels, window 1512 wide)
 
-| Part | Where | Notes |
-| --- | --- | --- |
-| Top bar | y 0–48 | App launcher (waffle) at x≈23; app logo x≈70; file name "Book" x≈107 (15px); saved-to-cloud icon after it. Search box centred: x 531–981 (450 × 32), y 8–40, light grey fill, rounded ~4px, magnifier icon, placeholder "Search for tools, help, and more (Option + Q)" |
-| Tab row | y 48–80 | Tabs as text (14px), ~12px apart; the selected one semibold with a 3px green underline the width of its text |
-| Ribbon | card x 8–1504, y 84–124 | White card, rounded ~8px, soft shadow, on the light grey page; controls 32px tall in one row, groups split by thin vertical dividers; ⋯ overflow menus; a ⌄ at its right end (ribbon options) |
-| Formula bar | y 128–152 | Name box 8–131 (124 × 24) with ⌄; then a group with ✕ ✓ (disabled until editing) and fx ⌄; then the formula input to 1504 with a ⌄ expander at its right |
-| Column headers | y 166–186 | 20px tall; row headers 42px wide; columns 64px; centred letters, grey |
-| Rows | 20px each | Cells Calibri 11pt (the "Calibri (Body)" default) |
-| Selection | | Green 2px border, small square handle at its bottom-right; selected headers light-green with green text and a green line on their inner edge |
-| Sheet bar | y 752–780 | `‹ ›` (disabled when nothing to scroll), ☰ all sheets, tabs (active: bold, green underline), `+` add sheet |
-| Status bar | y 786–806 | Left "Workbook Statistics"; right: ⌄, keyboard, help, feedback icons (leave out what we can't do), `−` `100% ⌄` `+`, full screen |
+| Part           | Where                   | Notes                                                                                                                                                                                                                                                                   |
+| -------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top bar        | y 0–48                  | App launcher (waffle) at x≈23; app logo x≈70; file name "Book" x≈107 (15px); saved-to-cloud icon after it. Search box centred: x 531–981 (450 × 32), y 8–40, light grey fill, rounded ~4px, magnifier icon, placeholder "Search for tools, help, and more (Option + Q)" |
+| Tab row        | y 48–80                 | Tabs as text (14px), ~12px apart; the selected one semibold with a 3px green underline the width of its text                                                                                                                                                            |
+| Ribbon         | card x 8–1504, y 84–124 | White card, rounded ~8px, soft shadow, on the light grey page; controls 32px tall in one row, groups split by thin vertical dividers; ⋯ overflow menus; a ⌄ at its right end (ribbon options)                                                                           |
+| Formula bar    | y 128–152               | Name box 8–131 (124 × 24) with ⌄; then a group with ✕ ✓ (disabled until editing) and fx ⌄; then the formula input to 1504 with a ⌄ expander at its right                                                                                                                |
+| Column headers | y 166–186               | 20px tall; row headers 42px wide; columns 64px; centred letters, grey                                                                                                                                                                                                   |
+| Rows           | 20px each               | Cells Calibri 11pt (the "Calibri (Body)" default)                                                                                                                                                                                                                       |
+| Selection      |                         | Green 2px border, small square handle at its bottom-right; selected headers light-green with green text and a green line on their inner edge                                                                                                                            |
+| Sheet bar      | y 752–780               | `‹ ›` (disabled when nothing to scroll), ☰ all sheets, tabs (active: bold, green underline), `+` add sheet                                                                                                                                                             |
+| Status bar     | y 786–806               | Left "Workbook Statistics"; right: ⌄, keyboard, help, feedback icons (leave out what we can't do), `−` `100% ⌄` `+`, full screen                                                                                                                                        |
 
 Sample colours from the screenshots (load them in a canvas and read pixels) rather than
 guessing: Excel green (selection, tab underline, active sheet), the page grey, header grey,
