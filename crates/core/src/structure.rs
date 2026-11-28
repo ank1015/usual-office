@@ -133,7 +133,7 @@ impl Move {
             return Ok(None);
         };
         if end_row >= self.limit() {
-            return Err(Error::Bounds("the change would push cells off the sheet"));
+            return Err(Error::CellsOffSheet);
         }
         let moved = Range {
             start_row,
@@ -244,14 +244,13 @@ impl Sheet {
             .keys()
             .any(|&at| change.cell(at).is_none() && matches!(change.shift, Shift::Insert { .. }))
         {
-            return Err(Error::Bounds("the change would push cells off the sheet"));
+            return Err(Error::CellsOffSheet);
         }
         let axis = if change.columns {
             &mut self.columns
         } else {
             &mut self.rows
         };
-        let old_count = axis.count;
         if change.band.is_none() {
             match change.shift {
                 Shift::Insert { at, count } => axis.insert(at, count),
@@ -273,33 +272,6 @@ impl Sheet {
         // Lines along the moving axis are edges between moving rows; the others are cells' sides.
         change.regions(horizontal, true, 0);
         change.regions(vertical, false, 1);
-        if change.band.is_some() && matches!(change.shift, Shift::Insert { .. }) {
-            // Inserted cells push the band's cells down (or right): the sheet grows to keep them.
-            let far = |range: Range| change.orient(range).end_row + 1;
-            let needed = self
-                .cells
-                .keys()
-                .map(|&at| {
-                    far(Range {
-                        start_row: at.row,
-                        start_col: at.col,
-                        end_row: at.row,
-                        end_col: at.col,
-                    })
-                })
-                .chain(self.merges.iter().map(|&m| far(m)))
-                .chain(self.formats.0.iter().map(|r| far(r.range)))
-                .chain(areas.iter().copied().map(far))
-                .max()
-                .unwrap_or(0)
-                .min(change.limit());
-            let axis = if change.columns {
-                &mut self.columns
-            } else {
-                &mut self.rows
-            };
-            axis.grow(needed.max(old_count));
-        }
         let bounds = self.bounds();
         self.page_layout.restructure(change, bounds, areas);
         self.move_outline(change);

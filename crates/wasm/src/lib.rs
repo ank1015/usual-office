@@ -152,6 +152,26 @@ impl Workbook {
         to_js(&self.inner.formats(sheet).map_err(error)?)
     }
 
+    /// The formatted cells, as rectangles of the same format.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "FormatRegion[]", js_name = formatRegions)]
+    pub fn format_regions(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.format_regions(sheet).map_err(error)?)
+    }
+
+    /// The marked border lines, as rectangles of the same line, horizontal and vertical.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(unchecked_return_type = "BorderRegions", js_name = borderRegions)]
+    pub fn border_regions(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.border_regions(sheet).map_err(error)?)
+    }
+
     /// The marked border lines, horizontal and vertical.
     ///
     /// # Errors

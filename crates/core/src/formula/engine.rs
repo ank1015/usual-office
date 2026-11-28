@@ -128,6 +128,8 @@ pub(super) struct Reads {
     cells: RefCell<HashMap<Area, Cells>>,
     /// Ranges of more than one cell whose cells are all worked out, none of them in a loop.
     ready: RefCell<HashSet<Area>>,
+    /// Each sheet's last row and column with an input, once read: inputs do not change in a pass.
+    inputs_end: RefCell<HashMap<usize, CellRef>>,
 }
 
 /// The cells, as formulas read them during a recalculation.
@@ -295,18 +297,58 @@ impl Book<'_> {
         cells
     }
 
-    /// An area, without the part of a whole row or column past the sheet's grid and contents.
+    /// An area, without the part of a whole row or column past the sheet's contents: a sheet
+    /// has a million rows, and `A:A` reads only as far as anything is in it.
     pub(super) fn limit(&self, area: Area) -> Area {
-        let sheet = &self.sheets[area.sheet];
-        let mut last = area.last;
-        // The grid grows to hold every input, so its size bounds what a whole row or column has.
-        if area.last.row == MAX_ROWS - 1 {
-            last.row = sheet.rows.count.max(area.first.row + 1) - 1;
+        let whole_rows = area.last.row == MAX_ROWS - 1;
+        let whole_cols = area.last.col == MAX_COLS - 1;
+        if !whole_rows && !whole_cols {
+            return area;
         }
-        if area.last.col == MAX_COLS - 1 {
-            last.col = sheet.columns.count.max(area.first.col + 1) - 1;
+        let end = self.contents_end(area.sheet);
+        let mut last = area.last;
+        if whole_rows {
+            last.row = end.row.max(area.first.row);
+        }
+        if whole_cols {
+            last.col = end.col.max(area.first.col);
         }
         Area { last, ..area }
+    }
+
+    /// The last row and the last column of a sheet that hold an input or a spilled value.
+    fn contents_end(&self, sheet: usize) -> CellRef {
+        let inputs = *self
+            .reads
+            .inputs_end
+            .borrow_mut()
+            .entry(sheet)
+            .or_insert_with(|| {
+                let cells = &self.sheets[sheet].cells;
+                CellRef {
+                    row: cells.last_key_value().map_or(0, |(at, _)| at.row),
+                    col: cells.keys().map(|at| at.col).max().unwrap_or(0),
+                }
+            });
+        let from = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        self.anchors
+            .range(from..)
+            .take_while(|anchor| anchor.sheet == sheet)
+            .filter(|&&anchor| !self.busy(anchor))
+            .filter_map(|anchor| {
+                let computed = &self.cells[anchor];
+                computed
+                    .spilled
+                    .then(|| computed.footprint(*anchor))
+                    .flatten()
+            })
+            .fold(inputs, |end, area| CellRef {
+                row: end.row.max(area.last.row),
+                col: end.col.max(area.last.col),
+            })
     }
 
     /// The cells a table reference names for a formula at `place`, and all of its table.

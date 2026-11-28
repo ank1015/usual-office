@@ -25,12 +25,15 @@ mod sheet;
 mod structure;
 pub mod workbook;
 
-pub use border::{Border, BorderEdge, BorderLines, BorderPatch, BorderStyle};
+pub use border::{
+    Border, BorderEdge, BorderLines, BorderPatch, BorderRegion, BorderRegions, BorderStyle,
+};
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
 pub use error::Error;
 pub use format::{
-    Baseline, CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
+    Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,
+    NumberFormat,
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::translate_formula;

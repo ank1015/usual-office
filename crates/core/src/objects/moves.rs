@@ -232,53 +232,6 @@ impl Objects {
             chart.anchor.col = chart.anchor.col.min(bounds.end_col);
         }
     }
-
-    /// Cuts everything to a sheet that shrank to `bounds`.
-    pub(crate) fn clip(&mut self, bounds: Range) {
-        self.links.retain(|&at, _| bounds.has(at));
-        self.notes.retain(|&at, _| bounds.has(at));
-        self.conditional_rules.retain_mut(|rule| {
-            rule.ranges = rule
-                .ranges
-                .iter()
-                .filter_map(|range| range.intersection(bounds))
-                .collect();
-            !rule.ranges.is_empty()
-        });
-        self.comments.retain(|t| {
-            bounds.has(CellRef {
-                row: t.row,
-                col: t.col,
-            })
-        });
-        if let Some(filter) = &mut self.filter {
-            match filter.range.intersection(bounds) {
-                Some(range) => {
-                    filter.range = range;
-                    filter.sort = filter
-                        .sort
-                        .filter(|sort| (range.start_col..=range.end_col).contains(&sort.column));
-                    filter
-                        .criteria
-                        .retain(|c| (range.start_col..=range.end_col).contains(&c.column));
-                }
-                None => self.filter = None,
-            }
-        }
-        self.tables
-            .retain_mut(|table| match table.range.intersection(bounds) {
-                Some(range) => {
-                    table.columns =
-                        table.columns[(range.start_col - table.range.start_col) as usize
-                            ..=(range.end_col - table.range.start_col) as usize]
-                            .to_vec();
-                    table.range = range;
-                    true
-                }
-                None => false,
-            });
-        self.clamp_anchors(bounds);
-    }
 }
 
 fn moved_table(change: Move, table: &Table) -> Result<Option<Table>, Error> {
@@ -289,7 +242,7 @@ fn moved_table(change: Move, table: &Table) -> Result<Option<Table>, Error> {
         Moved::To(range) => range,
     };
     if orient(change, range).end_row >= limit(change) {
-        return Err(Error::Bounds("the change would push a table off the sheet"));
+        return Err(Error::CellsOffSheet);
     }
     let mut moved = table.clone();
     moved.range = range;

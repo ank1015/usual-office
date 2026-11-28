@@ -73,6 +73,9 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
         {
             return Err(invalid("a version 2 file cannot hold Home formatting"));
         }
+        if has_runs(&sheet.layout) {
+            return Err(invalid("a version 2 file cannot hold runs of rows or columns"));
+        }
         read_sheet(&mut workbook, sheet, &mut hidden)?;
     }
     for sheet in hidden {
@@ -103,16 +106,27 @@ pub(super) fn read_sheet(
         .map_err(invalid)?;
     let rows = data.layout.row_count;
     let columns = data.layout.column_count;
-    let resize = Op::SetSheetSize {
-        sheet: id.clone(),
-        rows,
-        columns,
+    workbook
+        .apply(Op::SetSheetSize {
+            sheet: id.clone(),
+            rows,
+            columns,
+        })
+        .map_err(invalid)?;
+    // The sheet has Excel's size, which holds the file's; what is in the file is still checked
+    // against the size the file says, as when it was written.
+    let bounds = Range::from_size(rows, columns);
+    let horizontal = Range {
+        end_row: rows,
+        ..bounds
     };
-    workbook.apply(resize.clone()).map_err(invalid)?;
-    let sheet = workbook.sheet(&id).map_err(invalid)?;
-    let bounds = sheet.bounds();
-    let horizontal = sheet.horizontal_bounds();
-    let vertical = sheet.vertical_bounds();
+    let vertical = Range {
+        end_col: columns,
+        ..bounds
+    };
+    if data.layout.frozen_rows > rows || data.layout.frozen_columns > columns {
+        return Err(invalid("more rows or columns are frozen than the sheet has"));
+    }
     if data
         .cells
         .iter()
@@ -142,9 +156,6 @@ pub(super) fn read_sheet(
         check_range(vertical, region.range)?;
         read_lines(workbook, &id, region, true, columns)?;
     }
-    // A saved run of inner border lines may include the outermost edge after a shrink. Replaying
-    // it temporarily adds the cell on the other side of that edge; the resize keeps the line.
-    workbook.apply(resize).map_err(invalid)?;
     if data.hidden {
         hidden.push(id);
     }
@@ -181,17 +192,24 @@ fn read_merges(
     Ok(())
 }
 
+/// Whether a layout has runs of more than one row or column, which only version 14 writes.
+pub(super) fn has_runs(layout: &SheetLayout) -> bool {
+    layout.rows.iter().any(|row| row.end.is_some())
+        || layout.columns.iter().any(|col| col.end.is_some())
+}
+
 fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result<(), Error> {
     for col in layout.columns {
-        if col.col >= layout.column_count {
-            return Err(invalid("a column override is outside the sheet"));
+        let end = col.end.unwrap_or(col.col);
+        if end >= layout.column_count || end < col.col {
+            return Err(invalid("a column override is outside the sheet or reversed"));
         }
         if let Some(width) = col.width {
             workbook
                 .apply(Op::SetColumnWidth {
                     sheet: id.to_owned(),
                     start: col.col,
-                    end: col.col,
+                    end,
                     width,
                 })
                 .map_err(invalid)?;
@@ -201,21 +219,22 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                 .apply(Op::HideColumns {
                     sheet: id.to_owned(),
                     start: col.col,
-                    end: col.col,
+                    end,
                 })
                 .map_err(invalid)?;
         }
     }
     for row in layout.rows {
-        if row.row >= layout.row_count {
-            return Err(invalid("a row override is outside the sheet"));
+        let end = row.end.unwrap_or(row.row);
+        if end >= layout.row_count || end < row.row {
+            return Err(invalid("a row override is outside the sheet or reversed"));
         }
         if let Some(height) = row.height {
             workbook
                 .apply(Op::SetRowHeight {
                     sheet: id.to_owned(),
                     start: row.row,
-                    end: row.row,
+                    end,
                     height,
                 })
                 .map_err(invalid)?;
@@ -225,7 +244,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                 .apply(Op::HideRows {
                     sheet: id.to_owned(),
                     start: row.row,
-                    end: row.row,
+                    end,
                 })
                 .map_err(invalid)?;
         }

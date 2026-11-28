@@ -9,7 +9,8 @@ use crate::numfmt::Filled;
 use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
-    BorderLines, CellFormat, CellRef, Change, DeleteShift, Error, FormatPatch, FormattedCell,
+    BorderLines, BorderRegion, BorderRegions, CellFormat, CellRef, Change, DeleteShift, Error,
+    FormatPatch, FormatRegion, FormattedCell,
     InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, NumberFormatKind, Op, Range,
     SheetLayout, Value, numfmt,
 };
@@ -162,9 +163,8 @@ impl Workbook {
                 rows,
                 columns,
             } => {
-                self.prune_cells(&sheet, |s| s.resize(rows, columns))?;
-                self.refresh_pivot_sources();
-                Ok(())
+                self.sheet(&sheet)?;
+                Sheet::resize(rows, columns)
             }
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
@@ -214,15 +214,11 @@ impl Workbook {
     }
 
     fn insert_lines(&mut self, id: &str, columns: bool, at: u32, count: u32) -> Result<(), Error> {
-        let sheet = self.sheet(id)?;
-        let (have, limit) = if columns {
-            (sheet.columns.count, MAX_COLS)
-        } else {
-            (sheet.rows.count, MAX_ROWS)
-        };
-        if count == 0 || at > have || count > limit - have {
+        self.sheet(id)?;
+        let limit = if columns { MAX_COLS } else { MAX_ROWS };
+        if count == 0 || at >= limit || count > limit - at {
             return Err(Error::Bounds(
-                "insert at least one row or column, at most up to the sheet's end and the engine limits",
+                "insert at least one row or column, on the sheet, and no more than it has after it",
             ));
         }
         self.restructure(
@@ -330,12 +326,6 @@ impl Workbook {
             .collect::<Vec<_>>();
         let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
-        if change.band.is_some() && matches!(change.shift, Shift::Insert { .. }) {
-            for part in &validation[index].0 {
-                self.sheets[index].rows.grow(part.range.end_row + 1);
-                self.sheets[index].columns.grow(part.range.end_col + 1);
-            }
-        }
         self.objects_restructured(index, objects, change);
         self.move_pivot_sources(id, change, &source_tables);
         self.update_name_references(names);
@@ -692,6 +682,49 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn formats(&self, sheet: &str) -> Result<Vec<FormattedCell>, Error> {
         Ok(self.sheet(sheet)?.formats())
+    }
+
+    /// The formatted cells, as rectangles with the same format: formatting a whole column is
+    /// one. Read this rather than [`Workbook::formats`], which lists each cell.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn format_regions(&self, sheet: &str) -> Result<Vec<FormatRegion>, Error> {
+        Ok(self
+            .sheet(sheet)?
+            .formats
+            .0
+            .iter()
+            .map(|region| FormatRegion {
+                range: region.range,
+                format: region.value.clone(),
+            })
+            .collect())
+    }
+
+    /// The border lines, as rectangles with the same line. Read this rather than
+    /// [`Workbook::borders`], which lists each edge.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn border_regions(&self, sheet: &str) -> Result<BorderRegions, Error> {
+        let sheet = self.sheet(sheet)?;
+        let regions = |lines: &crate::range::Regions<crate::Border>| {
+            lines
+                .0
+                .iter()
+                .map(|region| BorderRegion {
+                    range: region.range,
+                    border: region.value.clone(),
+                })
+                .collect()
+        };
+        Ok(BorderRegions {
+            horizontal: regions(&sheet.horizontal),
+            vertical: regions(&sheet.vertical),
+        })
     }
 
     /// The horizontal and vertical border lines, each in row and then column order.

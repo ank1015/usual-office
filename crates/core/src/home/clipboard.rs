@@ -259,8 +259,7 @@ impl Workbook {
     ) -> Result<(), Error> {
         let sheet = self.sheet_mut(id)?;
         let target = placement.target;
-        sheet.rows.grow(target.end_row + 1);
-        sheet.columns.grow(target.end_col + 1);
+
         sheet.clear_format(target)?;
         sheet.set_borders(target, super::no_borders())?;
         for item in &source.formats {
