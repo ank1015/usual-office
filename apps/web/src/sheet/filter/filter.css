@@ -4,12 +4,6 @@
   --filter-soft: #e6f4ea;
 }
 
-.filter-tool[aria-pressed='true'],
-.filter-tool[aria-pressed='true']:not(:disabled):hover {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .filter-outline {
   position: absolute;
   z-index: 1;

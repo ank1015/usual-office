@@ -96,6 +96,13 @@
   background: var(--hover);
 }
 
+/* A toggle that is on (Bold, Italic, a filter, paint format waiting). */
+.sheet-tool[aria-pressed='true'],
+.sheet-tool[aria-pressed='true']:not(:disabled):hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .formatting-toolbar .sheet-tool {
   padding: 0 3px;
 }
