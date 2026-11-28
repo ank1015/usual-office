@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { navigate } from '../route.ts';
 import {
+  copyFile,
+  createSpreadsheet,
   deleteFile,
   type FileRecord,
   keepStorage,
   lastOpened,
   listFiles,
-  putFile,
   updateFile,
 } from '../storage.ts';
 import { Artwork } from './Artwork.tsx';
@@ -22,19 +23,6 @@ const NEW_KINDS = [
   { label: 'Document', icon: 'doc' },
   { label: 'Presentation', icon: 'slides' },
 ] as const;
-
-function newFile(name: string, content: string): FileRecord {
-  const now = Date.now();
-  return {
-    id: crypto.randomUUID(),
-    kind: 'sheet',
-    name,
-    createdAt: now,
-    updatedAt: now,
-    lastOpenedAt: now,
-    content,
-  };
-}
 
 function DeleteDialog({
   file,
@@ -102,7 +90,7 @@ function DeleteDialog({
 }
 
 /** Every file of the workspace, and making new ones. */
-export function Workspace() {
+export function Workspace({ blocked }: { blocked: boolean }) {
   const [files, setFiles] = useState<FileRecord[]>();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('last opened');
@@ -137,8 +125,7 @@ export function Workspace() {
     setError(undefined);
     try {
       using workbook = Workbook.create();
-      const file = newFile('Untitled spreadsheet', workbook.toJson());
-      await putFile(file);
+      const file = await createSpreadsheet(workbook.toJson());
       void keepStorage().catch(report);
       navigate({ page: 'sheet', id: file.id });
     } catch (cause) {
@@ -148,16 +135,12 @@ export function Workspace() {
   }
 
   async function rename(file: FileRecord, name: string) {
-    const changes = { name, updatedAt: Date.now(), lastOpenedAt: lastOpened(file) };
-    await updateFile(file.id, { name, updatedAt: changes.updatedAt });
-    setFiles((now) =>
-      now?.map((entry) => (entry.id === file.id ? { ...entry, ...changes } : entry)),
-    );
+    const renamed = await updateFile(file.id, { name, updatedAt: Date.now() });
+    setFiles((now) => now?.map((entry) => (entry.id === file.id ? renamed : entry)));
   }
 
   async function copy(file: FileRecord) {
-    const duplicate = newFile(`Copy of ${file.name}`, file.content);
-    await putFile(duplicate);
+    const duplicate = await copyFile(file.id);
     setFiles((now) => [duplicate, ...(now ?? [])]);
   }
 
@@ -166,12 +149,16 @@ export function Workspace() {
     setFiles((now) => now?.filter(({ id }) => id !== file.id));
   }
 
-  const lower = query.toLocaleLowerCase();
+  // Unicode case folding matches context-dependent variants such as σ and ς, without
+  // interpreting the text the user types as a regular expression.
+  const match = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
   const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
   const listed = files
-    ?.filter(({ name }) => name.toLocaleLowerCase().includes(lower))
+    ?.filter(({ name }) => match.test(name))
     .toSorted((a, b) =>
-      sort === 'name' ? collator.compare(a.name, b.name) : lastOpened(b) - lastOpened(a),
+      sort === 'name'
+        ? collator.compare(a.name, b.name)
+        : lastOpened(b) - lastOpened(a) || (b.openSequence ?? 0) - (a.openSequence ?? 0),
     );
 
   return (
@@ -203,7 +190,7 @@ export function Workspace() {
               className="new-file"
               aria-label={`New ${label.toLowerCase()}`}
               aria-disabled={icon === 'sheet' ? undefined : true}
-              disabled={icon === 'sheet' && creating}
+              disabled={icon === 'sheet' && (blocked || creating)}
               onClick={icon === 'sheet' ? () => void createSheet() : undefined}
             >
               <span>

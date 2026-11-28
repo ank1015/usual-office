@@ -1,52 +1,168 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-test('a version 1 workspace keeps its files on upgrade and rename does not reopen them', async ({
-  page,
-}) => {
-  // Start on the same origin without running the app, so this creates the old database.
-  await page.goto('/icon.svg');
-  await page.evaluate(async () => {
-    const changed = Date.UTC(2025, 9, 28, 9);
-    const created = indexedDB.open('usual-office', 1);
-    created.addEventListener('upgradeneeded', () => {
-      const files = created.result.createObjectStore('files', { keyPath: 'id' });
-      files.put({
-        id: 'kept',
-        kind: 'sheet',
-        name: 'Before upgrade',
-        createdAt: changed,
-        updatedAt: changed,
-        content: JSON.stringify({
-          format: 'usual-office/workbook',
-          version: 1,
-          sheets: [{ id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'kept' }] }],
-        }),
+test.use({ timezoneId: 'UTC' });
+
+for (const version of [1, 2]) {
+  test(`a version ${version} workspace keeps its files on upgrade and rename does not reopen them`, async ({
+    page,
+  }) => {
+    // Start on the same origin without running the app, so this creates the old database.
+    await page.goto('/icon.svg');
+    await page.evaluate(async (oldVersion) => {
+      const changed = Date.UTC(2025, 9, 28, 9);
+      const created = indexedDB.open('usual-office', oldVersion);
+      created.addEventListener('upgradeneeded', () => {
+        const files = created.result.createObjectStore('files', { keyPath: 'id' });
+        files.put({
+          id: 'kept',
+          kind: 'sheet',
+          name: 'Before upgrade',
+          createdAt: changed,
+          updatedAt: oldVersion === 1 ? changed : Date.UTC(2026, 10, 28, 9),
+          ...(oldVersion === 1 ? {} : { lastOpenedAt: changed }),
+          content: JSON.stringify({
+            format: 'usual-office/workbook',
+            version: 1,
+            sheets: [{ id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'kept' }] }],
+          }),
+        });
       });
-    });
+      await new Promise<void>((resolve, reject) => {
+        created.addEventListener('success', () => {
+          created.result.close();
+          resolve();
+        });
+        created.addEventListener('error', () => reject(created.error));
+      });
+    }, version);
+
+    await page.clock.install({ time: new Date('2026-11-28T10:00:00Z') });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'More actions for Before upgrade' }).click();
+    await page
+      .getByRole('menu', { name: 'Actions for Before upgrade' })
+      .getByRole('menuitem', { name: 'Rename' })
+      .click();
+    const name = page.getByRole('textbox', { name: 'File name' });
+    await name.fill('After upgrade');
+    await name.press('Enter');
+    await expect(page.getByRole('link', { name: 'After upgrade' })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('row', { name: 'Earlier', exact: true })).toBeVisible();
+    await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'After upgrade' }).click();
+    await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
+  });
+}
+
+async function create(page: Page, name: string) {
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  const title = page.getByRole('textbox', { name: 'File name' });
+  await title.fill(name);
+  await title.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+}
+
+async function menu(page: Page, name: string) {
+  await page.getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
+  return page.getByRole('menu', { name: `Actions for ${name}`, exact: true });
+}
+
+test('a blocked database upgrade explains how to unblock it and recovers without a reload', async ({
+  page,
+  context,
+}) => {
+  const oldTab = await context.newPage();
+  await oldTab.goto('/icon.svg');
+  await oldTab.evaluate(async () => {
+    const request = indexedDB.open('usual-office', 1);
+    request.addEventListener('upgradeneeded', () =>
+      request.result.createObjectStore('files', { keyPath: 'id' }),
+    );
     await new Promise<void>((resolve, reject) => {
-      created.addEventListener('success', () => {
-        created.result.close();
+      // Keep the same connection the old app would keep until its tab closes.
+      request.addEventListener('success', () => {
+        window.addEventListener('pagehide', () => request.result.close());
         resolve();
       });
-      created.addEventListener('error', () => reject(created.error));
+      request.addEventListener('error', () => reject(request.error));
     });
   });
-
-  await page.clock.install({ time: new Date('2026-11-28T10:00:00Z') });
   await page.goto('/');
-  await page.getByRole('button', { name: 'More actions for Before upgrade' }).click();
-  await page
-    .getByRole('menu', { name: 'Actions for Before upgrade' })
-    .getByRole('menuitem', { name: 'Rename' })
-    .click();
-  const name = page.getByRole('textbox', { name: 'File name' });
-  await name.fill('After upgrade');
-  await name.press('Enter');
-  await expect(page.getByRole('link', { name: 'After upgrade' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Close or reload other Usual Office tabs');
+  await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeDisabled();
+  await oldTab.close();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText('No files yet')).toBeVisible();
+  await create(page, 'Recovered');
+});
 
-  await page.reload();
-  await expect(page.getByRole('row', { name: 'Earlier', exact: true })).toBeVisible();
+test('a copy uses the source’s latest saved contents, even from another tab', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await create(page, 'Budget');
+  const other = await context.newPage();
+  const href = await page.getByRole('link', { name: 'Budget', exact: true }).getAttribute('href');
+  await other.goto(`/${href}`);
+  await other.getByRole('gridcell', { name: 'A1', exact: true }).click();
+  await other.keyboard.type('saved elsewhere\n');
+  await expect(other.getByRole('status')).toHaveText('All changes saved');
+
+  await (await menu(page, 'Budget')).getByRole('menuitem', { name: 'Make a copy' }).click();
+  await page.getByRole('link', { name: 'Copy of Budget', exact: true }).click();
+  await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText(
+    'saved elsewhere',
+  );
+});
+
+test('an open workspace regroups files at local midnight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-28T23:55:00Z') });
+  await page.goto('/');
+  await create(page, 'Yesterday');
+  await expect(page.getByRole('row', { name: 'Today', exact: true })).toBeVisible();
+  await page.clock.fastForward(10 * 60_000);
+  await expect(page.getByRole('row', { name: 'Previous 7 days', exact: true })).toBeVisible();
   await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
-  await page.getByRole('link', { name: 'After upgrade' }).click();
-  await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
+  await (await menu(page, 'Yesterday')).getByRole('menuitem', { name: 'Make a copy' }).click();
+  await expect(page.getByRole('row', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('row').nth(2)).toContainText('Copy of Yesterday');
+});
+
+test('the last actual open wins even with identical timestamps', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T10:00:00Z'));
+  await page.goto('/');
+  await create(page, 'First');
+  await create(page, 'Second');
+  // Whichever order the table started in, open its second file first.
+  const names = await page
+    .getByRole('table', { name: 'Files' })
+    .getByRole('link')
+    .allTextContents();
+  const last = names.at(-1);
+  if (last === undefined) throw new Error('The table did not list the files');
+  await page.getByRole('link', { name: last, exact: true }).click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect(page.getByRole('table', { name: 'Files' }).getByRole('link').first()).toHaveText(
+    last,
+  );
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Files' }).getByRole('link').first()).toHaveText(
+    last,
+  );
+});
+
+test('search matches Greek sigma forms and treats punctuation literally', async ({ page }) => {
+  await page.goto('/');
+  await create(page, 'ΛΟΓΟΣ [budget]');
+  const search = page.getByRole('searchbox', { name: 'Search files' });
+  await search.fill('Σ [');
+  await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
+  await search.fill('ς [');
+  await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
 });

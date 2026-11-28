@@ -133,3 +133,34 @@ test('adding a sheet keeps its selected tab and Add sheet in view on a narrow sc
   await expect(added).toBeInViewport({ ratio: 1 });
   await expect(add).toBeInViewport({ ratio: 1 });
 });
+
+test('the next cell save retries a title that did not reach storage', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.evaluate(() => {
+    const prototype = IDBObjectStore.prototype;
+    const original = prototype.put;
+    prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = original.call(this, value, key);
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'name' in value &&
+        value.name === 'Keep this title'
+      ) {
+        prototype.put = original;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  const title = page.getByRole('textbox', { name: 'File name' });
+  await title.fill('Keep this title');
+  await title.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await cell(page, 'A1').click();
+  await page.keyboard.type('keep this cell\n');
+  await saved(page);
+  await page.reload();
+  await expect(title).toHaveValue('Keep this title');
+  await expect(cell(page, 'A1')).toHaveText('keep this cell');
+});

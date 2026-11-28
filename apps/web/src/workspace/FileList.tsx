@@ -1,9 +1,9 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 
 import { hrefOf, navigate } from '../route.ts';
 import { type FileRecord, lastOpened } from '../storage.ts';
 import { Artwork } from './Artwork.tsx';
-import { fileSize, openDates } from './display.ts';
+import { fileSize, localDay, openDates, subscribeToLocalDay } from './display.ts';
 import { MenuButton } from './MenuButton.tsx';
 
 export type View = 'list' | 'grid';
@@ -124,7 +124,8 @@ export function FileList({
   sort: Sort;
   actions: Actions;
 }) {
-  const [dates] = useState(() => openDates(new Date(), navigator.languages));
+  const today = useSyncExternalStore(subscribeToLocalDay, localDay);
+  const dates = openDates(new Date(today), navigator.languages);
   function entry(file: FileRecord) {
     return (
       <FileEntry

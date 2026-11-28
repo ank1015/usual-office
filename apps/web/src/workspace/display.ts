@@ -1,3 +1,30 @@
+export function localDay(): number {
+  return new Date().setHours(0, 0, 0, 0);
+}
+
+export function subscribeToLocalDay(onChange: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule() {
+    const now = new Date();
+    const midnight = new Date(now).setHours(24, 0, 0, 0);
+    timer = setTimeout(refresh, midnight - now.getTime());
+  }
+  function refresh() {
+    clearTimeout(timer);
+    onChange();
+    schedule();
+  }
+  schedule();
+  // A suspended tab may miss midnight, or the system timezone may change while it is away.
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('focus', refresh);
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', refresh);
+    window.removeEventListener('focus', refresh);
+  };
+}
+
 /** Display dates follow the browser's locale and local calendar (including DST changes). */
 export function openDates(now: Date, locales?: string | readonly string[]) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

@@ -105,20 +105,20 @@
   border-radius: 4px;
 }
 
-.new-file:not([aria-disabled='true']):hover span {
+.new-file:not(:disabled, [aria-disabled='true']):hover span {
   border-color: var(--accent);
 }
 
-.new-file[aria-disabled='true'] {
+.new-file:is(:disabled, [aria-disabled='true']) {
   color: #9aa0a6;
   cursor: default;
 }
 
-.new-file[aria-disabled='true'] span {
+.new-file:is(:disabled, [aria-disabled='true']) span {
   border-style: dashed;
 }
 
-.new-file[aria-disabled='true'] svg {
+.new-file:is(:disabled, [aria-disabled='true']) svg {
   opacity: 0.35;
 }
 
