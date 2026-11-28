@@ -166,3 +166,39 @@ test('search matches Greek sigma forms and treats punctuation literally', async 
   await search.fill('ς [');
   await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
 });
+
+test.describe('with a Turkish browser locale', () => {
+  test.use({ locale: 'tr-TR' });
+
+  test('search honors dotted and dotless I without conflating them', async ({ page }) => {
+    await page.goto('/');
+    await create(page, 'ISPARTA');
+    await create(page, 'İZMİR');
+    const search = page.getByRole('searchbox', { name: 'Search files' });
+    await search.fill('ısparta');
+    await expect(page.getByRole('link', { name: 'ISPARTA', exact: true })).toBeVisible();
+    await search.fill('izmir');
+    await expect(page.getByRole('link', { name: 'İZMİR', exact: true })).toBeVisible();
+    await search.fill('isparta');
+    await expect(page.getByText('No files match')).toBeVisible();
+  });
+});
+
+test('desktop file actions open alongside the source row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await create(page, 'Earlier file');
+  await create(page, 'Current file');
+  const trigger = page.getByRole('button', { name: 'More actions for Current file' });
+  const popup = await menu(page, 'Current file');
+  const positions = await popup.evaluate((node) => {
+    const row = node.closest('tr');
+    if (row === null) throw new Error('The menu has no file row');
+    const rect = row.getBoundingClientRect();
+    return { top: node.getBoundingClientRect().top, rowTop: rect.top };
+  });
+  expect(positions.top).toBeGreaterThanOrEqual(positions.rowTop - 8);
+  expect(positions.top).toBeLessThanOrEqual(positions.rowTop + 12);
+  await trigger.click();
+  await expect(popup).toHaveCount(0);
+});

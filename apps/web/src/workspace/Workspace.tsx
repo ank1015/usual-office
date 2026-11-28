@@ -149,12 +149,16 @@ export function Workspace({ blocked }: { blocked: boolean }) {
     setFiles((now) => now?.filter(({ id }) => id !== file.id));
   }
 
-  // Unicode case folding matches context-dependent variants such as σ and ς, without
-  // interpreting the text the user types as a regular expression.
-  const match = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  // Fold locale-specific pairs first (such as Turkish I/ı), then Unicode variants such as σ/ς.
+  // Escape the query so the matcher still finds a literal substring.
+  const locale = navigator.language;
+  const match = new RegExp(
+    query.toLocaleLowerCase(locale).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    'iu',
+  );
   const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
   const listed = files
-    ?.filter(({ name }) => match.test(name))
+    ?.filter(({ name }) => match.test(name.toLocaleLowerCase(locale)))
     .toSorted((a, b) =>
       sort === 'name'
         ? collator.compare(a.name, b.name)

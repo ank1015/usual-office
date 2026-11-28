@@ -336,6 +336,15 @@
   box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
 }
 
+/* On wide tables, open beside the source row without covering the actions column. */
+@media (width > 900px) {
+  .file-actions .workspace-menu {
+    position-area: span-bottom left;
+    position-try-fallbacks: flip-block;
+    margin: 0 4px;
+  }
+}
+
 .workspace-menu button {
   display: block;
   width: 100%;
