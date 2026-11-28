@@ -91,6 +91,10 @@ the requirements are only ever changed by whoever wrote them.
    mock gives it.
 8. **The change is small.** One area, a few requirements. Two changes in flight do not need the
    same parts of the code; if they do, they run one after the other.
+9. **Every limit says what happens at it and past it.** A new size, count or length (a sheet's
+   rows, a name's 31 characters, a freeze of 100): say, for every operation that meets it, what
+   it does at the limit and past it: refused (with which error), cut (and what the cut may not
+   leave, such as a forbidden last character), or grown. Work an example of each through.
 
 ## Changing the spec
 

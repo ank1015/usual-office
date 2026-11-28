@@ -32,6 +32,63 @@ test('what is typed goes into the cells, as fast as it is typed', async ({ page 
   await expect(cell(page, 'B3')).toHaveText('TRUE');
 });
 
+test('keyboard navigation reveals cells beyond the grid viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+
+  for (let col = 0; col < 13; col++) await page.keyboard.press('ArrowRight');
+  const n1 = cell(page, 'N1');
+  await expect(n1).toHaveAttribute('aria-selected', 'true');
+  await expect(n1).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type('42');
+  await page.keyboard.press('Enter');
+  await expect(n1).toHaveText('42');
+  await expect(n1).toBeInViewport({ ratio: 1 });
+
+  for (let row = 0; row < 30; row++) await page.keyboard.press('ArrowDown');
+  const n32 = cell(page, 'N32');
+  await expect(n32).toHaveAttribute('aria-selected', 'true');
+  await expect(n32).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
+});
+
+test('a label wider than the default column remains readable', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+  await page.keyboard.type('Monthly budget');
+  await page.keyboard.press('Enter');
+
+  const a1 = cell(page, 'A1');
+  await expect(a1).toHaveText('Monthly budget');
+  await expect(a1).toBeInViewport({ ratio: 1 });
+  const clipped = await a1.evaluate(async (element) => {
+    await document.fonts.ready;
+    return element.scrollWidth > element.clientWidth;
+  });
+  expect(clipped).toBe(false);
+});
+
+test('disabled editor controls leave the keyboard with the selected cell', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await newSpreadsheet(page);
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  const disabledControls = [
+    page.getByRole('button', { name: 'Bold', exact: true }),
+    page.getByRole('textbox', { name: 'Font size', exact: true }),
+    page.getByRole('button', { name: 'All sheets', exact: true }),
+  ];
+  for (const [i, control] of disabledControls.entries()) {
+    const selected = cell(page, `B${i + 4}`);
+    await selected.click();
+    await expect(control).toBeDisabled();
+    await control.click({ force: true });
+    await expect(input).toBeFocused();
+    await page.keyboard.type('42');
+    await page.keyboard.press('Enter');
+    await expect(selected).toHaveText('42');
+  }
+});
+
 test('a spreadsheet is still there after a reload', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('textbox', { name: 'File name' }).fill('Budget');
@@ -92,7 +149,7 @@ test('a file can be deleted from the workspace', async ({ page }) => {
 test('leaving a sheet name edit by clicking another tab opens that sheet', async ({ page }) => {
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Sheets' });
-  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add sheet' }).click();
   await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
   const name = tabs.getByRole('textbox', { name: 'Sheet name' });
   // Typing replaces the selected name; clicking away keeps the changed name.
@@ -102,8 +159,48 @@ test('leaving a sheet name edit by clicking another tab opens that sheet', async
   await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2']);
   await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
 
-  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add sheet' }).click();
   await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2', 'Sheet3']);
+});
+
+test('renaming the open sheet refreshes formulas without reopening it', async ({ page }) => {
+  await newSpreadsheet(page);
+  const bar = page.getByRole('textbox', { name: 'Cell input' });
+  for (const [address, input] of [
+    ['A1', '2'],
+    ['A2', '=Sheet1!A1*21'],
+    ['D2', '=Spending!A1+1'],
+  ] as const) {
+    await cell(page, address).click();
+    await bar.fill(input);
+    await bar.press('Enter');
+  }
+  await expect(cell(page, 'A2')).toHaveText('42');
+  await expect(cell(page, 'D2')).toHaveText('#REF!');
+
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
+  const name = tabs.getByRole('textbox', { name: 'Sheet name' });
+  await name.fill('Spending');
+  await name.press('Enter');
+  await expect(tabs.getByRole('tab', { name: 'Spending', selected: true })).toBeVisible();
+  // Spending!A1 now gives 2, so the previously missing reference gives 2 + 1.
+  await expect.soft(cell(page, 'D2')).toHaveText('3');
+  await cell(page, 'A2').click();
+  await expect(bar).toHaveValue('=Spending!A1*21');
+  await expect(cell(page, 'A2')).toHaveText('42');
+});
+
+test('adding a sheet while renaming uses the name just entered', async ({ page }) => {
+  await newSpreadsheet(page);
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
+  await tabs.getByRole('textbox', { name: 'Sheet name' }).fill('Sheet2');
+  await page.getByRole('button', { name: 'Add sheet' }).click();
+
+  // The rename freed Sheet1 before the add chose the first free name.
+  await expect(tabs.getByRole('tab')).toHaveText(['Sheet2', 'Sheet1']);
+  await expect(tabs.getByRole('tab', { name: 'Sheet1' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('adding a sheet while leaving an invalid rename still shows the refusal', async ({ page }) => {
@@ -111,7 +208,7 @@ test('adding a sheet while leaving an invalid rename still shows the refusal', a
   const tabs = page.getByRole('tablist', { name: 'Sheets' });
   await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
   await tabs.getByRole('textbox', { name: 'Sheet name' }).fill('a/b');
-  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add sheet' }).click();
 
   await expect(tabs.getByRole('tab')).toHaveText(['Sheet1', 'Sheet2']);
   await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
@@ -124,9 +221,9 @@ test('adding a sheet keeps its selected tab and Add sheet in view on a narrow sc
   await page.setViewportSize({ width: 360, height: 720 });
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Sheets' });
-  const add = tabs.getByRole('button', { name: 'Add sheet' });
+  const add = page.getByRole('button', { name: 'Add sheet' });
   for (let n = 2; n <= 4; n++) await add.click();
-  await add.scrollIntoViewIfNeeded();
+  await expect(add).toBeInViewport({ ratio: 1 });
   await add.click();
 
   const added = tabs.getByRole('tab', { name: 'Sheet5', selected: true });

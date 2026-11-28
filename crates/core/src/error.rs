@@ -15,8 +15,14 @@ pub enum Error {
     InvalidSheetId(String),
     /// A sheet's name is not one Excel would take: why is said.
     InvalidSheetName { name: String, reason: &'static str },
-    /// A workbook keeps at least one sheet.
-    LastSheet,
+    /// A workbook keeps at least one visible sheet.
+    LastVisibleSheet,
+    /// A format property or border is not valid.
+    InvalidFormat(&'static str),
+    /// The change would partly overlap an existing merge, or set a covered cell's input.
+    InvalidMerge,
+    /// An operation's range, size, or position is outside its allowed bounds.
+    Bounds(&'static str),
     /// The cell is past the sheet's last row or column.
     OutOfBounds { row: u32, col: u32 },
     /// Not an address such as `B3`.
@@ -38,8 +44,10 @@ impl Error {
             Self::DuplicateSheetName(_) => "duplicate_sheet_name",
             Self::InvalidSheetId(_) => "invalid_sheet_id",
             Self::InvalidSheetName { .. } => "invalid_sheet_name",
-            Self::LastSheet => "last_sheet",
-            Self::OutOfBounds { .. } => "out_of_bounds",
+            Self::LastVisibleSheet => "last_visible_sheet",
+            Self::InvalidFormat(_) => "invalid_format",
+            Self::InvalidMerge => "invalid_merge",
+            Self::Bounds(_) | Self::OutOfBounds { .. } => "out_of_bounds",
             Self::InvalidAddress(_) => "invalid_address",
             Self::InputTooLong { .. } => "input_too_long",
             Self::InvalidFile(_) => "invalid_file",
@@ -60,10 +68,14 @@ impl fmt::Display for Error {
             Self::InvalidSheetName { name, reason } => {
                 write!(f, "{name:?} is not a sheet name: {reason}")
             }
-            Self::LastSheet => write!(f, "a workbook keeps at least one sheet"),
+            Self::LastVisibleSheet => write!(f, "a workbook keeps at least one visible sheet"),
+            Self::InvalidFormat(why) | Self::Bounds(why) => f.write_str(why),
+            Self::InvalidMerge => {
+                f.write_str("the operation would change only part of a merged cell")
+            }
             Self::OutOfBounds { row, col } => write!(
                 f,
-                "row {row}, column {col} is outside the sheet, which has {} rows and {} columns",
+                "row {row}, column {col} is outside the engine limits of {} rows and {} columns",
                 crate::MAX_ROWS,
                 crate::MAX_COLS
             ),

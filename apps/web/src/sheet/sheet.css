@@ -1,0 +1,354 @@
+.editor {
+  --ink: #1f1f1f;
+  --line: #e3e3e3;
+  --hover: #f2f2f2;
+  --accent: #1e6b45;
+  --accent-soft: #e8f2ec;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: clip;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 56px;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.sheet-header a {
+  display: flex;
+  flex: none;
+}
+
+.sheet-title {
+  min-width: 0;
+  width: 248px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  color: inherit;
+  border: 1px solid transparent;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: none;
+}
+
+.sheet-title:hover,
+.sheet-title:focus {
+  border-color: var(--line);
+}
+
+.sheet-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sheet-error {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  z-index: 3;
+  overflow-wrap: anywhere;
+}
+
+.formatting-toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 40px;
+  gap: 1px;
+  padding: 0 8px;
+  border-block: 1px solid var(--line);
+  /* Clipped controls must not create a scroll region. */
+  overflow: clip;
+}
+
+.sheet-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #444746;
+}
+
+.sheet-tool svg {
+  flex: none;
+}
+
+.sheet-tool:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sheet-tool:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.formatting-toolbar .sheet-tool {
+  padding: 0 3px;
+}
+
+.toolbar-toggle {
+  margin-left: auto;
+}
+
+.sheet-header .toolbar-toggle svg {
+  transform: rotate(180deg);
+}
+
+.formatting-toolbar .zoom-tool,
+.formatting-toolbar .font-tool {
+  justify-content: space-between;
+}
+
+.zoom-tool {
+  width: 64px;
+}
+
+.font-tool {
+  width: 84px;
+}
+
+.decimal-arrow {
+  font-size: 10px;
+}
+
+.tool-divider {
+  flex: 0 0 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--line);
+}
+
+.font-size-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.font-size-tools input {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  text-align: center;
+  font: inherit;
+  color: var(--muted);
+  background: white;
+  border: 1px solid #c7c9c8;
+  border-radius: 4px;
+}
+
+.text-color-tool,
+.fill-color-tool {
+  position: relative;
+}
+
+.text-color-tool::after,
+.fill-color-tool::after {
+  content: '';
+  position: absolute;
+  inset-inline: 6px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.fill-color-tool::after {
+  background: #ffe08a;
+}
+
+.formula {
+  display: flex;
+  align-items: center;
+  flex: 0 0 32px;
+  border-bottom: 1px solid var(--line);
+}
+
+.name-box {
+  flex: 0 0 96px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--line);
+}
+
+.name-box input {
+  width: 60px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.formula-fx {
+  flex: 0 0 36px;
+  text-align: center;
+  color: #9aa0a6;
+  font:
+    italic 14px Georgia,
+    serif;
+}
+
+.cell-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
+}
+
+.grid {
+  --row-header-width: 44px;
+  --column-header-height: 22px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding: var(--column-header-height) 0 0 var(--row-header-width);
+  outline: none;
+}
+
+.grid table {
+  border-collapse: collapse;
+  /* Keep default column widths without clipping labels that need more room. */
+  width: max-content;
+  font-size: 13px;
+}
+
+.grid th {
+  position: sticky;
+  background: var(--head);
+  color: var(--muted);
+  font-weight: normal;
+  border: 1px solid var(--line);
+  z-index: 1;
+}
+
+.grid thead th {
+  top: 0;
+  min-width: 100px;
+  height: var(--column-header-height);
+}
+
+.grid tbody th {
+  left: 0;
+}
+
+.grid th.corner {
+  left: 0;
+  z-index: 2;
+  min-width: var(--row-header-width);
+}
+
+.grid td {
+  border: 1px solid var(--line);
+  height: 24px;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10pt;
+}
+
+.grid td.number {
+  text-align: right;
+}
+
+.grid td.bool {
+  text-align: center;
+}
+
+.grid td[aria-selected='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.grid td.editing {
+  background: #e6f4ea;
+}
+
+.grid td.formula-error {
+  background: #fce8e6;
+  color: #a50e0e;
+}
+
+.sheet-footer {
+  flex: none;
+  position: relative;
+}
+
+.sheet-bottom {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 4px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.sheet-tabs {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.sheet-tabs [role='tab'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 14px;
+  border: 0;
+  border-radius: 0 0 4px 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.sheet-tabs [role='tab']:hover {
+  background: var(--hover);
+}
+
+.sheet-tabs [role='tab']:focus-visible {
+  outline-offset: -2px;
+}
+
+.sheet-tabs [role='tab'][aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sheet-tabs input {
+  flex: none;
+  width: 128px;
+  margin: 4px 0;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.sheet-tabs input:focus-visible {
+  outline: 1px solid var(--accent);
+}

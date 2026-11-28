@@ -1,6 +1,8 @@
 import type { CellView, Value } from '@usual-office/core';
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useState } from 'react';
 
+import { SheetIcon } from './SheetIcon.tsx';
+
 // What is drawn: the top-left of the sheet. The sheet itself is far larger (see usual-core);
 // drawing only what is in view is for when it is needed.
 const ROWS = 100;
@@ -21,6 +23,9 @@ function display(value: Value): string {
       return String(value.value);
     case 'bool':
       return value.value ? 'TRUE' : 'FALSE';
+    case 'empty':
+      return '';
+    case 'error':
     case 'text':
       return value.value;
   }
@@ -32,6 +37,11 @@ const MOVES: Record<string, [number, number]> = {
   ArrowLeft: [0, -1],
   ArrowRight: [0, 1],
 };
+
+function revealCell(cell: HTMLTableCellElement | null) {
+  // Reveal the selection without moving the keyboard away from the formula bar.
+  cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
 /**
  * The cells, driven by a keyboard: arrows move, typing or Enter edits, Enter and Tab keep what
@@ -104,13 +114,16 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
 
   const address = addressOf(selected.row, selected.col);
   return (
-    <div className="sheet">
+    <>
       <div className="formula">
-        <span className="address" aria-label="Selected cell">
-          {address}
-        </span>
+        <div className="name-box">
+          <input aria-label="Name box" value={address} readOnly />
+          <SheetIcon name="caret" size={10} />
+        </div>
+        <span className="formula-fx">fx</span>
         <input
           ref={input}
+          className="cell-input"
           aria-label="Cell input"
           value={editing ?? current?.input ?? ''}
           onChange={(e) => setEditing(e.currentTarget.value)}
@@ -143,15 +156,18 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                 <th scope="row">{row + 1}</th>
                 {Array.from({ length: COLS }, (_cell, col) => {
                   const cell = byPlace.get(`${row}:${col}`);
+                  const value = cell?.value;
+                  const valueStyle = value?.type === 'error' ? 'formula-error' : value?.type;
                   const isSelected = row === selected.row && col === selected.col;
                   const shown = isSelected && editing !== undefined;
                   return (
                     <td
                       key={col}
+                      ref={isSelected ? revealCell : undefined}
                       role="gridcell"
                       aria-label={addressOf(row, col)}
                       aria-selected={isSelected}
-                      className={shown ? 'editing' : cell?.value.type}
+                      className={shown ? 'editing' : valueStyle}
                       onClick={() => {
                         if (!isSelected) commit();
                         setSelected({ row, col });
@@ -163,7 +179,7 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
                         input.current?.focus();
                       }}
                     >
-                      {shown ? editing : cell === undefined ? null : display(cell.value)}
+                      {shown ? editing : value === undefined ? null : display(value)}
                     </td>
                   );
                 })}
@@ -172,6 +188,6 @@ export function Grid({ input, cells, onSet, addressOf }: Props) {
           </tbody>
         </table>
       </div>
-    </div>
+    </>
   );
 }

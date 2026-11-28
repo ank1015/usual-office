@@ -21,7 +21,7 @@ function cell(page: Page, address: string) {
 }
 
 async function addSheet(page: Page) {
-  await tabs(page).getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add sheet' }).click();
 }
 
 async function rename(page: Page, from: string, to: string) {

@@ -5,6 +5,8 @@ import { hrefOf } from '../route.ts';
 import { type SheetFile, updateFile } from '../storage.ts';
 import { Grid } from './Grid.tsx';
 import { SheetTabs } from './SheetTabs.tsx';
+import { Toolbar, ToolbarToggle } from './Toolbar.tsx';
+import './sheet.css';
 
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
@@ -17,6 +19,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
   const [cells, setCells] = useState(() => workbook.cells(sheet));
   const requestedName = useRef(file.name);
   const [opening, setOpening] = useState(0);
+  const [toolbarShown, setToolbarShown] = useState(true);
   const cellInput = useRef<HTMLInputElement>(null);
   const [fields, setFields] = useState<Record<SaveField, Status>>({
     name: 'saved',
@@ -58,6 +61,15 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
     setOpening((n) => n + 1);
   }
 
+  function focusGrid() {
+    cellInput.current?.focus({ preventScroll: true });
+  }
+
+  function toggleToolbar() {
+    setToolbarShown((shown) => !shown);
+    focusGrid();
+  }
+
   function addSheet() {
     const names = new Set(workbook.sheets().map(({ name }) => name.toLowerCase()));
     let n = 1;
@@ -76,23 +88,24 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
     setError((previous) =>
       op.type === 'addSheet' && previous?.operation === 'renameSheet' ? previous : undefined,
     );
-    if (op.type === 'setCell') {
+    if (op.type !== 'setCell') setSheets(workbook.sheets());
+    if (op.type === 'addSheet') {
+      openSheet(op.id);
+    } else if (op.type === 'setCell' || op.type === 'renameSheet') {
+      // A rename can rewrite inputs and resolve references on the open sheet.
       setCells(workbook.cells(sheet));
-    } else {
-      setSheets(workbook.sheets());
-      if (op.type === 'addSheet') openSheet(op.id);
     }
     save({ content: workbook.toJson() });
   }
 
   return (
     <div className="editor">
-      <header className="bar">
+      <header className="sheet-header">
         <a href={hrefOf({ page: 'workspace' })} aria-label="Back to the workspace">
-          ←
+          <img src="/icon.svg" width="26" height="26" alt="" />
         </a>
         <input
-          className="title"
+          className="sheet-title"
           aria-label="File name"
           defaultValue={file.name}
           onBlur={(e) => {
@@ -106,15 +119,12 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
-        <span role="status" className="status">
+        <span role="status" className="sheet-status">
           {message}
         </span>
+        {toolbarShown ? null : <ToolbarToggle show onClick={toggleToolbar} />}
       </header>
-      {error === undefined ? null : (
-        <p role="alert" className="error">
-          {error.message}
-        </p>
-      )}
+      {toolbarShown ? <Toolbar onHide={toggleToolbar} /> : null}
       <Grid
         key={opening}
         input={cellInput}
@@ -122,14 +132,21 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         onSet={(row, col, input) => apply({ type: 'setCell', sheet, row, col, input })}
         addressOf={toA1}
       />
-      <SheetTabs
-        sheets={sheets}
-        active={sheet}
-        onOpen={openSheet}
-        onAdd={addSheet}
-        onRename={(sheetId, name) => apply({ type: 'renameSheet', sheet: sheetId, name })}
-        focusGrid={() => cellInput.current?.focus()}
-      />
+      <footer className="sheet-footer">
+        <SheetTabs
+          sheets={sheets}
+          active={sheet}
+          onOpen={openSheet}
+          onAdd={addSheet}
+          onRename={(sheetId, name) => apply({ type: 'renameSheet', sheet: sheetId, name })}
+          focusGrid={focusGrid}
+        />
+        {error === undefined ? null : (
+          <p role="alert" className="error sheet-error">
+            {error.message}
+          </p>
+        )}
+      </footer>
     </div>
   );
 }

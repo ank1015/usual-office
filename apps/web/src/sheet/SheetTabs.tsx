@@ -1,6 +1,8 @@
 import type { SheetInfo } from '@usual-office/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { SheetIcon } from './SheetIcon.tsx';
+
 type Props = {
   sheets: SheetInfo[];
   active: string;
@@ -21,7 +23,7 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
   const previousCount = useRef(sheets.length);
 
   useLayoutEffect(() => {
-    // The new tab is just before Add sheet. Reveal both without scrolling on workbook load.
+    // The new tab is last. Reveal it without scrolling on workbook load.
     if (sheets.length > previousCount.current && strip.current !== null) {
       strip.current.scrollLeft = strip.current.scrollWidth;
     }
@@ -34,58 +36,65 @@ export function SheetTabs({ sheets, active, onOpen, onAdd, onRename, focusGrid }
   }
 
   return (
-    <div
-      ref={strip}
-      className="sheet-tabs"
-      role="tablist"
-      aria-label="Sheets"
-      onMouseDown={(e) => {
-        // Blurring here would replace the input with a narrower tab, moving the button
-        // before it receives the click. Finish the rename in the click handler instead.
-        if (renaming !== undefined && e.target instanceof HTMLButtonElement) e.preventDefault();
-      }}
-    >
-      {sheets.map(({ id, name }) =>
-        id === renaming ? (
-          <input
-            key={id}
-            ref={selectName}
-            aria-label="Sheet name"
-            defaultValue={name}
-            onBlur={(e) => {
-              const next = e.currentTarget.value;
-              setRenaming(undefined);
-              if (next !== name) onRename(id, next);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
-              e.preventDefault();
-              // Moving focus finishes the edit through onBlur, with nothing to save on Escape.
-              if (e.key === 'Escape') e.currentTarget.value = name;
-              focusGrid();
-            }}
-          />
-        ) : (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={id === active}
-            onClick={() => activate(() => onOpen(id))}
-            onDoubleClick={() => setRenaming(id)}
-          >
-            {name}
-          </button>
-        ),
-      )}
+    <div className="sheet-bottom">
       <button
         type="button"
-        className="add-sheet"
+        className="sheet-tool"
         aria-label="Add sheet"
         onClick={() => activate(onAdd)}
       >
-        +
+        <SheetIcon name="plus" />
       </button>
+      <button
+        type="button"
+        className="sheet-tool"
+        aria-label="All sheets"
+        aria-disabled="true"
+        disabled
+        onPointerDown={(e) => e.preventDefault()}
+      >
+        <SheetIcon name="list" />
+      </button>
+      <div ref={strip} className="sheet-tabs" role="tablist" aria-label="Sheets">
+        {sheets.map(({ id, name }) =>
+          id === renaming ? (
+            <input
+              key={id}
+              ref={selectName}
+              aria-label="Sheet name"
+              defaultValue={name}
+              onBlur={(e) => {
+                const next = e.currentTarget.value;
+                setRenaming(undefined);
+                if (next !== name) onRename(id, next);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
+                e.preventDefault();
+                // Moving focus finishes the edit through onBlur, with nothing to save on Escape.
+                if (e.key === 'Escape') e.currentTarget.value = name;
+                focusGrid();
+              }}
+            />
+          ) : (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={id === active}
+              onMouseDown={(e) => {
+                // Blurring would replace the rename input and move this tab before the click.
+                if (renaming !== undefined) e.preventDefault();
+              }}
+              onClick={() => activate(() => onOpen(id))}
+              onDoubleClick={() => setRenaming(id)}
+            >
+              {name}
+              <SheetIcon name="caret" size={10} />
+            </button>
+          ),
+        )}
+      </div>
     </div>
   );
 }
