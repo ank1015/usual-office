@@ -25,6 +25,7 @@ pub use format::{
     CellFormat, Change, FormatPatch, FormattedCell, HorizontalAlign, NumberFormat,
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
+pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use op::{MergeHow, Op};
 pub use range::Range;

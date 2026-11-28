@@ -5,6 +5,7 @@
 import init, {
   fileVersion,
   fromA1 as wasmFromA1,
+  functionCatalog as wasmFunctionCatalog,
   initSync,
   toA1 as wasmToA1,
   Workbook as WasmWorkbook,
@@ -14,7 +15,9 @@ import type {
   CellFormat,
   CellRef,
   CellView,
+  Clock,
   FormattedCell,
+  FunctionInfo,
   Op,
   Range,
   SheetInfo,
@@ -31,9 +34,12 @@ export type {
   CellRef,
   CellView,
   Change,
+  Clock,
   ColumnLayout,
   FormattedCell,
   FormatPatch,
+  FunctionCategory,
+  FunctionInfo,
   HorizontalAlign,
   MergeHow,
   NumberFormat,
@@ -108,17 +114,34 @@ export class Workbook implements Disposable {
 
   /** A new workbook, with one empty sheet. */
   static create(): Workbook {
-    return new Workbook(new WasmWorkbook());
+    return new Workbook(new WasmWorkbook()).#clocked();
   }
 
   /** The workbook a file holds, of this version or an earlier one. */
   static fromJson(json: string): Workbook {
-    return new Workbook(call(() => WasmWorkbook.fromJson(json)));
+    return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
   }
 
-  /** Applies an operation. Refused, it throws a `CoreError` and changes nothing. */
+  /**
+   * Applies an operation. Refused, it throws a `CoreError` and changes nothing. The engine has
+   * no clock: the operation is applied at the time now, so that what it works out sees a current
+   * `TODAY()` and `NOW()`, and `RAND()` changes with each edit, as in Sheets.
+   */
   apply(op: Op): void {
-    call(() => this.#inner.apply(op));
+    call(() => this.#inner.applyAt(op, clockNow()));
+  }
+
+  /**
+   * Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
+   * the formulas that use them. `apply` sets it to the time now by itself.
+   */
+  setClock(clock: Clock): void {
+    call(() => this.#inner.setClock(clock));
+  }
+
+  #clocked(): this {
+    this.setClock(clockNow());
+    return this;
   }
 
   /** The sheets, in order. */
@@ -178,6 +201,20 @@ export function toA1(row: number, col: number): string {
 /** The cell an address such as `B3` names. */
 export function fromA1(address: string): CellRef {
   return call(() => wasmFromA1(address));
+}
+
+/** The time now, as the engine's clock takes it: local time is UTC plus the offset. */
+function clockNow(): Clock {
+  const date = new Date();
+  return { unixMs: date.getTime(), utcOffsetMinutes: -date.getTimezoneOffset() };
+}
+
+/**
+ * Every function formulas can call, by category, with its syntax (`SUM(value1, [value2, …])`)
+ * and a one-sentence description, as Sheets' help gives them.
+ */
+export function functionCatalog(): FunctionInfo[] {
+  return wasmFunctionCatalog();
 }
 
 /** The version of the workbook file this build writes. */

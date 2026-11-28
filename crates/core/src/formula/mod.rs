@@ -2,13 +2,17 @@
 
 mod engine;
 mod eval;
+mod functions;
 mod parse;
 
 use std::ops::Range;
 
 use crate::{CellRef, Value};
 
+pub use engine::Clock;
 pub(crate) use engine::Formulas;
+use functions::Function;
+pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
@@ -16,7 +20,7 @@ pub(crate) struct Place {
     pub at: CellRef,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Area {
     sheet: usize,
     first: CellRef,
@@ -27,6 +31,22 @@ impl Area {
     fn contains(self, at: CellRef) -> bool {
         (self.first.row..=self.last.row).contains(&at.row)
             && (self.first.col..=self.last.col).contains(&at.col)
+    }
+
+    fn rows(self) -> u32 {
+        self.last.row - self.first.row + 1
+    }
+
+    fn cols(self) -> u32 {
+        self.last.col - self.first.col + 1
+    }
+
+    fn intersects(self, other: Self) -> bool {
+        self.sheet == other.sheet
+            && self.first.row <= other.last.row
+            && other.first.row <= self.last.row
+            && self.first.col <= other.last.col
+            && other.first.col <= self.last.col
     }
 
     fn single(self) -> Option<Place> {
@@ -43,6 +63,8 @@ type Node = usize;
 enum Expr {
     Literal(Value),
     Reference(Option<Area>),
+    /// An array literal, such as `{1, 2; 3, 4}`: its rows of items.
+    Array(Vec<Vec<Node>>),
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
@@ -71,34 +93,22 @@ enum Binary {
     GreaterEqual,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Function {
-    Sum,
-    Average,
-    Min,
-    Max,
-    Count,
-    CountA,
-    If,
-    And,
-    Or,
-    Not,
-    Round,
-    Abs,
-    Concatenate,
-    Len,
-    Upper,
-    Lower,
-    Na,
-    Unknown,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 struct Formula {
     nodes: Vec<Expr>,
     root: Node,
     /// Byte spans of sheet qualifiers, including quotes but not `!`, in the original input.
     names: Vec<(Range<usize>, String)>,
+}
+
+impl Formula {
+    /// The functions the formula calls, in any branch.
+    fn calls(&self) -> impl Iterator<Item = Function> + '_ {
+        self.nodes.iter().filter_map(|node| match node {
+            Expr::Call(function, _) => Some(*function),
+            _ => None,
+        })
+    }
 }
 
 fn name_char(c: char) -> bool {

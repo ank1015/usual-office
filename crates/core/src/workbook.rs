@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
-use crate::formula::{Formulas, Place};
+use crate::formula::{Clock, Formulas, Place};
 use crate::layout::AxisEdit;
 use crate::sheet::Sheet;
 use crate::{
@@ -301,21 +301,33 @@ impl Workbook {
             .collect()
     }
 
-    /// The cells of a sheet that have an input, in row and then column order.
+    /// The cells of a sheet that have an input, in row and then column order, and those that
+    /// show a value an array formula spilled into them (with an empty input).
     ///
     /// # Errors
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn cells(&self, sheet: &str) -> Result<Vec<CellView>, Error> {
         let sheet = self.sheet_index(sheet)?;
-        Ok(self.sheets[sheet]
+        let mut cells: Vec<CellView> = self.sheets[sheet]
             .cells
             .iter()
             .map(|(&at, input)| self.view(Place { sheet, at }, input))
-            .collect())
+            .collect();
+        let spilled = self.formulas.spilled_cells(sheet);
+        if !spilled.is_empty() {
+            cells.extend(spilled.into_iter().map(|(at, value)| CellView {
+                row: at.row,
+                col: at.col,
+                input: String::new(),
+                value,
+            }));
+            cells.sort_by_key(|cell| (cell.row, cell.col));
+        }
+        Ok(cells)
     }
 
-    /// One cell, or `None` when it is empty.
+    /// One cell, or `None` when it is empty: no input and no spilled value.
     ///
     /// # Errors
     ///
@@ -324,10 +336,40 @@ impl Workbook {
     pub fn cell(&self, sheet: &str, row: u32, col: u32) -> Result<Option<CellView>, Error> {
         let at = CellRef::new(row, col)?;
         let sheet = self.sheet_index(sheet)?;
-        Ok(self.sheets[sheet]
-            .cells
-            .get(&at)
-            .map(|input| self.view(Place { sheet, at }, input)))
+        let place = Place { sheet, at };
+        Ok(match self.sheets[sheet].cells.get(&at) {
+            Some(input) => Some(self.view(place, input)),
+            None => self.formulas.spilled(place).map(|value| CellView {
+                row,
+                col,
+                input: String::new(),
+                value,
+            }),
+        })
+    }
+
+    /// Applies an operation at a time: as [`Workbook::apply`], the formulas it works out seeing
+    /// this time in `TODAY`, `NOW` and the random functions. Refused, it changes nothing, the
+    /// clock included.
+    ///
+    /// # Errors
+    ///
+    /// Why the operation was refused.
+    pub fn apply_at(&mut self, op: Op, clock: Clock) -> Result<(), Error> {
+        let before = self.formulas.clock();
+        self.formulas.keep_clock(Some(clock));
+        let result = self.apply(op);
+        if result.is_err() {
+            self.formulas.keep_clock(before);
+        }
+        result
+    }
+
+    /// Sets the date and time that `TODAY`, `NOW` and the random functions see, and works out
+    /// again the formulas that use them. The engine has no clock: the app gives it the time.
+    /// This changes what formulas give, not the workbook, so it is not an operation.
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.formulas.set_clock(&self.sheets, clock);
     }
 
     fn view(&self, place: Place, input: &str) -> CellView {
