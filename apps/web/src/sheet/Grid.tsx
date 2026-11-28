@@ -1,5 +1,5 @@
 import type { CellView, Value } from '@usual-office/core';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useState } from 'react';
 
 // What is drawn: the top-left of the sheet. The sheet itself is far larger (see usual-core);
 // drawing only what is in view is for when it is needed.
@@ -7,6 +7,7 @@ const ROWS = 100;
 const COLS = 26;
 
 type Props = {
+  input: RefObject<HTMLInputElement | null>;
   cells: CellView[];
   onSet: (row: number, col: number, input: string) => void;
   addressOf: (row: number, col: number) => string;
@@ -41,16 +42,15 @@ const MOVES: Record<string, [number, number]> = {
  * when editing began would miss the keys typed before it took the focus, as fast typing (an
  * agent's, a test's) does.
  */
-export function Grid({ cells, onSet, addressOf }: Props) {
+export function Grid({ input, cells, onSet, addressOf }: Props) {
   const [selected, setSelected] = useState<At>({ row: 0, col: 0 });
   const [editing, setEditing] = useState<string | undefined>();
-  const input = useRef<HTMLInputElement>(null);
 
   const byPlace = useMemo(() => new Map(cells.map((c) => [`${c.row}:${c.col}`, c])), [cells]);
   const current = byPlace.get(`${selected.row}:${selected.col}`);
 
   // The sheet takes the keyboard when it opens, so that typing goes into A1.
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => input.current?.focus(), [input]);
 
   function move(drow: number, dcol: number) {
     setSelected(({ row, col }) => ({

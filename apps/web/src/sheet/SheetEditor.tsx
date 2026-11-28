@@ -1,9 +1,10 @@
-import { type CellView, type Op, toA1, Workbook } from '@usual-office/core';
+import { type CellView, type Op, type SheetInfo, toA1, Workbook } from '@usual-office/core';
 import { useEffect, useRef, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
 import { type FileRecord, getFile, putFile } from '../storage.ts';
 import { Grid } from './Grid.tsx';
+import { SheetTabs } from './SheetTabs.tsx';
 
 type Loaded = { file: FileRecord; workbook: Workbook };
 type Status = 'saved' | 'saving' | 'failed';
@@ -12,7 +13,10 @@ type Status = 'saved' | 'saving' | 'failed';
 export function SheetEditor({ id }: { id: string }) {
   const [loaded, setLoaded] = useState<Loaded | 'missing' | undefined>();
   const [cells, setCells] = useState<CellView[]>([]);
-  const [sheet, setSheet] = useState<string>('');
+  const [sheets, setSheets] = useState<SheetInfo[]>([]);
+  const [sheet, setSheet] = useState('');
+  const [opening, setOpening] = useState(0);
+  const cellInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>('saved');
   const [error, setError] = useState<string | undefined>();
   const saves = useRef(Promise.resolve());
@@ -24,7 +28,9 @@ export function SheetEditor({ id }: { id: string }) {
       if (cancelled) return;
       if (file === undefined) return setLoaded('missing');
       workbook = Workbook.fromJson(file.content);
-      const first = workbook.sheets()[0]?.id ?? '';
+      const listed = workbook.sheets();
+      const first = listed[0]?.id ?? '';
+      setSheets(listed);
       setSheet(first);
       setCells(workbook.cells(first));
       setLoaded({ file, workbook });
@@ -51,12 +57,30 @@ export function SheetEditor({ id }: { id: string }) {
     Object.assign(file, changes, { content: workbook.toJson(), updatedAt: Date.now() });
     const snapshot = { ...file };
     setStatus('saving');
-    saves.current = saves.current
+    const finish = (result: Status) => {
+      if (saves.current === saving) setStatus(result);
+    };
+    const saving = saves.current
       .then(() => putFile(snapshot))
       .then(
-        () => setStatus('saved'),
-        () => setStatus('failed'),
+        () => finish('saved'),
+        () => finish('failed'),
       );
+    saves.current = saving;
+  }
+
+  function openSheet(sheetId: string) {
+    setSheet(sheetId);
+    setCells(workbook.cells(sheetId));
+    // A fresh grid selects A1 and takes focus, even when reopening the current tab.
+    setOpening((n) => n + 1);
+  }
+
+  function addSheet() {
+    const names = new Set(workbook.sheets().map(({ name }) => name.toLowerCase()));
+    let n = 1;
+    while (names.has(`sheet${n}`)) n++;
+    apply({ type: 'addSheet', id: crypto.randomUUID(), name: `Sheet${n}` });
   }
 
   function apply(op: Op) {
@@ -67,7 +91,12 @@ export function SheetEditor({ id }: { id: string }) {
       setError(e instanceof Error ? e.message : String(e));
       return;
     }
-    setCells(workbook.cells(sheet));
+    if (op.type === 'setCell') {
+      setCells(workbook.cells(sheet));
+    } else {
+      setSheets(workbook.sheets());
+      if (op.type === 'addSheet') openSheet(op.id);
+    }
     save({});
   }
 
@@ -99,9 +128,19 @@ export function SheetEditor({ id }: { id: string }) {
         </p>
       )}
       <Grid
+        key={opening}
+        input={cellInput}
         cells={cells}
         onSet={(row, col, input) => apply({ type: 'setCell', sheet, row, col, input })}
         addressOf={toA1}
+      />
+      <SheetTabs
+        sheets={sheets}
+        active={sheet}
+        onOpen={openSheet}
+        onAdd={addSheet}
+        onRename={(sheetId, name) => apply({ type: 'renameSheet', sheet: sheetId, name })}
+        focusGrid={() => cellInput.current?.focus()}
       />
     </div>
   );

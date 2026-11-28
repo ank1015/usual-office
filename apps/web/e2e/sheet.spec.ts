@@ -81,3 +81,20 @@ test('a file can be deleted from the workspace', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete To delete' }).click();
   await expect(page.getByRole('link', { name: 'To delete' })).toHaveCount(0);
 });
+
+test('leaving a sheet name edit by clicking another tab opens that sheet', async ({ page }) => {
+  await newSpreadsheet(page);
+  const tabs = page.getByRole('tablist', { name: 'Sheets' });
+  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+  await tabs.getByRole('tab', { name: 'Sheet1' }).dblclick();
+  const name = tabs.getByRole('textbox', { name: 'Sheet name' });
+  // Typing replaces the selected name; clicking away keeps the changed name.
+  await page.keyboard.type('sHeEt1');
+  await expect(name).toHaveValue('sHeEt1');
+  await tabs.getByRole('tab', { name: 'Sheet2' }).click();
+  await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2']);
+  await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+
+  await tabs.getByRole('button', { name: 'Add sheet' }).click();
+  await expect(tabs.getByRole('tab')).toHaveText(['sHeEt1', 'Sheet2', 'Sheet3']);
+});
