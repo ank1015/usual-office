@@ -26,6 +26,17 @@ function focusable(root: HTMLElement) {
   );
 }
 
+/** Shows the colour picker beside its item, kept inside the window. */
+function showColors(el: HTMLElement | null, item: HTMLElement | null) {
+  if (el === null || item === null) return;
+  if (!el.matches(':popover-open')) el.showPopover();
+  const box = item.getBoundingClientRect();
+  const { width, height } = el.getBoundingClientRect();
+  const fits = box.right + width <= innerWidth - GAP;
+  el.style.left = `${fits ? box.right : Math.max(GAP, box.left - width)}px`;
+  el.style.top = `${Math.max(GAP, Math.min(box.top - 6, innerHeight - height - GAP))}px`;
+}
+
 export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
   const editor = useEditor();
   const menu = useRef<HTMLDivElement>(null);
@@ -50,16 +61,14 @@ export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
   }, [target]);
 
   useLayoutEffect(() => {
-    const el = colors.current;
-    const item = colorItem.current;
-    if (!colorsOpen || el === null || item === null) return;
-    el.showPopover();
-    const box = item.getBoundingClientRect();
-    const { width, height } = el.getBoundingClientRect();
-    const fits = box.right + width <= innerWidth - GAP;
-    el.style.left = `${fits ? box.right : Math.max(GAP, box.left - width)}px`;
-    el.style.top = `${Math.max(GAP, Math.min(box.top - 6, innerHeight - height - GAP))}px`;
+    if (colorsOpen) showColors(colors.current, colorItem.current);
   }, [colorsOpen]);
+
+  /** Opens the picker, even when its state says open but the popup was closed under it. */
+  function openColors() {
+    setColorsOpen(true);
+    showColors(colors.current, colorItem.current);
+  }
 
   // The sheet went away (an undo, say) while its menu was open.
   useEffect(() => {
@@ -142,8 +151,8 @@ export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
         aria-haspopup="dialog"
         aria-expanded={colorsOpen}
         onPointerDown={(e) => e.preventDefault()}
-        onPointerEnter={() => setColorsOpen(true)}
-        onClick={() => setColorsOpen(true)}
+        onPointerEnter={openColors}
+        onClick={openColors}
       >
         <span className="menu-text">Change color</span>
         <span className="menu-key" aria-hidden="true">
