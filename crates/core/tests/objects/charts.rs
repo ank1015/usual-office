@@ -1,6 +1,7 @@
 use usual_core::{
-    ChartAnchor, ChartKind, ChartSeries, ChartSpec, Condition, DataRange, FilterCriteria,
-    LegendPosition, Op, Range, SeriesKind, Stacking, Workbook,
+    AxisOptions, ChartAnchor, ChartKind, ChartSeries, ChartSpec, Condition, DataLabels, DataRange,
+    FilterCriteria, Gridlines, LabelPosition, LegendPosition, NumberFormat, NumberFormatKind, Op,
+    PieLabel, PointShape, Range, SeriesKind, Stacking, Trendline, TrendlineKind, Workbook,
 };
 
 use super::{SHEET, apply, filled, range, refused, round_trips};
@@ -18,6 +19,11 @@ fn series(range: Range) -> ChartSeries {
         color: None,
         kind: None,
         right_axis: false,
+        line_width: None,
+        point_size: None,
+        point_shape: None,
+        data_labels: None,
+        trendline: None,
     }
 }
 
@@ -35,7 +41,68 @@ fn spec(kind: ChartKind) -> ChartSpec {
         header: true,
         include_hidden: false,
         background: None,
+        font: None,
+        border: None,
+        horizontal_axis: AxisOptions::default(),
+        vertical_axis: AxisOptions::default(),
+        right_vertical_axis: AxisOptions::default(),
+        pie_label: PieLabel::Percent,
+        hole: None,
     }
+}
+
+/// A chart with every option of Sheets' Customize tab set.
+fn customized() -> ChartSpec {
+    let mut spec = spec(ChartKind::Line);
+    spec.font = Some("Georgia".into());
+    spec.border = Some("#CCCCCC".into());
+    spec.horizontal_axis = AxisOptions {
+        reverse: true,
+        hide_labels: true,
+        gridlines: Gridlines {
+            major: Some(true),
+            major_ticks: true,
+            ..Gridlines::default()
+        },
+        ..AxisOptions::default()
+    };
+    spec.vertical_axis = AxisOptions {
+        min: Some(1.0),
+        max: Some(1000.0),
+        log_scale: true,
+        format: Some(NumberFormat {
+            kind: NumberFormatKind::Percent,
+            pattern: None,
+        }),
+        gridlines: Gridlines {
+            major_color: Some("#E0E0E0".into()),
+            minor: true,
+            minor_color: Some("#f0f0f0".into()),
+            minor_count: Some(4),
+            minor_ticks: true,
+            ..Gridlines::default()
+        },
+        ..AxisOptions::default()
+    };
+    spec.right_vertical_axis.max = Some(50.0);
+    spec.pie_label = PieLabel::Value;
+    spec.hole = Some(25);
+    spec.series[0].line_width = Some(4);
+    spec.series[0].point_size = Some(10);
+    spec.series[0].point_shape = Some(PointShape::Diamond);
+    spec.series[0].data_labels = Some(DataLabels {
+        position: LabelPosition::Above,
+        format: None,
+        color: Some("#202124".into()),
+    });
+    spec.series[1].trendline = Some(Trendline {
+        kind: TrendlineKind::Polynomial,
+        degree: Some(3),
+        period: None,
+        color: Some("#FF0000".into()),
+        width: Some(1),
+    });
+    spec
 }
 
 fn anchor(row: u32, col: u32) -> ChartAnchor {
@@ -240,6 +307,110 @@ fn hidden_and_filtered_rows_are_left_out_unless_the_chart_plots_them() {
 }
 
 #[test]
+fn a_chart_keeps_its_customized_look_and_comes_back_from_its_file() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: customized(),
+        },
+    );
+    let kept = &workbook.charts(SHEET).unwrap()[0].spec;
+    // Colours are kept as #rrggbb in lower case, as everywhere.
+    assert_eq!(kept.border.as_deref(), Some("#cccccc"));
+    assert_eq!(
+        kept.vertical_axis.gridlines.major_color.as_deref(),
+        Some("#e0e0e0")
+    );
+    let trend = kept.series[1].trendline.as_ref().unwrap();
+    assert_eq!(trend.color.as_deref(), Some("#ff0000"));
+    assert_eq!(kept.series[0].point_shape, Some(PointShape::Diamond));
+    round_trips(&workbook);
+}
+
+#[test]
+fn a_customized_look_that_is_not_valid_is_refused() {
+    let mut workbook = sales();
+    let with = |change: fn(&mut ChartSpec)| {
+        let mut spec = customized();
+        change(&mut spec);
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec,
+        }
+    };
+    for (op, code) in [
+        (with(|s| s.font = Some(" ".into())), "invalid_chart"),
+        (with(|s| s.font = Some("f".repeat(101))), "invalid_chart"),
+        (with(|s| s.border = Some("grey".into())), "invalid_format"),
+        (
+            with(|s| s.vertical_axis.min = Some(2000.0)),
+            "invalid_chart",
+        ),
+        (with(|s| s.vertical_axis.min = Some(0.0)), "invalid_chart"),
+        (
+            with(|s| s.vertical_axis.max = Some(f64::INFINITY)),
+            "invalid_chart",
+        ),
+        (
+            with(|s| s.vertical_axis.gridlines.minor_count = Some(11)),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                s.vertical_axis.format = Some(NumberFormat {
+                    kind: NumberFormatKind::Custom,
+                    pattern: None,
+                });
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| s.horizontal_axis.gridlines.major_color = Some("x".into())),
+            "invalid_format",
+        ),
+        (with(|s| s.hole = Some(91)), "invalid_chart"),
+        (with(|s| s.series[0].line_width = Some(33)), "invalid_chart"),
+        (with(|s| s.series[0].point_size = Some(65)), "invalid_chart"),
+        (
+            with(|s| {
+                if let Some(labels) = &mut s.series[0].data_labels {
+                    labels.color = Some("blue".into());
+                }
+            }),
+            "invalid_format",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.degree = Some(1);
+                }
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.period = Some(11);
+                }
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.width = Some(0);
+                }
+            }),
+            "invalid_chart",
+        ),
+    ] {
+        refused(&mut workbook, op, code);
+    }
+}
+
+#[test]
 fn charts_that_are_not_valid_are_refused() {
     let mut workbook = sales();
     let mut square = spec(ChartKind::Column);
@@ -399,12 +570,8 @@ fn a_chart_draws_from_another_sheet_and_loses_that_data_when_it_goes() {
     let mut mixed = spec(ChartKind::Area);
     mixed.header = false;
     mixed.labels = None;
-    mixed.series = vec![ChartSeries {
-        range: data("data", range(0, 0, 1, 0)),
-        color: None,
-        kind: None,
-        right_axis: false,
-    }];
+    mixed.series = vec![series(range(0, 0, 1, 0))];
+    mixed.series[0].range = data("data", range(0, 0, 1, 0));
     apply(
         &mut workbook,
         Op::UpdateChart {

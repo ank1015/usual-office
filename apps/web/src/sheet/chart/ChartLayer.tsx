@@ -1,5 +1,8 @@
-// The charts over a pane of the grid. Each chart is drawn in the pane its anchor cell is in, at
-// the anchor's place in that pane, so it scrolls with its cell (and is scaled with the stage).
+// The charts over the grid, drawn whole above the cells whatever pane their anchor is in. A
+// chart anchored in the scrolling cells scrolls with them, under the frozen rows and columns; a
+// chart anchored in frozen rows (or columns) stays put that way while the rest scrolls, over
+// the scrolling cells. Each layer is placed so that the browser scrolls it natively, and is
+// scaled with the stage.
 // A chart is selected by clicking it: a frame with handles to resize it, dragging it moves it,
 // Delete removes it, and its "⋮" menu edits, deletes or downloads it.
 
@@ -7,10 +10,18 @@ import type { ChartAnchor } from '@usual-office/core';
 import { type PointerEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import type { GridAxis } from '../gridGeometry.ts';
+import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from '../gridGeometry.ts';
 import { usePanel } from '../panels.ts';
+import type { useGridViewport } from '../useGridViewport.ts';
 import { ChartMenu } from './ChartMenu.tsx';
-import { CHART_UI, editChart, leaveChart, selectChart, useSelectedChart } from './chartStore.ts';
+import {
+  CHART_UI,
+  editChart,
+  leaveChart,
+  revealed,
+  selectChart,
+  useSelectedChart,
+} from './chartStore.ts';
 import { ChartSvg, type Hover } from './ChartSvg.tsx';
 import { type ChartView, useCharts } from './useCharts.ts';
 import './chart.css';
@@ -20,43 +31,62 @@ const MIN_SIZE = 40;
 /** How far the pointer moves before a press on a chart becomes a drag. */
 const DRAG_START = 3;
 
-type Item = { index: number; offset: number };
+type Layer = 'scrolling' | 'top' | 'left' | 'corner';
 
-/** The pane a chart is drawn in: by whether its anchor is in the frozen rows and columns. */
-function paneOf(anchor: ChartAnchor, frozenRows: number, frozenColumns: number) {
+/** The layer a chart is drawn in: by whether its anchor is in the frozen rows and columns. */
+function layerOf(anchor: ChartAnchor, frozenRows: number, frozenColumns: number): Layer {
   const top = anchor.row < frozenRows;
   const left = anchor.col < frozenColumns;
-  if (top) return left ? 'grid-pane-corner' : 'grid-pane-top';
-  return left ? 'grid-pane-left' : 'grid-pane-main';
+  if (top) return left ? 'corner' : 'top';
+  return left ? 'left' : 'scrolling';
 }
 
-export function ChartLayer({
-  pane,
+/**
+ * The grid's charts, in layers: `scrolling` goes right after the main pane (over its cells,
+ * under the frozen panes); `frozen` goes first in the stage, over every pane but under the
+ * headers.
+ */
+export function ChartLayers({
+  part,
   rows,
   cols,
-  rowItems,
-  colItems,
+  view,
+  frozenRows,
+  frozenColumns,
 }: {
-  /** The pane's class (`grid-pane-main`...). */
-  pane: string;
+  part: 'scrolling' | 'frozen';
   rows: GridAxis;
   cols: GridAxis;
-  rowItems: (Item & { top: number })[];
-  colItems: (Item & { left: number })[];
+  view: ReturnType<typeof useGridViewport>['view'];
+  frozenRows: number;
+  frozenColumns: number;
 }) {
-  const { view } = useEditor();
   const views = useCharts();
-  const [row, col] = [rowItems[0], colItems[0]];
-  if (views.length === 0 || row === undefined || col === undefined) return null;
-  const { frozenRows, frozenColumns } = view.layout;
-  // Where the sheet's top-left corner is in this pane.
-  const originX = col.left - col.offset;
-  const originY = row.top - row.offset;
-  return views
-    .filter((v) => paneOf(v.chart.anchor, frozenRows, frozenColumns) === pane)
-    .map((v) => (
-      <ChartFrame key={v.chart.id} view={v} rows={rows} cols={cols} x={originX} y={originY} />
-    ));
+  if (views.length === 0) return null;
+  const { x, y } = view;
+  // Where the sheet's top-left corner is in each layer: the scrolling ones are placed in the
+  // stage, the frozen ones in a box stuck at the top (or left) of the cells.
+  const scrolledX = ROW_HEADER + x.native - x.logical;
+  const scrolledY = COLUMN_HEADER + y.native - y.logical;
+  const origins: Record<Layer, [number, number]> = {
+    scrolling: [scrolledX, scrolledY],
+    top: [scrolledX, 0],
+    left: [0, scrolledY],
+    corner: [0, 0],
+  };
+  const layers: Layer[] = part === 'scrolling' ? ['scrolling'] : ['top', 'left', 'corner'];
+  return layers.map((layer) => {
+    const shown = views.filter((v) => layerOf(v.chart.anchor, frozenRows, frozenColumns) === layer);
+    if (shown.length === 0) return null;
+    const [ox, oy] = origins[layer];
+    return (
+      <div key={layer} className={`chart-layer chart-layer-${layer}`}>
+        {shown.map((v) => (
+          <ChartFrame key={v.chart.id} view={v} rows={rows} cols={cols} x={ox} y={oy} />
+        ))}
+      </div>
+    );
+  });
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -152,6 +182,11 @@ function ChartFrame({
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [selected, panel]);
+
+  // A chart just inserted is scrolled into view.
+  useEffect(() => {
+    if (revealed(chart.id)) frame.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [chart.id]);
 
   // A chart selected (by a click, or by Insert chart) takes the keyboard, for Delete.
   useEffect(() => {

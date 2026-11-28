@@ -1,5 +1,6 @@
 //! Version 3 adds what a sheet holds besides its cells: links, comment threads, its filter,
-//! tables and charts. A sheet is otherwise written as in version 2.
+//! tables and charts. A sheet is otherwise written as in version 2. Version 4 keeps this shape,
+//! with more of a chart's look (see `v4.rs`).
 
 use serde::{Deserialize, Serialize};
 
@@ -123,6 +124,20 @@ impl SheetV3 {
 }
 
 pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
+    read_sheets(json, Charts::V3)
+}
+
+/// What a file's charts may hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Charts {
+    /// Only what version 3 had.
+    V3,
+    /// Also what version 4 adds.
+    V4,
+}
+
+/// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
+pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
     let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();
@@ -135,7 +150,7 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     }
     // With every sheet in, as a chart may draw from any.
     for (id, extra) in objects {
-        read_objects(&mut workbook, &id, extra)?;
+        read_objects(&mut workbook, &id, extra, charts)?;
     }
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
@@ -143,7 +158,12 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     Ok(workbook)
 }
 
-fn read_objects(workbook: &mut Workbook, id: &str, objects: ObjectsV3) -> Result<(), Error> {
+fn read_objects(
+    workbook: &mut Workbook,
+    id: &str,
+    objects: ObjectsV3,
+    charts: Charts,
+) -> Result<(), Error> {
     let sheet = || id.to_owned();
     let mut ops = Vec::new();
     for link in objects.links {
@@ -175,6 +195,12 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: ObjectsV3) -> Result
         read_table(&mut ops, id, table)?;
     }
     for chart in objects.charts {
+        if charts == Charts::V3 && !chart.spec.is_v3() {
+            return Err(invalid(format!(
+                "chart {:?} has what only version 4 holds",
+                chart.id
+            )));
+        }
         ops.push(Op::AddChart {
             sheet: sheet(),
             id: chart.id,

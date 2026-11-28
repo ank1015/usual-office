@@ -32,10 +32,11 @@ pub use formula::translate_formula;
 pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
-    CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, ColorFilter,
-    ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition, DataRange,
-    DropdownOption, Filter, FilterCriteria, LegendPosition, SeriesData, SeriesKind, SortKey,
-    Stacking, TableColumnView, TableStyle, TableView,
+    AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
+    ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,
+    DataLabels, DataRange, DropdownOption, Filter, FilterCriteria, Gridlines, LabelPosition,
+    LegendPosition, PieLabel, PointShape, SeriesData, SeriesKind, SortKey, Stacking,
+    TableColumnView, TableStyle, TableView, Trendline, TrendlineKind,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use range::Range;
