@@ -23,8 +23,11 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
   Never add an input that takes the focus only when editing starts: keys typed before it has the
   focus are lost, as fast typing (an agent's, a test's) shows. See `src/sheet/Grid.tsx`.
 - **`src/storage.ts` is the users' data.** Its database is versioned (`DB_VERSION`, `upgrade`):
-  a change to its shape is a new version that upgrades every earlier one, and needs a person's
-  review. Before there is a cloud copy, a mistake here loses people's files for good.
+  a change to its shape is a new version that upgrades every earlier one, with a test of the
+  upgrade, made only when a requirement needs it (`docs/decisions/0008-no-person-reviews.md`).
+  A tab of the app's older version may still be open when a newer one upgrades the database:
+  the upgrade must not hang because of it. Before there is a cloud copy, a mistake here loses
+  people's files for good.
 - **Saving**: each change is saved once applied, one save after another; the status says when
   all are saved ("All changes saved"). Tests wait for it before reloading.
 

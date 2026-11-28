@@ -13,7 +13,7 @@
 - **One setup everywhere.** `scripts/setup.sh` sets up a laptop, CI and an agent's sandbox
   (`.devcontainer/Dockerfile` runs it), so that what passes in one passes in the others.
 - **Boundaries are checked.** `boundaries.json` lists what each part may depend on, outside
-  packages included: a new dependency is a visible change, reviewed by a person.
+  packages included: a new dependency is a visible change, said with why in its pull request.
 
 **Why.** Agents work only as well as what tells them they are wrong. A check that is slow is not
 run; one that is flaky is not trusted; one whose output is noise is not read.

@@ -1,4 +1,5 @@
-# What a person must review. A pull request that changes any of these asks its owner.
+# The parts that only a spec change, or the spec writer, may change (AGENTS.md, decision 0008).
+# Listed so that changes to them are seen: no one's approval is required.
 
 # The rules, and the checks that enforce them.
 /AGENTS.md @ank1015
