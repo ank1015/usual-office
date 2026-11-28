@@ -95,16 +95,18 @@ test('[SHEETS-TABS-004] a tab is renamed by double-clicking it', async ({ page }
   await box.press('Escape');
   await expect(tabs(page).getByRole('tab')).toHaveText(['Budget']);
 
-  // A name another sheet has is refused, and why is said.
+  // A name another sheet has is refused, and why is said. (Sheet1 is free again, so the sheet
+  // added is Sheet1: SHEETS-TABS-002.)
   await addSheet(page);
-  await rename(page, 'Sheet2', 'budget');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Budget', 'Sheet1']);
+  await rename(page, 'Sheet1', 'budget');
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Budget', 'Sheet2']);
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Budget', 'Sheet1']);
 
   // So is a name with a character a sheet's name may not have.
-  await rename(page, 'Sheet2', 'a/b');
+  await rename(page, 'Sheet1', 'a/b');
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Budget', 'Sheet2']);
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Budget', 'Sheet1']);
 });
 
 test('[SHEETS-TABS-005] sheets, names and cells are there when it is opened again', async ({
@@ -118,9 +120,10 @@ test('[SHEETS-TABS-005] sheets, names and cells are there when it is opened agai
   await saved(page);
 
   await page.reload();
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Income', 'Sheet2']);
+  // The sheet added after Income took the free name Sheet1 (SHEETS-TABS-002).
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Income', 'Sheet1']);
   await expect(tab(page, 'Income')).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'A1')).toHaveText('first');
-  await tab(page, 'Sheet2').click();
+  await tab(page, 'Sheet1').click();
   await expect(cell(page, 'A1')).toHaveText('second');
 });
