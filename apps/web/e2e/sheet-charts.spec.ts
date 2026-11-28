@@ -316,6 +316,71 @@ test('a chart is moved and resized by dragging, and kept', async ({ page }) => {
   expect([Math.round(kept.width), Math.round(kept.height)]).toEqual([600, 370]);
 });
 
+test('with rows frozen, a chart is drawn whole and new charts go below the frozen rows', async ({
+  page,
+}) => {
+  const rows: Record<string, string> = { A1: 'Report', A2: 'Q1' };
+  const shifted = Object.fromEntries(
+    Object.entries(SALES).map(([at, v]) => [`${at[0]}${Number(at.slice(1)) + 2}`, v]),
+  );
+  await open(page, { ...rows, ...shifted, D3: 'Difference' }, (sheet) => [
+    { type: 'freeze', sheet, rows: 3, columns: 0 },
+    // One made before, anchored in the frozen rows: it stays put while the rest scrolls.
+    {
+      ...salesChart(sheet, {
+        labels: { sheet, range: range(2, 0, 5, 0) },
+        series: [{ range: { sheet, range: range(2, 1, 5, 1) } }],
+      }),
+      anchor: { row: 1, col: 6, dx: 0, dy: 0 },
+    },
+  ]);
+  const frozenChart = chart(page);
+  const pinned = await box(frozenChart);
+  expect(Math.round(pinned.height)).toBe(320);
+  // Drawn whole over the scrolling cells, not cut at the frozen rows' edge.
+  await expect(marks(page)).toHaveCount(3);
+  await expect(marks(page).last()).toBeInViewport({ ratio: 0.9 });
+  const grid = page.getByRole('grid', { name: 'Sheet' });
+  await grid.evaluate((el) => el.scrollBy(0, 200));
+  await expect.poll(async () => Math.round((await box(frozenChart)).y)).toBe(Math.round(pinned.y));
+
+  await grid.evaluate((el) => el.scrollTo(0, 0));
+  await selectRange(page, 'A3:C6');
+  await page.getByRole('button', { name: 'Insert chart' }).click();
+  const inserted = page.getByRole('figure', { name: 'Chart' }).nth(1);
+  const a4 = await box(cell(page, 'A4'));
+  const frame = await box(inserted);
+  // Level with the first row below the frozen ones, its whole height shown.
+  expect(Math.abs(frame.y - a4.y)).toBeLessThan(2);
+  expect(Math.round(frame.height)).toBe(371);
+  // The header next to the data is not covered.
+  await expect(cell(page, 'D3')).toHaveText('Difference');
+  const d3 = await box(cell(page, 'D3'));
+  expect(frame.y).toBeGreaterThanOrEqual(d3.y + d3.height - 1);
+});
+
+test('Insert chart is in the grid menu, and a new chart is scrolled into view', async ({
+  page,
+}) => {
+  const far: Record<string, string> = {
+    M60: 'Month',
+    N60: 'Sales',
+    M61: 'Jan',
+    N61: '3',
+    M62: 'Feb',
+    N62: '4',
+  };
+  await open(page, far);
+  await selectRange(page, 'M60:N62');
+  await cell(page, 'M60').click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: 'Insert chart' })
+    .click();
+  await expect(marks(page)).toHaveCount(2);
+  await expect(chart(page)).toBeInViewport();
+});
+
 test('a chart scrolls with its cells and is drawn at the zoom', async ({ page }) => {
   await open(page, SALES, (sheet) => [salesChart(sheet)]);
   const f2 = await box(cell(page, 'F2'));
@@ -392,4 +457,119 @@ test('hovering a mark shows its value', async ({ page }) => {
   const tip = chart(page).getByRole('tooltip');
   await expect(tip).toContainText('Jan');
   await expect(tip).toContainText('Sales: $1,200.00');
+});
+
+/** Opens a section of the Customize tab. */
+async function customize(page: Page, section: string) {
+  await sidebar(page).getByRole('tab', { name: 'Customize' }).click();
+  await sidebar(page).getByRole('button', { name: section, exact: true }).click();
+}
+
+test('Customize sets the style, data labels and a trendline, kept on reload', async ({ page }) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet)]);
+  await chart(page).dblclick();
+  await customize(page, 'Chart style');
+  await sidebar(page).getByRole('combobox', { name: 'Font' }).selectOption('Georgia');
+  await expect(chart(page).locator('svg[role="group"]')).toHaveAttribute('font-family', /Georgia/);
+  await sidebar(page).getByRole('button', { name: 'Chart border color' }).click();
+  await page
+    .getByRole('dialog', { name: 'Chart border color' })
+    .getByRole('button', { name: '#999999' })
+    .click();
+
+  await sidebar(page).getByRole('button', { name: 'Series', exact: true }).click();
+  await sidebar(page).getByRole('checkbox', { name: 'Data labels' }).check();
+  await expect(chart(page)).toContainText('20');
+  await sidebar(page)
+    .getByRole('combobox', { name: 'Data label number format' })
+    .selectOption('currency');
+  await expect(chart(page)).toContainText('$20.00');
+  await sidebar(page).getByRole('checkbox', { name: 'Trendline' }).check();
+  await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();
+  await sidebar(page)
+    .getByRole('combobox', { name: 'Trendline type' })
+    .selectOption('movingAverage');
+  await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();
+
+  // Each change is undone as one.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await saved(page);
+  await page.reload();
+  await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();
+  await expect(chart(page)).toContainText('$20.00');
+  await expect(chart(page).locator('svg[role="group"]')).toHaveAttribute('font-family', /Georgia/);
+});
+
+test('the axes: their ends, log scale, format, order, labels, gridlines and ticks', async ({
+  page,
+}) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { kind: 'line' })]);
+  await chart(page).dblclick();
+  await customize(page, 'Vertical axis');
+  const max = sidebar(page).getByRole('textbox', { name: 'Vertical axis maximum' });
+  await max.fill('60');
+  await max.press('Enter');
+  await expect(chart(page)).toContainText('60');
+  await sidebar(page)
+    .getByRole('combobox', { name: 'Vertical axis number format' })
+    .selectOption('percent');
+  await expect(chart(page)).toContainText('6000.00%');
+  await sidebar(page).getByRole('checkbox', { name: 'Vertical axis: log scale' }).check();
+  await expect(chart(page)).toContainText('1000.00%');
+  await expect(chart(page)).not.toContainText('6000.00%');
+
+  await sidebar(page).getByRole('button', { name: 'Horizontal axis', exact: true }).click();
+  const first = async () => (await marks(page).first().boundingBox())?.x ?? 0;
+  const before = await first();
+  await sidebar(page).getByRole('checkbox', { name: 'Reverse horizontal axis order' }).check();
+  await expect.poll(async () => (await first()) > before + 100).toBe(true);
+  await sidebar(page).getByRole('checkbox', { name: 'Show horizontal axis labels' }).uncheck();
+  await expect(chart(page)).not.toContainText('Jan');
+
+  await sidebar(page).getByRole('button', { name: 'Gridlines and ticks' }).click();
+  const lines = () => chart(page).locator('line').count();
+  const plain = await lines();
+  await sidebar(page).getByRole('checkbox', { name: 'Minor gridlines' }).check();
+  await sidebar(page).getByRole('checkbox', { name: 'Major ticks' }).check();
+  await expect.poll(lines).toBeGreaterThan(plain);
+  await sidebar(page).getByRole('checkbox', { name: 'Major gridlines' }).uncheck();
+  await expect(sidebar(page).getByRole('checkbox', { name: 'Major gridlines' })).not.toBeChecked();
+
+  // An end that is not a number changes nothing.
+  const min = sidebar(page).getByRole('textbox', { name: 'Vertical axis minimum' });
+  await min.fill('lots');
+  await min.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('"lots" is not a number.');
+});
+
+test('a pie has a hole and its slices are labelled as chosen; points have shapes', async ({
+  page,
+}) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { kind: 'pie' })]);
+  await chart(page).dblclick();
+  await expect(chart(page)).toContainText('22.2%');
+  await customize(page, 'Pie chart');
+  await sidebar(page).getByRole('combobox', { name: 'Slice label' }).selectOption('label');
+  await expect(chart(page)).toContainText('Feb');
+  await expect(chart(page)).not.toContainText('22.2%');
+  const slice = marks(page).first();
+  const solid = await slice.getAttribute('d');
+  await sidebar(page).getByRole('combobox', { name: 'Donut hole' }).selectOption('50');
+  await expect.poll(() => slice.getAttribute('d')).not.toBe(solid);
+
+  await sidebar(page).getByRole('tab', { name: 'Setup' }).click();
+  await sidebar(page).getByRole('combobox', { name: 'Chart type' }).selectOption('line');
+  await sidebar(page).getByRole('tab', { name: 'Customize' }).click();
+  await sidebar(page).getByRole('button', { name: 'Series', exact: true }).click();
+  await sidebar(page).getByRole('combobox', { name: 'Point size' }).selectOption('10');
+  await sidebar(page).getByRole('combobox', { name: 'Point shape' }).selectOption('square');
+  await sidebar(page).getByRole('combobox', { name: 'Line thickness' }).selectOption('8');
+  await expect(chart(page).locator('path[stroke-width="8"]')).toHaveCount(1);
+  await saved(page);
+  await page.reload();
+  await expect(chart(page).locator('path[stroke-width="8"]')).toHaveCount(1);
+  await expect(marks(page)).toHaveCount(6);
 });

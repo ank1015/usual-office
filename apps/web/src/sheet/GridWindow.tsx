@@ -10,7 +10,7 @@ import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
-import { ChartLayer } from './chart/ChartLayer.tsx';
+import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
@@ -194,6 +194,13 @@ export function GridWindow({
     fill,
   };
   const headers = { ranges, resize, onFit, onShow };
+  const charts = {
+    rows,
+    cols,
+    view: viewport.view,
+    frozenRows: frozen.rows,
+    frozenColumns: frozen.columns,
+  };
 
   return (
     <div
@@ -210,6 +217,7 @@ export function GridWindow({
         zoom={viewport.zoom}
         onFreeze={onFreeze}
       />
+      <ChartLayers part="frozen" {...charts} />
       <div
         className="grid-column-headers"
         role="row"
@@ -281,6 +289,7 @@ export function GridWindow({
         rowItems={scrollingRows}
         colItems={scrollingColumns}
       />
+      <ChartLayers part="scrolling" {...charts} />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
       {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
@@ -476,12 +485,6 @@ function GridPane({
       ) : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
-      <ChartLayer
-        pane={className}
-        {...{ rows, cols }}
-        rowItems={renderedRows}
-        colItems={renderedCols}
-      />
     </div>
   );
 }

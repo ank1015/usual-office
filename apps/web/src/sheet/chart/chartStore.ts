@@ -27,6 +27,20 @@ export function useSelectedChart(): string | undefined {
   return useSyncExternalStore(subscribe, () => selected);
 }
 
+// The chart to scroll into view once it is drawn: the one just inserted.
+let toReveal: string | undefined;
+
+export function revealChart(id: string) {
+  toReveal = id;
+}
+
+/** Whether the chart is to be scrolled into view; it is then no longer. */
+export function revealed(id: string) {
+  if (toReveal !== id) return false;
+  toReveal = undefined;
+  return true;
+}
+
 /** Opens the chart editor on a chart. */
 export function editChart(id: string) {
   selectChart(id);

@@ -1,7 +1,38 @@
-/* Charts over the grid: drawn in their pane, over the cells. */
+/* Charts over the grid, in layers placed as the stage's other overlays: the scrolling one over
+   the main pane (and under the frozen panes), the frozen ones stuck to the top or left of the
+   cells, over every pane and under the headers (z-index 6, before them). */
+.chart-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.chart-layer-top,
+.chart-layer-left,
+.chart-layer-corner {
+  position: sticky;
+  z-index: 6;
+}
+
+.chart-layer-top {
+  top: 21px;
+}
+
+.chart-layer-left {
+  left: 46px;
+}
+
+.chart-layer-corner {
+  top: 21px;
+  left: 46px;
+}
+
 .chart-frame {
   position: absolute;
-  z-index: 8;
+  pointer-events: auto;
   outline: 1px solid rgb(0 0 0 / 8%);
   background: white;
   cursor: default;
