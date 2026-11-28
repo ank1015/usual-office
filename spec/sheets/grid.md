@@ -1,0 +1,99 @@
+# Sheets: the grid
+
+The grid of a sheet as Google Sheets has it: as many rows and columns as the sheet has, drawn
+only where they are in view, ranges selected with the mouse and the keyboard, moving as Sheets
+moves, and the name box. The mock is `spec/mocks/sheet-editor.html`, frame 1 (a range selected).
+A sheet's size and its rows' and columns' sizes are the workbook's (`spec/sheets/model.md`,
+SHEETS-MODEL-004).
+
+Not asked for here: showing formats, merges, hidden rows and columns, or frozen ones (each comes
+with the change that makes it); resizing, inserting or deleting rows and columns; the selection's
+summary; copying and pasting; the fill handle; Tab then Enter going back to the first column;
+names of other sheets in the name box.
+
+Stored data: none (the sheet's size is the workbook's, saved as any change is).
+
+Shortcuts are written with Ctrl; on a Mac, ⌘ does what Ctrl does.
+
+### SHEETS-GRID-001: Rows and columns
+
+The grid (`role="grid"`, named "Sheet") has a header (`role="columnheader"`) above each column,
+named by its letters (`A`, …, `Z`, `AA`, …), and a header (`role="rowheader"`) before each row,
+named by its number from 1. Each cell is a `gridcell` named by its address (`A1`). In the top-left
+corner, above the row headers and before the column headers, is a button named "Select all".
+
+A new sheet has 1000 rows and 26 columns (A to Z): the grid has as many as the sheet's size says.
+Each column is as wide, and each row as tall, as the sheet's layout says: a new sheet's columns are
+100 pixels wide and its rows 21 pixels tall.
+
+The grid element is what scrolls, in both directions; the headers stay where they are as it does
+(the column headers at its top, the row headers at its left). Only the rows and columns in view,
+and a few around them, are in the page: there are never more than 2,000 cells in the page, whatever
+the sheet's size, and a sheet of 100,000 rows scrolls as one of 1000 does.
+
+### SHEETS-GRID-002: Adding rows
+
+After the last row, inside the grid's scrolled area, are a button named "Add" and a text box named
+"Rows to add", holding `1000`. "Add" adds that many rows at the sheet's end (the workbook's
+`setSheetSize`), and the grid then has them. The text box takes a whole number from 1 to 100,000;
+while it holds anything else, "Add" is disabled (`aria-disabled="true"`) and does nothing.
+
+### SHEETS-GRID-003: The selection
+
+The selection is one or more ranges, and one cell in it is the active cell: the one typing goes
+into, whose input the "Cell input" box holds. Every cell of the selection is `aria-selected="true"`;
+every other cell in the page is `aria-selected="false"`. A spreadsheet opens with A1 selected and
+active.
+
+The name box (SHEETS-CHROME-005) holds the last range of the selection: its address alone when it
+is one cell (`B5`), otherwise its top-left and bottom-right cells (`B5:C8`; a whole column is
+`B1:B1000`, for a sheet of 1000 rows).
+
+### SHEETS-GRID-004: Selecting with the mouse
+
+- Clicking a cell selects it alone, and makes it active.
+- Dragging from a cell to another selects the range between them; the cell the drag started on
+  is active.
+- Shift-clicking a cell selects the range from the active cell to it; the active cell stays.
+- Clicking a column header selects the whole column, and a row header the whole row; the
+  column's first cell, or the row's, is active. Dragging across headers selects the columns or
+  rows between; Shift-clicking a header selects from the active cell's column (or row) to it.
+- "Select all" selects every cell of the sheet; A1 is active.
+- Ctrl-clicking a cell, or Ctrl-dragging, adds a range to the selection, and the cell clicked is
+  active; the ranges selected before stay selected.
+
+### SHEETS-GRID-005: Moving with the keyboard
+
+When the cell is not being edited:
+
+- An arrow key moves the active cell one cell that way, and selects it alone. At the sheet's
+  edge, it stays.
+- Ctrl+arrow moves to the data's edge, as Sheets does. Going that way from the active cell: if
+  the active cell and the next one both hold something, it moves to the last cell of that run of
+  cells holding something (the one before the first empty cell, or the sheet's edge); otherwise
+  it moves to the first cell holding something; if there is none, to the sheet's edge.
+- Shift+arrow and Ctrl+Shift+arrow do the same to the last range's far corner (the corner
+  opposite the active cell) instead of to the active cell: the range grows or shrinks, and the
+  active cell stays.
+- Home moves to column A of the active cell's row; Ctrl+Home to A1; Ctrl+End to the cell in the
+  last row holding something and the last column holding something (A1 when nothing does).
+- Page Down and Page Up move the active cell down or up by the number of rows wholly in view,
+  and scroll the grid by as many; they stop at the first and last rows.
+- Ctrl+A selects every cell of the sheet; the active cell stays where it is.
+- Shift+Space selects the whole rows of the last range, and Ctrl+Space its whole columns; the
+  active cell stays.
+- Delete or Backspace empties every cell of the selection, every range of it, as one change.
+
+Enter, Tab, typing and Escape do what they did before (`spec/sheets/tabs.md` and the editor's own
+tests): after Enter, the cell below is active and selected alone; after Tab, the cell to the right.
+
+Each move keeps the active cell wholly in view: the grid scrolls as little as it can to show it.
+
+### SHEETS-GRID-006: The name box
+
+The name box can now be typed into. Enter selects the cell or range typed (`C5`, `c5`, `B2:D4`,
+`D4:B2`, which is the same range, `B:B` for the whole column, `3:3` for the whole row), makes its
+top-left cell active, scrolls it into view, and gives the keyboard back to the cells. What is not
+the address of a cell or range of the sheet (`ZZZ0`, `hello`, a row past the last) selects nothing:
+the selection stays, the name box holds it again, and the keyboard goes back to the cells. Escape
+leaves the name box as it was and gives the keyboard back to the cells.
