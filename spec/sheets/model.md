@@ -110,8 +110,9 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 - `{ type: 'duplicateSheet', sheet, id }` adds a copy right after it, with the given ID, named
   `Copy of <name>`, or `Copy of <name> 2`, `3`, … with the smallest number no sheet's name has
   (compared without case). A name is at most 31 characters (SHEETS-TABS-004): where the copy's
-  would be longer, `<name>` is cut from its end until it fits, the number included (`Copy of
-` + the first 24 characters of a 31-character name; `Copy of ` + its first 22 + ` 2`). The copy has everything the sheet has: inputs, formats, borders,
+  would be longer, `<name>` is cut from its end until the whole name, number included, is 31
+  characters. `Copy of ` is 8 characters, so a 31-character name keeps its first 23 characters,
+  and its first 21 before ` 2`. The copy has everything the sheet has: inputs, formats, borders,
   merges, sizes, hidden and frozen rows and columns, colour; it is not hidden.
 
 ### SHEETS-MODEL-006: Kept

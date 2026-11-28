@@ -714,6 +714,22 @@ describe('[SHEETS-MODEL-005] sheets', () => {
     });
   });
 
+  test('a copy name longer than 31 characters is cut from the end of the source name', () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    const name = 'abcdefghijklmnopqrstuvwxyz01234';
+    expect(name).toHaveLength(31);
+    workbook.apply({ type: 'renameSheet', sheet, name });
+    workbook.apply({ type: 'duplicateSheet', sheet, id: 'copy1' });
+    workbook.apply({ type: 'duplicateSheet', sheet, id: 'copy2' });
+    // `Copy of ` is 8 characters: 31 - 8 = 23 of the name are left, and 21 with ` 2` after.
+    const [, second, third] = workbook.sheets().map((s) => s.name);
+    expect(second).toBe('Copy of abcdefghijklmnopqrstu 2');
+    expect(third).toBe('Copy of abcdefghijklmnopqrstuvw');
+    expect(second).toHaveLength(31);
+    expect(third).toHaveLength(31);
+  });
+
   test('a copy gets all of the source data but is shown even if its source is hidden', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
