@@ -552,7 +552,12 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
 
     // AB is column 28, and AB1001's bottom border is at row index 1001.
     const border = { style: 'solid', color: '#000000' } as const;
-    workbook.apply({ type: 'setBorders', sheet, range: range('AB1001'), borders: { top: border } });
+    workbook.apply({
+      type: 'setBorders',
+      sheet,
+      range: range('AB1001'),
+      borders: { bottom: border },
+    });
     expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1001, columnCount: 28 });
     expect(workbook.borders(sheet).horizontal).toEqual([{ row: 1001, col: 27, border }]);
 
