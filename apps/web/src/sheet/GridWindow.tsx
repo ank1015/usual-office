@@ -1,13 +1,34 @@
 import { type CellFormat, type CellView, type Range, toA1, type Value } from '@usual-office/core';
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
-import { ADD_ROWS_HEIGHT, COLUMN_HEADER, type GridAxis, ROW_HEADER } from './gridGeometry.ts';
-import { contains, type Selection } from './gridSelection.ts';
+import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
+import { GridGuides } from './GridGuides.tsx';
+import {
+  ADD_ROWS_HEIGHT,
+  COLUMN_HEADER,
+  frozenArea,
+  type GridAxis,
+  type HiddenRun,
+  ROW_HEADER,
+} from './gridGeometry.ts';
+import { contains, type Dimension, type Selection } from './gridSelection.ts';
+import { useGridResize } from './useGridResize.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
 const MAX_ROWS = 1_048_576;
 const MAX_ROWS_TO_ADD = 100_000;
+
+/** A row drawn in a pane: `top` is where it is in that pane. */
+export type PaneRow = { index: number; offset: number; size: number; top: number };
+/** A column drawn in a pane: `left` is where it is in that pane. */
+export type PaneColumn = {
+  index: number;
+  offset: number;
+  size: number;
+  left: number;
+  label: string;
+};
 
 type Props = {
   rows: GridAxis;
@@ -18,11 +39,23 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  frozenRows: number;
+  frozenColumns: number;
   onSelectAll: () => void;
   onAppendRows: (rows: number) => void;
+  /** Sets a row's height or a column's width, from dragging its header's edge. */
+  onResize: (axis: Dimension, index: number, size: number) => void;
+  /** Fits a row or column to its contents, from double-clicking its header's edge. */
+  onFit: (axis: Dimension, index: number) => void;
+  /** Shows hidden rows or columns again. */
+  onShow: (axis: Dimension, run: HiddenRun) => void;
+  /** Freezes that many rows or columns, from dragging the frozen divider. */
+  onFreeze: (axis: Dimension, count: number) => void;
 };
 
-function display(value: Value): string {
+const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
+
+export function display(value: Value): string {
   switch (value.type) {
     case 'number':
       return String(value.value);
@@ -36,7 +69,7 @@ function display(value: Value): string {
   }
 }
 
-function selectionStyle(ranges: Range[], row: number, col: number) {
+function selectionStyle(ranges: Range[], row: number, col: number, rows: GridAxis, cols: GridAxis) {
   let selected = false;
   let top = false;
   let bottom = false;
@@ -45,10 +78,11 @@ function selectionStyle(ranges: Range[], row: number, col: number) {
   for (const range of ranges) {
     if (!contains(range, row, col)) continue;
     selected = true;
-    top ||= row === range.startRow;
-    bottom ||= row === range.endRow;
-    left ||= col === range.startCol;
-    right ||= col === range.endCol;
+    // A range's edge is drawn on its outermost shown row or column.
+    top ||= row === rows.shown(range.startRow, 1);
+    bottom ||= row === rows.shown(range.endRow, -1);
+    left ||= col === cols.shown(range.startCol, 1);
+    right ||= col === cols.shown(range.endCol, -1);
   }
   return {
     selected,
@@ -56,7 +90,12 @@ function selectionStyle(ranges: Range[], row: number, col: number) {
   };
 }
 
-/** Positions the window of real-sized cells inside the grid's scroll extent. */
+/**
+ * The grid's scroll extent, its headers and its panes. Each part of the cells is drawn by a
+ * `GridPane`, the same way: the main pane scrolls both ways; with frozen rows or columns, the
+ * top pane (frozen rows) scrolls only across, the left pane (frozen columns) only down, and the
+ * corner pane not at all. Each cell is in exactly one pane.
+ */
 export function GridWindow({
   rows,
   cols,
@@ -66,37 +105,81 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  frozenRows,
+  frozenColumns,
   onSelectAll,
   onAppendRows,
+  onResize,
+  onFit,
+  onShow,
+  onFreeze,
 }: Props) {
   const [addCount, setAddCount] = useState('1000');
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
-  const renderedRows = rows.window(y.logical, Math.max(0, y.size - COLUMN_HEADER));
-  const renderedCols = cols.window(x.logical, Math.max(0, x.size - ROW_HEADER)).map((item) => ({
-    ...item,
-    left: ROW_HEADER + item.offset + x.native - x.logical,
-    label: toA1(0, item.index).slice(0, -1),
-  }));
+  const resize = useGridResize(onResize);
+  const frozen = frozenArea(rows, cols, frozenRows, frozenColumns, {
+    width: x.size,
+    height: y.size,
+  });
+  const bodyHeight = Math.max(0, y.size - COLUMN_HEADER);
+  const bodyWidth = Math.max(0, x.size - ROW_HEADER);
+
+  // Pane positions. The main pane and the top pane are placed in the scroll extent, so that
+  // they scroll natively between renders; the others are pinned with `position: sticky`.
+  const frozenRowsShown: PaneRow[] =
+    frozen.rows === 0
+      ? []
+      : rows
+          .window(0, frozen.height)
+          .filter(({ index, size }) => index < frozen.rows && size > 0)
+          .map((item) => ({ ...item, top: item.offset }));
+  const scrollingRows: PaneRow[] = rows
+    .window(y.logical + frozen.fullHeight, Math.max(0, bodyHeight - frozen.fullHeight))
+    .filter(({ index, size }) => index >= frozen.rows && size > 0)
+    .map((item) => ({ ...item, top: COLUMN_HEADER + item.offset + y.native - y.logical }));
+  // In the strip under the frozen rows, which starts below them.
+  const sideTop = COLUMN_HEADER + frozen.height;
+  const sideRows = scrollingRows.map((item) => ({ ...item, top: item.top - sideTop }));
+  const frozenColumnsShown: PaneColumn[] =
+    frozen.columns === 0
+      ? []
+      : cols
+          .window(0, frozen.width)
+          .filter(({ index, size }) => index < frozen.columns && size > 0)
+          .map((item) => ({ ...item, left: item.offset, label: columnLabel(item.index) }));
+  const scrollingColumns: PaneColumn[] = cols
+    .window(x.logical + frozen.fullWidth, Math.max(0, bodyWidth - frozen.fullWidth))
+    .filter(({ index, size }) => index >= frozen.columns && size > 0)
+    .map((item) => ({
+      ...item,
+      left: ROW_HEADER + item.offset + x.native - x.logical,
+      label: columnLabel(item.index),
+    }));
+
   const addTop = COLUMN_HEADER + rows.total + y.native - y.logical;
   const count = /^\d+$/.test(addCount) ? Number(addCount) : 0;
   const addRows =
     count >= 1 && count <= MAX_ROWS_TO_ADD ? Math.min(count, MAX_ROWS - rows.count) : 0;
 
-  function labelWidth(row: number, col: number, offset: number) {
-    let stop = nextInputColumn(row, col) ?? cols.count;
-    if (row === active.row && col < active.col && editing !== undefined) {
-      stop = Math.min(stop, active.col);
-    }
-    return cols.offset(stop) - offset - 1;
-  }
+  const pane = { rows, cols, ranges, active, cellAt, formatAt, nextInputColumn, editing };
+  const headers = { ranges, resize, onFit, onShow };
 
   return (
     <div
       className="grid-stage"
       style={{ width: viewport.stageWidth, height: viewport.stageHeight }}
     >
+      <GridGuides
+        rows={rows}
+        cols={cols}
+        view={viewport.view}
+        frozen={frozen}
+        grid={viewport.ref}
+        resizing={resize.resizing}
+        onFreeze={onFreeze}
+      />
       <div
         className="grid-column-headers"
         role="row"
@@ -111,43 +194,151 @@ export function GridWindow({
           onPointerDown={(e) => e.preventDefault()}
           onClick={onSelectAll}
         />
-        {renderedCols.map(({ index, left, size, label }) => (
-          <div
-            key={index}
-            role="columnheader"
-            aria-colindex={index + 2}
-            className="grid-header grid-column-header"
-            data-on={ranges.some((r) => r.startCol <= index && index <= r.endCol)}
-            style={{ left, width: size }}
-          >
-            {label}
+        {frozen.columns > 0 ? (
+          <div className="grid-frozen-headers" style={{ width: frozen.width }}>
+            <ColumnHeaders
+              {...headers}
+              axis={cols}
+              items={frozenColumnsShown}
+              origin={ROW_HEADER}
+              end={frozen.width}
+            />
           </div>
-        ))}
+        ) : null}
+        <ColumnHeaders {...headers} axis={cols} items={scrollingColumns} origin={-x.native} />
       </div>
-      {renderedRows.map(({ index: row, offset, size: height }) => (
+      {frozen.rows > 0 ? (
+        <div className="grid-band" style={{ height: frozen.height }}>
+          <GridPane
+            {...pane}
+            className="grid-pane-top"
+            rowItems={frozenRowsShown}
+            colItems={scrollingColumns}
+          />
+          <RowHeaders
+            {...headers}
+            axis={rows}
+            items={frozenRowsShown}
+            origin={COLUMN_HEADER}
+            end={frozen.height}
+          />
+          {frozen.columns > 0 ? (
+            <GridPane
+              {...pane}
+              className="grid-pane-corner"
+              style={{ width: frozen.width }}
+              rowItems={frozenRowsShown}
+              colItems={frozenColumnsShown}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      <div className="grid-side" style={{ height: Math.max(0, viewport.stageHeight - sideTop) }}>
+        <RowHeaders {...headers} axis={rows} items={sideRows} origin={sideTop - y.native} />
+        {frozen.columns > 0 ? (
+          <GridPane
+            {...pane}
+            className="grid-pane-left"
+            style={{ width: frozen.width }}
+            rowItems={sideRows}
+            colItems={frozenColumnsShown}
+          />
+        ) : null}
+      </div>
+      <GridPane
+        {...pane}
+        className="grid-pane-main"
+        rowItems={scrollingRows}
+        colItems={scrollingColumns}
+      />
+      {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
+        <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
+          <form
+            className="append-rows"
+            style={{ paddingInlineStart: ROW_HEADER }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (addRows === 0) return;
+              onAppendRows(rows.count + addRows);
+            }}
+          >
+            <button type="submit" aria-disabled={addRows === 0} disabled={addRows === 0}>
+              Add
+            </button>
+            <input
+              aria-label="Rows to add"
+              inputMode="numeric"
+              value={addCount}
+              onChange={(e) => setAddCount(e.currentTarget.value)}
+            />
+            <span>more rows at the bottom</span>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type PaneProps = {
+  className: string;
+  style?: CSSProperties;
+  /** The rows and columns to draw, placed in this pane. */
+  rowItems: PaneRow[];
+  colItems: PaneColumn[];
+  rows: GridAxis;
+  cols: GridAxis;
+  ranges: Range[];
+  active: { row: number; col: number };
+  cellAt: (row: number, col: number) => CellView | undefined;
+  formatAt: (row: number, col: number) => CellFormat | undefined;
+  nextInputColumn: (row: number, col: number) => number | undefined;
+  editing: string | undefined;
+};
+
+/**
+ * One pane of cells. Anything drawn over the cells (borders, merges, markers) belongs in here
+ * too, placed by the same `top` and `left`, so that it is drawn in every pane alike and clipped
+ * by its pane.
+ */
+function GridPane({
+  className,
+  style: paneStyle,
+  rowItems: renderedRows,
+  colItems: renderedCols,
+  rows,
+  cols,
+  ranges,
+  active,
+  cellAt,
+  formatAt,
+  nextInputColumn,
+  editing,
+}: PaneProps) {
+  function labelWidth(row: number, col: number, offset: number) {
+    let stop = nextInputColumn(row, col) ?? cols.count;
+    if (row === active.row && col < active.col && editing !== undefined) {
+      stop = Math.min(stop, active.col);
+    }
+    return cols.offset(stop) - offset - 1;
+  }
+
+  return (
+    <div className={`grid-pane ${className}`} style={paneStyle}>
+      {renderedRows.map(({ index: row, top, size: height }) => (
         <div
           key={row}
           role="row"
           aria-rowindex={row + 2}
           className="grid-row"
-          style={{ top: COLUMN_HEADER + offset + y.native - y.logical, height }}
+          style={{ top, height }}
         >
-          <div
-            role="rowheader"
-            aria-colindex={1}
-            className="grid-header grid-row-header"
-            data-on={ranges.some((r) => r.startRow <= row && row <= r.endRow)}
-            style={{ width: ROW_HEADER, fontSize: row + 1 >= 1_000_000 ? 10 : undefined }}
-          >
-            {row + 1}
-          </div>
           {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
             const value = cellAt(row, col)?.value;
             const look = cellLook(formatAt(row, col), value);
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
-            const { selected, edges } = selectionStyle(ranges, row, col);
+            const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
             const text = shown ? editing : value === undefined ? undefined : display(value);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
@@ -181,30 +372,6 @@ export function GridWindow({
           })}
         </div>
       ))}
-      {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
-        <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
-          <form
-            className="append-rows"
-            style={{ paddingInlineStart: ROW_HEADER }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (addRows === 0) return;
-              onAppendRows(rows.count + addRows);
-            }}
-          >
-            <button type="submit" aria-disabled={addRows === 0} disabled={addRows === 0}>
-              Add
-            </button>
-            <input
-              aria-label="Rows to add"
-              inputMode="numeric"
-              value={addCount}
-              onChange={(e) => setAddCount(e.currentTarget.value)}
-            />
-            <span>more rows at the bottom</span>
-          </form>
-        </div>
-      ) : null}
     </div>
   );
 }
