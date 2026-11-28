@@ -12,7 +12,7 @@ import { linkShortcuts } from './links/links.ts';
 import { panelShortcuts } from './panels.ts';
 import { bottomShortcuts } from './bottom/BottomBar.tsx';
 import { filterShortcuts } from './filter/sheetFilter.ts';
-import { formulaShortcuts } from './formula/FunctionsMenu.tsx';
+import { formulasShortcuts } from './ribbon/formulas/shortcuts.ts';
 import { homeShortcuts } from './ribbon/home/shortcuts.ts';
 import { tableShortcuts } from './table/tableActions.ts';
 
@@ -31,7 +31,7 @@ export type Shortcut = {
 
 const all: Shortcut[] = [
   ...homeShortcuts,
-  ...formulaShortcuts,
+  ...formulasShortcuts,
   ...filterShortcuts,
   ...gridMenuShortcuts,
   ...bottomShortcuts,

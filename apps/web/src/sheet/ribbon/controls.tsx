@@ -549,7 +549,9 @@ export function ComboBox({
         readOnly={onCommit === undefined}
         value={draft ?? value}
         onFocus={(e) => e.currentTarget.select()}
-        onPointerDown={() => {
+        // On the click, not the press: a popover shown while the pointer is down is dismissed
+        // by its release, outside it.
+        onClick={() => {
           if (box.current && !state.open) state.show(box.current, false);
         }}
         onChange={(e) => setDraft(e.currentTarget.value)}

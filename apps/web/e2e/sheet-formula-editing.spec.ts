@@ -266,17 +266,19 @@ test('AutoSum’s menu starts a formula, proposing the numbers above', async ({ 
   await expect(bar(page)).toHaveValue('=MAX(D7)');
   await page.keyboard.press('Escape');
 
-  // A category, on Formulas, lists its functions; one without a range starts as `=NAME(`.
+  // A category, on Formulas, lists its functions; choosing one asks for its arguments.
   await cell(page, 'F1').click();
   await page.getByRole('tab', { name: 'Formulas' }).click();
-  await page.getByRole('button', { name: 'Math & trig', exact: true }).click();
+  await page.getByRole('button', { name: 'Math & Trig', exact: true }).click();
   await page
-    .getByRole('menu', { name: 'Math & trig' })
+    .getByRole('menu', { name: 'Math & Trig' })
     .getByRole('menuitem', { name: 'ABS', exact: true })
     .click();
-  await expect(bar(page)).toHaveValue('=ABS(');
-  await page.keyboard.type('-3\n');
+  const args = page.getByRole('dialog', { name: 'Function Arguments' });
+  await args.getByRole('textbox', { name: 'Value' }).fill('-3');
+  await args.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'F1')).toHaveText('3');
+  await expect(bar(page)).toHaveValue('=ABS(-3)');
 });
 
 test('editing in the formula bar shows the colours and suggestions there', async ({ page }) => {

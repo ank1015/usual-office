@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use crate::objects::{check_id, check_table_name};
 use crate::sheet::Sheet;
 use crate::structure::Move;
-use crate::{Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook};
+use crate::{CellRef, Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook};
 
 use super::parse::{Kind, tokenize};
+use super::rewrite::translate_wrapping;
 use super::structured::{Rename, rewrite_token};
-use super::{Expr, Formula, Node, moved_input, name_char};
+use super::{Expr, Formula, Node, Place, moved_input, name_char};
 
 const MAX_NAME_DEPTH: usize = 64;
 const MAX_EXPANDED_NODES: usize = 100_000;
@@ -48,7 +49,17 @@ pub struct DefinedName {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub scope: Option<String>,
+    /// The cell `refersTo` is written from: Excel's active cell when the name was defined. A
+    /// formula using the name reads its relative references (`A1`, not `$A$1`) moved by as much
+    /// as the formula's cell is from this one, wrapping round the sheet's edges as Excel's do.
+    /// Without one, they are read as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub anchor: Option<CellRef>,
 }
+
+/// A name's new `refersTo` and new anchor, each where it changes.
+pub(crate) type NameChange = (Option<String>, Option<CellRef>);
 
 /// By the name without case, then the scope's sheet ID (empty for the workbook's).
 pub(super) type NameKey = (String, String);
@@ -83,6 +94,8 @@ fn lookup<'a>(
 
 struct Expansion<'a> {
     sheets: &'a [Sheet],
+    /// The cell of the formula being expanded, which relative names are read from.
+    at: CellRef,
     definitions: &'a Names,
     // None marks a definition already being expanded on this path.
     seen: HashMap<&'a NameKey, Option<Node>>,
@@ -171,9 +184,15 @@ impl<'a> Expansion<'a> {
             return 0;
         };
         self.seen.insert(key, None);
-        let formula = Formula::parse(&definition.refers_to, sheet, |name| {
-            find_sheet(self.sheets, name)
-        });
+        let input = match definition.anchor {
+            Some(anchor) => translate_wrapping(
+                &definition.refers_to,
+                i64::from(self.at.row) - i64::from(anchor.row),
+                i64::from(self.at.col) - i64::from(anchor.col),
+            ),
+            None => definition.refers_to.clone(),
+        };
+        let formula = Formula::parse(&input, sheet, |name| find_sheet(self.sheets, name));
         let node = self.nodes(formula.nodes, formula.root, depth + 1, sheet);
         self.seen.insert(key, Some(node));
         node
@@ -186,7 +205,9 @@ fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
         .position(|sheet| sheet.name.to_lowercase() == name)
 }
 
-pub(super) fn compile(input: &str, sheet: usize, sheets: &[Sheet], definitions: &Names) -> Formula {
+/// A formula in the cell at `place`, its names expanded as they mean there.
+pub(super) fn compile(input: &str, place: Place, sheets: &[Sheet], definitions: &Names) -> Formula {
+    let Place { sheet, at } = place;
     let formula = Formula::parse(input, sheet, |name| find_sheet(sheets, name));
     if !formula.nodes.iter().any(|node| {
         matches!(node, Expr::Table(table)
@@ -196,6 +217,7 @@ pub(super) fn compile(input: &str, sheet: usize, sheets: &[Sheet], definitions: 
     }
     let mut expansion = Expansion {
         sheets,
+        at,
         definitions,
         seen: HashMap::new(),
         nodes: vec![Expr::Literal(Value::Error(FormulaError::Reference))],
@@ -215,6 +237,28 @@ pub(super) fn compile(input: &str, sheet: usize, sheets: &[Sheet], definitions: 
         nodes: expansion.nodes,
         root,
         names: formula.names,
+    }
+}
+
+/// Excel's rules for a defined name: a table's, or a backslash then letters, digits, `_` and
+/// `.` (which no address or boolean looks like).
+fn check_name(name: &str) -> Result<(), Error> {
+    if let Some(rest) = name.strip_prefix('\\') {
+        if name.chars().count() > 255 {
+            return Err(Error::InvalidDefinedName(
+                "it is longer than 255 characters",
+            ));
+        }
+        if rest.is_empty() || !rest.chars().all(|c| name_char(c) || c == '.') {
+            return Err(Error::InvalidDefinedName(
+                "after its backslash, it has a character other than letters, digits, _ and .",
+            ));
+        }
+        return Ok(());
+    }
+    match check_table_name(name) {
+        Err(Error::InvalidTableName { reason, .. }) => Err(Error::InvalidDefinedName(reason)),
+        _ => Ok(()),
     }
 }
 
@@ -290,6 +334,30 @@ impl Workbook {
         self.formulas.mode
     }
 
+    /// What `input` (a formula, `=...`) gives in the cell `at` of `sheet`, without putting it
+    /// there: its values row by row, one for a single value. Excel's Function Arguments shows
+    /// each argument's value and the function's result so.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet does not exist or the cell is outside it.
+    pub fn evaluate_formula(
+        &self,
+        sheet: &str,
+        at: CellRef,
+        input: &str,
+    ) -> Result<Vec<Value>, Error> {
+        let index = self.sheet_index(sheet)?;
+        CellRef::new(at.row, at.col)?;
+        Ok(super::evaluate_values(
+            &self.formulas,
+            &self.sheets,
+            index,
+            at,
+            input,
+        ))
+    }
+
     pub(crate) fn apply_formula_options(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetDefinedName { definition } => self.set_defined_name(definition),
@@ -322,9 +390,10 @@ impl Workbook {
         if let Some(scope) = &definition.scope {
             self.sheet_index(scope)?;
         }
-        if let Err(Error::InvalidTableName { reason, .. }) = check_table_name(&definition.name) {
-            return Err(Error::InvalidDefinedName(reason));
+        if let Some(anchor) = definition.anchor {
+            CellRef::new(anchor.row, anchor.col)?;
         }
+        check_name(&definition.name)?;
         let key = key_of(&definition);
         if self
             .formulas
@@ -552,21 +621,30 @@ impl Workbook {
         Ok(())
     }
 
+    /// Each name's `refersTo` and anchor after rows or columns of the sheet `id` moved, where
+    /// they change. The anchor moves as a cell would, so relative references keep reading the
+    /// cells they did.
     pub(crate) fn names_after_move(
         &self,
         id: &str,
         name: &str,
         change: Move,
-    ) -> Result<Vec<Option<String>>, Error> {
+    ) -> Result<Vec<NameChange>, Error> {
         self.formulas
             .names
             .values()
             .map(|definition| {
-                moved_input(&definition.refers_to, change, |qualified| {
+                let input = moved_input(&definition.refers_to, change, |qualified| {
                     qualified.map_or(definition.sheet == id, |s| s == name)
                 })
                 .map(|input| checked_length(&input).map(|()| input))
-                .transpose()
+                .transpose()?;
+                let anchor = definition
+                    .anchor
+                    .filter(|_| definition.sheet == id)
+                    .and_then(|at| change.cell(at))
+                    .filter(|&at| Some(at) != definition.anchor);
+                Ok((input, anchor))
             })
             .collect()
     }
@@ -575,7 +653,7 @@ impl Workbook {
         &self,
         old: &str,
         new: &str,
-    ) -> Result<Vec<Option<String>>, Error> {
+    ) -> Result<Vec<NameChange>, Error> {
         self.formulas
             .names
             .values()
@@ -584,15 +662,18 @@ impl Workbook {
                 if let Some(input) = &change {
                     checked_length(input)?;
                 }
-                Ok(change)
+                Ok((change, None))
             })
             .collect()
     }
 
-    pub(crate) fn update_name_references(&mut self, changes: Vec<Option<String>>) {
-        for (definition, input) in self.formulas.names.values_mut().zip(changes) {
+    pub(crate) fn update_name_references(&mut self, changes: Vec<NameChange>) {
+        for (definition, (input, anchor)) in self.formulas.names.values_mut().zip(changes) {
             if let Some(input) = input {
                 definition.refers_to = input;
+            }
+            if anchor.is_some() {
+                definition.anchor = anchor;
             }
         }
     }
