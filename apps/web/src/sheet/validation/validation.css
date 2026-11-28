@@ -70,7 +70,7 @@
   font-weight: 600;
 }
 
-.editor .x-dialog.validation-alert {
+.editor .x-dialog.sheet-dialog.validation-alert {
   width: min(420px, calc(100vw - 32px));
 }
 

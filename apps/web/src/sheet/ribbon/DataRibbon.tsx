@@ -4,6 +4,8 @@
 // · Flash Fill · Remove Duplicates | ⋯: Workbook Links, Convert to Data Type (disabled), Group
 // (Auto Outline) and Ungroup (Clear Outline).
 
+import { useSyncExternalStore } from 'react';
+
 import { useEditor } from '../editor.tsx';
 import { sheetFilter, toggleFilter } from '../filter/sheetFilter.ts';
 import { Button, Group, MenuButton, RibbonTab, SplitButton } from './controls.tsx';
@@ -14,7 +16,23 @@ import { openTextToColumns } from './data/textToColumns.tsx';
 import { openDataValidation } from './data/validation.tsx';
 import './data/data.css';
 
+// Below this window width the first groups' labels go, as Excel's simplified ribbon drops labels
+// before moving controls into ⋯: the Data Tools group then still fits a 1280-pixel window.
+const WIDE = '(min-width: 1500px)';
+
+function useWide() {
+  return useSyncExternalStore(
+    (listener) => {
+      const query = matchMedia(WIDE);
+      query.addEventListener('change', listener);
+      return () => query.removeEventListener('change', listener);
+    },
+    () => matchMedia(WIDE).matches,
+  );
+}
+
 export function DataRibbon() {
+  const wide = useWide();
   const editor = useEditor();
   const { sheet } = editor;
   const { filter } = sheetFilter(editor);
@@ -32,7 +50,7 @@ export function DataRibbon() {
         <SplitButton
           label="Refresh All"
           icon="data:refresh-all"
-          text
+          text={wide}
           disabled
           arrowDisabled
           menu={() => [
@@ -40,7 +58,12 @@ export function DataRibbon() {
             { label: 'Refresh', icon: 'data:refresh-all', disabled: true },
           ]}
         />
-        <Button label="Queries & Connections" icon="data:queries-connections" text disabled />
+        <Button
+          label="Queries & Connections"
+          icon="data:queries-connections"
+          text={wide}
+          disabled
+        />
       </Group>
       <Group
         name="Convert to Data Type"
@@ -61,19 +84,19 @@ export function DataRibbon() {
         <Button
           label="Sort Ascending"
           icon="sort-ascending"
-          text
+          text={wide}
           onClick={() => quickSort(editor, true)}
         />
         <Button
           label="Sort Descending"
           icon="sort-descending"
-          text
+          text={wide}
           onClick={() => quickSort(editor, false)}
         />
         <Button
           label="Custom Sort"
           icon="custom-sort"
-          text
+          text={wide}
           onClick={() => openCustomSort(editor)}
         />
       </Group>

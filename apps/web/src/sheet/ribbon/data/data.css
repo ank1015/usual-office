@@ -9,7 +9,7 @@
 
 /* ─── Shared parts of the dialogs ───────────────────────────────────────────────────────── */
 
-.x-dialog .x-check {
+.editor .x-dialog .x-check {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -18,7 +18,7 @@
   font-size: 14px;
 }
 
-.x-dialog .x-check input,
+.editor .x-dialog .x-check input,
 .x-menu .x-check input {
   width: 16px;
   height: 16px;
@@ -26,29 +26,29 @@
   accent-color: var(--x-green);
 }
 
-.x-dialog .x-check:has(input:disabled) {
+.editor .x-dialog .x-check:has(input:disabled) {
   color: var(--x-disabled);
 }
 
-.x-dialog .x-field {
+.editor .x-dialog .x-field {
   display: grid;
   gap: 4px;
   margin-bottom: 12px;
 }
 
-.x-dialog .x-field > span:first-child {
+.editor .x-dialog .x-field > span:first-child {
   font-size: 14px;
   font-weight: 600;
 }
 
-.x-dialog .x-field.x-inline {
+.editor .x-dialog .x-field.x-inline {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
 }
 
-.x-dialog .x-field.x-inline > span:first-child {
+.editor .x-dialog .x-field.x-inline > span:first-child {
   font-weight: 400;
 }
 
@@ -68,7 +68,7 @@
   font-size: 14px;
 }
 
-.x-dialog :is(.x-field, .x-sort-level, .x-split-date) select {
+.editor .x-dialog :is(.x-field, .x-sort-level, .x-split-date) select {
   appearance: none;
   padding-right: 28px;
   background: var(--x-surface)
@@ -76,7 +76,7 @@
     no-repeat right 8px center;
 }
 
-.x-dialog :is(input, select, textarea):disabled {
+.editor .x-dialog :is(input, select, textarea):disabled {
   border-color: var(--x-stroke-soft);
   background-color: #f5f5f5;
   color: var(--x-disabled);
@@ -89,42 +89,42 @@
   border-bottom: 2px solid var(--x-green);
 }
 
-.x-dialog .x-field textarea {
+.editor .x-dialog .x-field textarea {
   height: 88px;
   padding: 6px 8px;
   resize: none;
 }
 
-.x-dialog input[aria-invalid='true'] {
+.editor .x-dialog input[aria-invalid='true'] {
   border-color: var(--x-red);
 }
 
-.x-dialog fieldset {
+.editor .x-dialog fieldset {
   margin: 0 0 12px;
   padding: 0;
   border: 0;
 }
 
-.x-dialog legend {
+.editor .x-dialog legend {
   margin-bottom: 4px;
   padding: 0;
   font-size: 14px;
   font-weight: 600;
 }
 
-.x-dialog .x-radios {
+.editor .x-dialog .x-radios {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: 24px;
 }
 
-.x-dialog .x-radios legend {
+.editor .x-dialog .x-radios legend {
   width: 100%;
 }
 
-.x-dialog .x-hint,
-.x-dialog .x-lead {
+.editor .x-dialog .x-hint,
+.editor .x-dialog .x-lead {
   margin: 0 0 12px;
   color: var(--x-text-2);
   font-size: 14px;
@@ -160,7 +160,7 @@
 
 /* ─── Message boxes ─────────────────────────────────────────────────────────────────────── */
 
-.editor .x-dialog.x-message {
+.editor .x-dialog.sheet-dialog.x-message {
   width: min(440px, calc(100vw - 32px));
 }
 
@@ -177,7 +177,7 @@
 
 /* ─── Custom Sort ───────────────────────────────────────────────────────────────────────── */
 
-.editor .x-dialog.x-sort-dialog {
+.editor .x-dialog.sheet-dialog.x-sort-dialog {
   width: min(696px, calc(100vw - 32px));
 }
 
@@ -190,6 +190,7 @@
 
 .x-sort-tools .x-sort-headers {
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .x-menu.x-sort-options {
@@ -255,7 +256,7 @@
 }
 
 /* Custom Lists */
-.editor .x-dialog.x-lists-dialog {
+.editor .x-dialog.sheet-dialog.x-lists-dialog {
   width: min(600px, calc(100vw - 32px));
 }
 
@@ -292,7 +293,7 @@
   background: var(--x-green-soft);
 }
 
-.x-dialog .x-lists textarea {
+.editor .x-dialog .x-lists textarea {
   height: 200px;
   padding: 6px 8px;
   resize: none;
@@ -316,7 +317,7 @@
 
 /* ─── Data Validation ───────────────────────────────────────────────────────────────────── */
 
-.editor .x-dialog.x-validation-dialog {
+.editor .x-dialog.sheet-dialog.x-validation-dialog {
   width: min(404px, calc(100vw - 32px));
 }
 
@@ -423,7 +424,7 @@
 
 /* ─── Split Text to Columns ─────────────────────────────────────────────────────────────── */
 
-.editor .x-dialog.x-split-dialog {
+.editor .x-dialog.sheet-dialog.x-split-dialog {
   width: min(560px, calc(100vw - 32px));
 }
 
@@ -444,7 +445,7 @@
   gap: 8px;
 }
 
-.x-dialog .x-split-other input:not([type='checkbox']) {
+.editor .x-dialog .x-split-other input:not([type='checkbox']) {
   width: 48px;
 }
 
@@ -504,7 +505,7 @@
 
 /* ─── Remove Duplicates ─────────────────────────────────────────────────────────────────── */
 
-.editor .x-dialog.x-duplicates-dialog {
+.editor .x-dialog.sheet-dialog.x-duplicates-dialog {
   width: min(480px, calc(100vw - 32px));
 }
 
@@ -515,7 +516,7 @@
   margin-bottom: 8px;
 }
 
-.x-dialog fieldset.x-duplicates-columns {
+.editor .x-dialog fieldset.x-duplicates-columns {
   max-height: 220px;
   overflow: auto;
   padding: 4px 8px;
@@ -527,6 +528,6 @@
   min-height: 28px;
 }
 
-.editor .x-dialog.x-axis-dialog {
+.editor .x-dialog.sheet-dialog.x-axis-dialog {
   width: min(280px, calc(100vw - 32px));
 }
