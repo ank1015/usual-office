@@ -530,10 +530,10 @@ impl Formulas {
             .filter(|s| s.starts_with('='))
         {
             self.insert(place, input, sheets);
-            if self.mode == CalculationMode::Manual
-                && let Some(old) = old
-            {
-                self.keep_cached_value(place, old);
+            if self.mode == CalculationMode::Manual {
+                // As in Excel, the formula just entered is worked out; what depends on it
+                // waits for Calculate Now.
+                self.pass(sheets, BTreeSet::from([place]));
             }
         }
         if self.mode == CalculationMode::Manual {
@@ -551,6 +551,34 @@ impl Formulas {
         }
         let mut seeds: Vec<Place> = self.volatile.iter().copied().collect();
         seeds.push(place);
+        let dirty = self.affected(&seeds, &areas);
+        self.recalculate(sheets, dirty);
+    }
+
+    /// After many cells that hold no formula, before or after, got new inputs: what depends
+    /// on them is worked out once.
+    pub(crate) fn values_set(&mut self, sheets: &[Sheet], sheet: usize, ranges: &[crate::Range]) {
+        if self.mode == CalculationMode::Manual || ranges.is_empty() {
+            return;
+        }
+        let areas: Vec<Area> = ranges
+            .iter()
+            .map(|range| Area {
+                sheet,
+                first: CellRef {
+                    row: range.start_row,
+                    col: range.start_col,
+                },
+                last: CellRef {
+                    row: range.end_row,
+                    col: range.end_col,
+                },
+            })
+            .collect();
+        if !self.volatile.is_empty() {
+            self.generation += 1;
+        }
+        let seeds: Vec<Place> = self.volatile.iter().copied().collect();
         let dirty = self.affected(&seeds, &areas);
         self.recalculate(sheets, dirty);
     }

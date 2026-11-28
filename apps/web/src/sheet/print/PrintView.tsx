@@ -53,14 +53,14 @@ function Choice<T extends string>({
   );
 }
 
-const scaleOptions: [PageScale['type'], string][] = [
+const scaleOptions: [Exclude<PageScale['type'], 'fitTo'>, string][] = [
   ['actual', 'Normal (100%)'],
   ['fitColumns', 'Fit to width'],
   ['fitPage', 'Fit to page'],
   ['fitRows', 'Fit all rows'],
   ['custom', 'Custom'],
 ];
-const marginOptions: [PageSetup['margins'], string][] = [
+const marginOptions: [Extract<PageSetup['margins'], string>, string][] = [
   ['normal', 'Normal'],
   ['wide', 'Wide'],
   ['narrow', 'Narrow'],
@@ -213,7 +213,7 @@ export function PrintView() {
           </Field>
           <Choice
             label="Scale"
-            value={setup.scale.type}
+            value={setup.scale.type === 'fitTo' ? 'fitPage' : setup.scale.type}
             options={scaleOptions}
             onChange={(type) =>
               update({ scale: type === 'custom' ? { type, percent: 100 } : { type } })
@@ -235,7 +235,7 @@ export function PrintView() {
           ) : null}
           <Choice
             label="Margins"
-            value={setup.margins}
+            value={typeof setup.margins === 'string' ? setup.margins : 'normal'}
             options={marginOptions}
             onChange={(margins) => update({ margins })}
           />

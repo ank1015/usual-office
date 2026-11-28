@@ -203,13 +203,21 @@ function ConditionalRules({ close }: { close: () => void }) {
         effect = {
           type: 'colorScale',
           stops: [
-            { percent: 0, color: '#f6f1fc' },
-            { percent: 100, color },
+            { at: { type: 'min' }, color: '#f6f1fc' },
+            { at: { type: 'max' }, color },
           ],
         };
         break;
       case 'icons':
-        effect = { type: 'icons', set: 'threeFlags', thresholds: [33, 67], reverse: false };
+        effect = {
+          type: 'icons',
+          set: 'threeFlags',
+          thresholds: [
+            { type: 'percent', value: 33 },
+            { type: 'percent', value: 67 },
+          ],
+          reverse: false,
+        };
         break;
       case 'customFormula':
         effect = {

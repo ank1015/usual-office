@@ -173,6 +173,19 @@ impl SheetV3 {
                 .is_some_and(|filter| filter.sort.is_some())
     }
 
+    /// What only version 10 writes.
+    fn has_v10_state(&self) -> bool {
+        self.conditional_rules.iter().any(ConditionalRule::is_v10)
+            || self
+                .data
+                .as_ref()
+                .is_some_and(|data| data.validation.iter().any(|region| region.value.is_v10()))
+            || self
+                .page_layout
+                .as_ref()
+                .is_some_and(|layout| layout.setup.is_v10())
+    }
+
     fn has_insert_state(&self) -> bool {
         !self.insert.is_empty()
             || self
@@ -242,6 +255,15 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
         return Err(invalid(
             "this workbook version cannot hold validation rules or outlines",
         ));
+    }
+    if file.version < 10
+        && (file.defined_names.iter().any(|name| name.scope.is_some())
+            || file.sheets.iter().any(SheetV3::has_v10_state))
+    {
+        return Err(invalid(format!(
+            "a version {} file cannot hold what version 10 adds",
+            file.version
+        )));
     }
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();

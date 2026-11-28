@@ -60,26 +60,41 @@ pub enum PageOrientation {
     Landscape,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Excel's margins: its three presets, or custom ones in inches.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum PageMargins {
     #[default]
     Normal,
     Wide,
     Narrow,
+    Custom {
+        top: f64,
+        bottom: f64,
+        left: f64,
+        right: f64,
+    },
 }
 
 impl PageMargins {
-    fn inches(self) -> (f64, f64) {
+    /// Top, bottom, left and right, in inches.
+    fn inches(self) -> [f64; 4] {
         match self {
-            Self::Normal => (0.7, 0.75),
-            Self::Wide => (1.0, 1.0),
-            Self::Narrow => (0.25, 0.75),
+            Self::Normal => [0.75, 0.75, 0.7, 0.7],
+            Self::Wide => [1.0; 4],
+            Self::Narrow => [0.75, 0.75, 0.25, 0.25],
+            Self::Custom {
+                top,
+                bottom,
+                left,
+                right,
+            } => [top, bottom, left, right],
         }
     }
 }
 
+/// Excel's scaling. A fitted scale is never below Excel's 10 percent.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -91,6 +106,11 @@ pub enum PageScale {
     FitRows,
     Custom {
         percent: u32,
+    },
+    /// Fit to so many pages wide by so many tall; 0 leaves that direction automatic.
+    FitTo {
+        width: u32,
+        height: u32,
     },
 }
 
@@ -114,7 +134,7 @@ pub struct PageCentering {
 }
 
 /// Print settings for one worksheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PageSetup {
@@ -127,6 +147,14 @@ pub struct PageSetup {
     pub color: PrintColor,
     pub centering: PageCentering,
     pub repeat_frozen_rows: bool,
+}
+
+impl PageSetup {
+    /// Whether the setup has what only version 10 of the file holds.
+    pub(crate) fn is_v10(&self) -> bool {
+        matches!(self.margins, PageMargins::Custom { .. })
+            || matches!(self.scale, PageScale::FitTo { .. })
+    }
 }
 
 impl Default for PageSetup {
@@ -146,7 +174,7 @@ impl Default for PageSetup {
 }
 
 /// Sheet direction, print rectangles and page breaks. A break is before the given line.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PageLayout {
@@ -209,7 +237,7 @@ pub enum PrintScope {
     Selection,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PrintPlanRequest {
@@ -259,7 +287,7 @@ impl Workbook {
     pub fn print_plan(&self, request: &PrintPlanRequest) -> Result<Vec<PrintPage>, Error> {
         let active = self.sheet_index(&request.sheet)?;
         if let Some(setup) = request.setup {
-            check_scale(setup.scale)?;
+            check_setup(setup)?;
         }
         let selection = match (request.scope, request.selection) {
             (PrintScope::Selection, Some(area)) => {
@@ -309,7 +337,7 @@ impl Workbook {
     pub(crate) fn apply_page_layout(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetPageSetup { sheet, setup } => {
-                check_scale(setup.scale)?;
+                check_setup(setup)?;
                 self.sheet_mut(&sheet)?.page_layout.setup = setup;
             }
             Op::SetSheetRightToLeft { sheet, enabled } => {
@@ -380,12 +408,38 @@ impl Workbook {
     }
 }
 
-fn check_scale(scale: PageScale) -> Result<(), Error> {
-    if let PageScale::Custom { percent } = scale
-        && !(10..=400).contains(&percent)
+fn check_setup(setup: PageSetup) -> Result<(), Error> {
+    match setup.scale {
+        PageScale::Custom { percent } if !(10..=400).contains(&percent) => {
+            return Err(Error::Bounds(
+                "custom print scaling must be 10 to 400 percent",
+            ));
+        }
+        // Excel's limits: up to 32,767 pages each way, at least one way given.
+        PageScale::FitTo { width, height }
+            if (width == 0 && height == 0) || width > 32_767 || height > 32_767 =>
+        {
+            return Err(Error::Bounds(
+                "fit to pages needs up to 32,767 pages wide or tall",
+            ));
+        }
+        _ => {}
+    }
+    let [top, bottom, left, right] = setup.margins.inches();
+    let (width, height) = setup.paper.inches();
+    let (width, height) = match setup.orientation {
+        PageOrientation::Portrait => (width, height),
+        PageOrientation::Landscape => (height, width),
+    };
+    // Excel refuses margins that leave no room on the page.
+    if [top, bottom, left, right]
+        .iter()
+        .any(|m| !m.is_finite() || *m < 0.0)
+        || left + right >= width
+        || top + bottom >= height
     {
         return Err(Error::Bounds(
-            "custom print scaling must be 10 to 400 percent",
+            "margins must be positive and leave room on the page",
         ));
     }
     Ok(())
@@ -578,9 +632,10 @@ impl AreaPlan {
             PageOrientation::Portrait => (width * DPI, height * DPI),
             PageOrientation::Landscape => (height * DPI, width * DPI),
         };
-        let (margin_x, margin_y) = setup.margins.inches();
-        let margin = (margin_x * DPI, margin_y * DPI);
-        let room = (paper.0 - 2.0 * margin.0, paper.1 - 2.0 * margin.1);
+        let [top, bottom, left, right] = setup.margins.inches().map(|m| m * DPI);
+        // The left and top margins, where content starts.
+        let margin = (left, top);
+        let room = (paper.0 - left - right, paper.1 - top - bottom);
         let headings = if setup.headings {
             (36.0, 21.0)
         } else {
@@ -603,13 +658,33 @@ impl AreaPlan {
         }
         let fit_width = room.0 / (columns.iter().map(|line| line.px).sum::<f64>() + headings.0);
         let fit_height = room.1 / (rows.iter().map(|line| line.px).sum::<f64>() + headings.1);
+        let pages = |count: u32, fit: f64| {
+            if count == 0 {
+                f64::INFINITY
+            } else {
+                fit * f64::from(count)
+            }
+        };
+        // Excel scales fitted pages down to 10 percent at the least.
         let scale = match setup.scale {
             PageScale::Actual => 1.0,
-            PageScale::FitPage => 1.0_f64.min(fit_width).min(fit_height),
-            PageScale::FitColumns => 1.0_f64.min(fit_width),
-            PageScale::FitRows => 1.0_f64.min(fit_height),
+            PageScale::FitPage => 1.0_f64.min(fit_width).min(fit_height).max(0.1),
+            PageScale::FitColumns => 1.0_f64.min(fit_width).max(0.1),
+            PageScale::FitRows => 1.0_f64.min(fit_height).max(0.1),
+            PageScale::FitTo { width, height } => 1.0_f64
+                .min(pages(width, fit_width))
+                .min(pages(height, fit_height))
+                .max(0.1),
             PageScale::Custom { percent } => f64::from(percent) / 100.0,
         };
+        let fits_rows = matches!(
+            setup.scale,
+            PageScale::FitPage | PageScale::FitRows | PageScale::FitTo { height: 1.., .. }
+        );
+        let fits_columns = matches!(
+            setup.scale,
+            PageScale::FitPage | PageScale::FitColumns | PageScale::FitTo { width: 1.., .. }
+        );
         let repeat = if setup.repeat_frozen_rows {
             &rows[..rows.partition_point(|line| line.at < sheet.rows.frozen)]
         } else {
@@ -621,12 +696,12 @@ impl AreaPlan {
         } else {
             &[]
         };
-        let row_breaks = if matches!(setup.scale, PageScale::FitPage | PageScale::FitRows) {
+        let row_breaks = if fits_rows {
             &[][..]
         } else {
             &layout.row_breaks
         };
-        let col_breaks = if matches!(setup.scale, PageScale::FitPage | PageScale::FitColumns) {
+        let col_breaks = if fits_columns {
             &[][..]
         } else {
             &layout.column_breaks

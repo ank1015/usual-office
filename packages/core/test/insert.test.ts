@@ -45,10 +45,8 @@ test('checkbox formatting retains inputs and a refused toggle is atomic', () => 
 test('pictures are kept offline, follow their row and are taken out by Clear Contents', () => {
   using book = Workbook.create();
   write(book, [['10'], ['1']]);
-  // A one-pixel GIF.
-  const bytes = Array.from(
-    Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
-  );
+  // A one-pixel GIF, as base64.
+  const bytes = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   book.apply({
     type: 'setDrawing',
     sheet,

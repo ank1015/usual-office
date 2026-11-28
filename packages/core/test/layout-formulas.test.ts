@@ -62,6 +62,25 @@ test('WASM lists workbook names and initializes stale manual results on reopen',
   expect(reopened.cells(sheet)[1]?.display).toBe('14');
 });
 
+test('WASM keeps a sheet-scoped name ahead of the workbook name and reaches it qualified', () => {
+  using book = Workbook.create();
+  book.apply({ type: 'addSheet', id: 'plan', name: 'Plan' });
+  book.apply({
+    type: 'setDefinedName',
+    definition: { id: 'rate', name: 'Rate', sheet, refersTo: '=10' },
+  });
+  book.apply({
+    type: 'setDefinedName',
+    definition: { id: 'plan-rate', name: 'Rate', sheet: 'plan', refersTo: '=2', scope: 'plan' },
+  });
+  book.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=Rate+Plan!Rate' });
+  book.apply({ type: 'setCell', sheet: 'plan', row: 0, col: 0, input: '=Rate' });
+  expect(book.cells(sheet)[0]?.display).toBe('12');
+  expect(book.cells('plan')[0]?.display).toBe('2');
+  using reopened = Workbook.fromJson(book.toJson());
+  expect(reopened.definedNames().map((name) => name.scope ?? null)).toEqual([null, 'plan']);
+});
+
 test('Engineering formulas handle signed base conversions, shift limits and complex units', () => {
   using book = Workbook.create();
   const examples = [
