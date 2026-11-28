@@ -158,9 +158,13 @@ export function PopupTool({
           popover="auto"
           onToggle={(e) => {
             if (e.newState === 'open') {
-              const first = e.currentTarget.querySelector<HTMLElement>(
-                '[aria-checked="true"], [role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
-              );
+              // The chosen item first, as Sheets opens a menu on it; else the first one.
+              const el = e.currentTarget;
+              const first =
+                el.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ??
+                el.querySelector<HTMLElement>(
+                  '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
+                );
               first?.focus();
             } else if (!document.activeElement || document.activeElement === document.body) {
               focusGrid();
