@@ -21,9 +21,10 @@ use crate::sheet::Sheet;
 use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Value};
 
 use super::eval::{Answer, Array, Evaluation, Step};
+use super::names::{Names, compile};
 use super::parse::{Kind, tokenize};
 use super::structured::{Rename, TableRef, rewrite_token};
-use super::{Area, Expr, Formula, Place, name_char};
+use super::{Area, CalculationMode, Expr, Formula, Place, name_char};
 use crate::objects::column_names;
 
 /// The time volatile functions see, given by the app: the engine has no clock of its own.
@@ -89,6 +90,8 @@ fn footprint(anchor: Place, array: &Array) -> Area {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Formulas {
     cells: BTreeMap<Place, Computed>,
+    pub(crate) names: Names,
+    pub(crate) mode: CalculationMode,
     points: BTreeMap<Place, BTreeSet<Place>>,
     ranges: BTreeMap<usize, BTreeSet<(Area, Place)>>,
     volatile: BTreeSet<Place>,
@@ -106,6 +109,8 @@ pub(crate) struct Formulas {
 impl PartialEq for Formulas {
     fn eq(&self, other: &Self) -> bool {
         self.cells == other.cells
+            && self.names == other.names
+            && self.mode == other.mode
             && self.points == other.points
             && self.ranges == other.ranges
             && self.volatile == other.volatile
@@ -422,6 +427,21 @@ impl Formulas {
     }
 
     /// The cells of a sheet that show a spilled value, not empty, in row and column order.
+    pub(crate) fn spill_end(&self, sheet: usize) -> Option<(u32, u32)> {
+        self.anchors
+            .iter()
+            .filter(|anchor| anchor.sheet == sheet)
+            .filter_map(|&anchor| {
+                let computed = &self.cells[&anchor];
+                computed
+                    .spilled
+                    .then(|| computed.footprint(anchor))
+                    .flatten()
+            })
+            .map(|area| (area.last.row, area.last.col))
+            .reduce(|(row, col), (r, c)| (row.max(r), col.max(c)))
+    }
+
     pub(crate) fn spilled_cells(&self, sheet: usize) -> Vec<(CellRef, Value)> {
         let mut cells = Vec::new();
         for &anchor in self.anchors.iter().filter(|a| a.sheet == sheet) {
@@ -461,7 +481,7 @@ impl Formulas {
     /// Sets the time volatile functions see, and works them out again.
     pub(crate) fn set_clock(&mut self, sheets: &[Sheet], clock: Clock) {
         self.clock = Some(clock);
-        if !self.volatile.is_empty() {
+        if self.mode != CalculationMode::Manual && !self.volatile.is_empty() {
             self.generation += 1;
             let seeds: Vec<Place> = self.volatile.iter().copied().collect();
             let dirty = self.affected(&seeds, &[]);
@@ -476,7 +496,10 @@ impl Formulas {
     /// whether the date changed: what depends on today (filters too) may then show otherwise.
     pub(crate) fn tick(&mut self, sheets: &[Sheet], clock: Clock) -> bool {
         let new_day = self.clock.map(Clock::day) != Some(clock.day());
-        if !self.volatile.is_empty() && self.volatile_day != Some(clock.day()) {
+        if self.mode != CalculationMode::Manual
+            && !self.volatile.is_empty()
+            && self.volatile_day != Some(clock.day())
+        {
             self.set_clock(sheets, clock);
             return true;
         }
@@ -490,7 +513,8 @@ impl Formulas {
             first: place.at,
             last: place.at,
         }];
-        if let Some(old) = self.cells.remove(&place) {
+        let old = self.cells.remove(&place);
+        if let Some(old) = &old {
             self.unindex(place, &old.deps);
             self.volatile.remove(&place);
             self.anchors.remove(&place);
@@ -505,9 +529,22 @@ impl Formulas {
             .get(&place.at)
             .filter(|s| s.starts_with('='))
         {
-            self.insert(place, input, |name| {
-                sheets.iter().position(|s| s.name.to_lowercase() == name)
-            });
+            self.insert(place, input, sheets);
+            if self.mode == CalculationMode::Manual
+                && let Some(old) = old
+            {
+                self.keep_cached_value(place, old);
+            }
+        }
+        if self.mode == CalculationMode::Manual {
+            if sheets[place.sheet].cells.contains_key(&place.at)
+                && let Some((anchor, _)) = spill_at(&self.cells, &self.anchors, place)
+                && let Some(computed) = self.cells.get_mut(&anchor)
+            {
+                // A cached spill cannot cover a cell the person just populated.
+                computed.spilled = false;
+            }
+            return;
         }
         if !self.volatile.is_empty() {
             self.generation += 1;
@@ -518,6 +555,22 @@ impl Formulas {
         self.recalculate(sheets, dirty);
     }
 
+    pub(crate) fn inputs_pruned(&mut self, sheets: &[Sheet]) {
+        if self.mode != CalculationMode::Manual {
+            self.sheets_changed(sheets);
+            return;
+        }
+        let deleted: Vec<_> = self
+            .cells
+            .keys()
+            .copied()
+            .filter(|p| !sheets[p.sheet].cells.contains_key(&p.at))
+            .collect();
+        for place in deleted {
+            self.edit(sheets, place);
+        }
+    }
+
     pub(crate) fn sheets_changed(&mut self, sheets: &[Sheet]) {
         if !self.cells.is_empty() {
             self.rebuild(sheets);
@@ -526,24 +579,55 @@ impl Formulas {
 
     /// Rebuilds even from an empty formula index, as when pasting a sheet with formulas.
     pub(crate) fn rebuild(&mut self, sheets: &[Sheet]) {
-        let names: BTreeMap<_, _> = sheets
-            .iter()
-            .enumerate()
-            .map(|(index, sheet)| (sheet.name.to_lowercase(), index))
-            .collect();
+        self.rebuild_index(sheets, false);
+        self.recalculate(sheets, self.cells.keys().copied().collect());
+    }
+
+    /// Renaming a table or header rewrites expressions in place. Keep the old
+    /// values in Manual mode, since the inputs remain at the same coordinates.
+    pub(crate) fn reindex(&mut self, sheets: &[Sheet]) {
+        if self.mode == CalculationMode::Manual {
+            self.rebuild_index(sheets, true);
+        } else {
+            self.rebuild(sheets);
+        }
+    }
+
+    fn rebuild_index(&mut self, sheets: &[Sheet], keep_cache: bool) {
+        let mut previous = if keep_cache {
+            std::mem::take(&mut self.cells)
+        } else {
+            BTreeMap::new()
+        };
         *self = Self {
             clock: self.clock,
             generation: self.generation + 1,
+            mode: self.mode,
+            names: std::mem::take(&mut self.names),
             ..Self::default()
         };
         for (sheet, data) in sheets.iter().enumerate() {
             for (&at, input) in &data.cells {
                 if input.starts_with('=') {
-                    self.insert(Place { sheet, at }, input, |name| names.get(name).copied());
+                    let place = Place { sheet, at };
+                    self.insert(place, input, sheets);
+                    if let Some(old) = previous.remove(&place) {
+                        self.keep_cached_value(place, old);
+                    }
                 }
             }
         }
-        self.recalculate(sheets, self.cells.keys().copied().collect());
+    }
+
+    fn keep_cached_value(&mut self, place: Place, old: Computed) {
+        let current = self.cells.get_mut(&place).expect("formula was inserted");
+        current.value = old.value;
+        current.link = old.link;
+        current.array = old.array;
+        current.spilled = old.spilled;
+        if current.array.is_some() {
+            self.anchors.insert(place);
+        }
     }
 
     pub(crate) fn renamed_inputs(
@@ -633,6 +717,9 @@ impl Formulas {
     /// After a table was added, removed, resized or retyped: what names tables is worked out
     /// again.
     pub(crate) fn tables_changed(&mut self, sheets: &[Sheet]) {
+        if self.mode == CalculationMode::Manual {
+            return;
+        }
         let seeds: Vec<Place> = self
             .cells
             .iter()
@@ -645,8 +732,8 @@ impl Formulas {
         }
     }
 
-    fn insert(&mut self, place: Place, input: &str, resolve: impl Fn(&str) -> Option<usize>) {
-        let formula = Formula::parse(input, place.sheet, resolve);
+    fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
+        let formula = compile(input, place.sheet, sheets, &self.names);
         let mut deps: Vec<Area> = formula.references().collect();
         deps.sort_unstable();
         deps.dedup();
@@ -744,13 +831,35 @@ impl Formulas {
         dirty
     }
 
-    fn recalculate(&mut self, sheets: &[Sheet], mut dirty: BTreeSet<Place>) {
+    pub(crate) fn calculate(&mut self, sheets: &[Sheet], scope: Option<usize>) {
+        self.generation += 1;
+        let cells = self
+            .cells
+            .keys()
+            .copied()
+            .filter(|place| scope.is_none_or(|sheet| place.sheet == sheet));
+        self.recalculate_scoped(sheets, cells.collect(), scope);
+    }
+
+    fn recalculate(&mut self, sheets: &[Sheet], dirty: BTreeSet<Place>) {
+        self.recalculate_scoped(sheets, dirty, None);
+    }
+
+    fn recalculate_scoped(
+        &mut self,
+        sheets: &[Sheet],
+        mut dirty: BTreeSet<Place>,
+        scope: Option<usize>,
+    ) {
         for _ in 0..MAX_PASSES {
             let changed = self.pass(sheets, dirty);
             if changed.is_empty() {
                 return;
             }
             dirty = self.affected(&[], &changed);
+            if let Some(sheet) = scope {
+                dirty.retain(|place| place.sheet == sheet);
+            }
             if dirty.is_empty() {
                 return;
             }

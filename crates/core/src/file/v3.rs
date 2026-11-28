@@ -11,8 +11,8 @@ use crate::objects::Table;
 use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
-    Border, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule, Error, Filter,
-    Op, Range, SheetLayout, Workbook,
+    Border, CalculationMode, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule,
+    DefinedName, Error, Filter, Op, PageLayout, Range, SheetLayout, Workbook,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -21,6 +21,18 @@ pub(super) struct FileV3 {
     format: String,
     version: u32,
     sheets: Vec<SheetV3>,
+    #[serde(
+        default,
+        rename = "definedNames",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    defined_names: Vec<DefinedName>,
+    #[serde(
+        default,
+        rename = "calculationMode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    calculation_mode: Option<CalculationMode>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -52,6 +64,12 @@ struct SheetV3 {
     charts: Vec<Chart>,
     #[serde(default, skip_serializing_if = "InsertObjects::is_empty")]
     insert: InsertObjects,
+    #[serde(
+        default,
+        rename = "pageLayout",
+        skip_serializing_if = "Option::is_none"
+    )]
+    page_layout: Option<PageLayout>,
 }
 
 /// What version 3 adds to a sheet.
@@ -72,6 +90,9 @@ impl From<&Workbook> for FileV3 {
             format: FORMAT.into(),
             version: VERSION,
             sheets: workbook.sheets.iter().map(SheetV3::from).collect(),
+            defined_names: workbook.defined_names(),
+            calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
+                .then(|| workbook.calculation_mode()),
         }
     }
 }
@@ -115,6 +136,8 @@ impl From<&Sheet> for SheetV3 {
             tables: objects.tables.clone(),
             charts: objects.charts.clone(),
             insert: objects.insert.clone(),
+            page_layout: (sheet.page_layout != PageLayout::default())
+                .then(|| sheet.page_layout.clone()),
         }
     }
 }
@@ -190,10 +213,19 @@ pub(super) enum Charts {
 /// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
 pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
     let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
+    if file.version < 8
+        && (!file.defined_names.is_empty()
+            || file.calculation_mode.is_some()
+            || file.sheets.iter().any(|sheet| sheet.page_layout.is_some()))
+    {
+        return Err(invalid(
+            "this workbook version cannot hold Page Layout or Formulas settings",
+        ));
+    }
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
-    for sheet in file.sheets {
+    for mut sheet in file.sheets {
         if file.version < 6 && sheet.has_home_state() {
             return Err(invalid(format!(
                 "a version {} file cannot hold Home formatting",
@@ -206,9 +238,13 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
                 file.version
             )));
         }
+        let page_layout = sheet.page_layout.take();
         let (sheet, extra) = sheet.split();
         let id = sheet.id.clone();
         v2::read_sheet(&mut workbook, sheet, &mut hidden)?;
+        if let Some(layout) = page_layout {
+            read_page_layout(&mut workbook, &id, layout)?;
+        }
         objects.push((id, extra));
     }
     // With every sheet in, as a chart may draw from any.
@@ -218,10 +254,57 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
         read_objects(&mut workbook, &id, extra, charts)?;
     }
     read_insert(&mut workbook, insert)?;
+    let mut names = std::collections::BTreeSet::new();
+    for definition in file.defined_names {
+        if !names.insert(definition.id.clone()) {
+            return Err(invalid("duplicate defined name ID"));
+        }
+        workbook
+            .apply(Op::SetDefinedName { definition })
+            .map_err(invalid)?;
+    }
+    if let Some(mode) = file.calculation_mode {
+        workbook
+            .apply(Op::SetCalculationMode { mode })
+            .map_err(invalid)?;
+    }
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
     Ok(workbook)
+}
+
+fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Result<(), Error> {
+    let mut apply = |op| workbook.apply(op).map_err(invalid);
+    apply(Op::SetPageSetup {
+        sheet: id.to_owned(),
+        setup: layout.setup,
+    })?;
+    apply(Op::SetSheetRightToLeft {
+        sheet: id.to_owned(),
+        enabled: layout.right_to_left,
+    })?;
+    apply(Op::SetPrintAreas {
+        sheet: id.to_owned(),
+        areas: layout.print_areas,
+    })?;
+    for row in layout.row_breaks {
+        apply(Op::SetPageBreak {
+            sheet: id.to_owned(),
+            row: Some(row),
+            column: None,
+            enabled: true,
+        })?;
+    }
+    for column in layout.column_breaks {
+        apply(Op::SetPageBreak {
+            sheet: id.to_owned(),
+            row: None,
+            column: Some(column),
+            enabled: true,
+        })?;
+    }
+    Ok(())
 }
 
 fn read_insert(

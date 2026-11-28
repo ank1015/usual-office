@@ -305,12 +305,13 @@ impl Workbook {
 
     /// Whether a table other than `except` has the name, without case.
     pub(crate) fn table_name_taken(&self, name: &str, except: Option<&str>) -> bool {
-        self.sheets.iter().any(|s| {
-            s.objects
-                .tables
-                .iter()
-                .any(|t| Some(t.id.as_str()) != except && t.name.eq_ignore_ascii_case(name))
-        })
+        self.formulas.names.contains_key(&name.to_lowercase())
+            || self.sheets.iter().any(|s| {
+                s.objects
+                    .tables
+                    .iter()
+                    .any(|t| Some(t.id.as_str()) != except && t.name.eq_ignore_ascii_case(name))
+            })
     }
 
     fn check_table_name(&self, name: &str, except: Option<&str>) -> Result<(), Error> {
@@ -499,13 +500,14 @@ impl Workbook {
     /// Formulas that refer to a renamed table or column are rewritten to its new name.
     pub(crate) fn follow_rename(&mut self, change: &Rename) {
         let changes = self.formulas.renamed_table_inputs(&self.sheets, change);
-        if changes.is_empty() {
+        let definitions_changed = self.follow_table_names(change);
+        if changes.is_empty() && !definitions_changed {
             return;
         }
         for (place, input) in changes {
             self.sheets[place.sheet].cells.insert(place.at, input);
         }
-        self.formulas.sheets_changed(&self.sheets);
+        self.formulas.reindex(&self.sheets);
     }
 }
 

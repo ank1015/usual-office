@@ -3,9 +3,10 @@
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
-    Border, BorderPatch, BorderPreset, CellRef, CellStyle, ChartAnchor, ChartSpec, ClearMode,
-    ClipboardRange, ColumnType, ConditionalRule, Drawing, Error, FilterCriteria, FormatPatch,
-    PasteMode, PivotTable, Range, Slicer, SortKey, TableStyle,
+    Border, BorderPatch, BorderPreset, CalculationMode, CellRef, CellStyle, ChartAnchor, ChartSpec,
+    ClearMode, ClipboardRange, ColumnType, ConditionalRule, DefinedName, Drawing, Error,
+    FilterCriteria, FormatPatch, PageSetup, PasteMode, PivotTable, Range, Slicer, SortKey,
+    TableStyle,
 };
 
 /// The shape of the merges to make in a range.
@@ -194,6 +195,37 @@ pub enum Op {
     SetSlicer { sheet: String, slicer: Slicer },
     /// Removes a slicer and its filtering effect.
     RemoveSlicer { sheet: String, id: String },
+    /// Saves page setup for a worksheet.
+    SetPageSetup { sheet: String, setup: PageSetup },
+    /// Changes the direction in which a sheet is read and printed.
+    SetSheetRightToLeft { sheet: String, enabled: bool },
+    /// Replaces the print areas of a worksheet. An empty list clears them.
+    SetPrintAreas { sheet: String, areas: Vec<Range> },
+    /// Adds a rectangle to the worksheet's print areas.
+    AddPrintArea { sheet: String, area: Range },
+    /// Adds or removes a break before either of the specified lines.
+    SetPageBreak {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        row: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        column: Option<u32>,
+        enabled: bool,
+    },
+    /// Removes all manually set page breaks from the sheet.
+    ResetPageBreaks { sheet: String },
+    /// Creates or updates a workbook name identified by a stable ID.
+    SetDefinedName { definition: DefinedName },
+    /// Removes a defined name.
+    RemoveDefinedName { id: String },
+    /// Changes when the workbook recalculates formulas.
+    SetCalculationMode { mode: CalculationMode },
+    /// Recalculates all formulas.
+    CalculateWorkbook,
+    /// Recalculates only the target sheet.
+    CalculateSheet { sheet: String },
     /// Sets the width of the given columns in pixels.
     SetColumnWidth {
         sheet: String,

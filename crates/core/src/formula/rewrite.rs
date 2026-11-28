@@ -323,6 +323,17 @@ fn rewrite(
     Some(output)
 }
 
+pub(super) fn removed_sheet(input: &str, name: &str, local: bool) -> Option<String> {
+    let name = name.to_lowercase();
+    rewrite(input, |sheet, _| {
+        if sheet.map_or(local, |sheet| sheet == name) {
+            Rewrite::Invalid
+        } else {
+            Rewrite::Keep
+        }
+    })
+}
+
 /// A formula's input as it is after `change` on a sheet: `refers` says whether a reference
 /// naming a sheet (`None` for the formula's own) is to the changed one. `None` when the input
 /// does not change.

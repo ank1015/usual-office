@@ -86,7 +86,8 @@ pub(crate) fn moved_or_gone(change: Move, range: Range) -> Option<Range> {
     }
 }
 
-fn move_rule_range(change: Move, range: Range) -> Vec<Range> {
+/// The remaining rectangles after a range moves, possibly in separate pieces.
+pub(crate) fn moved_pieces(change: Move, range: Range) -> Vec<Range> {
     if move_range(change, range) != Moved::Split {
         return moved_or_gone(change, range).into_iter().collect();
     }
@@ -209,7 +210,7 @@ impl Objects {
                 rule.ranges = rule
                     .ranges
                     .into_iter()
-                    .flat_map(|range| move_rule_range(change, range))
+                    .flat_map(|range| moved_pieces(change, range))
                     .collect();
                 let first = rule.ranges.first()?;
                 rule.anchor = rule.anchor.map(|at| {

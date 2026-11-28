@@ -26,6 +26,7 @@ describe('the function library through the wasm engine', () => {
     expect([...categories].toSorted()).toEqual([
       'Array',
       'Date',
+      'Engineering',
       'Financial',
       'Info',
       'Logical',

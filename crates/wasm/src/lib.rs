@@ -4,7 +4,9 @@
 //! Values cross as plain JavaScript objects (by serde), and their TypeScript types are generated
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
-use usual_core::{CellRef, Clock, HomeNumberFormat, NumberFormat, Op, Range, Value, numfmt};
+use usual_core::{
+    CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, Value, numfmt,
+};
 use wasm_bindgen::prelude::*;
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
@@ -336,6 +338,46 @@ impl Workbook {
     #[wasm_bindgen(js_name = pivotData, unchecked_return_type = "PivotData")]
     pub fn pivot_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
         to_js(&self.inner.pivot_data(sheet, id).map_err(error)?)
+    }
+
+    /// The sheet's saved print settings.
+    ///
+    /// # Errors
+    /// When the sheet does not exist.
+    #[wasm_bindgen(js_name = pageLayout, unchecked_return_type = "PageLayout")]
+    pub fn page_layout(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(self.inner.page_layout(sheet).map_err(error)?)
+    }
+
+    /// Plans the physical pages of a document.
+    ///
+    /// # Errors
+    /// When the request is malformed or the engine refuses it.
+    #[wasm_bindgen(js_name = printPlan, unchecked_return_type = "PrintPage[]")]
+    pub fn print_plan(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "PrintPlanRequest")] request: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let request: PrintPlanRequest = serde_wasm_bindgen::from_value(request)?;
+        Ok(to_js(&self.inner.print_plan(&request).map_err(error)?)?)
+    }
+
+    /// All workbook-scoped defined names.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(js_name = definedNames, unchecked_return_type = "DefinedName[]")]
+    pub fn defined_names(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.defined_names())
+    }
+
+    /// The workbook's calculation mode.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(js_name = calculationMode, unchecked_return_type = "CalculationMode")]
+    pub fn calculation_mode(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.calculation_mode())
     }
 
     /// The sheet's slicers.

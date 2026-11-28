@@ -160,6 +160,13 @@ impl Axis {
         self.overrides.get(&index).is_some_and(|dim| dim.hidden)
     }
 
+    pub(crate) fn visible_pixels(&self, index: u32, default: u32) -> Option<f64> {
+        match self.overrides.get(&index) {
+            Some(dim) if dim.hidden => None,
+            dim => Some(f64::from(dim.and_then(|d| d.pixels).unwrap_or(default))),
+        }
+    }
+
     pub(crate) fn rows(&self) -> Vec<RowLayout> {
         self.overrides
             .iter()

@@ -55,6 +55,10 @@ pub enum Error {
     DuplicateTableName(String),
     /// A table's name is not one a formula could refer to: why is said.
     InvalidTableName { name: String, reason: &'static str },
+    /// A workbook name or its definition violates a name rule.
+    InvalidDefinedName(&'static str),
+    /// A defined name or table already uses this name.
+    DuplicateDefinedName(String),
     /// A chart's spec, anchor or size is not valid: why is said.
     InvalidChart(&'static str),
 }
@@ -87,6 +91,8 @@ impl Error {
             Self::InvalidTable(_) => "invalid_table",
             Self::DuplicateTableName(_) => "duplicate_table_name",
             Self::InvalidTableName { .. } => "invalid_table_name",
+            Self::InvalidDefinedName(_) => "invalid_defined_name",
+            Self::DuplicateDefinedName(_) => "duplicate_defined_name",
             Self::InvalidChart(_) => "invalid_chart",
         }
     }
@@ -112,6 +118,7 @@ impl fmt::Display for Error {
             | Self::InvalidComment(why)
             | Self::InvalidFilter(why)
             | Self::InvalidTable(why)
+            | Self::InvalidDefinedName(why)
             | Self::InvalidChart(why) => f.write_str(why),
             Self::InvalidMerge => {
                 f.write_str("the operation would change only part of a merged cell")
@@ -140,6 +147,7 @@ impl fmt::Display for Error {
             Self::DuplicateId { kind, id } => write!(f, "a {kind} has the ID {id:?} already"),
             Self::UnknownObject { kind, id } => write!(f, "no {kind} has the ID {id:?}"),
             Self::NoFilter => f.write_str("the sheet has no filter"),
+            Self::DuplicateDefinedName(name) => write!(f, "the name {name:?} is already used"),
             Self::DuplicateTableName(name) => write!(f, "a table is named {name:?} already"),
             Self::InvalidTableName { name, reason } => {
                 write!(f, "{name:?} is not a table name: {reason}")

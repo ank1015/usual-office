@@ -4,6 +4,7 @@
 mod array;
 mod criteria;
 pub(super) mod date;
+mod engineering;
 mod financial;
 mod info;
 mod logic;
@@ -70,6 +71,7 @@ pub enum FunctionCategory {
     Info,
     Financial,
     Array,
+    Engineering,
 }
 
 /// A function, as the app lists it: as Google Sheets' help describes it.
@@ -498,7 +500,7 @@ pub(super) fn coordinate(n: f64) -> u32 {
 }
 
 use FunctionCategory::{
-    Array as Arr, Date, Financial, Info, Logical, Lookup, Math, Statistical, Text,
+    Array as Arr, Date, Engineering, Financial, Info, Logical, Lookup, Math, Statistical, Text,
 };
 
 static SPECS: &[Spec] = &[
@@ -675,4 +677,56 @@ static SPECS: &[Spec] = &[
     spec(Arr, "FILTER", 2, MANY, "|r", array::filter, "FILTER(range, condition1, [condition2, …])", "Returns a filtered version of the source range, returning only rows or columns that meet the specified conditions.").arrays(),
     spec(Arr, "TRANSPOSE", 1, 1, "r", array::transpose, "TRANSPOSE(array_or_range)", "Transposes the rows and columns of an array or range of cells.").arrays(),
     spec(Arr, "ARRAYFORMULA", 1, 1, "r", array::arrayformula, "ARRAYFORMULA(array_formula)", "Enables the display of values returned from an array formula into multiple rows and/or columns and the use of non-array functions with arrays.").arrays(),
+
+    // Engineering
+    spec(Engineering, "BIN2DEC", 1, 1, "s", engineering::bin2dec, "BIN2DEC(number)", "Converts a binary number to decimal."),
+    spec(Engineering, "BIN2HEX", 1, 2, "ss", engineering::bin2hex, "BIN2HEX(number, [places])", "Converts a binary number to hexadecimal."),
+    spec(Engineering, "BIN2OCT", 1, 2, "ss", engineering::bin2oct, "BIN2OCT(number, [places])", "Converts a binary number to octal."),
+    spec(Engineering, "BITAND", 2, 2, "ss", engineering::bitand, "BITAND(number1, number2)", "Applies bitwise AND to two nonnegative integers."),
+    spec(Engineering, "BITLSHIFT", 2, 2, "ss", engineering::bitlshift, "BITLSHIFT(number, shift_amount)", "Shifts the bits of an integer to the left."),
+    spec(Engineering, "BITOR", 2, 2, "ss", engineering::bitor, "BITOR(number1, number2)", "Applies bitwise OR to two nonnegative integers."),
+    spec(Engineering, "BITRSHIFT", 2, 2, "ss", engineering::bitrshift, "BITRSHIFT(number, shift_amount)", "Shifts the bits of an integer to the right."),
+    spec(Engineering, "BITXOR", 2, 2, "ss", engineering::bitxor, "BITXOR(number1, number2)", "Applies bitwise XOR to two nonnegative integers."),
+    spec(Engineering, "COMPLEX", 2, 3, "sss", engineering::complex, "COMPLEX(real, imaginary, [suffix])", "Combines real and imaginary components into a complex number."),
+    spec(Engineering, "CONVERT", 3, 3, "sss", engineering::convert, "CONVERT(number, from_unit, to_unit)", "Converts a quantity between units of the same kind."),
+    spec(Engineering, "DEC2BIN", 1, 2, "ss", engineering::dec2bin, "DEC2BIN(number, [places])", "Converts a decimal number to binary."),
+    spec(Engineering, "DEC2HEX", 1, 2, "ss", engineering::dec2hex, "DEC2HEX(number, [places])", "Converts a decimal number to hexadecimal."),
+    spec(Engineering, "DEC2OCT", 1, 2, "ss", engineering::dec2oct, "DEC2OCT(number, [places])", "Converts a decimal number to octal."),
+    spec(Engineering, "DELTA", 1, 2, "ss", engineering::delta, "DELTA(number1, [number2])", "Tests whether two numbers are equal."),
+    spec(Engineering, "ERF", 1, 2, "ss", engineering::erf, "ERF(lower_limit, [upper_limit])", "Integrates the error function over an interval."),
+    spec(Engineering, "ERF.PRECISE", 1, 1, "s", engineering::erf, "ERF.PRECISE(x)", "Evaluates the error function."),
+    spec(Engineering, "ERFC", 1, 1, "s", engineering::erfc, "ERFC(x)", "Evaluates the complementary error function."),
+    spec(Engineering, "ERFC.PRECISE", 1, 1, "s", engineering::erfc, "ERFC.PRECISE(x)", "Evaluates the complementary error function."),
+    spec(Engineering, "GESTEP", 1, 2, "ss", engineering::gestep, "GESTEP(number, [step])", "Tests whether a number meets or exceeds a threshold."),
+    spec(Engineering, "HEX2BIN", 1, 2, "ss", engineering::hex2bin, "HEX2BIN(number, [places])", "Converts a hexadecimal number to binary."),
+    spec(Engineering, "HEX2DEC", 1, 1, "s", engineering::hex2dec, "HEX2DEC(number)", "Converts a hexadecimal number to decimal."),
+    spec(Engineering, "HEX2OCT", 1, 2, "ss", engineering::hex2oct, "HEX2OCT(number, [places])", "Converts a hexadecimal number to octal."),
+    spec(Engineering, "IMABS", 1, 1, "s", engineering::imabs, "IMABS(number)", "Finds the magnitude of a complex number."),
+    spec(Engineering, "IMAGINARY", 1, 1, "s", engineering::imaginary, "IMAGINARY(number)", "Finds the imaginary component of a complex number."),
+    spec(Engineering, "IMARGUMENT", 1, 1, "s", engineering::imargument, "IMARGUMENT(number)", "Finds the angle in radians of a complex number."),
+    spec(Engineering, "IMCONJUGATE", 1, 1, "s", engineering::imconjugate, "IMCONJUGATE(number)", "Finds the conjugate of a complex number."),
+    spec(Engineering, "IMCOS", 1, 1, "s", engineering::imcos, "IMCOS(number)", "Finds the cosine of a complex number."),
+    spec(Engineering, "IMCOSH", 1, 1, "s", engineering::imcosh, "IMCOSH(number)", "Finds the hyperbolic cosine of a complex number."),
+    spec(Engineering, "IMCOT", 1, 1, "s", engineering::imcot, "IMCOT(number)", "Finds the cotangent of a complex number."),
+    spec(Engineering, "IMCSC", 1, 1, "s", engineering::imcsc, "IMCSC(number)", "Finds the cosecant of a complex number."),
+    spec(Engineering, "IMCSCH", 1, 1, "s", engineering::imcsch, "IMCSCH(number)", "Finds the hyperbolic cosecant of a complex number."),
+    spec(Engineering, "IMDIV", 2, 2, "ss", engineering::imdiv, "IMDIV(numerator, denominator)", "Divides two complex numbers."),
+    spec(Engineering, "IMEXP", 1, 1, "s", engineering::imexp, "IMEXP(number)", "Finds the exponential of a complex number."),
+    spec(Engineering, "IMLN", 1, 1, "s", engineering::imln, "IMLN(number)", "Finds the natural logarithm of a complex number."),
+    spec(Engineering, "IMLOG10", 1, 1, "s", engineering::imlog10, "IMLOG10(number)", "Finds the base-10 logarithm of a complex number."),
+    spec(Engineering, "IMLOG2", 1, 1, "s", engineering::imlog2, "IMLOG2(number)", "Finds the base-2 logarithm of a complex number."),
+    spec(Engineering, "IMPOWER", 2, 2, "ss", engineering::impower, "IMPOWER(number, power)", "Raises a complex number to a real power."),
+    spec(Engineering, "IMPRODUCT", 1, 255, "|r", engineering::improduct, "IMPRODUCT(number1, [number2, …])", "Multiplies a series of complex numbers."),
+    spec(Engineering, "IMREAL", 1, 1, "s", engineering::imreal, "IMREAL(number)", "Finds the real component of a complex number."),
+    spec(Engineering, "IMSEC", 1, 1, "s", engineering::imsec, "IMSEC(number)", "Finds the secant of a complex number."),
+    spec(Engineering, "IMSECH", 1, 1, "s", engineering::imsech, "IMSECH(number)", "Finds the hyperbolic secant of a complex number."),
+    spec(Engineering, "IMSIN", 1, 1, "s", engineering::imsin, "IMSIN(number)", "Finds the sine of a complex number."),
+    spec(Engineering, "IMSINH", 1, 1, "s", engineering::imsinh, "IMSINH(number)", "Finds the hyperbolic sine of a complex number."),
+    spec(Engineering, "IMSQRT", 1, 1, "s", engineering::imsqrt, "IMSQRT(number)", "Finds the principal square root of a complex number."),
+    spec(Engineering, "IMSUB", 2, 2, "ss", engineering::imsub, "IMSUB(number1, number2)", "Subtracts one complex number from another."),
+    spec(Engineering, "IMSUM", 1, 255, "|r", engineering::imsum, "IMSUM(number1, [number2, …])", "Adds a series of complex numbers."),
+    spec(Engineering, "IMTAN", 1, 1, "s", engineering::imtan, "IMTAN(number)", "Finds the tangent of a complex number."),
+    spec(Engineering, "OCT2BIN", 1, 2, "ss", engineering::oct2bin, "OCT2BIN(number, [places])", "Converts a octal number to binary."),
+    spec(Engineering, "OCT2DEC", 1, 1, "s", engineering::oct2dec, "OCT2DEC(number)", "Converts a octal number to decimal."),
+    spec(Engineering, "OCT2HEX", 1, 2, "ss", engineering::oct2hex, "OCT2HEX(number, [places])", "Converts a octal number to hexadecimal."),
 ];

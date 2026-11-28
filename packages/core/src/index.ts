@@ -55,6 +55,11 @@ import type {
   InsertChartData,
   PivotData,
   PivotTable,
+  CalculationMode,
+  DefinedName,
+  PageLayout,
+  PrintPage,
+  PrintPlanRequest,
   ShapePreset,
   Slicer,
 } from '../wasm/usual_wasm.js';
@@ -171,6 +176,19 @@ export type {
   ShapePreset,
   Slicer,
   WaterfallPoint,
+  CalculationMode,
+  DefinedName,
+  PageLayout,
+  PageCentering,
+  PageMargins,
+  PageOrientation,
+  PageScale,
+  PageSetup,
+  PaperSize,
+  PrintPage,
+  PrintPlanRequest,
+  PrintScope,
+  PrintColor,
 } from '../wasm/usual_wasm.js';
 
 let loading: Promise<void> | undefined;
@@ -349,6 +367,26 @@ export class Workbook implements Disposable {
   /** The current values in a pivot table. */
   pivotData(sheet: string, id: string): PivotData {
     return call(() => this.#inner.pivotData(sheet, id));
+  }
+
+  /** The sheet's saved print settings. */
+  pageLayout(sheet: string): PageLayout {
+    return call(() => this.#inner.pageLayout(sheet));
+  }
+
+  /** Printable pages for a sheet, workbook or selection. */
+  printPlan(request: PrintPlanRequest): PrintPage[] {
+    return call(() => this.#inner.printPlan(request));
+  }
+
+  /** The workbook's defined names. */
+  definedNames(): DefinedName[] {
+    return call(() => this.#inner.definedNames());
+  }
+
+  /** When the workbook recalculates formulas. */
+  calculationMode(): CalculationMode {
+    return call(() => this.#inner.calculationMode());
   }
 
   /** The sheet's slicers. */

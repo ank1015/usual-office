@@ -4,7 +4,8 @@
 use crate::sheet::Sheet;
 use crate::{CellRef, Value};
 
-use super::{Formula, Formulas, Place};
+use super::names::compile;
+use super::{Formulas, Place};
 
 /// The value `input` (a formula, `=...`) has in the cell `at` of the sheet at `sheet`, its
 /// relative references read from where they point.
@@ -15,8 +16,6 @@ pub(crate) fn evaluate(
     at: CellRef,
     input: &str,
 ) -> Value {
-    let formula = Formula::parse(input, sheet, |name| {
-        sheets.iter().position(|s| s.name.to_lowercase() == name)
-    });
+    let formula = compile(input, sheet, sheets, &formulas.names);
     formulas.evaluate_alone(sheets, Place { sheet, at }, &formula)
 }

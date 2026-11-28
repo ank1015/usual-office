@@ -22,6 +22,7 @@ pub(crate) struct Rows {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TableRef {
     pub(crate) table: String,
+    pub(super) implicit: bool,
     rows: Rows,
     /// The first and last column, by name; all of them when `None`.
     columns: Option<(String, String)>,
@@ -148,6 +149,7 @@ impl TableRef {
     pub(super) fn bare(name: &str) -> Self {
         Self {
             table: name.to_owned(),
+            implicit: true,
             rows: Rows::default(),
             columns: None,
         }
@@ -200,6 +202,7 @@ impl TableRef {
         }
         Some(Self {
             table,
+            implicit: false,
             rows,
             columns,
         })

@@ -1,8 +1,9 @@
 //! A workbook, changed by operations.
 
 use usual_core::{
-    Border, BorderPatch, BorderStyle, Change, Error, FormatPatch, MAX_COLS, MAX_ROWS, MergeHow, Op,
-    Range, Value, Workbook, file,
+    Border, BorderPatch, BorderStyle, CalculationMode, Change, DefinedName, Error, FormatPatch,
+    FormulaError, MAX_COLS, MAX_ROWS, MergeHow, Op, PageScale, PageSetup, PrintPlanRequest,
+    PrintScope, Range, Value, Workbook, file,
 };
 
 fn set(sheet: &str, row: u32, col: u32, input: &str) -> Op {
@@ -59,6 +60,11 @@ fn a_refused_operation_changes_nothing() {
     let mut workbook = Workbook::new();
     let sheet = first_sheet(&workbook);
     workbook.apply(set(&sheet, 0, 0, "kept")).unwrap();
+    workbook
+        .apply(Op::SetDefinedName {
+            definition: named(&sheet, "keep-name", "KeepValue", "=42"),
+        })
+        .unwrap();
     let before = workbook.clone();
 
     let refused = [
@@ -124,6 +130,7 @@ fn a_refused_operation_changes_nothing() {
         .into_iter()
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
+        .chain(refused_print_and_formula_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
@@ -651,4 +658,477 @@ fn a_rename_that_would_make_an_input_too_long_is_refused_atomically() {
         Err(Error::InputTooLong { .. }),
     ));
     assert_eq!(workbook, before);
+}
+
+fn named(sheet: &str, id: &str, name: &str, refers_to: &str) -> DefinedName {
+    DefinedName {
+        id: id.into(),
+        name: name.into(),
+        sheet: sheet.into(),
+        refers_to: refers_to.into(),
+        comment: None,
+    }
+}
+
+fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::SetPageSetup {
+            sheet: sheet.into(),
+            setup: PageSetup {
+                scale: PageScale::Custom { percent: 401 },
+                ..PageSetup::default()
+            },
+        },
+        Op::SetSheetRightToLeft {
+            sheet: "unknown".into(),
+            enabled: true,
+        },
+        Op::SetPrintAreas {
+            sheet: sheet.into(),
+            areas: vec![region(2, 0, 0, 0)],
+        },
+        Op::AddPrintArea {
+            sheet: sheet.into(),
+            area: region(0, 0, 1001, 0),
+        },
+        Op::SetPageBreak {
+            sheet: sheet.into(),
+            row: None,
+            column: None,
+            enabled: true,
+        },
+        Op::SetPageBreak {
+            sheet: sheet.into(),
+            row: Some(2),
+            column: Some(0),
+            enabled: true,
+        },
+        Op::ResetPageBreaks {
+            sheet: "unknown".into(),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "", "ValidName", "=1"),
+        },
+        Op::SetDefinedName {
+            definition: named("unknown", "new", "ValidName", "=1"),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bad-name", "R1C1", "=1"),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "unrelated", "keepvalue", "=2"),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bad-definition", "OtherValue", "=SUM("),
+        },
+        Op::SetDefinedName {
+            definition: DefinedName {
+                comment: Some("x".repeat(256)),
+                ..named(sheet, "bad-comment", "OtherValue", "=1")
+            },
+        },
+        Op::RemoveDefinedName {
+            id: "unknown".into(),
+        },
+        Op::CalculateSheet {
+            sheet: "unknown".into(),
+        },
+    ]
+}
+
+#[test]
+fn print_areas_union_follow_rows_and_exclude_hidden_lines() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::SetPrintAreas {
+            sheet: sheet.clone(),
+            areas: vec![region(0, 0, 3, 1)],
+        },
+        Op::AddPrintArea {
+            sheet: sheet.clone(),
+            area: region(2, 1, 4, 2),
+        },
+        Op::SetPageBreak {
+            sheet: sheet.clone(),
+            row: Some(3),
+            column: None,
+            enabled: true,
+        },
+        Op::InsertRows {
+            sheet: sheet.clone(),
+            at: 1,
+            count: 1,
+        },
+        Op::HideRows {
+            sheet: sheet.clone(),
+            start: 0,
+            end: 0,
+        },
+        Op::HideColumns {
+            sheet: sheet.clone(),
+            start: 1,
+            end: 1,
+        },
+        Op::AddSheet {
+            id: "hidden".into(),
+            name: "Hidden".into(),
+        },
+        set("hidden", 0, 0, "hidden contents"),
+        Op::HideSheet {
+            sheet: "hidden".into(),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let page_layout = workbook.page_layout(&sheet).unwrap();
+    assert_eq!(page_layout.row_breaks, [4]);
+    let request = PrintPlanRequest {
+        sheet: sheet.clone(),
+        scope: PrintScope::Workbook,
+        selection: None,
+        ignore_print_area: None,
+    };
+    let pages = workbook.print_plan(&request).unwrap();
+    let mut output = std::collections::BTreeSet::new();
+    for page in &pages {
+        assert_eq!(page.sheet, sheet);
+        for &row in &page.rows {
+            for &col in &page.columns {
+                assert!(output.insert((row, col)));
+            }
+        }
+    }
+    assert_eq!(
+        output,
+        [(1, 0), (2, 0), (3, 0), (3, 2), (4, 0), (4, 2), (5, 2)]
+            .into_iter()
+            .collect()
+    );
+    assert!(
+        workbook
+            .print_plan(&PrintPlanRequest {
+                ignore_print_area: Some(true),
+                ..request.clone()
+            })
+            .unwrap()
+            .is_empty()
+    );
+    let selection = workbook
+        .print_plan(&PrintPlanRequest {
+            scope: PrintScope::Selection,
+            selection: Some(region(6, 4, 8, 5)),
+            ..request
+        })
+        .unwrap();
+    assert_eq!(selection[0].rows, [6, 7, 8]);
+    assert_eq!(selection[0].columns, [4, 5]);
+}
+
+#[test]
+fn names_follow_sheet_and_cell_moves_and_preserve_literals() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::AddSheet {
+            id: "data".into(),
+            name: "Data".into(),
+        },
+        set("data", 0, 0, "7"),
+        Op::SetDefinedName {
+            definition: named(&sheet, "sales", "Sales", "=Data!A1"),
+        },
+        Op::SetDefinedName {
+            definition: named(&sheet, "double", "Twice", "=Sales*2"),
+        },
+        set(&sheet, 0, 0, "=Twice"),
+        set(&sheet, 0, 1, "=Sales&\" Sales\""),
+        Op::RenameSheet {
+            sheet: "data".into(),
+            name: "New Data".into(),
+        },
+        Op::InsertRows {
+            sheet: "data".into(),
+            at: 0,
+            count: 1,
+        },
+        Op::SetDefinedName {
+            definition: named(&sheet, "sales", "Revenue", "='New Data'!A2"),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let names = workbook.defined_names();
+    assert_eq!(names[0].refers_to, "='New Data'!A2");
+    assert_eq!(names[1].refers_to, "=Revenue*2");
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Number(14.0)
+    );
+    assert_eq!(
+        workbook.cell(&sheet, 0, 1).unwrap().unwrap().input,
+        "=Revenue&\" Sales\""
+    );
+    workbook
+        .apply(Op::RemoveSheet {
+            sheet: "data".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Error(FormulaError::Reference)
+    );
+
+    workbook
+        .apply(Op::SetDefinedName {
+            definition: named(&sheet, "sales", "Revenue", "=Twice"),
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Error(FormulaError::Reference)
+    );
+    workbook
+        .apply(Op::RemoveDefinedName { id: "sales".into() })
+        .unwrap();
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Error(FormulaError::Name)
+    );
+}
+
+#[test]
+fn manual_calculation_uses_the_other_sheets_cached_values() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::AddSheet {
+            id: "data".into(),
+            name: "Data".into(),
+        },
+        set("data", 0, 0, "10"),
+        set("data", 0, 1, "=A1*2"),
+        set(&sheet, 0, 0, "=Data!B1+1"),
+        Op::SetCalculationMode {
+            mode: CalculationMode::Manual,
+        },
+        set("data", 0, 0, "20"),
+        Op::CalculateSheet {
+            sheet: sheet.clone(),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Number(21.0)
+    );
+    workbook
+        .apply(Op::CalculateSheet {
+            sheet: "data".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.cell("data", 0, 1).unwrap().unwrap().value,
+        Value::Number(40.0)
+    );
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Number(21.0)
+    );
+    workbook.apply(Op::CalculateWorkbook).unwrap();
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Number(41.0)
+    );
+
+    workbook.apply(set("data", 0, 0, "30")).unwrap();
+    workbook
+        .apply(Op::SetCalculationMode {
+            mode: CalculationMode::AutomaticExceptForDataTables,
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.cell(&sheet, 0, 0).unwrap().unwrap().value,
+        Value::Number(61.0)
+    );
+}
+
+#[test]
+fn fitting_a_print_area_uses_one_page_and_preserves_its_saved_breaks() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::SetPrintAreas {
+            sheet: sheet.clone(),
+            areas: vec![region(0, 0, 2, 9)],
+        },
+        Op::AddPrintArea {
+            sheet: sheet.clone(),
+            area: region(2, 0, 75, 9),
+        },
+        Op::SetPageBreak {
+            sheet: sheet.clone(),
+            row: Some(2),
+            column: Some(2),
+            enabled: true,
+        },
+        Op::SetPageSetup {
+            sheet: sheet.clone(),
+            setup: PageSetup {
+                scale: PageScale::FitPage,
+                ..PageSetup::default()
+            },
+        },
+        set(&sheet, 2, 0, "exclude"),
+        Op::SetFilter {
+            sheet: sheet.clone(),
+            range: Some(region(0, 0, 10, 9)),
+        },
+        Op::SetFilterCriteria {
+            sheet: sheet.clone(),
+            column: 0,
+            criteria: Some(usual_core::FilterCriteria {
+                hidden_values: vec!["exclude".into()],
+                ..usual_core::FilterCriteria::default()
+            }),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    let saved = workbook.page_layout(&sheet).unwrap();
+    assert_eq!(saved.print_areas, [region(0, 0, 75, 9)]);
+    assert_eq!(saved.row_breaks, [2]);
+    assert_eq!(saved.column_breaks, [2]);
+    let pages = workbook
+        .print_plan(&PrintPlanRequest {
+            sheet,
+            scope: PrintScope::Sheet,
+            selection: None,
+            ignore_print_area: None,
+        })
+        .unwrap();
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].rows.len(), 75);
+    assert!(!pages[0].rows.contains(&2));
+    assert_eq!(pages[0].columns.len(), 10);
+    assert!(pages[0].scale < 1.0);
+}
+
+#[test]
+fn a_defined_name_can_follow_a_renamed_table() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        set(&sheet, 0, 0, "Income"),
+        set(&sheet, 1, 0, "3"),
+        Op::AddTable {
+            sheet: sheet.clone(),
+            id: "table".into(),
+            name: "Orders".into(),
+            range: region(0, 0, 1, 0),
+            has_header: true,
+        },
+        Op::SetDefinedName {
+            definition: named(&sheet, "sales", "Sales", "=Orders[Income]"),
+        },
+        set(&sheet, 0, 1, "=SUM(Sales)"),
+        Op::RenameTable {
+            table: "table".into(),
+            name: "Transactions".into(),
+        },
+        set(&sheet, 0, 0, "Revenue"),
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    assert_eq!(
+        workbook.defined_names()[0].refers_to,
+        "=Transactions[Revenue]"
+    );
+    assert_eq!(
+        workbook.cell(&sheet, 0, 1).unwrap().unwrap().value,
+        Value::Number(3.0)
+    );
+
+    let before = workbook.clone();
+    assert!(matches!(
+        workbook.apply(Op::SetDefinedName {
+            definition: named(&sheet, "duplicate", "Transactions", "=1"),
+        }),
+        Err(Error::DuplicateDefinedName(_))
+    ));
+    assert!(matches!(
+        workbook.apply(Op::RenameTable {
+            table: "table".into(),
+            name: "Sales".into(),
+        }),
+        Err(Error::DuplicateTableName(_))
+    ));
+    assert_eq!(workbook, before);
+}
+
+#[test]
+fn moving_blank_print_cells_keeps_the_area_past_the_old_sheet_edge() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    let last = workbook.layout(&sheet).unwrap().row_count - 1;
+    workbook
+        .apply(Op::SetPrintAreas {
+            sheet: sheet.clone(),
+            areas: vec![region(last, 0, last, 0)],
+        })
+        .unwrap();
+    workbook
+        .apply(Op::InsertCells {
+            sheet: sheet.clone(),
+            range: region(last, 0, last, 0),
+            shift: usual_core::InsertShift::Down,
+        })
+        .unwrap();
+    assert_eq!(
+        workbook.page_layout(&sheet).unwrap().print_areas,
+        [region(last + 1, 0, last + 1, 0)]
+    );
+    assert_eq!(workbook.layout(&sheet).unwrap().row_count, last + 2);
+    assert_eq!(
+        file::from_json(&file::to_json(&workbook)).unwrap(),
+        workbook
+    );
+}
+
+#[test]
+fn removing_a_names_home_sheet_invalidates_its_local_references() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    for op in [
+        Op::AddSheet {
+            id: "removed".into(),
+            name: "Removed".into(),
+        },
+        Op::SetDefinedName {
+            definition: named("removed", "literal", "Literal", "=64"),
+        },
+        Op::SetDefinedName {
+            definition: named("removed", "local", "Local", "=A1"),
+        },
+        Op::SetDefinedName {
+            definition: named("removed", "remote", "Remote", "=Sheet1!A1"),
+        },
+        set(&sheet, 0, 0, "6"),
+        set(&sheet, 0, 1, "=SUM(Literal, Remote)"),
+        set(&sheet, 0, 2, "=Local"),
+        Op::RemoveSheet {
+            sheet: "removed".into(),
+        },
+    ] {
+        workbook.apply(op).unwrap();
+    }
+    assert_eq!(
+        workbook.cell(&sheet, 0, 1).unwrap().unwrap().value,
+        Value::Number(70.0)
+    );
+    assert_eq!(
+        workbook.cell(&sheet, 0, 2).unwrap().unwrap().value,
+        Value::Error(FormulaError::Reference)
+    );
 }

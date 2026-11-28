@@ -563,7 +563,19 @@ impl Formula {
         local_sheet: usize,
         resolve: impl Fn(&str) -> Option<usize>,
     ) -> Self {
-        let parsed = tokenize(input).and_then(|tokens| {
+        Self::try_parse(input, local_sheet, resolve).unwrap_or_else(|| Self {
+            nodes: vec![Expr::Literal(Value::Error(FormulaError::Parse))],
+            root: 0,
+            names: Vec::new(),
+        })
+    }
+
+    pub(super) fn try_parse(
+        input: &str,
+        local_sheet: usize,
+        resolve: impl Fn(&str) -> Option<usize>,
+    ) -> Option<Self> {
+        tokenize(input).and_then(|tokens| {
             Parser {
                 input,
                 tokens: tokens.into_iter(),
@@ -576,11 +588,6 @@ impl Formula {
                 },
             }
             .parse()
-        });
-        parsed.unwrap_or_else(|| Self {
-            nodes: vec![Expr::Literal(Value::Error(FormulaError::Parse))],
-            root: 0,
-            names: Vec::new(),
         })
     }
 }

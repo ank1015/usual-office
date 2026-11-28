@@ -510,3 +510,37 @@ fn the_v7_fixture_preserves_the_insert_objects_and_rejects_the_previous_version_
         Err(Error::InvalidFile(_))
     ));
 }
+
+#[test]
+fn the_v8_fixture_preserves_layout_names_and_calculation_mode() {
+    use usual_core::{CalculationMode, PaperSize, PrintColor};
+
+    let fixture = include_str!("fixtures/v8.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let page = workbook.page_layout("sheet-1").unwrap();
+    assert_eq!(page.setup.paper, PaperSize::A4);
+    assert_eq!(page.setup.color, PrintColor::BlackAndWhite);
+    assert_eq!(page.row_breaks, [2]);
+    assert!(page.right_to_left);
+    assert_eq!(workbook.calculation_mode(), CalculationMode::Manual);
+    assert_eq!(workbook.defined_names()[0].name, "Rate");
+    assert_eq!(
+        workbook.cell("sheet-1", 0, 1).unwrap().unwrap().value,
+        Value::Number(8.0)
+    );
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut old: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    old["version"] = serde_json::json!(7);
+    assert!(matches!(
+        file::from_json(&old.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+    let previous = file::from_json(include_str!("fixtures/v7.json")).unwrap();
+    assert_eq!(
+        previous.page_layout(&previous.sheets()[0].id).unwrap(),
+        &usual_core::PageLayout::default()
+    );
+    assert_eq!(previous.calculation_mode(), CalculationMode::Automatic);
+}

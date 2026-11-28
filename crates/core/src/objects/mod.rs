@@ -31,7 +31,7 @@ pub use link::CellLink;
 pub(crate) use link::check_url;
 pub use sort::SortKey;
 pub use table::{ColumnType, DropdownOption, TableColumnView, TableStyle, TableView};
-pub(crate) use table::{Table, column_names};
+pub(crate) use table::{Table, check_table_name, column_names};
 
 /// Everything on a sheet that is not a cell's input, format or border.
 #[derive(Debug, Clone, PartialEq, Default)]
