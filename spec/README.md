@@ -41,8 +41,55 @@ requirement it proves: `test('[SHEETS-TABS-002] the Add sheet button adds Sheet2
 They are written with the requirement, before anything implements it, so they fail until it
 is done. They find things only by role and name, and wait only for conditions.
 
+## Stored data
+
+A spec change whose requirements cannot be met without changing what is stored (the engine's
+file format, or the browser's storage) says so, in its requirements file, on a line of its own:
+
+```markdown
+Stored data: storage
+```
+
+(or `Stored data: file format`, or both, separated by a comma). Only one piece of work in
+flight may change each of these: the factory refuses to start a second (two pieces of work
+each making their own next version of the storage is how people's files are lost). A spec
+change without the line may not change them at all (`docs/decisions/0008-no-person-reviews.md`).
+
+## Before a spec change is pushed: the checklist
+
+Every one of these has cost a piece of work a stop, a loop or a bug. The factory's spec checker
+goes through them again before a coder starts, and fixes the tests and mocks that fail them;
+the requirements are only ever changed by whoever wrote them.
+
+1. **Each test proves the requirement it names, and only that.** Read each test against its
+   requirement. Where the answer is computed (which name, which group, which number), work it
+   out in a comment in the test.
+2. **Every behaviour a requirement names is defined.** "Ignoring case", "near its button",
+   "quickly": say exactly what it is, or say what is not asked for. A behaviour left undefined
+   is argued about in review for ever.
+3. **Each new test fails on `main`, for the right reason.** Run it: it must fail because what
+   it looks for is not there yet, not by timing out on something that is there, nor by a mistake
+   in the test.
+4. **Tests wait before they read.** `expect(...)` waits; `allInnerTexts()`, `count()` and
+   `evaluate()` do not: wait for what they read to be there first.
+5. **Playwright's own habits are allowed for.** It will not click a disabled control (an
+   `aria-disabled` one included) without `{ force: true }`; it gives each test a fresh browser
+   (no files, no storage); its clock (`page.clock`) makes dates exact.
+6. **What is stored is tested the hard ways.** For any requirement about stored data:
+   - two tabs, one changing what the other shows;
+   - time passing while the page is open (midnight, a day later);
+   - a save that fails;
+   - data kept by an earlier version, made the way that version made it (on a page of the app's
+     origin that is not the app, before the app first runs), then opened by this one.
+7. **The mock's roles and names are the tests'.** A test finds a thing by the role and name the
+   mock gives it.
+8. **The change is small.** One area, a few requirements. Two changes in flight do not need the
+   same parts of the code; if they do, they run one after the other.
+
 ## Changing the spec
 
 A spec change is one branch: the requirements, the mock and the acceptance tests together, in
 its first commits. The factory implements it on the same branch, and the two merge together.
-**Nothing but a spec change changes `spec/`**: the implementation never does.
+**Nothing but a spec change changes `spec/`**: the implementation never does. The factory's
+spec checker may fix a test or a mock that is wrong against its requirement, on the same
+branch, saying why; it never changes a requirement.
