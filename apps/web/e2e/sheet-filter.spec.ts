@@ -112,16 +112,81 @@ test('a selected range becomes the filter', async ({ page }) => {
   await expect(filterButton(page, 'A')).toHaveCount(0);
 });
 
+/** Opens a column's dropdown, then one of its submenus, and returns the submenu. */
+async function submenu(page: Page, letter: string, name: string) {
+  await filterButton(page, letter).click();
+  await filterMenu(page, letter)
+    .getByRole('menuitem', { name, exact: true })
+    .or(filterMenu(page, letter).getByRole('menuitemradio', { name, exact: true }))
+    .click();
+  return page.getByRole('menu', { name, exact: true });
+}
+
+const autoFilter = (page: Page) => page.getByRole('dialog', { name: 'Custom AutoFilter' });
+
+test('the dropdown is Excel’s: sorts, clear, colours, the kind’s filters, search and values', async ({
+  page,
+}) => {
+  await withFilter(page);
+  await filterButton(page, 'A').click();
+  const menu = filterMenu(page, 'A');
+  await expect(menu.locator('.filter-menu-items [role^="menuitem"]')).toHaveText([
+    'Sort A to Z',
+    'Sort Z to A',
+    'Sort by Color',
+    'Clear Filter From "Name"',
+    'Filter by Color',
+    'Text Filters',
+  ]);
+  await expect(menu.getByRole('menuitem', { name: 'Clear Filter From "Name"' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  // No colours in the column: nothing to sort or filter by.
+  await expect(menu.getByRole('menuitem', { name: 'Filter by Color' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await expect(menu.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(menu.getByRole('checkbox')).toHaveCount(4);
+  await expect(menu.getByRole('checkbox', { name: '(Select All)' })).toBeChecked();
+  await expect(menu.getByRole('button', { name: 'OK' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  // A column of numbers sorts smallest to largest, and has Number Filters.
+  await filterButton(page, 'B').click();
+  const amounts = filterMenu(page, 'B');
+  await expect(amounts.getByRole('menuitem', { name: 'Sort Smallest to Largest' })).toBeVisible();
+  await expect(amounts.getByRole('menuitem', { name: 'Sort Largest to Smallest' })).toBeVisible();
+  await amounts.getByRole('menuitem', { name: 'Number Filters' }).click();
+  await expect(page.getByRole('menu', { name: 'Number Filters' }).getByRole('menuitem')).toHaveText(
+    [
+      'Equals...',
+      'Does Not Equal...',
+      'Greater Than...',
+      'Greater Than Or Equal To...',
+      'Less Than...',
+      'Less Than Or Equal To...',
+      'Between...',
+      'Top 10...',
+      'Above Average',
+      'Below Average',
+      'Custom Filter...',
+    ],
+  );
+});
+
 test('filtering by values hides rows, which take no space and which moves skip', async ({
   page,
 }) => {
   await withFilter(page);
   await filterButton(page, 'A').click();
   const menu = filterMenu(page, 'A');
-  await expect(menu.getByRole('checkbox')).toHaveCount(3);
+  await expect(menu.getByRole('checkbox')).toHaveCount(4);
   await expect(menu.getByRole('checkbox', { name: 'apple' })).toBeChecked();
-  await expect(menu.getByRole('listitem').first()).toContainText('apple2');
   await menu.getByRole('checkbox', { name: 'apple' }).uncheck();
+  await expect(menu.getByRole('checkbox', { name: '(Select All)' })).not.toBeChecked();
   await menu.getByRole('button', { name: 'OK' }).click();
   await expect(menu).toBeHidden();
 
@@ -142,16 +207,27 @@ test('filtering by values hides rows, which take no space and which moves skip',
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('A6');
 
-  // Select all, then OK, shows them again; undo hides them once more.
+  // (Select All), then OK, shows them again; undo hides them once more.
   await filterButton(page, 'A').click();
   await expect(menu.getByRole('checkbox', { name: 'apple' })).not.toBeChecked();
-  await menu.getByRole('button', { name: /^Select all/ }).click();
+  await menu.getByRole('checkbox', { name: '(Select All)' }).check();
   await menu.getByRole('button', { name: 'OK' }).click();
   await expect
     .poll(() => column(page, 'A', 5))
     .toEqual(['Name', 'banana', 'apple', 'cherry', 'apple']);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
+
+  // Some checked: (Select All) is mixed, and checks them all. Nothing checked: OK is off.
+  await filterButton(page, 'A').click();
+  const all = menu.getByRole('checkbox', { name: '(Select All)' });
+  await expect(all).toHaveJSProperty('indeterminate', true);
+  await all.check();
+  await expect(menu.getByRole('checkbox', { name: 'apple' })).toBeChecked();
+  await all.uncheck();
+  await expect(menu.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await menu.getByRole('button', { name: 'Cancel' }).click();
+  await expect(menu).toBeHidden();
 
   await saved(page);
   await page.reload();
@@ -160,64 +236,151 @@ test('filtering by values hides rows, which take no space and which moves skip',
   await expect(filterButton(page, 'A')).toHaveAccessibleDescription('Filtered');
 });
 
-test('the values list searches, clears, and leaves out what other columns hide', async ({
+test('the search shows only its results, and the list leaves out what other columns hide', async ({
   page,
 }) => {
   await withFilter(page);
   await filterButton(page, 'A').click();
   const menu = filterMenu(page, 'A');
-  await menu.getByRole('searchbox', { name: 'Search values' }).fill('an');
-  await expect(menu.getByRole('checkbox')).toHaveCount(1);
-  await menu.getByRole('button', { name: 'Clear' }).click();
+  await menu.getByRole('searchbox', { name: 'Search' }).fill('an');
+  await expect(menu.getByRole('checkbox')).toHaveCount(2);
+  await expect(menu.getByRole('checkbox', { name: '(Select All Search Results)' })).toBeChecked();
+  await expect(menu.getByRole('checkbox', { name: 'banana' })).toBeChecked();
   await menu.getByRole('button', { name: 'OK' }).click();
-  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'apple', 'cherry', 'apple']);
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana']);
 
   await filterButton(page, 'B').click();
   const amounts = filterMenu(page, 'B');
-  // banana's 25 is hidden by column A.
-  await expect(amounts.getByRole('checkbox')).toHaveCount(3);
-  await expect(amounts.getByRole('checkbox', { name: '25' })).toHaveCount(0);
+  // Only banana's 25 is left by column A.
+  await expect(amounts.getByRole('checkbox')).toHaveCount(2);
+  await expect(amounts.getByRole('checkbox', { name: '10' })).toHaveCount(0);
   await amounts.getByRole('button', { name: 'Cancel' }).click();
   await expect(amounts).toBeHidden();
+
+  // Clear Filter From "Name" takes the column's filter off.
+  await filterButton(page, 'A').click();
+  await menu.getByRole('menuitem', { name: 'Clear Filter From "Name"' }).click();
+  await expect
+    .poll(() => column(page, 'A', 5))
+    .toEqual(['Name', 'banana', 'apple', 'cherry', 'apple']);
+  await expect(filterButton(page, 'A')).not.toHaveAccessibleDescription('Filtered');
 });
 
-test('filtering by condition', async ({ page }) => {
+test('Number Filters open the Custom AutoFilter, set to their operator', async ({ page }) => {
   await withFilter(page);
-  await filterButton(page, 'B').click();
-  const menu = filterMenu(page, 'B');
-  await menu.getByRole('button', { name: 'Filter by condition' }).click();
-  await menu.getByRole('combobox', { name: 'Condition' }).selectOption('Greater than');
-  const value = menu.getByRole('textbox', { name: 'Value', exact: true });
-  await value.fill('abc');
-  await expect(menu.getByRole('button', { name: 'OK' })).toBeDisabled();
-  await value.fill('20');
-  await menu.getByRole('button', { name: 'OK' }).click();
+  await (
+    await submenu(page, 'B', 'Number Filters')
+  )
+    .getByRole('menuitem', { name: 'Greater Than...' })
+    .click();
+  const dialog = autoFilter(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Amount', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: 'First condition' })).toHaveValue('gt');
+  await expect(dialog.getByText('Use ? to represent any single character')).toBeVisible();
+  await dialog.getByRole('combobox', { name: 'First value' }).fill('20');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toBeHidden();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
 
-  await filterButton(page, 'B').click();
-  await expect(menu.getByRole('combobox', { name: 'Condition' })).toHaveValue('greaterThan');
-  await menu.getByRole('combobox', { name: 'Condition' }).selectOption('Is between');
-  await value.fill('5');
-  await menu.getByRole('textbox', { name: 'Second value' }).fill('25');
-  await menu.getByRole('button', { name: 'OK' }).click();
+  // Opened again, the item it came from is chosen, and its dialog is filled in.
+  const numbers = await submenu(page, 'B', 'Number Filters');
+  await expect(numbers.getByRole('menuitemradio', { name: 'Greater Than...' })).toBeChecked();
+  await numbers.getByRole('menuitem', { name: 'Between...' }).click();
+  await expect(dialog.getByRole('combobox', { name: 'First condition' })).toHaveValue('ge');
+  await expect(dialog.getByRole('combobox', { name: 'Second condition' })).toHaveValue('le');
+  await expect(dialog.getByRole('radio', { name: 'And' })).toBeChecked();
+  await dialog.getByRole('combobox', { name: 'First value' }).fill('5');
+  await dialog.getByRole('combobox', { name: 'Second value' }).fill('25');
+  await dialog.getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'apple', 'apple']);
 
-  await filterButton(page, 'A').click();
-  const names = filterMenu(page, 'A');
-  await names.getByRole('button', { name: 'Filter by condition' }).click();
-  await names.getByRole('combobox', { name: 'Condition' }).selectOption('Custom formula is');
-  await names.getByRole('textbox', { name: 'Value', exact: true }).fill('=B2>5');
-  await names.getByRole('button', { name: 'OK' }).click();
-  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'apple']);
+  const again = await submenu(page, 'B', 'Number Filters');
+  await expect(again.getByRole('menuitemradio', { name: 'Between...' })).toBeChecked();
+  await again.getByRole('menuitemradio', { name: 'Between...' }).click();
+  await expect(dialog.getByRole('combobox', { name: 'Second value' })).toHaveValue('25');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
 
   await page.keyboard.press('ControlOrMeta+z');
-  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'apple', 'apple']);
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
   await saved(page);
   await page.reload();
-  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'apple', 'apple']);
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
 });
 
-test('filtering by fill colour', async ({ page }) => {
+test('Text Filters and Custom Filter: two conditions, Or, with wildcards', async ({ page }) => {
+  await withFilter(page);
+  const text = await submenu(page, 'A', 'Text Filters');
+  await expect(text.getByRole('menuitem')).toHaveText([
+    'Equals...',
+    'Does Not Equal...',
+    'Begins With...',
+    'Ends With...',
+    'Contains...',
+    'Does Not Contain...',
+    'Custom Filter...',
+  ]);
+  await text.getByRole('menuitem', { name: 'Custom Filter...' }).click();
+  const dialog = autoFilter(page);
+  await expect(dialog.getByRole('combobox', { name: 'First condition' })).toHaveValue('eq');
+  await dialog.getByRole('combobox', { name: 'First value' }).fill('b*');
+  await dialog.getByRole('radio', { name: 'Or' }).check();
+  await dialog.getByRole('combobox', { name: 'Second condition' }).selectOption('begins with');
+  await dialog.getByRole('combobox', { name: 'Second value' }).fill('CH');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
+
+  const again = await submenu(page, 'A', 'Text Filters');
+  await expect(again.getByRole('menuitemradio', { name: 'Custom Filter...' })).toBeChecked();
+  await again.getByRole('menuitemradio', { name: 'Custom Filter...' }).click();
+  await expect(dialog.getByRole('combobox', { name: 'First value' })).toHaveValue('b*');
+  await expect(dialog.getByRole('radio', { name: 'Or' })).toBeChecked();
+  await expect(dialog.getByRole('combobox', { name: 'Second condition' })).toHaveValue('begins');
+  await expect(dialog.getByRole('combobox', { name: 'Second value' })).toHaveValue('CH');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Does Not Contain…
+  await (
+    await submenu(page, 'A', 'Text Filters')
+  )
+    .getByRole('menuitem', { name: 'Does Not Contain...' })
+    .click();
+  await dialog.getByRole('combobox', { name: 'First value' }).fill('an');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'apple', 'cherry', 'apple']);
+});
+
+test('Top 10 and the averages', async ({ page }) => {
+  await withFilter(page);
+  await (
+    await submenu(page, 'B', 'Number Filters')
+  )
+    .getByRole('menuitem', { name: 'Top 10...' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Top 10 AutoFilter' });
+  await expect(dialog.getByRole('combobox', { name: 'Top or bottom' })).toHaveValue('top');
+  await expect(dialog.getByRole('spinbutton', { name: 'Number' })).toHaveValue('10');
+  await dialog.getByRole('spinbutton', { name: 'Number' }).fill('2');
+  await dialog.getByRole('combobox', { name: 'Top or bottom' }).selectOption('Bottom');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '10', '5']);
+
+  const numbers = await submenu(page, 'B', 'Number Filters');
+  await expect(numbers.getByRole('menuitemradio', { name: 'Top 10...' })).toBeChecked();
+  await numbers.getByRole('menuitem', { name: 'Above Average' }).click();
+  await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '25', '40']);
+  await (
+    await submenu(page, 'B', 'Number Filters')
+  )
+    .getByRole('menuitem', { name: 'Below Average' })
+    .click();
+  await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '10', '5']);
+});
+
+test('filtering and sorting by fill colour', async ({ page }) => {
   await withFilter(page);
   // Fill A3 red.
   await cell(page, 'A3').click();
@@ -226,17 +389,16 @@ test('filtering by fill colour', async ({ page }) => {
     .getByRole('dialog', { name: 'Fill Color' })
     .getByRole('menuitemradio', { name: 'Red', exact: true })
     .click();
-  await filterButton(page, 'A').click();
-  const menu = filterMenu(page, 'A');
-  await menu.getByRole('menuitem', { name: 'Filter by colour' }).hover();
-  await page.getByRole('menuitem', { name: 'Fill colour' }).hover();
-  await page.getByRole('menuitemradio', { name: '#ff0000' }).click();
+  const colors = await submenu(page, 'A', 'Filter by Color');
+  await colors
+    .getByRole('group', { name: 'Filter by Cell Color' })
+    .getByRole('menuitemradio', { name: '#ff0000' })
+    .click();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'apple']);
   await expect(filterButton(page, 'A')).toHaveAccessibleDescription('Filtered');
 
   await filterButton(page, 'A').click();
-  await menu.getByRole('menuitem', { name: 'Filter by colour' }).hover();
-  await page.getByRole('menuitem', { name: 'None' }).click();
+  await filterMenu(page, 'A').getByRole('menuitem', { name: 'Clear Filter From "Name"' }).click();
   await expect
     .poll(() => column(page, 'A', 5))
     .toEqual(['Name', 'banana', 'apple', 'cherry', 'apple']);
@@ -245,21 +407,37 @@ test('filtering by fill colour', async ({ page }) => {
   await saved(page);
   await page.reload();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'apple']);
+  await filterButton(page, 'A').click();
+  await filterMenu(page, 'A').getByRole('menuitem', { name: 'Clear Filter From "Name"' }).click();
+
+  // Sort by Color puts the red cell first.
+  const sorts = await submenu(page, 'A', 'Sort by Color');
+  await expect(sorts.getByRole('menuitem', { name: 'Custom Sort...' })).toBeVisible();
+  await sorts
+    .getByRole('group', { name: 'Sort by Cell Color' })
+    .getByRole('menuitemradio', { name: '#ff0000' })
+    .click();
+  await expect
+    .poll(() => column(page, 'A', 5))
+    .toEqual(['Name', 'apple', 'banana', 'cherry', 'apple']);
+  await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '10', '25', '40', '5']);
 });
 
-test('the filter menu sorts below the header', async ({ page }) => {
+test('the dropdown sorts below the header, and the button shows the sort', async ({ page }) => {
   await withFilter(page);
   await filterButton(page, 'B').click();
-  await filterMenu(page, 'B').getByRole('menuitem', { name: 'Sort Z → A' }).click();
+  await filterMenu(page, 'B').getByRole('menuitem', { name: 'Sort Largest to Smallest' }).click();
   await expect
     .poll(() => column(page, 'A', 5))
     .toEqual(['Name', 'cherry', 'banana', 'apple', 'apple']);
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '40', '25', '10', '5']);
+  await expect(filterButton(page, 'B')).toHaveAccessibleDescription('Sorted descending');
   await filterButton(page, 'A').click();
-  await filterMenu(page, 'A').getByRole('menuitem', { name: 'Sort A → Z' }).click();
+  await filterMenu(page, 'A').getByRole('menuitem', { name: 'Sort A to Z' }).click();
   await expect
     .poll(() => column(page, 'A', 5))
     .toEqual(['Name', 'apple', 'apple', 'banana', 'cherry']);
+  await expect(filterButton(page, 'A')).toHaveAccessibleDescription('Sorted ascending');
   await page.keyboard.press('ControlOrMeta+z');
   await expect
     .poll(() => column(page, 'A', 5))
@@ -269,13 +447,19 @@ test('the filter menu sorts below the header', async ({ page }) => {
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '40', '25', '10', '5']);
 });
 
-test('Ctrl+Alt+R opens the active column’s filter menu', async ({ page }) => {
+test('Ctrl+Alt+R opens the active column’s filter dropdown, and the keyboard moves in it', async ({
+  page,
+}) => {
   await withFilter(page);
   await cell(page, 'B2').click();
   await page.keyboard.press('Control+Alt+r');
-  await expect(filterMenu(page, 'B')).toBeVisible();
+  const menu = filterMenu(page, 'B');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Sort Smallest to Largest' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Sort Largest to Smallest' })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(filterMenu(page, 'B')).toBeHidden();
+  await expect(menu).toBeHidden();
 });
 
 async function cellMenu(page: Page, address: string) {
@@ -346,7 +530,7 @@ test('the column menu sorts the sheet by its column', async ({ page }) => {
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '25', '10', '40', '5']);
 });
 
-test('filtering by a date relative to today follows the date while the sheet is open', async ({
+test('Date Filters: the periods follow today while the sheet is open; Before... opens the dialog', async ({
   page,
 }) => {
   // Two minutes before local midnight.
@@ -357,28 +541,42 @@ test('filtering by a date relative to today follows the date while the sheet is 
     ['11/28/2026'],
     ['11/29/2026'],
     ['11/20/2026'],
-    ['11/22/2026'],
+    ['10/22/2026'],
   ]);
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
   await toggleFilter(page);
   await filterButton(page, 'A').click();
-  const menu = filterMenu(page, 'A');
-  await menu.getByRole('button', { name: 'Filter by condition' }).click();
-  await menu.getByRole('combobox', { name: 'Condition' }).selectOption('Date is');
-  const day = menu.getByRole('combobox', { name: 'Date' });
-  await expect(day.getByRole('option')).toHaveText([
-    'Today',
+  await expect(
+    filterMenu(page, 'A').getByRole('menuitem', { name: 'Sort Oldest to Newest' }),
+  ).toBeVisible();
+  await filterMenu(page, 'A').getByRole('menuitem', { name: 'Date Filters' }).click();
+  const dates = page.getByRole('menu', { name: 'Date Filters' });
+  await expect(dates.getByRole('menuitem')).toHaveText([
+    'Equals...',
+    'Before...',
+    'After...',
+    'Between...',
     'Tomorrow',
+    'Today',
     'Yesterday',
-    'In the past week',
-    'In the past month',
-    'In the past year',
-    'Exact date',
+    'Next Week',
+    'This Week',
+    'Last Week',
+    'Next Month',
+    'This Month',
+    'Last Month',
+    'Next Quarter',
+    'This Quarter',
+    'Last Quarter',
+    'Next Year',
+    'This Year',
+    'Last Year',
+    'Year to Date',
+    'All Dates in the Period',
+    'Custom Filter...',
   ]);
-  await day.selectOption('Today');
-  await expect(menu.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
-  await menu.getByRole('button', { name: 'OK' }).click();
+  await dates.getByRole('menuitem', { name: 'Today' }).click();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/28/2026']);
 
   // Past midnight, today is the 29th: TODAY() and the filter follow.
@@ -386,18 +584,32 @@ test('filtering by a date relative to today follows the date while the sheet is 
   await expect(cell(page, 'B1')).toHaveText('11/29/2026');
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/29/2026']);
 
-  // In the past week: from the 22nd to the 29th.
-  await filterButton(page, 'A').click();
-  await expect(menu.getByRole('combobox', { name: 'Condition' })).toHaveValue('dateIs');
-  await expect(day).toHaveValue('today');
-  await day.selectOption('In the past week');
-  await menu.getByRole('button', { name: 'OK' }).click();
-  await expect
-    .poll(() => column(page, 'A', 5))
-    .toEqual(['Due', '11/28/2026', '11/29/2026', '11/22/2026']);
+  // All Dates in the Period › October.
+  await (
+    await submenu(page, 'A', 'Date Filters')
+  )
+    .getByRole('menuitem', { name: 'All Dates in the Period' })
+    .click();
+  await page
+    .getByRole('menu', { name: 'All Dates in the Period' })
+    .getByRole('menuitem', { name: 'October' })
+    .click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '10/22/2026']);
+
+  // Before… is the Custom AutoFilter's "is before".
+  await (
+    await submenu(page, 'A', 'Date Filters')
+  )
+    .getByRole('menuitem', { name: 'Before...' })
+    .click();
+  const dialog = autoFilter(page);
+  const first = dialog.getByRole('combobox', { name: 'First condition' });
+  await expect(first).toHaveValue('lt');
+  await expect(first.getByRole('option', { name: 'is before', exact: true })).toHaveCount(1);
+  await dialog.getByRole('combobox', { name: 'First value' }).fill('11/28/2026');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/20/2026', '10/22/2026']);
   await saved(page);
   await page.reload();
-  await expect
-    .poll(() => column(page, 'A', 5))
-    .toEqual(['Due', '11/28/2026', '11/29/2026', '11/22/2026']);
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/20/2026', '10/22/2026']);
 });

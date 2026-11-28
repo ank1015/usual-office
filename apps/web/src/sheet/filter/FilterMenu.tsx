@@ -1,33 +1,102 @@
-// A filter column's menu, as Sheets': sort the filter by the column, filter by colour, by
-// condition and by values. Sorting and colours apply at once; the condition and the values on
-// OK.
+// A filter column's dropdown, as Excel for the web's: sort the filter by the column (by value
+// or by colour), clear the column's filter, filter by colour, Number / Text / Date Filters by
+// the column's kind (their "..." items open the Custom AutoFilter or Top 10 dialog), then a
+// search and the column's values with checkboxes, applied on OK. A column has one kind of
+// filter at a time, as in Excel: choosing one replaces the other.
 
 import type { ColorFilter, FilterCriteria } from '@usual-office/core';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { SheetIcon } from '../SheetIcon.tsx';
-import { MenuDivider, MenuItem } from '../toolbar/tools.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
+import { type MenuEntry, MenuCloseContext, MenuEntries } from '../ribbon/menu.tsx';
+import { type FilterTarget, openCustomFilter, openTopFilter } from './FilterDialogs.tsx';
 import {
-  boxesFor,
-  boxesOf,
-  columnColors,
-  columnValues,
-  choiceOf,
-  CONDITIONS,
-  conditionOf,
-  type ConditionType,
-  DATE_CHOICES,
-  type DateChoice,
-  hasDateChoice,
-} from './filterValues.ts';
-import { closeFilterPopup, columnName, useSheetFilter } from './sheetFilter.ts';
+  averageCondition,
+  chosenOf,
+  type CustomRule,
+  IN_PERIOD,
+  kindOf,
+  type Operator,
+  PERIODS,
+  periodCondition,
+  placeOf,
+} from './filterRules.ts';
+import { columnColors, columnValues } from './filterValues.ts';
+import { closeFilterPopup, columnName, openSortDialog, useSheetFilter } from './sheetFilter.ts';
 
 /** Keeps a popup inside the window, from where it was asked to open. */
 function place(el: HTMLElement, at: { x: number; y: number }) {
   const { width, height } = el.getBoundingClientRect();
   el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - width - 4))}px`;
   el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - height - 4))}px`;
+}
+
+const BLANKS = '(Blanks)';
+const shownText = (text: string) => (text === '' ? BLANKS : text);
+
+/** The colour swatches of a section of a colour submenu, each a radio item named by its colour. */
+function Swatches({
+  label,
+  colors,
+  checked,
+  onPick,
+}: {
+  label: string;
+  colors: string[];
+  checked: string | undefined;
+  onPick: (color: string) => void;
+}) {
+  return (
+    <div className="filter-swatches" role="group" aria-label={label}>
+      {colors.map((color) => (
+        <button
+          key={color}
+          type="button"
+          role="menuitemradio"
+          tabIndex={-1}
+          aria-label={color}
+          aria-checked={checked === color}
+          className="filter-swatch"
+          style={{ background: color }}
+          data-tip={color}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => onPick(color)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A colour submenu's section: its heading, its swatches, and No Fill or Automatic. */
+function colorSection(
+  heading: string,
+  on: 'fill' | 'text',
+  { colors, none }: { colors: string[]; none: boolean },
+  checkedColor: string | undefined,
+  onPick: (color: string | null) => void,
+): MenuEntry[] {
+  if (colors.length === 0) return [];
+  const noneName = on === 'fill' ? 'No Fill' : 'Automatic';
+  return [
+    { type: 'heading', label: heading },
+    {
+      type: 'custom',
+      label: heading,
+      render: (dismiss) => (
+        <Swatches
+          label={heading}
+          colors={colors}
+          checked={checkedColor}
+          onPick={(color) => {
+            dismiss();
+            onPick(color);
+          }}
+        />
+      ),
+    },
+    ...(none ? [{ label: noneName, run: () => onPick(null) }] : []),
+  ];
 }
 
 export function FilterMenu({ column, at }: { column: number; at: { x: number; y: number } }) {
@@ -38,86 +107,328 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
   const saved = filter?.criteria.find((c) => c.column === column)?.criteria;
   // Read once, as the menu opens.
   const [values] = useState(() =>
-    filter === null ? [] : columnValues(workbook, sheet, filter, column, editor.view.cells),
+    filter === null
+      ? []
+      : columnValues(workbook, sheet, filter, column, editor.view.cells, editor.view.formats),
   );
-  const [unchecked, setUnchecked] = useState(() => new Set(saved?.hiddenValues ?? []));
+  const [initial] = useState(() => new Set(values.filter((v) => v.shown).map((v) => v.text)));
+  const [checked, setChecked] = useState(initial);
   const [search, setSearch] = useState('');
-  const [type, setType] = useState<ConditionType>(() => choiceOf(saved?.condition).type);
-  const [day, setDay] = useState<DateChoice>(() => choiceOf(saved?.condition).date);
-  const [boxes, setBoxes] = useState(() => boxesFor(saved?.condition));
-  const [conditionOpen, setConditionOpen] = useState(saved?.condition !== undefined);
-  const [valuesOpen, setValuesOpen] = useState(saved?.condition === undefined);
+  // While searching, the results are all checked at first, as in Excel.
+  const [found, setFound] = useState<Set<string>>(new Set());
 
   useLayoutEffect(() => {
     const el = menu.current;
     if (el === null) return;
     el.showPopover();
     place(el, at);
-    el.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    el.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [at]);
 
   if (filter === null) return null;
-  const name = columnName(column);
+  const header = editor.view.cells.find((c) => c.row === filter.range.startRow && c.col === column);
+  const name = header?.display || `Column ${columnName(column)}`;
+  const kind = kindOf(values.flatMap((v) => (v.kind === undefined ? [] : [v.kind])));
+  const where = placeOf(column, filter.range.startRow, filter.range.endRow);
+  const chosen = chosenOf(saved?.condition, where, kind);
+  const target: FilterTarget = {
+    sheet,
+    column,
+    name,
+    kind,
+    place: where,
+    values: values.filter((v) => v.text !== '').map((v) => v.text),
+  };
 
   function close() {
-    menu.current?.hidePopover();
+    if (menu.current?.matches(':popover-open')) menu.current.hidePopover();
     closeFilterPopup();
     editor.focusGrid();
   }
 
-  function setCriteria(criteria: FilterCriteria) {
-    const empty =
-      (criteria.hiddenValues ?? []).length === 0 &&
-      criteria.condition === undefined &&
-      criteria.color === undefined;
-    editor.apply({ type: 'setFilterCriteria', sheet, column, criteria: empty ? null : criteria });
+  function setCriteria(criteria: FilterCriteria | null) {
+    editor.apply({ type: 'setFilterCriteria', sheet, column, criteria });
   }
 
-  function sort(ascending: boolean) {
-    close();
-    editor.apply({ type: 'sortFilter', sheet, column, ascending });
+  const { range } = filter;
+  function sortByColor(on: 'fill' | 'text', color: string | null) {
+    editor.apply({
+      type: 'sortData',
+      sheet,
+      range,
+      options: {
+        axis: 'rows',
+        hasHeader: true,
+        keys: [
+          {
+            index: column,
+            order:
+              on === 'fill'
+                ? { type: 'cellColor', color: color ?? undefined, first: true }
+                : { type: 'fontColor', color: color ?? undefined, first: true },
+          },
+        ],
+      },
+    });
   }
 
-  function byColor(color: ColorFilter | undefined) {
-    close();
-    const { color: _old, ...rest } = saved ?? {};
-    setCriteria(color === undefined ? rest : { ...rest, color });
-  }
+  const fills = columnColors(filter, column, editor.view.formats, 'fill');
+  const fonts = columnColors(filter, column, editor.view.formats, 'text');
+  const anyColor = fills.colors.length > 0 || fonts.colors.length > 0;
 
-  const condition = conditionOf(type, boxes[0], boxes[1], day);
-  const invalid = condition === undefined;
+  const sortColorEntries = (): MenuEntry[] => [
+    ...colorSection('Sort by Cell Color', 'fill', fills, undefined, (c) => sortByColor('fill', c)),
+    ...colorSection('Sort by Font Color', 'text', fonts, undefined, (c) => sortByColor('text', c)),
+    { type: 'divider' },
+    { label: 'Custom Sort...', icon: 'custom-sort', run: () => openSortDialog(range) },
+  ];
 
-  function ok() {
-    if (condition === undefined) return;
-    const hiddenValues = values.filter((v) => unchecked.has(v.text)).map((v) => v.text);
-    const next: FilterCriteria = {
-      ...(hiddenValues.length > 0 ? { hiddenValues } : {}),
-      ...(condition === null ? {} : { condition }),
-      ...(saved?.color === undefined ? {} : { color: saved.color }),
+  const byColor = (color: ColorFilter) => setCriteria({ color });
+  const filterColorEntries = (): MenuEntry[] => [
+    ...colorSection(
+      'Filter by Cell Color',
+      'fill',
+      fills,
+      saved?.color?.target === 'fill' ? saved.color.color : undefined,
+      (c) => byColor({ target: 'fill', color: c ?? '#ffffff' }),
+    ),
+    ...colorSection(
+      'Filter by Font Color',
+      'text',
+      fonts,
+      saved?.color?.target === 'text' ? saved.color.color : undefined,
+      (c) => byColor({ target: 'text', color: c ?? '#000000' }),
+    ),
+  ];
+
+  // The submenu of the column's kind, and the operators its own items have.
+  let ownOperators: Operator[];
+  let conditionEntries: () => MenuEntry[];
+  let conditionLabel: string;
+
+  /** An item opening the Custom AutoFilter, set to this operator (and a second, for Between). */
+  function customItem(label: string, first: Operator, second?: Operator): MenuEntry {
+    const rule = chosen?.kind === 'custom' ? chosen.rule : undefined;
+    const isThis =
+      rule !== undefined &&
+      rule.first.op === first &&
+      (second === undefined ? rule.second === undefined : rule.second?.op === second && rule.and);
+    const start: CustomRule = isThis
+      ? rule
+      : {
+          first: { op: first, value: '' },
+          and: true,
+          ...(second === undefined ? {} : { second: { op: second, value: '' } }),
+        };
+    return {
+      label,
+      ...(isThis ? { checked: true } : {}),
+      run: () => openCustomFilter(target, start),
     };
-    close();
-    const same =
-      JSON.stringify(next) ===
-      JSON.stringify({
-        ...(saved?.hiddenValues?.length ? { hiddenValues: saved.hiddenValues } : {}),
-        ...(saved?.condition === undefined ? {} : { condition: saved.condition }),
-        ...(saved?.color === undefined ? {} : { color: saved.color }),
-      });
-    if (!same) setCriteria(next);
   }
+
+  function customFilterItem(): MenuEntry {
+    const rule = chosen?.kind === 'custom' ? chosen.rule : undefined;
+    // Custom Filter… is what none of the items above it is.
+    const other =
+      rule !== undefined &&
+      (rule.second === undefined
+        ? !ownOperators.includes(rule.first.op)
+        : !(rule.and && rule.first.op === 'ge' && rule.second.op === 'le'));
+    return {
+      label: 'Custom Filter...',
+      ...(other ? { checked: true } : {}),
+      run: () => openCustomFilter(target, rule ?? { first: { op: 'eq', value: '' }, and: true }),
+    };
+  }
+
+  const periodItem = (period: string, label: string): MenuEntry => {
+    const condition = periodCondition(period, where);
+    return {
+      label,
+      ...(chosen?.kind === 'period' && chosen.period === period ? { checked: true } : {}),
+      run: () => {
+        if (condition !== undefined) setCriteria({ condition });
+      },
+    };
+  };
+
+  if (kind === 'number') {
+    conditionLabel = 'Number Filters';
+    ownOperators = ['eq', 'ne', 'gt', 'ge', 'lt', 'le'];
+    conditionEntries = () => [
+      customItem('Equals...', 'eq'),
+      customItem('Does Not Equal...', 'ne'),
+      customItem('Greater Than...', 'gt'),
+      customItem('Greater Than Or Equal To...', 'ge'),
+      customItem('Less Than...', 'lt'),
+      customItem('Less Than Or Equal To...', 'le'),
+      customItem('Between...', 'ge', 'le'),
+      {
+        label: 'Top 10...',
+        ...(chosen?.kind === 'top' ? { checked: true } : {}),
+        run: () =>
+          openTopFilter(
+            target,
+            chosen?.kind === 'top' ? chosen.rule : { top: true, count: 10, percent: false },
+          ),
+      },
+      {
+        label: 'Above Average',
+        ...(chosen?.kind === 'above' ? { checked: true } : {}),
+        run: () => setCriteria({ condition: averageCondition(true, where) }),
+      },
+      {
+        label: 'Below Average',
+        ...(chosen?.kind === 'below' ? { checked: true } : {}),
+        run: () => setCriteria({ condition: averageCondition(false, where) }),
+      },
+      customFilterItem(),
+    ];
+  } else if (kind === 'date') {
+    conditionLabel = 'Date Filters';
+    ownOperators = ['eq', 'lt', 'gt'];
+    const periods = (from: number, to: number) =>
+      PERIODS.slice(from, to).map(([period, label]) => periodItem(period, label));
+    conditionEntries = () => [
+      customItem('Equals...', 'eq'),
+      customItem('Before...', 'lt'),
+      customItem('After...', 'gt'),
+      customItem('Between...', 'ge', 'le'),
+      { type: 'divider' },
+      ...periods(0, 3),
+      { type: 'divider' },
+      ...periods(3, 6),
+      { type: 'divider' },
+      ...periods(6, 9),
+      { type: 'divider' },
+      ...periods(9, 12),
+      { type: 'divider' },
+      ...periods(12, 15),
+      { type: 'divider' },
+      ...periods(15, 16),
+      {
+        label: 'All Dates in the Period',
+        ...(chosen?.kind === 'period' && IN_PERIOD.some(([p]) => p === chosen.period)
+          ? { checked: true }
+          : {}),
+        submenu: () => [
+          ...IN_PERIOD.slice(0, 4).map(([period, label]) => periodItem(period, label)),
+          { type: 'divider' as const },
+          ...IN_PERIOD.slice(4).map(([period, label]) => periodItem(period, label)),
+        ],
+      },
+      { type: 'divider' },
+      customFilterItem(),
+    ];
+  } else {
+    conditionLabel = 'Text Filters';
+    ownOperators = ['eq', 'ne', 'begins', 'ends', 'contains', 'notContains'];
+    conditionEntries = () => [
+      customItem('Equals...', 'eq'),
+      customItem('Does Not Equal...', 'ne'),
+      { type: 'divider' },
+      customItem('Begins With...', 'begins'),
+      customItem('Ends With...', 'ends'),
+      { type: 'divider' },
+      customItem('Contains...', 'contains'),
+      customItem('Does Not Contain...', 'notContains'),
+      { type: 'divider' },
+      customFilterItem(),
+    ];
+  }
+
+  const [ascending, descending] =
+    kind === 'number'
+      ? ['Sort Smallest to Largest', 'Sort Largest to Smallest']
+      : kind === 'date'
+        ? ['Sort Oldest to Newest', 'Sort Newest to Oldest']
+        : ['Sort A to Z', 'Sort Z to A'];
+
+  const entries: MenuEntry[] = [
+    {
+      label: ascending,
+      icon: 'sort-ascending',
+      run: () => editor.apply({ type: 'sortFilter', sheet, column, ascending: true }),
+    },
+    {
+      label: descending,
+      icon: 'sort-descending',
+      run: () => editor.apply({ type: 'sortFilter', sheet, column, ascending: false }),
+    },
+    { label: 'Sort by Color', disabled: !anyColor, submenu: sortColorEntries },
+    { type: 'divider' },
+    {
+      label: `Clear Filter From "${name}"`,
+      icon: 'clear-filter',
+      disabled: saved === undefined,
+      run: () => setCriteria(null),
+    },
+    {
+      label: 'Filter by Color',
+      disabled: !anyColor,
+      ...(saved?.color === undefined ? {} : { checked: true }),
+      submenu: filterColorEntries,
+    },
+    {
+      label: conditionLabel,
+      ...(saved?.condition === undefined ? {} : { checked: true }),
+      submenu: conditionEntries,
+    },
+  ];
 
   const query = search.trim().toLowerCase();
+  const searching = query !== '';
   const listed = values.filter(
-    (v) => query === '' || (v.text === '' ? '(blanks)' : v.text.toLowerCase()).includes(query),
+    (v) => !searching || shownText(v.text).toLowerCase().includes(query),
   );
-  const boxCount = boxesOf(type, day);
+  const marks = searching ? found : checked;
+  const setMarks = searching ? setFound : setChecked;
+  const all = listed.length > 0 && listed.every((v) => marks.has(v.text));
+  const some = listed.some((v) => marks.has(v.text));
+  const nothing = searching ? !listed.some((v) => found.has(v.text)) : checked.size === 0;
+  const touched =
+    searching || checked.size !== initial.size || [...checked].some((t) => !initial.has(t));
+
+  function ok() {
+    if (nothing) return;
+    close();
+    if (!touched) return;
+    const keep = searching ? found : checked;
+    const hiddenValues = values
+      .filter((v) => !keep.has(v.text) || (searching && !listed.includes(v)))
+      .map((v) => v.text);
+    setCriteria(hiddenValues.length > 0 ? { hiddenValues } : null);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const root = menu.current;
+    if (root === null) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = [
+      ...root.querySelectorAll<HTMLElement>(
+        '.filter-menu-items [role^="menuitem"]:not([aria-disabled="true"])',
+      ),
+    ].filter((item) => item.closest('[popover]') === root);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (i === -1) return;
+    e.preventDefault();
+    const next =
+      e.key === 'ArrowDown' ? (i + 1) % items.length : (i + items.length - 1) % items.length;
+    items[next]?.focus();
+  }
 
   return (
     <div
       ref={menu}
-      className="sheet-popup filter-menu"
+      className="x-menu filter-menu"
       role="dialog"
-      aria-label={`Filter column ${name}`}
+      aria-label={`Filter column ${columnName(column)}`}
       popover="auto"
       style={{ left: at.x, top: at.y }}
       onToggle={(e) => {
@@ -128,299 +439,83 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
           }
         }
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          close();
-        }
-      }}
+      onKeyDown={onKeyDown}
     >
-      <MenuItem onSelect={() => sort(true)}>Sort A → Z</MenuItem>
-      <MenuItem onSelect={() => sort(false)}>Sort Z → A</MenuItem>
-      <MenuDivider />
-      <ColorMenu
-        saved={saved?.color}
-        colors={(target) => columnColors(filter, column, editor.view.formats, target)}
-        onPick={byColor}
-      />
-      <MenuDivider />
-      <SectionToggle open={conditionOpen} onToggle={() => setConditionOpen(!conditionOpen)}>
-        Filter by condition
-      </SectionToggle>
-      {conditionOpen ? (
-        <div className="filter-section">
-          <select
-            aria-label="Condition"
-            value={type}
-            onChange={(e) => setType(e.currentTarget.value as ConditionType)}
-          >
-            {CONDITIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          {hasDateChoice(type) ? (
-            <select
-              aria-label="Date"
-              value={day}
-              onChange={(e) => setDay(e.currentTarget.value as DateChoice)}
-            >
-              {DATE_CHOICES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {boxCount >= 1 ? (
+      <MenuCloseContext value={close}>
+        <div className="filter-menu-items">
+          <MenuEntries entries={entries} />
+        </div>
+      </MenuCloseContext>
+      <div className="filter-search">
+        <Icon icon="search" size={16} />
+        <input
+          type="search"
+          aria-label="Search"
+          placeholder="Search"
+          value={search}
+          onChange={(e) => {
+            const text = e.currentTarget.value;
+            setSearch(text);
+            const q = text.trim().toLowerCase();
+            setFound(
+              new Set(
+                values
+                  .filter((v) => shownText(v.text).toLowerCase().includes(q))
+                  .map((v) => v.text),
+              ),
+            );
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') ok();
+          }}
+        />
+      </div>
+      <div className="filter-values" role="group" aria-label="Values">
+        {listed.length === 0 ? (
+          <p className="filter-none">No matches</p>
+        ) : (
+          <label className="filter-all">
             <input
-              type="text"
-              aria-label="Value"
-              placeholder="Value or formula"
-              aria-invalid={invalid && boxes[0].trim() !== ''}
-              value={boxes[0]}
-              onChange={(e) => setBoxes([e.currentTarget.value, boxes[1]])}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') ok();
+              type="checkbox"
+              checked={all}
+              ref={(el) => {
+                if (el) el.indeterminate = some && !all;
+              }}
+              onChange={() => {
+                const next = new Set(marks);
+                for (const v of listed) {
+                  if (all) next.delete(v.text);
+                  else next.add(v.text);
+                }
+                setMarks(next);
               }}
             />
-          ) : null}
-          {boxCount === 2 ? (
+            {searching ? '(Select All Search Results)' : '(Select All)'}
+          </label>
+        )}
+        {listed.map((v) => (
+          <label key={v.text}>
             <input
-              type="text"
-              aria-label="Second value"
-              placeholder="Value or formula"
-              aria-invalid={invalid && boxes[1].trim() !== ''}
-              value={boxes[1]}
-              onChange={(e) => setBoxes([boxes[0], e.currentTarget.value])}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') ok();
+              type="checkbox"
+              checked={marks.has(v.text)}
+              onChange={(e) => {
+                const next = new Set(marks);
+                if (e.currentTarget.checked) next.add(v.text);
+                else next.delete(v.text);
+                setMarks(next);
               }}
             />
-          ) : null}
-        </div>
-      ) : null}
-      <SectionToggle open={valuesOpen} onToggle={() => setValuesOpen(!valuesOpen)}>
-        Filter by values
-      </SectionToggle>
-      {valuesOpen ? (
-        <div className="filter-section">
-          <div className="filter-values-head">
-            <button
-              type="button"
-              onClick={() => {
-                const next = new Set(unchecked);
-                for (const v of listed) next.delete(v.text);
-                setUnchecked(next);
-              }}
-            >
-              {`Select all ${listed.length}`}
-            </button>
-            <span>-</span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = new Set(unchecked);
-                for (const v of listed) next.add(v.text);
-                setUnchecked(next);
-              }}
-            >
-              Clear
-            </button>
-            <span className="filter-count">{`Displaying ${listed.length}`}</span>
-          </div>
-          <input
-            type="search"
-            aria-label="Search values"
-            value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
-          />
-          <ul className="filter-values" aria-label="Values">
-            {listed.map((v) => (
-              <li key={v.text}>
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label={v.text === '' ? '(Blanks)' : v.text}
-                    checked={!unchecked.has(v.text)}
-                    onChange={(e) => {
-                      const next = new Set(unchecked);
-                      if (e.currentTarget.checked) next.delete(v.text);
-                      else next.add(v.text);
-                      setUnchecked(next);
-                    }}
-                  />
-                  <span className="filter-value-text">{v.text === '' ? '(Blanks)' : v.text}</span>
-                  <span className="filter-value-count">{v.count}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+            <span className="filter-value-text">{shownText(v.text)}</span>
+          </label>
+        ))}
+      </div>
       <div className="filter-buttons">
+        <button type="button" className="primary" disabled={nothing} onClick={ok}>
+          OK
+        </button>
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button type="button" className="primary" disabled={invalid} onClick={ok}>
-          OK
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function SectionToggle({
-  open,
-  onToggle,
-  children,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="filter-section-toggle"
-      aria-expanded={open}
-      onPointerDown={(e) => e.preventDefault()}
-      onClick={onToggle}
-    >
-      <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
-        <path d="M3 1.5 7 5 3 8.5z" fill="currentColor" />
-      </svg>
-      {children}
-    </button>
-  );
-}
-
-/** Filter by colour ▸ Fill colour ▸ / Text colour ▸: the colours the column's cells have. */
-function ColorMenu({
-  saved,
-  colors,
-  onPick,
-}: {
-  saved: ColorFilter | undefined;
-  colors: (target: 'fill' | 'text') => string[];
-  onPick: (color: ColorFilter | undefined) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<'fill' | 'text'>();
-  return (
-    <SideMenu label="Filter by colour" open={open} setOpen={setOpen}>
-      <MenuItem disabled={saved === undefined} onSelect={() => onPick(undefined)}>
-        None
-      </MenuItem>
-      {(['fill', 'text'] as const).map((t) => {
-        const list = colors(t);
-        return (
-          <SideMenu
-            key={t}
-            label={t === 'fill' ? 'Fill colour' : 'Text colour'}
-            open={target === t}
-            setOpen={(shown) => setTarget(shown ? t : undefined)}
-            disabled={list.length === 0}
-          >
-            {list.map((color) => (
-              <MenuItem
-                key={color}
-                label={color}
-                checked={saved?.target === t && saved.color === color}
-                onSelect={() => onPick({ target: t, color })}
-              >
-                <span className="filter-swatch" style={{ background: color }} />
-              </MenuItem>
-            ))}
-          </SideMenu>
-        );
-      })}
-    </SideMenu>
-  );
-}
-
-/** An item that opens more items beside it: on hover, on click, or with the right arrow. */
-function SideMenu({
-  label,
-  open,
-  setOpen,
-  disabled = false,
-  children,
-}: {
-  label: string;
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  const item = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = popup.current;
-    const box = item.current?.getBoundingClientRect();
-    if (el === null || box === undefined) return;
-    if (!open) {
-      if (el.matches(':popover-open')) el.hidePopover();
-      return;
-    }
-    el.showPopover();
-    const { width } = el.getBoundingClientRect();
-    const right = box.right + width + 4 <= innerWidth;
-    place(el, { x: right ? box.right : Math.max(4, box.left - width), y: box.top - 6 });
-  }, [open]);
-
-  return (
-    <div
-      onPointerLeave={(e) => {
-        if (!popup.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
-      <button
-        ref={item}
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-disabled={disabled ? 'true' : undefined}
-        onPointerDown={(e) => e.preventDefault()}
-        onPointerEnter={() => setOpen(!disabled)}
-        onClick={() => setOpen(!disabled)}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowRight' || disabled) return;
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(true);
-          requestAnimationFrame(() =>
-            popup.current
-              ?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')
-              ?.focus(),
-          );
-        }}
-      >
-        <span className="menu-text">{label}</span>
-        <span className="menu-key">
-          <SheetIcon name="caret" size={10} />
-        </span>
-      </button>
-      <div
-        ref={popup}
-        className="sheet-popup grid-menu"
-        role="menu"
-        aria-label={label}
-        popover="manual"
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Escape' || e.key === 'ArrowLeft') {
-            e.preventDefault();
-            setOpen(false);
-            item.current?.focus();
-          }
-        }}
-      >
-        {open ? children : null}
       </div>
     </div>
   );
