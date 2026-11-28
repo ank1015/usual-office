@@ -15,7 +15,13 @@ export default defineConfig({
     // The app's own browser tests.
     { name: 'app', testDir: 'apps/web/e2e', use: { ...devices['Desktop Chrome'] } },
     // The spec's acceptance tests (spec/README.md).
-    { name: 'spec', testDir: 'spec/acceptance', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'spec',
+      testDir: 'spec/acceptance',
+      // Only the browser tests: the engine's are .test.ts, run by vitest.
+      testMatch: '**/*.spec.ts',
+      use: { ...devices['Desktop Chrome'] },
+    },
   ],
   webServer: {
     command: 'pnpm --filter @usual-office/web preview',
