@@ -24,6 +24,7 @@ import {
   useState,
 } from 'react';
 
+import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 
 /** How many changes can be undone. */
@@ -83,6 +84,11 @@ export type Editor = {
   /** Where the grid's right-click menu is open, in window pixels; `undefined` when closed. */
   contextMenu: { x: number; y: number } | undefined;
   setContextMenu: (at: { x: number; y: number } | undefined) => void;
+  /** The edit of a cell under way, if any: see `formula/editStore.ts`. */
+  edit: EditStore;
+  /** Whether cells with formulas show their formulas instead of their values. */
+  showFormulas: boolean;
+  setShowFormulas: (shown: boolean) => void;
 };
 
 export const EditorContext = createContext<Editor | null>(null);
@@ -134,6 +140,8 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
   const [zoom, setZoom] = useState(1);
+  const [edit] = useState(() => new EditStore());
+  const [showFormulas, setShowFormulas] = useState(false);
 
   // A workbook made by undo or redo is this editor's to free; the first is its page's.
   useEffect(
@@ -251,5 +259,8 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     setError,
     contextMenu,
     setContextMenu,
+    edit,
+    showFormulas,
+    setShowFormulas,
   };
 }

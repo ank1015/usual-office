@@ -11,6 +11,8 @@ import {
 
 import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
+import { FormulaBarField } from './formula/FormulaBarField.tsx';
+import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
   clamp,
   COLUMN_HEADER,
@@ -75,8 +77,6 @@ export function Grid() {
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
-  const onSet = (row: number, col: number, text: string) =>
-    editor.apply({ type: 'setCell', sheet, row, col, input: text });
   const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
   const onAppendRows = (rows: number) =>
     editor.apply({ type: 'setSheetSize', sheet, rows, columns: columnCount });
@@ -96,7 +96,6 @@ export function Grid() {
   );
   const { zoom } = editor;
   const viewport = useGridViewport(rows.total, cols.total, zoom);
-  const [editing, setEditing] = useState<string>();
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
@@ -105,6 +104,20 @@ export function Grid() {
   const { active, last, prior } = selection;
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
+  // The edit under way, kept by the editor: a formula's goes on while another sheet is shown.
+  const formula = useCellEditing(editor, active, current?.input ?? '', {
+    hit,
+    go,
+    reveal,
+    step: (from, axis, delta, jump) =>
+      jump
+        ? shownCell(
+            data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount),
+            delta < 0 ? -1 : 1,
+          )
+        : step(from, axis, delta),
+  });
+  const { editing, setEditing } = formula;
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
   useImperativeHandle(editor.goToCell, () => go);
@@ -114,10 +127,7 @@ export function Grid() {
   }
 
   function commit() {
-    if (editing !== undefined && editing !== (current?.input ?? '')) {
-      onSet(active.row, active.col, editing);
-    }
-    setEditing(undefined);
+    formula.commit();
   }
 
   /** The frozen rows and columns, as the view is now. */
@@ -214,6 +224,7 @@ export function Grid() {
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
+    if (formula.onKey(e)) return;
     if (runShortcut(e, editor, editing !== undefined)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -336,6 +347,7 @@ export function Grid() {
   }
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
+    if (formula.pointerDown(e)) return;
     if (e.button !== 0 || !e.isPrimary) return;
     tabStart.current = undefined;
     const target = hit(e.clientX, e.clientY);
@@ -366,6 +378,7 @@ export function Grid() {
   }
 
   function updateDrag(e: PointerEvent<HTMLDivElement>) {
+    if (formula.pointerMove(e)) return;
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
     const target = hit(e.clientX, e.clientY);
@@ -393,6 +406,7 @@ export function Grid() {
   }
 
   function endDrag(e: PointerEvent<HTMLDivElement>) {
+    if (formula.pointerUp(e)) return;
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
     updateDrag(e);
@@ -475,15 +489,19 @@ export function Grid() {
           <SheetIcon name="caret" size={10} />
         </div>
         <span className="formula-fx">fx</span>
-        <input
-          ref={input}
-          className="cell-input"
-          aria-label="Cell input"
-          value={editing ?? current?.input ?? ''}
-          onChange={(e) => setEditing(e.currentTarget.value)}
-          onKeyDown={onKey}
-          {...clipboardEvents(editor, editing !== undefined)}
-        />
+        <FormulaBarField text={editing}>
+          <input
+            ref={input}
+            className="cell-input"
+            aria-label="Cell input"
+            value={editing ?? current?.input ?? ''}
+            onChange={formula.onChange}
+            onSelect={formula.onSelect}
+            onPointerDown={formula.onBarPointerDown}
+            onKeyDown={onKey}
+            {...clipboardEvents(editor, editing !== undefined)}
+          />
+        </FormulaBarField>
       </div>
       <div
         ref={viewport.ref}
@@ -534,7 +552,7 @@ export function Grid() {
         }}
         onDoubleClick={(e) => {
           const target = hit(e.clientX, e.clientY);
-          if (target?.kind !== 'cell') return;
+          if (target?.kind !== 'cell' || editing !== undefined) return;
           // A merged cell is edited in its top-left.
           const at = topLeft(merges, target.at);
           setEditing(data.get(at.row, at.col)?.input ?? '');
@@ -548,7 +566,7 @@ export function Grid() {
           cellAt={data.get}
           formatAt={(row, col) => formats.get(cellKey(row, col))}
           nextInputColumn={data.nextInputColumn}
-          editing={editing}
+          editing={formula.cellEditing}
           merges={merges}
           borders={editor.view.borders}
           frozenRows={layout.frozenRows}
@@ -577,6 +595,7 @@ export function Grid() {
           onClose={() => setHeaderMenu(undefined)}
         />
       )}
+      {formula.assist}
     </>
   );
 }

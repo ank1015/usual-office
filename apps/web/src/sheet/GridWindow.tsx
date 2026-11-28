@@ -4,6 +4,7 @@ import {
   type CellView,
   type Range,
   toA1,
+  type Value,
 } from '@usual-office/core';
 import { type CSSProperties, useState } from 'react';
 
@@ -12,6 +13,10 @@ import { CopyMark } from './CopyMark.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
+import { useEditor } from './editor.tsx';
+import { FormulaRanges } from './formula/FormulaRanges.tsx';
+import { FormulaText } from './formula/FormulaText.tsx';
+import { isFormula } from './formula/tokens.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -273,6 +278,7 @@ export function GridWindow({
         colItems={scrollingColumns}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
+      <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
       {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
         <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
           <form
@@ -363,6 +369,7 @@ function GridPane({
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
+  const { showFormulas } = useEditor();
 
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -390,12 +397,22 @@ function GridPane({
             // A merged cell is drawn whole by GridMerges.
             if (mergeAt(shownMerges, row, col)) return null;
             const cell = cellAt(row, col);
-            const value = cell?.value;
+            const input = cell?.input;
+            // With formulas shown (Ctrl+`), a formula is shown as text, as typed.
+            const asFormula = showFormulas && isFormula(input);
+            const value: Value | undefined =
+              asFormula && input !== undefined ? { type: 'text', value: input } : cell?.value;
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
-            const text = shown ? editing : cell === undefined ? undefined : display(cell);
+            const text = shown
+              ? editing
+              : cell === undefined
+                ? undefined
+                : asFormula
+                  ? input
+                  : display(cell);
             const look = cellLook(formatAt(row, col), value, text);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
@@ -427,7 +444,7 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                     }}
                   >
-                    {text}
+                    {shown && isFormula(text) ? <FormulaText text={text} /> : text}
                   </span>
                 ) : null}
                 <FillHandleMark fill={fill} row={row} col={col} />
