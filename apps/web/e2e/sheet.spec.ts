@@ -127,8 +127,8 @@ test('disabled editor controls leave the keyboard with the selected cell', async
   await newSpreadsheet(page);
   const input = page.getByRole('textbox', { name: 'Cell input' });
   const disabledControls = [
-    page.getByRole('button', { name: 'Print', exact: true }),
-    page.getByRole('button', { name: 'Search', exact: true }),
+    page.getByRole('button', { name: 'Insert chart', exact: true }),
+    page.getByRole('button', { name: 'Convert to table', exact: true }),
   ];
   for (const [i, control] of disabledControls.entries()) {
     const selected = cell(page, `B${i + 4}`);

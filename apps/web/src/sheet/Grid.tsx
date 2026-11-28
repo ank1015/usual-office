@@ -2,6 +2,7 @@ import { type CellRef, type Range, toA1 } from '@usual-office/core';
 import {
   type KeyboardEvent,
   type PointerEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -91,6 +92,7 @@ export function Grid() {
   const current = data.get(active.row, active.col);
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
+  useImperativeHandle(editor.goToCell, () => go);
 
   function focusCells() {
     input.current?.focus({ preventScroll: true });
