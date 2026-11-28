@@ -26,6 +26,7 @@ import {
 
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
+import { growTables } from './table/tableActions.ts';
 
 /** How many changes can be undone. */
 const HISTORY = 100;
@@ -183,8 +184,9 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
   }
 
   function apply(input: Op | Op[]): boolean {
-    const ops = Array.isArray(input) ? input : [input];
-    if (ops.length === 0) return true;
+    if (Array.isArray(input) && input.length === 0) return true;
+    // A table grows when typed directly below or right of it.
+    const ops = growTables(book, Array.isArray(input) ? input : [input]);
     const before = (snapshot.current ??= book.toJson());
     let done = 0;
     try {
