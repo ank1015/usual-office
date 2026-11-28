@@ -95,6 +95,8 @@ export function Grid() {
   );
   const viewport = useGridViewport(rows.total, cols.total);
   const [editing, setEditing] = useState<string>();
+  // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
+  const tabStart = useRef<number>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
@@ -215,13 +217,19 @@ export function Grid() {
       e.preventDefault();
       if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
       commit();
-      return go(leave(active, 'row', e.shiftKey ? -1 : 1));
+      const back = e.shiftKey ? undefined : tabStart.current;
+      tabStart.current = undefined;
+      const from = back === undefined ? active : { ...active, col: back };
+      return go(leave(from, 'row', e.shiftKey ? -1 : 1));
     }
     if (e.key === 'Tab') {
       e.preventDefault();
       commit();
+      tabStart.current ??= active.col;
       return go(leave(active, 'col', e.shiftKey ? -1 : 1));
     }
+    // Moving any other way ends the run of Tabs; typing does not.
+    if (e.key.length > 1) tabStart.current = undefined;
     if (e.key === 'Escape') {
       e.preventDefault();
       return setEditing(undefined);
@@ -326,6 +334,7 @@ export function Grid() {
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return;
+    tabStart.current = undefined;
     const target = hit(e.clientX, e.clientY);
     if (!target) return;
     e.preventDefault();
