@@ -20,7 +20,8 @@ pub use drawing::{
     shape_catalog,
 };
 pub use pivot::{
-    PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotSource, PivotTable, Slicer,
+    PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,
+    PivotSource, PivotTable, Slicer,
 };
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -37,6 +38,13 @@ pub(crate) struct InsertObjects {
 impl InsertObjects {
     pub(crate) fn is_empty(&self) -> bool {
         self.drawings.is_empty() && self.pivots.is_empty() && self.slicers.is_empty()
+    }
+
+    /// Whether they hold what only version 13 of the file writes.
+    pub(crate) fn is_v13(&self) -> bool {
+        self.drawings.iter().any(Drawing::is_v13)
+            || self.pivots.iter().any(PivotTable::is_v13)
+            || self.slicers.iter().any(|slicer| slicer.table.is_some())
     }
 }
 
@@ -310,7 +318,16 @@ impl Workbook {
                         .then(|| crate::objects::derive_id(&source.id, copy, &id))
                 })
                 .collect();
-            if !slicer.pivots.is_empty() {
+            // A table's slicer is copied when its table is: it then filters the copy.
+            slicer.table = slicer.table.and_then(|table| {
+                source
+                    .objects
+                    .tables
+                    .iter()
+                    .any(|t| t.id == table)
+                    .then(|| crate::objects::derive_id(&source.id, copy, &table))
+            });
+            if slicer.table.is_some() || !slicer.pivots.is_empty() {
                 slicer.id = claim("slicer", &slicer.id, &|insert, id| {
                     insert.slicers.iter().any(|c| c.id == id)
                 })?;

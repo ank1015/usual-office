@@ -130,6 +130,7 @@ fn a_refused_operation_changes_nothing() {
         .into_iter()
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
+        .chain(refused_slicer_and_drawing_moves(&sheet))
         .chain(refused_data_operations(&sheet))
         .chain(refused_outline_and_split_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
@@ -205,62 +206,119 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
 fn refused_insert_operations(sheet: &str) -> Vec<Op> {
     use usual_core::{
         CellRef, ChartAnchor, Drawing, DrawingContent, DrawingPlacement, ImageFormat,
-        PivotAggregate, PivotMeasure, PivotSource, PivotTable, Slicer,
+        PivotAggregate, PivotMeasure, PivotShowAs, PivotSort, PivotSource, PivotTable,
     };
     let cell = CellRef { row: 0, col: 0 };
+    let drawing = |placement, content, rotation| Op::SetDrawing {
+        sheet: sheet.to_owned(),
+        drawing: Drawing {
+            id: "image".into(),
+            placement,
+            content,
+            rotation,
+            flip_horizontal: false,
+            flip_vertical: false,
+            lock_aspect: false,
+        },
+    };
+    let png = || DrawingContent::Picture {
+        format: ImageFormat::Png,
+        bytes: b"\x89PNG\r\n\x1a\n\0\0".to_vec(),
+        alt_text: String::new(),
+    };
+    let pivot = |field, name: Option<String>, sort| Op::SetPivotTable {
+        sheet: sheet.to_owned(),
+        pivot: PivotTable {
+            id: "invalid".into(),
+            source: PivotSource::Range {
+                sheet: sheet.to_owned(),
+                range: region(0, 0, 1, 1),
+            },
+            anchor: cell,
+            rows: vec![],
+            columns: vec![],
+            filters: vec![],
+            measures: vec![PivotMeasure {
+                field,
+                aggregate: PivotAggregate::Sum,
+                show_as: PivotShowAs::Normal,
+                name,
+            }],
+            sort,
+        },
+    };
     vec![
         Op::SetCheckboxes {
             sheet: sheet.to_owned(),
             ranges: vec![region(0, 0, 10_000, 10_000)],
             enabled: true,
         },
-        Op::SetDrawing {
-            sheet: sheet.to_owned(),
-            drawing: Drawing {
-                id: "image".into(),
-                placement: DrawingPlacement::InCell { cell },
-                content: DrawingContent::Picture {
-                    format: ImageFormat::Png,
-                    bytes: b"not a PNG".to_vec(),
-                    alt_text: String::new(),
-                },
+        drawing(
+            DrawingPlacement::InCell { cell },
+            DrawingContent::Picture {
+                format: ImageFormat::Png,
+                bytes: b"not a PNG".to_vec(),
+                alt_text: String::new(),
             },
-        },
-        Op::SetPivotTable {
-            sheet: sheet.to_owned(),
-            pivot: PivotTable {
-                id: "invalid".into(),
-                source: PivotSource::Range {
-                    sheet: sheet.to_owned(),
-                    range: region(0, 0, 1, 1),
-                },
-                anchor: cell,
-                rows: vec![],
-                columns: vec![],
-                filters: vec![],
-                measures: vec![PivotMeasure {
-                    field: 2,
-                    aggregate: PivotAggregate::Sum,
-                }],
-            },
-        },
-        Op::SetSlicer {
-            sheet: sheet.to_owned(),
-            slicer: Slicer {
-                id: "slicer".into(),
-                pivots: vec!["no pivot".into()],
-                field: 0,
-                selected: vec![],
+            0.0,
+        ),
+        // A picture in a cell does not turn.
+        drawing(DrawingPlacement::InCell { cell }, png(), 90.0),
+        drawing(
+            DrawingPlacement::OverCells {
                 anchor: ChartAnchor {
                     row: 0,
                     col: 0,
                     dx: 0,
                     dy: 0,
                 },
-                width: 100,
-                height: 100,
+                width: 10,
+                height: 10,
             },
+            png(),
+            f64::NAN,
+        ),
+        pivot(2, None, None),
+        pivot(1, Some("  ".into()), None),
+        pivot(1, Some("x".repeat(256)), None),
+        pivot(
+            1,
+            None,
+            Some(PivotSort {
+                measure: Some(1),
+                descending: false,
+            }),
+        ),
+    ]
+}
+
+fn refused_slicer_and_drawing_moves(sheet: &str) -> Vec<Op> {
+    use usual_core::{CellRef, ChartAnchor, DrawingPlacement, Slicer};
+    let cell = CellRef { row: 0, col: 0 };
+    let slicer = |pivots: &[&str], table: Option<&str>| Op::SetSlicer {
+        sheet: sheet.to_owned(),
+        slicer: Slicer {
+            id: "slicer".into(),
+            pivots: pivots.iter().map(|&id| id.to_owned()).collect(),
+            table: table.map(str::to_owned),
+            field: 0,
+            selected: vec![],
+            anchor: ChartAnchor {
+                row: 0,
+                col: 0,
+                dx: 0,
+                dy: 0,
+            },
+            width: 100,
+            height: 100,
         },
+    };
+    vec![
+        slicer(&["no pivot"], None),
+        // Neither pivot tables nor a table; both; a table that is not there.
+        slicer(&[], None),
+        slicer(&["no pivot"], Some("no table")),
+        slicer(&[], Some("no table")),
         Op::MoveDrawing {
             sheet: sheet.to_owned(),
             id: "no drawing".into(),

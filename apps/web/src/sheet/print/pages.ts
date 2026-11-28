@@ -79,7 +79,7 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
     formats: new Map(workbook.formats(id).map((f) => [placeKey(f.row, f.col), f.format])),
     borders: workbook.borders(id),
     merges: workbook.merges(id),
-    filtered: new Set(workbook.filter(id) === null ? [] : workbook.filteredRows(id)),
+    filtered: new Set(workbook.filteredRows(id)),
   };
 }
 

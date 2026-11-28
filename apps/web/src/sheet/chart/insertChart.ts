@@ -1,14 +1,16 @@
 // Insert chart: a chart of the selected data, as Sheets guesses it, placed beside the data, then
-// selected with the chart editor open.
+// selected (with the chart editor open, from the grid's menu).
 
 import type { ChartPreset, ChartSpec } from '@usual-office/core';
 
 import type { Editor } from '../editor.tsx';
-import { editChart, revealChart } from './chartStore.ts';
+import { editChart, revealChart, selectChart } from './chartStore.ts';
 import { dataRange, newChartSpec, type SheetCells } from './data.ts';
 
 /** Sheets' size for a new chart. */
 export const NEW_CHART = { width: 600, height: 371 };
+/** Excel's: 5 in × 3 in. */
+export const EXCEL_CHART = { width: 480, height: 288 };
 
 export function sheetCells(editor: Editor): SheetCells {
   const { sheet, view } = editor;
@@ -21,7 +23,12 @@ export function sheetCells(editor: Editor): SheetCells {
   };
 }
 
-export function insertChart(editor: Editor, preset?: ChartPreset) {
+/**
+ * Inserts a chart of the selected data. From the grid's menu it opens the chart editor, as
+ * Sheets does; from Insert's chart gallery (`excel`) it is only selected, at Excel's size, as
+ * Excel does.
+ */
+export function insertChart(editor: Editor, preset?: ChartPreset, { excel = false } = {}) {
   const data = sheetCells(editor);
   const range = dataRange(editor.selection.last, data);
   const base: ChartSpec =
@@ -56,9 +63,10 @@ export function insertChart(editor: Editor, preset?: ChartPreset) {
     id,
     spec,
     anchor: { row, col, dx: 16, dy: 0 },
-    ...NEW_CHART,
+    ...(excel ? EXCEL_CHART : NEW_CHART),
   });
   if (!applied) return;
   revealChart(id);
-  editChart(id);
+  if (excel) selectChart(id);
+  else editChart(id);
 }
