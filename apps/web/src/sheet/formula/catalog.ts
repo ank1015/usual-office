@@ -143,11 +143,88 @@ export function functionNamed(name: string): FunctionInfo | undefined {
   return functions().find((f) => f.name === upper);
 }
 
-/** The functions whose names start with what is typed, as Sheets suggests them. */
+/**
+ * The functions people use most, the most used first. Suggestions put them before the others,
+ * as Sheets does: `=SU` suggests SUM before SUBSTITUTE.
+ */
+const POPULAR = [
+  'SUM',
+  'AVERAGE',
+  'COUNT',
+  'COUNTA',
+  'IF',
+  'MAX',
+  'MIN',
+  'IFERROR',
+  'VLOOKUP',
+  'XLOOKUP',
+  'INDEX',
+  'MATCH',
+  'SUMIF',
+  'SUMIFS',
+  'COUNTIF',
+  'COUNTIFS',
+  'SUMPRODUCT',
+  'AVERAGEIF',
+  'AVERAGEIFS',
+  'IFS',
+  'CONCATENATE',
+  'CONCAT',
+  'TEXTJOIN',
+  'TEXT',
+  'LEFT',
+  'RIGHT',
+  'MID',
+  'LEN',
+  'TRIM',
+  'UPPER',
+  'LOWER',
+  'PROPER',
+  'SUBSTITUTE',
+  'ROUND',
+  'ROUNDUP',
+  'ROUNDDOWN',
+  'ABS',
+  'TODAY',
+  'NOW',
+  'DATE',
+  'YEAR',
+  'MONTH',
+  'DAY',
+  'AND',
+  'OR',
+  'NOT',
+  'HLOOKUP',
+  'UNIQUE',
+  'FILTER',
+  'SORT',
+  'ISBLANK',
+  'SPLIT',
+];
+
+const RANK = new Map(POPULAR.map((name, i) => [name, i]));
+
+/**
+ * The functions whose names start with what is typed, as Sheets suggests them: the one of that
+ * very name first, then the most used, then the others from A to Z.
+ */
 export function suggestionsFor(typed: string): FunctionInfo[] {
   const upper = typed.toUpperCase();
-  return functions().filter((f) => f.name.startsWith(upper));
+  const rank = (f: FunctionInfo) => (f.name === upper ? -1 : (RANK.get(f.name) ?? POPULAR.length));
+  return functions()
+    .filter((f) => f.name.startsWith(upper))
+    .toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
+
+/** A suggestion under a formula being typed: a function, a table, or a column of a table. */
+export type Suggestion = {
+  name: string;
+  description: string;
+  /** The heading it is listed under. */
+  group: string;
+  /** What takes the place of what is typed. */
+  insert: string;
+};
 
 /** The Functions menu's categories, in its order (frame 2 of the mock), then any others. */
 const ORDER = ['Math', 'Statistical', 'Text', 'Logical', 'Lookup', 'Date'];

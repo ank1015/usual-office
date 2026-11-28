@@ -254,3 +254,52 @@ test('formula results show in their cell’s format', async ({ page }) => {
   await expect(cell(page, 'B1')).toHaveText('3000.00%');
   await expect(formulaBar(page)).toHaveValue('=A1*3');
 });
+
+test('accounting puts the $ at the cell’s left and the amount at its right', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeDown(page, ['1234.5']);
+  await cell(page, 'A1').click();
+  const menu = await moreFormats(page);
+  await menu.getByRole('menuitemradio', { name: /^Accounting/ }).click();
+  const a1 = cell(page, 'A1');
+  await expect(a1).toHaveText('$ 1,234.50');
+  const box = await a1.boundingBox();
+  const dollar = await a1.getByText('$', { exact: true }).boundingBox();
+  const amount = await a1.getByText('1,234.50').boundingBox();
+  if (!box || !dollar || !amount) throw new Error('Not shown');
+  // The fill takes up the room between them, as wide as the cell is.
+  expect(dollar.x - box.x).toBeLessThan(16);
+  expect(box.x + box.width - (amount.x + amount.width)).toBeLessThan(16);
+  expect(amount.x - (dollar.x + dollar.width)).toBeGreaterThan(10);
+});
+
+test('fractions show as fractions, and a whole number and a fraction typed is read as one', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeDown(page, ['1 1/4', '=A1*2']);
+  await expect(cell(page, 'A1')).toHaveText('1 1/4');
+  await expect(cell(page, 'A2')).toHaveText('2 1/2');
+  await cell(page, 'A1').click();
+  await expect(formulaBar(page)).toHaveValue('1.25');
+  // A fixed denominator, by a custom format.
+  const menu = await moreFormats(page);
+  await menu.getByRole('menuitem', { name: 'Custom number format…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom number formats' });
+  await dialog.getByRole('textbox', { name: 'Custom number format' }).fill('# ?/8');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(cell(page, 'A1')).toHaveText('1 2/8');
+});
+
+test('a date typed without a year is in this year', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-06-15T12:00:00'));
+  await newSpreadsheet(page);
+  await typeDown(page, ['1/2', 'Jan 3', '4-Jan-2020']);
+  await expect(cell(page, 'A1')).toHaveText('1/2');
+  await expect(cell(page, 'A2')).toHaveText('Jan 3');
+  await expect(cell(page, 'A3')).toHaveText('4-Jan-2020');
+  await cell(page, 'A1').click();
+  await expect(formulaBar(page)).toHaveValue('1/2/2026');
+  await cell(page, 'A2').click();
+  await expect(formulaBar(page)).toHaveValue('1/3/2026');
+});

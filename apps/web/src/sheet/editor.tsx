@@ -30,6 +30,8 @@ import { growTables } from './table/tableActions.ts';
 
 /** How many changes can be undone. */
 const HISTORY = 100;
+/** How often the engine's clock is moved on. */
+const TICK_MS = 60_000;
 
 type Refusal = { operation: Op['type']; message: string };
 type Snapshot = { json: string; sheet: string };
@@ -151,6 +153,15 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     },
     [book, initial],
   );
+
+  // The engine has no clock: it is moved on each minute, so that `TODAY()` and the filters by
+  // date follow the date while the sheet is open. It works nothing out unless the date changed.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (book.tick()) setVersion((v) => v + 1);
+    }, TICK_MS);
+    return () => clearInterval(timer);
+  }, [book]);
 
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
 

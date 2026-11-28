@@ -39,6 +39,27 @@ fn days_in_month(year: i32, month: i32) -> i32 {
     }
 }
 
+/// The year, month and day of a date's day number (its time left out), the years kept to 1 to
+/// 9999.
+pub(crate) fn date_of(serial: f64) -> (i32, i32, i32) {
+    let day = serial
+        .floor()
+        .clamp(f64::from(FIRST_DAY), f64::from(LAST_DAY));
+    #[allow(clippy::cast_possible_truncation)]
+    civil(day as i32)
+}
+
+/// The day so many months after (or before) a day, as `EDATE`: the same day of the month, or
+/// the month's last when it is shorter.
+pub(crate) fn months_after(serial: f64, months: i32) -> f64 {
+    let (year, month, day) = date_of(serial);
+    let index = year * 12 + month - 1 + months;
+    let (year, month) = (index.div_euclid(12), index.rem_euclid(12) + 1);
+    let year = year.clamp(1, 9999);
+    let day = day.min(days_in_month(year, month));
+    self::serial(year, month, day).map_or(serial.floor(), f64::from)
+}
+
 /// A day number's year, month and day.
 fn civil(day: i32) -> (i32, i32, i32) {
     let z = day + EPOCH + 719_468;

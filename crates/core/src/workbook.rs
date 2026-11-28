@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::format::normalize_color;
 use crate::formula::{Clock, Formulas, Place, moved_input};
 use crate::layout::AxisEdit;
+use crate::numfmt::Filled;
 use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
@@ -47,6 +48,11 @@ pub struct CellView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub color: Option<String>,
+    /// The number format's fill (`*x`, as accounting has between `$` and the amount): the
+    /// display split where its character is repeated to fill the cell's width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub fill: Option<Filled>,
 }
 
 /// The first sheet of a new workbook.
@@ -342,8 +348,11 @@ impl Workbook {
         let sheet = self.sheet_index(id)?;
         // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
         let current = self.sheets[sheet].formats.get(at);
-        let (input, number_format) =
-            numfmt::entry(input, current.and_then(|f| f.number_format.as_ref()));
+        let (input, number_format) = numfmt::entry(
+            input,
+            current.and_then(|f| f.number_format.as_ref()),
+            self.formulas.this_year(),
+        );
         let len = input.chars().count();
         if len > MAX_INPUT_LEN {
             return Err(Error::InputTooLong { len });
@@ -560,6 +569,15 @@ impl Workbook {
         self.formulas.set_clock(&self.sheets, clock);
     }
 
+    /// Moves the clock on, as the app does every minute while a workbook is open: when the date
+    /// has changed, the formulas that use `TODAY`, `NOW` and the random functions are worked
+    /// out again, as Sheets does when a day begins. Otherwise nothing is worked out, so that it
+    /// is cheap. Says whether the date changed, and so what the workbook shows may have (the
+    /// filters by date relative to today, too).
+    pub fn tick(&mut self, clock: Clock) -> bool {
+        self.formulas.tick(&self.sheets, clock)
+    }
+
     fn view(&self, place: Place, input: &str) -> CellView {
         self.shown(place, input, self.formulas.value(place, input))
     }
@@ -591,6 +609,7 @@ impl Workbook {
             value,
             display: shown.text,
             color: shown.color,
+            fill: shown.fill,
         }
     }
 

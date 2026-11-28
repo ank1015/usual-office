@@ -67,6 +67,7 @@ export type {
   DataRange,
   DeleteShift,
   DropdownOption,
+  Filled,
   Filter,
   FilterCriteria,
   FormattedCell,
@@ -81,6 +82,7 @@ export type {
   NumberFormatKind,
   Op,
   Range,
+  RelativeDate,
   Rotation,
   RowLayout,
   SeriesData,
@@ -180,6 +182,16 @@ export class Workbook implements Disposable {
    */
   setClock(clock: Clock): void {
     call(() => this.#inner.setClock(clock));
+  }
+
+  /**
+   * Moves the clock on to the time now (or `clock`), as an open workbook's app does every
+   * minute: when the date has changed, `TODAY()` and the other volatile formulas are worked out
+   * again; otherwise nothing is, so it is cheap. Says whether the date changed, and so whether
+   * what the workbook shows (its values, its filters by date) may have.
+   */
+  tick(clock: Clock = clockNow()): boolean {
+    return call(() => this.#inner.tick(clock));
   }
 
   #clocked(): this {

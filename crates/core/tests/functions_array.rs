@@ -62,6 +62,7 @@ fn spilled_cells_are_listed_and_read() {
         value: n(3.0),
         display: "3".into(),
         color: None,
+        fill: None,
     }));
     // What reads a spilled cell follows the array when it changes.
     set(&mut workbook, "A1", "=SEQUENCE(3, 1, 10)");

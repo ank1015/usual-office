@@ -4,6 +4,10 @@ use super::date::{MONTHS, Moment, WEEKDAYS, moment};
 use super::digits::{Digits, general};
 use super::pattern::{DatePart, Pattern, Placeholder, Section, Token, Unit};
 
+/// Marks where a fill (`*x`) is in a rendered text: the character after it is the one repeated
+/// to fill the cell's width. A character of Unicode's private use area, which no pattern holds.
+pub(crate) const FILL_MARK: char = '\u{10FFFD}';
+
 /// What a number shows by a pattern: its text and colour. `None` when the pattern cannot show
 /// it (a date out of the calendar's years), for the automatic format to show instead.
 pub(crate) fn number(pattern: &Pattern, n: f64) -> Option<(String, Option<&'static str>)> {
@@ -21,7 +25,10 @@ pub(crate) fn number(pattern: &Pattern, n: f64) -> Option<(String, Option<&'stat
         }
         out
     } else {
-        let body = digits(section, n.abs());
+        let body = match fraction_layout(&section.tokens) {
+            Some(parts) => fraction(&section.tokens, &parts, n.abs()),
+            None => digits(section, n.abs()),
+        };
         if minus && n < 0.0 {
             format!("-{body}")
         } else {
@@ -84,7 +91,10 @@ pub(crate) fn text(pattern: &Pattern, value: &str) -> (String, Option<&'static s
         match token {
             Token::Text => out.push_str(value),
             Token::Literal(s) => out.push_str(s),
-            Token::Fill(c) => out.push(*c),
+            Token::Fill(c) => {
+                out.push(FILL_MARK);
+                out.push(*c);
+            }
             _ => (),
         }
     }
@@ -306,10 +316,187 @@ fn fraction_part(tokens: &[Token], fraction: &str) -> String {
     out
 }
 
+/// Where a section of fractions (`# ?/?`, `?/8`) has its parts.
+struct FractionLayout {
+    /// The numerator's placeholders are `tokens[numerator..slash]`; before them, the whole part.
+    numerator: usize,
+    /// The text token that starts with `/`.
+    slash: usize,
+    denominator: Denominator,
+    /// The text after the denominator, in the slash's token, and the tokens after it from here.
+    suffix: String,
+    rest: usize,
+}
+
+enum Denominator {
+    /// `?/8`: always eighths.
+    Fixed(u32),
+    /// `?/??`: the nearest fraction with at most that many digits below.
+    Places(Vec<Placeholder>),
+}
+
+/// A section's fraction, when it is one: a slash with digit placeholders just before it, and a
+/// number or placeholders just after, in a section with no decimal point or exponent.
+fn fraction_layout(tokens: &[Token]) -> Option<FractionLayout> {
+    if tokens
+        .iter()
+        .any(|t| matches!(t, Token::Point | Token::Exponent(_) | Token::Percent))
+    {
+        return None;
+    }
+    let slash = tokens
+        .iter()
+        .position(|t| matches!(t, Token::Literal(s) if s.starts_with('/')))?;
+    let numerator = tokens[..slash]
+        .iter()
+        .rposition(|t| !matches!(t, Token::Digit(_)))
+        .map_or(0, |i| i + 1);
+    if numerator == slash {
+        return None;
+    }
+    let Token::Literal(text) = &tokens[slash] else {
+        return None;
+    };
+    let after = &text[1..];
+    let fixed: String = after.chars().take_while(char::is_ascii_digit).collect();
+    if !fixed.is_empty() {
+        let denominator: u32 = fixed.parse().ok().filter(|&d| d > 0)?;
+        return Some(FractionLayout {
+            numerator,
+            slash,
+            denominator: Denominator::Fixed(denominator),
+            suffix: after[fixed.len()..].to_owned(),
+            rest: slash + 1,
+        });
+    }
+    if !after.is_empty() {
+        return None;
+    }
+    let places: Vec<Placeholder> = tokens[slash + 1..]
+        .iter()
+        .map_while(|t| match t {
+            Token::Digit(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    if places.is_empty() {
+        return None;
+    }
+    let rest = slash + 1 + places.len();
+    Some(FractionLayout {
+        numerator,
+        slash,
+        denominator: Denominator::Places(places),
+        suffix: String::new(),
+        rest,
+    })
+}
+
+/// The fraction nearest `x` (from 0 to 1) whose denominator is at most `most`, in lowest terms:
+/// of two as near, the one with the smaller denominator.
+fn nearest_fraction(x: f64, most: u32) -> (u32, u32) {
+    let mut best = (0, 1);
+    let mut error = x;
+    for below in 1..=most {
+        let above = (x * f64::from(below)).round();
+        let off = (x - above / f64::from(below)).abs();
+        if off < error - 1e-12 {
+            error = off;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let above = above as u32;
+            best = (above, below);
+        }
+    }
+    best
+}
+
+/// A number as a fraction: a whole part and a fraction when the section has a whole part
+/// (`# ?/?`: `1 1/4`), the whole number in the numerator when not (`?/?`: `5/4`). The numerator
+/// is aligned right in its placeholders, the denominator left, `?` keeping the room.
+fn fraction(tokens: &[Token], parts: &FractionLayout, x: f64) -> String {
+    let mixed = tokens[..parts.numerator]
+        .iter()
+        .any(|t| matches!(t, Token::Digit(_)));
+    let mut whole = if mixed { x.trunc() } else { 0.0 };
+    let part = x - whole;
+    let (mut above, below) = match &parts.denominator {
+        Denominator::Fixed(d) => {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let above = (part * f64::from(*d)).round().min(f64::from(u32::MAX)) as u32;
+            (above, *d)
+        }
+        Denominator::Places(places) => {
+            // At most four digits: the search is over every denominator.
+            let digits = u32::try_from(places.len().min(4)).unwrap_or(4);
+            let most = 10_u32.pow(digits) - 1;
+            if mixed {
+                nearest_fraction(part, most)
+            } else {
+                let (a, b) = nearest_fraction(part.fract(), most);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let wholes = part.trunc().min(f64::from(u32::MAX / 10_000)) as u32;
+                (wholes * b + a, b)
+            }
+        }
+    };
+    if mixed && above >= below {
+        whole += f64::from(above / below);
+        above %= below;
+    }
+    let mut out = String::new();
+    let int_tokens = &tokens[..parts.numerator];
+    if mixed {
+        let int = layout(int_tokens);
+        let digits = Digits::new(whole).fixed(0).0;
+        // Nothing but a fraction: the whole part shows no 0 unless the pattern asks for one.
+        let digits = if digits.is_empty() && above == 0 {
+            "0".to_owned()
+        } else {
+            digits
+        };
+        out.push_str(&whole_part(
+            int_tokens,
+            &digits,
+            int.thousands,
+            &int.separators,
+            &int.scaling,
+        ));
+    } else {
+        out.push_str(&whole_part(int_tokens, "", false, &[], &[]));
+    }
+    let numerator_tokens = &tokens[parts.numerator..parts.slash];
+    let mut fraction = whole_part(numerator_tokens, &above.to_string(), false, &[], &[]);
+    fraction.push('/');
+    match &parts.denominator {
+        Denominator::Fixed(d) => fraction.push_str(&d.to_string()),
+        Denominator::Places(places) => {
+            let digits = below.to_string();
+            fraction.push_str(&digits);
+            for place in places.iter().skip(digits.len()) {
+                match place {
+                    Placeholder::Zero => fraction.push('0'),
+                    Placeholder::Space => fraction.push(' '),
+                    Placeholder::Hash => (),
+                }
+            }
+        }
+    }
+    if mixed && above == 0 {
+        // A whole number: the fraction's room is kept, blank.
+        fraction = " ".repeat(fraction.chars().count());
+    }
+    out.push_str(&fraction);
+    out.push_str(&parts.suffix);
+    for token in &tokens[parts.rest..] {
+        out.push_str(&literal(token));
+    }
+    out
+}
+
 fn literal(token: &Token) -> String {
     match token {
         Token::Literal(s) => s.clone(),
-        Token::Fill(c) => c.to_string(),
+        Token::Fill(c) => format!("{FILL_MARK}{c}"),
         Token::Percent => "%".into(),
         Token::Comma => ",".into(),
         Token::Point => ".".into(),

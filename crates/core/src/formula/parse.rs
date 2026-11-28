@@ -132,6 +132,10 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
     if first.is_ascii_digit() || first == '.' && digits(&text[1..]) != 0 {
         return Some((K::Number, number_len(text)));
     }
+    // `[@Column]`: a reference to the table the formula is in.
+    if first == '[' {
+        return Some((K::Structured, super::structured::bracket_len(text)?));
+    }
     if word_char(first) {
         let end = text.find(|c| !word_char(c)).unwrap_or(text.len());
         if text[end..].starts_with('[') {

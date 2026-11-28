@@ -8,6 +8,7 @@ import {
 } from '@usual-office/core';
 import { type CSSProperties, useState } from 'react';
 
+import { CellFill } from './CellFill.tsx';
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayer } from './chart/ChartLayer.tsx';
@@ -456,7 +457,13 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                     }}
                   >
-                    {shown && isFormula(text) ? <FormulaText text={text} /> : text}
+                    {shown && isFormula(text) ? (
+                      <FormulaText text={text} />
+                    ) : !shown && !asFormula && cell?.fill !== undefined ? (
+                      <CellFill fill={cell.fill} />
+                    ) : (
+                      text
+                    )}
                   </span>
                 ) : null}
                 {table?.extra}

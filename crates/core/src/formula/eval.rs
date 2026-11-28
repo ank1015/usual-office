@@ -16,6 +16,22 @@ use super::{Area, Binary, Expr, Formula, Node, Place, Unary};
 
 pub(super) type Result<T> = std::result::Result<T, Code>;
 
+thread_local! {
+    /// The clock's year while formulas are worked out: a text read as a date without a year
+    /// (`"1/2"+0`, `DATEVALUE("Jan 2")`) is in it. Kept here, not passed down, because text
+    /// becomes a number in a great many places; each evaluation sets it before it starts.
+    static THIS_YEAR: std::cell::Cell<i32> = const { std::cell::Cell::new(1899) };
+}
+
+/// Sets the year a date written without one is in, for the evaluations that follow.
+pub(super) fn set_this_year(year: i32) {
+    THIS_YEAR.with(|y| y.set(year));
+}
+
+pub(super) fn this_year() -> i32 {
+    THIS_YEAR.with(std::cell::Cell::get)
+}
+
 /// A rectangle of values, row by row: an array literal, or what a function gives.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Array {
@@ -931,7 +947,9 @@ pub(super) fn number(value: &Value) -> Result<f64> {
     match value {
         Value::Number(n) => Ok(*n),
         Value::Bool(b) => Ok(f64::from(*b)),
+        // An empty text is 0, as an empty cell is: `=""+1` is 1 in Sheets (not Excel's #VALUE!).
         Value::Empty => Ok(0.0),
+        Value::Text(text) if text.is_empty() => Ok(0.0),
         Value::Text(text) => numeric_text(text),
         Value::Error(code) => Err(*code),
     }
@@ -944,7 +962,9 @@ pub(super) fn numeric_text(text: &str) -> Result<f64> {
     let n = if is_decimal(text) {
         text.parse().map_err(|_| Code::Value)?
     } else {
-        crate::numfmt::read_typed(text).ok_or(Code::Value)?.number
+        crate::numfmt::read_typed(text, this_year())
+            .ok_or(Code::Value)?
+            .number
     };
     if n.is_finite() {
         Ok(n)

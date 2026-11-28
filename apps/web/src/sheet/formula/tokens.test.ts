@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import { argumentIndex, syntaxParts } from './catalog.ts';
+import { argumentIndex, suggestionsFor, syntaxParts } from './catalog.ts';
+import { suggestionsAt } from './suggest.ts';
+import type { FormulaTable, RefContext } from './tableRefs.ts';
 import {
   callAtCaret,
   canPointAt,
@@ -32,6 +34,72 @@ describe('references', () => {
     expect(colors[0]).toBe(colors[2]);
     expect(colors[0]).not.toBe(colors[1]);
   });
+});
+
+const area = (startRow: number, startCol: number, endRow: number, endCol: number) => ({
+  startRow,
+  startCol,
+  endRow,
+  endCol,
+});
+
+describe('table references', () => {
+  // Sales over B2:D5 of Sheet1: a header, then three rows.
+  const sales: FormulaTable = {
+    name: 'Sales',
+    sheet: 'Sheet1',
+    area: { startRow: 1, startCol: 1, endRow: 4, endCol: 3 },
+    hasHeader: true,
+    columns: ['Region', 'Units', 'Unit price'],
+  };
+  const context: RefContext = { tables: [sales], at: { sheet: 'Sheet1', row: 2, col: 3 } };
+  const areas = (text: string) =>
+    references(tokenize(text), context).map((r) => [r.text, r.area, r.sheet]);
+  test('name the parts of a table they say', () => {
+    expect(areas('=SUM(Sales[Units])+A1')).toEqual([
+      ['Sales[Units]', area(2, 2, 4, 2), 'Sheet1'],
+      ['A1', area(0, 0, 0, 0), undefined],
+    ]);
+    expect(areas('=ROWS(sales)')).toEqual([['sales', area(2, 1, 4, 3), 'Sheet1']]);
+    expect(areas('=Sales[#All]')[0]?.[1]).toEqual(area(1, 1, 4, 3));
+    expect(areas('=Sales[#Headers]')[0]?.[1]).toEqual(area(1, 1, 1, 3));
+    expect(areas('=Sales[[#Headers],[Units]]')[0]?.[1]).toEqual(area(1, 2, 1, 2));
+    expect(areas('=Sales[[Region]:[Units]]')[0]?.[1]).toEqual(area(2, 1, 4, 2));
+    expect(areas('=Sales[@[Unit price]]')[0]?.[1]).toEqual(area(2, 3, 2, 3));
+    expect(areas('=[@Units]*2')[0]?.[1]).toEqual(area(2, 2, 2, 2));
+  });
+
+  test('not what names no table, column or row, nor one still being typed', () => {
+    expect(areas('=Other[Units]+Sales[Nope]+Sales[Uni')).toEqual([]);
+    expect(
+      references(tokenize('=[@Units]'), {
+        tables: [sales],
+        at: { sheet: 'Sheet1', row: 9, col: 9 },
+      }),
+    ).toEqual([]);
+    expect(areas('=SALES(1)')).toEqual([]);
+  });
+
+  test('suggest the columns in the brackets, and tables by name', () => {
+    const names = (text: string) =>
+      suggestionsAt(text, text.length, context)?.list.map((s) => s.name);
+    expect(names('=Sales[')).toEqual(['Region', 'Units', 'Unit price']);
+    expect(names('=SUM(Sales[Un')).toEqual(['Units', 'Unit price']);
+    expect(names('=Sales[[#All],[R')).toEqual(['Region']);
+    expect(names('=[@U')).toEqual(['Units', 'Unit price']);
+    expect(names('=Sales[#')).toEqual(['#All', '#Data', '#Headers', '#This Row']);
+    expect(names('=Sal')).toEqual(['Sales']);
+    expect(suggestionsAt('=Sales[Un', 9, context)?.list[1]?.insert).toBe('Unit price]');
+  });
+});
+
+const first = (typed: string) => suggestionsFor(typed).map((f) => f.name);
+
+test('suggestions put the commonest functions first, as Sheets', () => {
+  expect(first('SU').slice(0, 2)).toEqual(['SUM', 'SUMIF']);
+  expect(first('CO').slice(0, 3)).toEqual(['COUNT', 'COUNTA', 'COUNTIF']);
+  expect(first('IF')[0]).toBe('IF');
+  expect(first('av')[0]).toBe('AVERAGE');
 });
 
 describe('where a reference can go', () => {

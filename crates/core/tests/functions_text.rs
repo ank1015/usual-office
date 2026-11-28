@@ -110,6 +110,9 @@ fn numbers_from_text_and_codes() {
         ("=VALUE(\"abc\")", VALUE),
         ("=VALUE(7)", n(7.0)),
         ("=\"1,000\"+1", n(1001.0)),
+        // An empty text is 0, as in Sheets.
+        ("=\"\"+1", n(1.0)),
+        ("=VALUE(\"1 1/4\")", n(1.25)),
         ("=\"2020-01-02\"+0", n(43832.0)),
         ("=CHAR(65)", t("A")),
         ("=CHAR(9731)", t("☃")),

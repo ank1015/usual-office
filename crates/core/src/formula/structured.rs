@@ -360,9 +360,21 @@ impl Rename {
     }
 }
 
-/// A structured reference token rewritten for a renaming, or `None`.
-pub(super) fn rewrite_token(text: &str, change: &Rename) -> Option<String> {
-    if text.contains('[') {
+/// A structured reference token rewritten for a renaming, or `None`. `own` names the table the
+/// formula is in, which `[@Column]` refers to.
+pub(super) fn rewrite_token<'a>(
+    text: &str,
+    change: &Rename,
+    own: impl FnOnce() -> Option<&'a str>,
+) -> Option<String> {
+    if text.starts_with('[') {
+        // Written without the table's name, it stays so.
+        let mut reference = TableRef::parse(text)?;
+        own()?.clone_into(&mut reference.table);
+        let mut renamed = reference.renamed(change)?;
+        renamed.table.clear();
+        Some(renamed.write())
+    } else if text.contains('[') {
         TableRef::parse(text)?.renamed(change).map(|r| r.write())
     } else {
         match change {

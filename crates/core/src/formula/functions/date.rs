@@ -1,7 +1,7 @@
 //! Date and time functions. A date is a serial number of days since 1899-12-30 (day 0), its
 //! fraction the time of day, as in Sheets; the calendar is the Gregorian one throughout.
 
-use crate::numfmt::{Typed, read_typed};
+use crate::numfmt::{Typed, date_of, read_typed};
 use crate::{FormulaError as Code, NumberFormatKind, Value};
 
 use super::super::eval::{Operand, Result, count, number, numeric_text};
@@ -327,7 +327,7 @@ fn typed(c: &Call) -> Result<Typed> {
     let Value::Text(text) = c.value(0) else {
         return Err(Code::Value);
     };
-    read_typed(&text).ok_or(Code::Value)
+    read_typed(&text, date_of(c.book.now).0).ok_or(Code::Value)
 }
 
 pub(super) fn datevalue(c: &mut Call) -> Result<Operand> {

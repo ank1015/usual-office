@@ -34,8 +34,8 @@ pub use layout::{ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, ColorFilter,
     ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition, DataRange,
-    DropdownOption, Filter, FilterCriteria, LegendPosition, SeriesData, SeriesKind, SortKey,
-    Stacking, TableColumnView, TableStyle, TableView,
+    DropdownOption, Filter, FilterCriteria, LegendPosition, RelativeDate, SeriesData, SeriesKind,
+    SortKey, Stacking, TableColumnView, TableStyle, TableView,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use range::Range;

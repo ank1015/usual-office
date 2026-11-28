@@ -152,6 +152,76 @@ fn text_in_patterns() {
 }
 
 #[test]
+fn fractions() {
+    for (pattern, n, text) in [
+        // The nearest fraction with that many digits below, in lowest terms.
+        ("# ?/?", 1.25, "1 1/4"),
+        ("# ?/?", 0.5, " 1/2"),
+        ("# ?/?", -1.25, "-1 1/4"),
+        ("# ?/?", 2.0 / 3.0, " 2/3"),
+        ("# ?/?", 0.3333, " 1/3"),
+        ("# ?/?", std::f64::consts::PI, "3 1/7"),
+        ("# ??/??", std::f64::consts::PI, "3 14/99"),
+        ("# ???/???", std::f64::consts::PI, "3  16/113"),
+        ("# ??/??", 0.25, "  1/4 "),
+        // A whole number keeps the fraction's room, blank; zero shows its 0.
+        ("# ?/?", 3.0, "3    "),
+        ("# ?/?", 0.0, "0    "),
+        // Nearer the next whole number than any fraction.
+        ("# ?/?", 2.99, "3    "),
+        // Without a whole part, the whole number is in the numerator.
+        ("?/?", 1.25, "5/4"),
+        ("??/??", std::f64::consts::PI, "311/99"),
+        ("?/?", 0.0, "0/1"),
+        // A fixed denominator: rounded to it, not reduced.
+        ("# ?/8", 1.3, "1 2/8"),
+        ("# ??/16", 0.5, "  8/16"),
+        ("?/4", 2.5, "10/4"),
+        ("0 ?/2", 0.5, "0 1/2"),
+        (r#"# ?/?" in""#, 1.5, "1 1/2 in"),
+        ("#,##0 ?/?", 1234.5, "1,234 1/2"),
+    ] {
+        assert_eq!(by(pattern, n), text, "{pattern} of {n}");
+    }
+    // Typed as a whole number and a fraction, it is read as one.
+    assert_eq!(typed("1 1/4"), Some((1.25, custom("# ?/?"))));
+    assert_eq!(typed("-2 3/16"), Some((-2.1875, custom("# ??/??"))));
+    assert_eq!(typed("0 1/2"), Some((0.5, custom("# ?/?"))));
+    assert_eq!(typed("1 1/0"), None);
+}
+
+#[test]
+fn a_fill_takes_up_the_cells_width() {
+    let filled = |pattern: &str, n: f64| numfmt::format_number(n, Some(&custom(pattern))).fill;
+    let fill = |before: &str, repeat: &str, after: &str| {
+        Some(numfmt::Filled {
+            before: before.into(),
+            repeat: repeat.into(),
+            after: after.into(),
+        })
+    };
+    // Accounting: the $ at the left, the amount at the right.
+    let accounting = numfmt::format_number(1234.5, Some(&kind(K::Accounting)));
+    assert_eq!(accounting.text, " $ 1,234.50 ");
+    assert_eq!(accounting.fill, fill(" $", " ", "1,234.50 "));
+    let negative = numfmt::format_number(-5.0, Some(&kind(K::Accounting)));
+    assert_eq!(negative.fill, fill(" $", " ", "(5.00)"));
+    let zero = numfmt::format_number(0.0, Some(&kind(K::Accounting)));
+    assert_eq!(zero.fill, fill(" $", " ", "-   "));
+    assert_eq!(filled("*-0", 3.0), fill("", "-", "3"));
+    assert_eq!(filled("0*.", 3.0), fill("3", ".", ""));
+    // Text by the text section is filled too.
+    let text = numfmt::display(&Value::Text("ab".into()), Some(&kind(K::Accounting)));
+    assert_eq!(text.text, " ab ");
+    assert_eq!(text.fill, None);
+    assert_eq!(
+        numfmt::display(&Value::Text("ab".into()), Some(&custom("0;0;0;@*."))).fill,
+        fill("ab", ".", "")
+    );
+    assert_eq!(filled("0.00", 3.0), None);
+}
+
+#[test]
 fn sections_for_positive_negative_zero_and_text() {
     let p = r#"0.00;(0.00);"zero";"text: "@"#;
     assert_eq!(by(p, 1.5), "1.50");
@@ -188,7 +258,8 @@ fn colours_and_conditions() {
         red,
         Shown {
             text: "-2".into(),
-            color: Some("#ff0000".into())
+            color: Some("#ff0000".into()),
+            fill: None,
         }
     );
     assert_eq!(
@@ -274,8 +345,11 @@ fn other_values_show_as_they_are() {
     assert_eq!(show(Value::Text("abc".into())), "abc");
 }
 
+/// The year a date typed without one is in, in these tests.
+const THIS_YEAR: i32 = 2027;
+
 fn typed(input: &str) -> Option<(f64, NumberFormat)> {
-    numfmt::read_typed(input).map(|t| (t.number, t.format))
+    numfmt::read_typed(input, THIS_YEAR).map(|t| (t.number, t.format))
 }
 
 fn with(kind: K, pattern: Option<&str>) -> NumberFormat {
@@ -340,6 +414,20 @@ fn typed_dates_and_times_are_read_as_sheets_reads_them() {
         ("1/2/2027 3:59 PM", day + t1559, with(K::DateTime, None)),
         ("2027-01-02 15:59", day + t1559, with(K::DateTime, None)),
         ("Jan 2, 2027 3:59 PM", day + t1559, with(K::DateTime, None)),
+        // Without a year: this year's.
+        ("1/2", day, with(K::Date, Some("M/d"))),
+        ("01/02", day, with(K::Date, Some("M/d"))),
+        ("1-2", day, with(K::Date, Some("M/d"))),
+        ("Jan 2", day, with(K::Date, Some("mmm d"))),
+        ("january 2", day, with(K::Date, Some("mmmm d"))),
+        ("2 Jan", day, with(K::Date, Some("d mmm"))),
+        ("2-Jan", day, with(K::Date, Some("d-mmm"))),
+        ("Jan 2 3:59 PM", day + t1559, with(K::DateTime, None)),
+        // Day, month name and year, with dashes.
+        ("2-Jan-2027", day, with(K::Date, Some("d-mmm-yyyy"))),
+        ("02-jan-27", day, with(K::Date, Some("d-mmm-yy"))),
+        ("2-January-2027", day, with(K::Date, Some("d-mmmm-yyyy"))),
+        ("2-Jan-2027 15:59", day + t1559, with(K::DateTime, None)),
     ] {
         let (n, f) = typed(input).unwrap_or_else(|| panic!("{input} is a date or time"));
         assert!((n - number).abs() < 1e-9, "{input}: {n}");
@@ -363,7 +451,13 @@ fn what_is_not_a_typed_number_stays_out() {
         "1,234e5",
         "2/30/2027",
         "13/1/2027",
-        "1/2",
+        "2/30",
+        "13/1",
+        "Feb 29",
+        "30-Feb",
+        "2-Foo-2027",
+        "2-Jan-",
+        "1/2/3/4",
         "2027-13-01",
         "25:61",
         "13:00 PM",

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
 use crate::formula::{Place, evaluate};
-use crate::numfmt::display;
+use crate::numfmt::{display, months_after};
 use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook, translate_formula};
 
 /// A sheet's filter.
@@ -83,8 +83,9 @@ pub enum ColorTarget {
 /// format), without case, except
 /// `textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows
 /// every value but the number). Dates are day numbers, as cells hold them (1 is 31 December
-/// 1899, as in Sheets): `dateIs` compares the day, ignoring the time. `between` includes both
-/// ends, in either order.
+/// 1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date
+/// conditions (`dateIsRelative`…) compare with a day counted from today, by the clock the app
+/// gives the engine. `between` includes both ends, in either order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(
@@ -120,6 +121,19 @@ pub enum Condition {
     DateIsAfter {
         date: f64,
     },
+    /// The day is today, tomorrow or yesterday, or in the past week, month or year (from that
+    /// long before today to today, both included).
+    DateIsRelative {
+        date: RelativeDate,
+    },
+    /// The day is before today, tomorrow, yesterday, or one week, month or year before today.
+    DateIsBeforeRelative {
+        date: RelativeDate,
+    },
+    /// The day is after today, tomorrow, yesterday, or one week, month or year before today.
+    DateIsAfterRelative {
+        date: RelativeDate,
+    },
     GreaterThan {
         value: f64,
     },
@@ -154,6 +168,37 @@ pub enum Condition {
     },
 }
 
+/// A day counted from today, as Sheets' date conditions offer them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum RelativeDate {
+    Today,
+    Tomorrow,
+    Yesterday,
+    PastWeek,
+    PastMonth,
+    PastYear,
+}
+
+impl RelativeDate {
+    /// The day it names, from today: for the past week, month or year, the day that long ago.
+    fn day(self, today: f64) -> f64 {
+        match self {
+            Self::Today => today,
+            Self::Tomorrow => today + 1.0,
+            Self::Yesterday => today - 1.0,
+            Self::PastWeek => today - 7.0,
+            Self::PastMonth => months_after(today, -1),
+            Self::PastYear => months_after(today, -12),
+        }
+    }
+
+    fn is_span(self) -> bool {
+        matches!(self, Self::PastWeek | Self::PastMonth | Self::PastYear)
+    }
+}
+
 fn check_text(text: &str) -> Result<(), Error> {
     if text.chars().count() > MAX_INPUT_LEN {
         return Err(Error::InvalidFilter(
@@ -173,7 +218,11 @@ impl Condition {
             }
         };
         match self {
-            Self::IsEmpty | Self::IsNotEmpty => Ok(()),
+            Self::IsEmpty
+            | Self::IsNotEmpty
+            | Self::DateIsRelative { .. }
+            | Self::DateIsBeforeRelative { .. }
+            | Self::DateIsAfterRelative { .. } => Ok(()),
             Self::TextContains { value }
             | Self::TextDoesNotContain { value }
             | Self::TextStartsWith { value }
@@ -203,9 +252,9 @@ impl Condition {
         }
     }
 
-    /// Whether a value, which its cell shows as `text`, meets the condition. A custom formula
-    /// is decided by the caller.
-    fn holds(&self, value: &Value, text: &str) -> bool {
+    /// Whether a value, which its cell shows as `text`, meets the condition, `today` being the
+    /// day it is. A custom formula is decided by the caller.
+    fn holds(&self, value: &Value, text: &str, today: f64) -> bool {
         let empty =
             matches!(value, Value::Empty) || matches!(value, Value::Text(t) if t.is_empty());
         let number = match value {
@@ -225,6 +274,12 @@ impl Condition {
             Self::DateIs { date } => num(&|n| same(n.floor(), date.floor())),
             Self::DateIsBefore { date } => num(&|n| n < date.floor()),
             Self::DateIsAfter { date } => num(&|n| n.floor() > date.floor()),
+            Self::DateIsRelative { date } if date.is_span() => {
+                num(&|n| (date.day(today)..=today).contains(&n.floor()))
+            }
+            Self::DateIsRelative { date } => num(&|n| same(n.floor(), date.day(today))),
+            Self::DateIsBeforeRelative { date } => num(&|n| n < date.day(today)),
+            Self::DateIsAfterRelative { date } => num(&|n| n.floor() > date.day(today)),
             Self::GreaterThan { value } => num(&|n| n > *value),
             Self::GreaterThanOrEqualTo { value } => num(&|n| n >= *value),
             Self::LessThan { value } => num(&|n| n < *value),
@@ -335,18 +390,19 @@ impl Workbook {
             return Ok(Vec::new());
         };
         let first = filter.range.start_row + 1;
+        let today = self.formulas.now().floor();
         Ok((first..=filter.range.end_row)
             .filter(|&row| {
                 !filter
                     .criteria
                     .iter()
-                    .all(|c| self.shows(index, row, first, c))
+                    .all(|c| self.shows(index, row, first, c, today))
             })
             .collect())
     }
 
     /// Whether a row meets one column's criteria. `first` is the first row below the header.
-    fn shows(&self, sheet: usize, row: u32, first: u32, filter: &ColumnFilter) -> bool {
+    fn shows(&self, sheet: usize, row: u32, first: u32, filter: &ColumnFilter, today: f64) -> bool {
         let at = CellRef {
             row,
             col: filter.column,
@@ -369,7 +425,7 @@ impl Workbook {
                         _ => false,
                     }
                 }
-                condition => condition.holds(&value, &text),
+                condition => condition.holds(&value, &text, today),
             };
             if !holds {
                 return false;

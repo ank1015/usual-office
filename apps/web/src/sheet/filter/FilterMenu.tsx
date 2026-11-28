@@ -13,9 +13,13 @@ import {
   boxesOf,
   columnColors,
   columnValues,
+  choiceOf,
   CONDITIONS,
   conditionOf,
   type ConditionType,
+  DATE_CHOICES,
+  type DateChoice,
+  hasDateChoice,
 } from './filterValues.ts';
 import { closeFilterPopup, columnName, useSheetFilter } from './sheetFilter.ts';
 
@@ -38,7 +42,8 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
   );
   const [unchecked, setUnchecked] = useState(() => new Set(saved?.hiddenValues ?? []));
   const [search, setSearch] = useState('');
-  const [type, setType] = useState<ConditionType>(saved?.condition?.type ?? 'none');
+  const [type, setType] = useState<ConditionType>(() => choiceOf(saved?.condition).type);
+  const [day, setDay] = useState<DateChoice>(() => choiceOf(saved?.condition).date);
   const [boxes, setBoxes] = useState(() => boxesFor(saved?.condition));
   const [conditionOpen, setConditionOpen] = useState(saved?.condition !== undefined);
   const [valuesOpen, setValuesOpen] = useState(saved?.condition === undefined);
@@ -79,7 +84,7 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
     setCriteria(color === undefined ? rest : { ...rest, color });
   }
 
-  const condition = conditionOf(type, boxes[0], boxes[1]);
+  const condition = conditionOf(type, boxes[0], boxes[1], day);
   const invalid = condition === undefined;
 
   function ok() {
@@ -105,7 +110,7 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
   const listed = values.filter(
     (v) => query === '' || (v.text === '' ? '(blanks)' : v.text.toLowerCase()).includes(query),
   );
-  const boxCount = boxesOf(type);
+  const boxCount = boxesOf(type, day);
 
   return (
     <div
@@ -155,6 +160,19 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
               </option>
             ))}
           </select>
+          {hasDateChoice(type) ? (
+            <select
+              aria-label="Date"
+              value={day}
+              onChange={(e) => setDay(e.currentTarget.value as DateChoice)}
+            >
+              {DATE_CHOICES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {boxCount >= 1 ? (
             <input
               type="text"
