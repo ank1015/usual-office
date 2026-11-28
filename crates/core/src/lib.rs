@@ -9,10 +9,11 @@
 pub mod cell;
 pub mod error;
 pub mod file;
+mod formula;
 pub mod op;
 pub mod workbook;
 
-pub use cell::{CellRef, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
+pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use error::Error;
 pub use op::Op;
 pub use workbook::{CellView, SheetInfo, Workbook};

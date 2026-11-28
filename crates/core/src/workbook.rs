@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::formula::{Formulas, Place};
 use crate::{CellRef, Error, MAX_INPUT_LEN, Op, Value};
 
 /// A workbook. It always has at least one sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
+    formulas: Formulas,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +30,7 @@ pub struct SheetInfo {
     pub name: String,
 }
 
-/// A cell that is not empty: what was typed, and what it stands for.
+/// A cell with an input: what was typed, and what it stands for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct CellView {
@@ -60,6 +62,14 @@ impl Workbook {
                 name: FIRST_SHEET_NAME.into(),
                 cells: BTreeMap::new(),
             }],
+            formulas: Formulas::default(),
+        }
+    }
+
+    pub(crate) fn without_sheets() -> Self {
+        Self {
+            sheets: Vec::new(),
+            formulas: Formulas::default(),
         }
     }
 
@@ -82,12 +92,14 @@ impl Workbook {
                         len: input.chars().count(),
                     });
                 }
-                let sheet = self.sheet_mut(&sheet)?;
+                let sheet = self.sheet_index(&sheet)?;
+                let cells = &mut self.sheets[sheet].cells;
                 if input.trim().is_empty() {
-                    sheet.cells.remove(&at);
+                    cells.remove(&at);
                 } else {
-                    sheet.cells.insert(at, input);
+                    cells.insert(at, input);
                 }
+                self.formulas.edit(&self.sheets, Place { sheet, at });
             }
             Op::AddSheet { id, name } => {
                 check_sheet_id(&id)?;
@@ -100,11 +112,23 @@ impl Workbook {
                     name,
                     cells: BTreeMap::new(),
                 });
+                self.formulas.sheets_changed(&self.sheets);
             }
             Op::RenameSheet { sheet, name } => {
                 let index = self.sheet_index(&sheet)?;
                 self.check_sheet_name(&name, Some(index))?;
-                self.sheets[index].name = name;
+                if self.sheets[index].name != name {
+                    let changes = self.formulas.renamed_inputs(
+                        &self.sheets,
+                        &self.sheets[index].name,
+                        &name,
+                    )?;
+                    for (place, input) in changes {
+                        self.sheets[place.sheet].cells.insert(place.at, input);
+                    }
+                    self.sheets[index].name = name;
+                    self.formulas.sheets_changed(&self.sheets);
+                }
             }
             Op::RemoveSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
@@ -112,6 +136,7 @@ impl Workbook {
                     return Err(Error::LastSheet);
                 }
                 self.sheets.remove(index);
+                self.formulas.sheets_changed(&self.sheets);
             }
         }
         Ok(())
@@ -128,17 +153,17 @@ impl Workbook {
             .collect()
     }
 
-    /// The cells of a sheet that are not empty, in row and then column order.
+    /// The cells of a sheet that have an input, in row and then column order.
     ///
     /// # Errors
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn cells(&self, sheet: &str) -> Result<Vec<CellView>, Error> {
-        Ok(self
-            .sheet(sheet)?
+        let sheet = self.sheet_index(sheet)?;
+        Ok(self.sheets[sheet]
             .cells
             .iter()
-            .map(|(at, input)| view(*at, input))
+            .map(|(&at, input)| self.view(Place { sheet, at }, input))
             .collect())
     }
 
@@ -150,25 +175,20 @@ impl Workbook {
     /// outside the sheet.
     pub fn cell(&self, sheet: &str, row: u32, col: u32) -> Result<Option<CellView>, Error> {
         let at = CellRef::new(row, col)?;
-        Ok(self
-            .sheet(sheet)?
+        let sheet = self.sheet_index(sheet)?;
+        Ok(self.sheets[sheet]
             .cells
             .get(&at)
-            .map(|input| view(at, input)))
+            .map(|input| self.view(Place { sheet, at }, input)))
     }
 
-    fn sheet(&self, id: &str) -> Result<&Sheet, Error> {
-        self.sheets
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or_else(|| Error::UnknownSheet(id.to_owned()))
-    }
-
-    fn sheet_mut(&mut self, id: &str) -> Result<&mut Sheet, Error> {
-        self.sheets
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or_else(|| Error::UnknownSheet(id.to_owned()))
+    fn view(&self, place: Place, input: &str) -> CellView {
+        CellView {
+            row: place.at.row,
+            col: place.at.col,
+            input: input.to_owned(),
+            value: self.formulas.value(place, input),
+        }
     }
 
     fn sheet_index(&self, id: &str) -> Result<usize, Error> {
@@ -214,14 +234,4 @@ fn check_sheet_id(id: &str) -> Result<(), Error> {
         return Err(Error::InvalidSheetId(id.to_owned()));
     }
     Ok(())
-}
-
-fn view(at: CellRef, input: &str) -> CellView {
-    CellView {
-        row: at.row,
-        col: at.col,
-        input: input.to_owned(),
-        // A stored input is never empty: an empty one removes the cell.
-        value: Value::parse(input).unwrap_or(Value::Text(String::new())),
-    }
 }
