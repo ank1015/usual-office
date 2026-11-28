@@ -130,3 +130,71 @@ test('adding a sheet keeps its selected tab and Add sheet in view on a narrow sc
   await expect(added).toBeInViewport({ ratio: 1 });
   await expect(add).toBeInViewport({ ratio: 1 });
 });
+
+async function abortNextFileWrite(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.call(this, value, key);
+      this.transaction.abort();
+      return request;
+    };
+  });
+}
+
+test('a saved rename does not hide a failed workbook save', async ({ page, context }) => {
+  await newSpreadsheet(page);
+  await abortNextFileWrite(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('Needs saving\n');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+
+  const name = page.getByRole('textbox', { name: 'File name' });
+  await name.fill('Budget');
+  await name.press('Enter');
+  const reader = await context.newPage();
+  await reader.goto(page.url());
+  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue('Budget');
+  await expect(cell(reader, 'A1')).toHaveText('');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+
+  await cell(page, 'B1').click();
+  await page.keyboard.type('Next edit\n');
+  await saved(page);
+  await page.reload();
+  await expect(cell(page, 'A1')).toHaveText('Needs saving');
+  await expect(cell(page, 'B1')).toHaveText('Next edit');
+});
+
+test('a saved workbook does not hide a failed rename, which can be resubmitted', async ({
+  page,
+  context,
+}) => {
+  await newSpreadsheet(page);
+  await abortNextFileWrite(page);
+  const name = page.getByRole('textbox', { name: 'File name' });
+  await name.fill('Budget');
+  await name.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+
+  await cell(page, 'A1').click();
+  await page.keyboard.type('Stored in the workbook\n');
+  const reader = await context.newPage();
+  await reader.goto(page.url());
+  await expect(cell(reader, 'A1')).toHaveText('Stored in the workbook');
+  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue(
+    'Untitled spreadsheet',
+  );
+  await expect(page.getByRole('status')).toHaveText('Not saved');
+
+  await name.press('Enter');
+  await saved(page);
+  await page.reload();
+  await expect(name).toHaveValue('Budget');
+  await expect(cell(page, 'A1')).toHaveText('Stored in the workbook');
+});

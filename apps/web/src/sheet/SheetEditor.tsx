@@ -7,6 +7,7 @@ import { Grid } from './Grid.tsx';
 import { SheetTabs } from './SheetTabs.tsx';
 
 type Status = 'saved' | 'saving' | 'failed';
+type SaveField = 'name' | 'content';
 type Refusal = { operation: Op['type']; message: string };
 
 /** A spreadsheet: loaded from storage, changed by operations, and saved after each one. */
@@ -14,18 +15,31 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
   const [sheets, setSheets] = useState(() => workbook.sheets());
   const [sheet, setSheet] = useState(sheets[0]?.id ?? '');
   const [cells, setCells] = useState(() => workbook.cells(sheet));
-  const savedName = useRef(file.name);
+  const requestedName = useRef(file.name);
   const [opening, setOpening] = useState(0);
   const cellInput = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<Status>('saved');
+  const [fields, setFields] = useState<Record<SaveField, Status>>({
+    name: 'saved',
+    content: 'saved',
+  });
   const [error, setError] = useState<Refusal>();
   const saves = useRef(Promise.resolve());
+  const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
+  const statuses = Object.values(fields);
+  const message = statuses.includes('failed')
+    ? 'Not saved'
+    : statuses.includes('saving')
+      ? 'Saving…'
+      : 'All changes saved';
 
   /** Saves, one save after another, so that the last change is the one kept. */
   function save(changes: { name: string } | { content: string }) {
-    setStatus('saving');
+    const field = 'name' in changes ? 'name' : 'content';
+    const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
+    setField('saving');
     const finish = (result: Status) => {
-      if (saves.current === saving) setStatus(result);
+      // A newer snapshot can supersede this one, but only for the same field.
+      if (latest.current[field] === saving) setField(result);
     };
     const saving = saves.current
       .then(() => updateFile(file.id, changes))
@@ -34,6 +48,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         () => finish('failed'),
       );
     saves.current = saving;
+    latest.current[field] = saving;
   }
 
   function openSheet(sheetId: string) {
@@ -82,8 +97,8 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           defaultValue={file.name}
           onBlur={(e) => {
             const name = e.currentTarget.value.trim();
-            if (name !== '' && name !== savedName.current) {
-              savedName.current = name;
+            if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
+              requestedName.current = name;
               save({ name });
             }
           }}
@@ -92,7 +107,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           }}
         />
         <span role="status" className="status">
-          {status === 'saved' ? 'All changes saved' : status === 'saving' ? 'Saving…' : 'Not saved'}
+          {message}
         </span>
       </header>
       {error === undefined ? null : (
