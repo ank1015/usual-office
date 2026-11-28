@@ -47,13 +47,13 @@ export function RibbonDialog({
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
+    const input = cellInput.current;
     dialog?.showModal();
     return () => {
       if (dialog?.open) dialog.close();
       // Chromium can restore the input as active when a modal is removed without
       // restoring its editing focus. Keep any focus a command gave to another control.
       queueMicrotask(() => {
-        const input = cellInput.current;
         if (input && document.activeElement === input) {
           input.blur();
           input.focus({ preventScroll: true });
