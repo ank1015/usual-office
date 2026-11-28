@@ -23,8 +23,8 @@ describe('a workbook through the wasm engine', () => {
     workbook.apply({ type: 'setCell', sheet: id, row: 0, col: 0, input: 'Total' });
 
     expect(workbook.cells(id)).toEqual([
-      { row: 0, col: 0, input: 'Total', value: { type: 'text', value: 'Total' } },
-      { row: 1, col: 0, input: '42', value: { type: 'number', value: 42 } },
+      { row: 0, col: 0, input: 'Total', value: { type: 'text', value: 'Total' }, display: 'Total' },
+      { row: 1, col: 0, input: '42', value: { type: 'number', value: 42 }, display: '42' },
     ]);
   });
 

@@ -8,8 +8,8 @@ use crate::layout::AxisEdit;
 use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
-    BorderLines, CellFormat, CellRef, DeleteShift, Error, FormattedCell, InsertShift, MAX_COLS,
-    MAX_INPUT_LEN, MAX_ROWS, Op, Range, SheetLayout, Value,
+    BorderLines, CellFormat, CellRef, Change, DeleteShift, Error, FormatPatch, FormattedCell,
+    InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Op, Range, SheetLayout, Value, numfmt,
 };
 
 /// A workbook. It always has at least one visible sheet.
@@ -36,8 +36,16 @@ pub struct SheetInfo {
 pub struct CellView {
     pub row: u32,
     pub col: u32,
+    /// The input as the formula bar shows it: as typed, but a number in a cell of percent, date
+    /// or time as Sheets shows it there (`12%`, `1/2/2027`, `3:59:00 PM`).
     pub input: String,
     pub value: Value,
+    /// The value as the cell shows it, by its number format.
+    pub display: String,
+    /// The colour the number format gives the value (`[Red]`), as `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
 }
 
 /// The first sheet of a new workbook.
@@ -323,7 +331,28 @@ impl Workbook {
             return Err(Error::InputTooLong { len });
         }
         let sheet = self.sheet_index(id)?;
+        // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
+        let current = self.sheets[sheet].formats.get(at);
+        let (input, number_format) =
+            numfmt::entry(input, current.and_then(|f| f.number_format.as_ref()));
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
+        }
         self.sheets[sheet].set_cell(at, input)?;
+        if let Some(number_format) = number_format {
+            let patch = FormatPatch {
+                number_format: Change::Set(number_format),
+                ..FormatPatch::default()
+            };
+            let cell = Range {
+                start_row: row,
+                start_col: col,
+                end_row: row,
+                end_col: col,
+            };
+            self.sheets[sheet].set_format(cell, patch)?;
+        }
         self.formulas.edit(&self.sheets, Place { sheet, at });
         Ok(())
     }
@@ -476,11 +505,19 @@ impl Workbook {
     }
 
     fn view(&self, place: Place, input: &str) -> CellView {
+        let value = self.formulas.value(place, input);
+        let number_format = self.sheets[place.sheet]
+            .formats
+            .get(place.at)
+            .and_then(|f| f.number_format.as_ref());
+        let shown = numfmt::display(&value, number_format);
         CellView {
             row: place.at.row,
             col: place.at.col,
-            input: input.to_owned(),
-            value: self.formulas.value(place, input),
+            input: numfmt::edit_text(input, number_format),
+            value,
+            display: shown.text,
+            color: shown.color,
         }
     }
 

@@ -1,4 +1,4 @@
-import { type CellFormat, type CellView, type Range, toA1, type Value } from '@usual-office/core';
+import { type CellFormat, type CellView, type Range, toA1 } from '@usual-office/core';
 import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
@@ -56,18 +56,9 @@ type Props = {
 
 const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
 
-export function display(value: Value): string {
-  switch (value.type) {
-    case 'number':
-      return String(value.value);
-    case 'bool':
-      return value.value ? 'TRUE' : 'FALSE';
-    case 'empty':
-      return '';
-    case 'error':
-    case 'text':
-      return value.value;
-  }
+/** A cell's value as its number format shows it, worked out by the engine. */
+export function display(cell: CellView): string {
+  return cell.display;
 }
 
 function selectionStyle(ranges: Range[], row: number, col: number, rows: GridAxis, cols: GridAxis) {
@@ -335,13 +326,14 @@ function GridPane({
           style={{ top, height }}
         >
           {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
-            const value = cellAt(row, col)?.value;
+            const cell = cellAt(row, col);
+            const value = cell?.value;
             const look = cellLook(formatAt(row, col), value);
             const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
-            const text = shown ? editing : value === undefined ? undefined : display(value);
+            const text = shown ? editing : cell === undefined ? undefined : display(cell);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
               !shown &&
@@ -364,7 +356,13 @@ function GridPane({
                 {text ? (
                   <span
                     className={maxWidth === undefined ? undefined : 'grid-label'}
-                    style={{ ...look.text, maxWidth, paddingInline: Math.min(4, (width - 1) / 2) }}
+                    style={{
+                      ...look.text,
+                      // A number format's colour ([Red]) wins over the text colour, as in Sheets.
+                      ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
+                      maxWidth,
+                      paddingInline: Math.min(4, (width - 1) / 2),
+                    }}
                   >
                     {text}
                   </span>

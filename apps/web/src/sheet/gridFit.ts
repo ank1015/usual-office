@@ -121,7 +121,7 @@ export function fitSize(axis: Dimension, index: number, content: Content) {
   let fit: number | undefined;
   for (const cell of content.cells) {
     if ((axis === 'col' ? cell.col : cell.row) !== index) continue;
-    const text = display(cell.value);
+    const text = display(cell);
     if (text === '' || inMerge(content.merges, cell.row, cell.col, axis)) continue;
     const format = content.formatAt(cell.row, cell.col);
     const { css, pixels } = font(format);
