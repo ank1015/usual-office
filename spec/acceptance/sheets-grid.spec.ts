@@ -8,6 +8,55 @@ async function newSpreadsheet(page: Page) {
   await expect(grid(page)).toBeVisible();
 }
 
+/** Open a sparse version 2 workbook through the same file picker as a user would. */
+async function openLayout(
+  page: Page,
+  size: { rowCount: number; columnCount: number },
+  dimensions: {
+    rows?: { row: number; height: number }[];
+    columns?: { col: number; width: number }[];
+  } = {},
+) {
+  await page.goto('/');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'Layout.usheet',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'usual-office/workbook',
+        version: 2,
+        sheets: [
+          {
+            id: 'sheet-1',
+            name: 'Sheet1',
+            color: null,
+            hidden: false,
+            layout: {
+              rows: [],
+              columns: [],
+              frozenRows: 0,
+              frozenColumns: 0,
+              ...size,
+              ...dimensions,
+            },
+            cells: [],
+            formats: [],
+            horizontal: [],
+            vertical: [],
+            merges: [],
+          },
+        ],
+      }),
+    ),
+  });
+  await page.getByRole('link', { name: 'Layout', exact: true }).click();
+  await expect(grid(page)).toBeVisible();
+}
+
 const grid = (page: Page) => page.getByRole('grid', { name: 'Sheet', exact: true });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });
 const cellInput = (page: Page) => page.getByRole('textbox', { name: 'Cell input', exact: true });
@@ -70,18 +119,45 @@ async function select(page: Page, address: string) {
   await expect(nameBox(page)).toHaveValue(address);
 }
 
-async function scrollGrid(page: Page, to: 'bottom' | 'right' | number) {
+async function scrollGrid(
+  page: Page,
+  to: 'bottom' | 'right' | number | { top: number; left: number },
+) {
   await expect(grid(page)).toBeVisible();
   await grid(page).evaluate((element, where) => {
     if (where === 'bottom') element.scrollTop = element.scrollHeight;
     else if (where === 'right') element.scrollLeft = element.scrollWidth;
-    else element.scrollTop = where;
+    else if (typeof where === 'number') element.scrollTop = where;
+    else element.scrollTo(where);
   }, to);
 }
 
 async function verticalOffset(page: Page) {
   await expect(grid(page)).toBeVisible();
   return grid(page).evaluate((element) => element.scrollTop);
+}
+
+/** The cell viewport excludes the sticky headers and scrollbars. */
+async function bodyBounds(page: Page, row: string, column: string) {
+  const horizontalHeader = await box(columnHeader(page, column));
+  const verticalHeader = await box(rowHeader(page, row));
+  const { x, y, right, bottom } = await grid(page).evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const gridLeft = rect.left + element.clientLeft;
+    const gridTop = rect.top + element.clientTop;
+    return {
+      x: gridLeft,
+      y: gridTop,
+      right: gridLeft + element.clientWidth,
+      bottom: gridTop + element.clientHeight,
+    };
+  });
+  return {
+    left: Math.max(x, verticalHeader.x + verticalHeader.width),
+    top: Math.max(y, horizontalHeader.y + horizontalHeader.height),
+    right,
+    bottom,
+  };
 }
 
 async function atMost2000Cells(page: Page, visibleAddress: string) {
@@ -168,43 +244,14 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     page,
   }) => {
     // A version 2 workbook with a 12 × 28 sheet, column B 160px wide and row 2 40px tall.
-    await page.goto('/');
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Upload', exact: true }).click();
-    await (
-      await chooser
-    ).setFiles({
-      name: 'Layout.usheet',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({
-          format: 'usual-office/workbook',
-          version: 2,
-          sheets: [
-            {
-              id: 'sheet-1',
-              name: 'Sheet1',
-              color: null,
-              hidden: false,
-              layout: {
-                rowCount: 12,
-                columnCount: 28,
-                columns: [{ col: 1, width: 160 }],
-                rows: [{ row: 1, height: 40 }],
-                frozenRows: 0,
-                frozenColumns: 0,
-              },
-              cells: [],
-              formats: [],
-              horizontal: [],
-              vertical: [],
-              merges: [],
-            },
-          ],
-        }),
-      ),
-    });
-    await page.getByRole('link', { name: 'Layout', exact: true }).click();
+    await openLayout(
+      page,
+      { rowCount: 12, columnCount: 28 },
+      {
+        columns: [{ col: 1, width: 160 }],
+        rows: [{ row: 1, height: 40 }],
+      },
+    );
     const b2 = await box(cell(page, 'B2'));
     expect(b2.width).toBeCloseTo(160, 1);
     expect(b2.height).toBeCloseTo(40, 1);
@@ -234,7 +281,10 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     await endAtRow(page, 1000);
   });
 
-  test('never more than 2,000 cells in the page, even with 100,000 rows', async ({ page }) => {
+  test('at most 2,000 default-sized cells in a 1920 × 1080 window, even with 100,000 rows', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await newSpreadsheet(page);
     await atMost2000Cells(page, 'A1');
     await expect(
@@ -252,6 +302,51 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     await atMost2000Cells(page, 'A100000');
     await scrollGrid(page, 49999 * 21);
     await atMost2000Cells(page, 'A50001');
+  });
+
+  test('the grid renders only the view and up to ten extra rows and columns around it', async ({
+    page,
+  }) => {
+    await openLayout(page, { rowCount: 1000, columnCount: 80 });
+    // Scroll past 39 rows and 20 columns. V41 is one cell in from the top left.
+    await scrollGrid(page, { top: 39 * 21, left: 20 * 100 });
+    await expect(cell(page, 'V41')).toBeInViewport({ ratio: 1 });
+    const bounds = await bodyBounds(page, '41', 'V');
+    const outside = await grid(page)
+      .getByRole('gridcell')
+      .evaluateAll((cells, view) => {
+        const rows = new Set<number>();
+        const columns = new Set<number>();
+        for (const entry of cells) {
+          const rect = entry.getBoundingClientRect();
+          if (rect.bottom <= view.top || rect.top >= view.bottom) rows.add(rect.top);
+          if (rect.right <= view.left || rect.left >= view.right) columns.add(rect.left);
+        }
+        return { rows: rows.size, columns: columns.size };
+      }, bounds);
+    expect(outside.rows).toBeLessThanOrEqual(10);
+    expect(outside.columns).toBeLessThanOrEqual(10);
+    // Even hidden gridcells must not be kept for distant columns A or CB (the 80th).
+    await expect(
+      grid(page).getByRole('gridcell', { name: /^(A|CB)\d+$/, includeHidden: true }),
+    ).toHaveCount(0);
+  });
+
+  test('visible cells are not dropped when small dimensions put over 2,000 in view', async ({
+    page,
+  }) => {
+    // 50 × 50 cells, each 2 × 2px: all 2,500 fit into a 100 × 100px body area.
+    await openLayout(
+      page,
+      { rowCount: 50, columnCount: 50 },
+      {
+        rows: Array.from({ length: 50 }, (_, row) => ({ row, height: 2 })),
+        columns: Array.from({ length: 50 }, (_, col) => ({ col, width: 2 })),
+      },
+    );
+    // AX is column 50, the lower right corner of the small sheet.
+    await expect(cell(page, 'AX50')).toBeInViewport({ ratio: 1 });
+    await expect(grid(page).getByRole('gridcell')).toHaveCount(2500);
   });
 });
 
@@ -283,6 +378,24 @@ test('[SHEETS-GRID-002] Add is after the last row, adds valid counts, and ignore
   await appendRows(page, 1, 1001);
   await appendRows(page, 100000, 101001);
 });
+
+for (const count of [1, 1000]) {
+  test(`[SHEETS-GRID-002] Add ${count} from one row below the limit stops at row 1048576`, async ({
+    page,
+  }) => {
+    await openLayout(page, { rowCount: 1048575, columnCount: 26 });
+    await scrollGrid(page, 'bottom');
+    await expect(rowsToAdd(page)).toHaveValue('1000');
+    await expect(addButton(page)).toBeEnabled();
+    await endAtRow(page, 1048575);
+
+    // Adding 1 reaches the limit exactly; asking for 1000 is cut to that same one row.
+    await appendRows(page, count, 1048576);
+    await expect(addButton(page)).toBeDisabled();
+    await addButton(page).click({ force: true });
+    await endAtRow(page, 1048576);
+  });
+}
 
 test('[SHEETS-GRID-002] added rows open in another tab after a day and on reload', async ({
   page,
@@ -511,7 +624,7 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(selectedCells(page)).toHaveCount(1);
   });
 
-  test('Shift+arrows move the far corner, and the active cell stays', async ({ page }) => {
+  test('Shift+arrows move the far edges, and the active cell stays', async ({ page }) => {
     await newSpreadsheet(page);
     await select(page, 'B2');
     await typeDown(page, ['b2']);
@@ -522,12 +635,46 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(nameBox(page)).toHaveValue('B2:D3');
     await page.keyboard.press('Shift+ArrowLeft');
     await expect(nameBox(page)).toHaveValue('B2:C3');
-    // The far corner is C3: up once makes it C2, up again C1, past the active cell.
+    // The far horizontal edge is row 3: up makes it row 2, then row 1, past the active cell.
     await page.keyboard.press('Shift+ArrowUp');
     await expect(nameBox(page)).toHaveValue('B2:C2');
     await page.keyboard.press('Shift+ArrowUp');
     await expect(nameBox(page)).toHaveValue('B1:C2');
     await expect(cellInput(page)).toHaveValue('b2');
+  });
+
+  test('Shift+arrows move the bottom and right edges when the active cell is inside the range', async ({
+    page,
+  }) => {
+    await newSpreadsheet(page);
+    await select(page, 'B3');
+    await typeDown(page, ['active']);
+    await select(page, 'B3');
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+
+    // B3 is on neither horizontal edge, nor either vertical edge.
+    // So Up moves the bottom from 1000 to 999, and Left moves the right from Z to Y.
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect(nameBox(page)).toHaveValue('A1:Z999');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect(nameBox(page)).toHaveValue('A1:Y999');
+    await expect(cellInput(page)).toHaveValue('active');
+  });
+
+  test('Ctrl+Shift+Down finds the next data edge in the active column, starting at the far edge', async ({
+    page,
+  }) => {
+    await newSpreadsheet(page);
+    await select(page, 'B2');
+    await typeDown(page, ['anchor', '', 'b4', 'b5']);
+    await drag(page, cell(page, 'B2'), cell(page, 'D4'));
+    await expect(nameBox(page)).toHaveValue('B2:D4');
+    // The far edge meets column B at B4. B4 and B5 are filled; B6 is empty.
+    // Starting at B2 instead would land at B4; starting at D4 would go to the sheet's end.
+    await page.keyboard.press('ControlOrMeta+Shift+ArrowDown');
+    await expect(nameBox(page)).toHaveValue('B2:D5');
+    await expect(cellInput(page)).toHaveValue('anchor');
   });
 
   test('Ctrl+arrows move to the data edge, as Sheets does', async ({ page }) => {
@@ -581,15 +728,13 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(nameBox(page)).toHaveValue('A1');
   });
 
-  test('Page Down and Page Up move by the rows wholly in view', async ({ page }) => {
+  test('Page Down and Page Up move by the rows wholly in view and keep the cell at the same height', async ({
+    page,
+  }) => {
     await newSpreadsheet(page);
-    const header = await box(columnHeader(page, 'A'));
-    await expect(rowHeader(page, '1')).toBeInViewport({ ratio: 1 });
-    const { top, bottom } = await grid(page).evaluate((element) => {
-      const gridTop = element.getBoundingClientRect().top + element.clientTop;
-      return { top: gridTop, bottom: gridTop + element.clientHeight };
-    });
-    const bodyTop = Math.max(top, header.y + header.height);
+    await select(page, 'A4');
+    const startY = (await box(cell(page, 'A4'))).y;
+    const { top, bottom } = await bodyBounds(page, '1', 'A');
     // Count via accessible row headers (including native table headers), not [role] attributes.
     const inView = await grid(page)
       .getByRole('rowheader')
@@ -599,17 +744,30 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
             const rect = row.getBoundingClientRect();
             return rect.top >= bounds.top - 0.5 && rect.bottom <= bounds.bottom + 0.5;
           }).length,
-        { top: bodyTop, bottom },
+        { top, bottom },
       );
     expect(inView).toBeGreaterThan(0);
     await page.keyboard.press('PageDown');
-    // Starting at A1, advance one row for every wholly visible row in the initial view.
-    await expect(nameBox(page)).toHaveValue(`A${1 + inView}`);
-    await expect(cell(page, `A${1 + inView}`)).toBeInViewport({ ratio: 1 });
+    // Starting at A4 on a default-height sheet, move down one row per wholly visible row.
+    const destination = `A${4 + inView}`;
+    await expect(nameBox(page)).toHaveValue(destination);
+    await expect(cell(page, destination)).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await box(cell(page, destination))).y).toBeCloseTo(startY, 0);
+    await page.keyboard.press('PageUp');
+    await expect(nameBox(page)).toHaveValue('A4');
+    await expect.poll(async () => (await box(cell(page, 'A4'))).y).toBeCloseTo(startY, 0);
     await page.keyboard.press('PageUp');
     await expect(nameBox(page)).toHaveValue('A1');
-    await page.keyboard.press('PageUp');
-    await expect(nameBox(page)).toHaveValue('A1');
+    await expect.poll(() => verticalOffset(page)).toBe(0);
+
+    await endAtRow(page, 1000);
+    await select(page, 'A998');
+    await page.keyboard.press('PageDown');
+    await expect(nameBox(page)).toHaveValue('A1000');
+    await expect(cell(page, 'A1000')).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() => grid(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeCloseTo(0, 0);
   });
 
   test('Ctrl+A, Shift+Space and Ctrl+Space', async ({ page }) => {
@@ -705,6 +863,34 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expect(cell(page, 'P41')).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('ControlOrMeta+Home');
     await expect(cell(page, 'A1')).toBeInViewport({ ratio: 1 });
+  });
+
+  test('moving to a cell larger than the view brings its top and left edges into view', async ({
+    page,
+  }) => {
+    // Row 41 and column P (indices 40 and 15) make P41 a 2,000 × 2,000px cell.
+    await openLayout(
+      page,
+      { rowCount: 1000, columnCount: 26 },
+      {
+        rows: [{ row: 40, height: 2000 }],
+        columns: [{ col: 15, width: 2000 }],
+      },
+    );
+    // Cross both viewport edges by ordinary moves; do not rely on name-box scrolling.
+    for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowRight');
+    await expect(nameBox(page)).toHaveValue('P41');
+    await expect(async () => {
+      const view = await bodyBounds(page, '41', 'P');
+      const active = await box(cell(page, 'P41'));
+      expect(active.height).toBeGreaterThan(view.bottom - view.top);
+      expect(active.width).toBeGreaterThan(view.right - view.left);
+      expect(active.y).toBeGreaterThanOrEqual(view.top - 0.5);
+      expect(active.y).toBeLessThan(view.bottom);
+      expect(active.x).toBeGreaterThanOrEqual(view.left - 0.5);
+      expect(active.x).toBeLessThan(view.right);
+    }).toPass({ timeout: 5000 });
   });
 });
 
