@@ -1,4 +1,4 @@
-import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
+import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
@@ -18,6 +18,13 @@ function selectName(input: HTMLInputElement | null) {
   input?.select();
 }
 
+// Asks the tabs to rename the open sheet in its tab, as Home's Format › Rename Sheet… does.
+let renameListener: (() => void) | undefined;
+
+export function renameActiveSheet() {
+  renameListener?.();
+}
+
 type Slot = { id: string; at: number; x: number };
 type Drag = { id: string; pointer: number; x: number; moved: boolean; slot?: Slot };
 
@@ -34,6 +41,13 @@ export function SheetTabs({ onDelete }: Props) {
   const dropped = useRef(false);
   const strip = useRef<HTMLDivElement>(null);
   const previousCount = useRef(sheets.length);
+
+  useEffect(() => {
+    renameListener = () => setRenaming(active);
+    return () => {
+      renameListener = undefined;
+    };
+  }, [active]);
 
   useLayoutEffect(() => {
     // The new tab is last. Reveal it without scrolling on workbook load.

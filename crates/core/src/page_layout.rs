@@ -588,13 +588,13 @@ impl AreaPlan {
         };
         let rows: Vec<_> = (area.start_row..=area.end_row)
             .filter(|&at| filtered.binary_search(&at).is_err())
-            .filter_map(|at| sheet.rows.visible_pixels(at, 21).map(|px| Line { at, px }))
+            .filter_map(|at| sheet.rows.visible_pixels(at, 20).map(|px| Line { at, px }))
             .collect();
         let columns: Vec<_> = (area.start_col..=area.end_col)
             .filter_map(|at| {
                 sheet
                     .columns
-                    .visible_pixels(at, 100)
+                    .visible_pixels(at, 64)
                     .map(|px| Line { at, px })
             })
             .collect();

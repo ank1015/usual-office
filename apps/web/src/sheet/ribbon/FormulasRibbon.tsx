@@ -11,7 +11,7 @@ import { useEditor } from '../editor.tsx';
 import { insertFunction } from '../formula/FunctionsMenu.tsx';
 import { openPanel } from '../panels.ts';
 import { MenuItem, PopupTool, Tool } from '../toolbar/tools.tsx';
-import { RibbonDialog, RibbonField, RibbonGroup } from './controls.tsx';
+import { RibbonDialog, RibbonField, RibbonGroup, RibbonTab } from './controls.tsx';
 
 const categories: [FunctionCategory, string][] = [
   ['Financial', 'Financial'],
@@ -94,7 +94,7 @@ export function FormulasRibbon() {
     insertFunction(editor, name);
   }
   return (
-    <>
+    <RibbonTab>
       <RibbonGroup label="Function library">
         <Tool
           label="Insert Function"
@@ -198,7 +198,7 @@ export function FormulasRibbon() {
         </Tool>
       </RibbonGroup>
       {names ? <NameManager close={() => setNames(false)} /> : null}
-    </>
+    </RibbonTab>
   );
 }
 

@@ -6,7 +6,7 @@ import { FilterTool } from '../filter/FilterTool.tsx';
 import { dataRegion } from '../filter/sheetFilter.ts';
 import { sortSheet } from '../menu/sortItems.ts';
 import { MenuItem, PopupTool, Tool } from '../toolbar/tools.tsx';
-import { RibbonGroup } from './controls.tsx';
+import { RibbonGroup, RibbonTab } from './controls.tsx';
 import {
   CustomSort,
   DuplicateCleanup,
@@ -50,7 +50,7 @@ export function DataRibbon() {
     if (found) editor.apply({ type: 'removeOutlineGroup', sheet, id: found.id });
   }
   return (
-    <>
+    <RibbonTab>
       <RibbonGroup label="Sort and filter">
         <Tool
           label="Sort Ascending"
@@ -173,6 +173,6 @@ export function DataRibbon() {
       {dialog === 'duplicates' ? (
         <DuplicateCleanup range={dataRange(editor)} close={close} />
       ) : null}
-    </>
+    </RibbonTab>
   );
 }

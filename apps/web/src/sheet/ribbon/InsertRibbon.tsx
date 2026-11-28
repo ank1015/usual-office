@@ -20,7 +20,7 @@ import { dataRegion } from '../filter/sheetFilter.ts';
 import { openLinkBox } from '../links/links.ts';
 import { canConvertToTable, rangeToConvert } from '../table/tableActions.ts';
 import { Tool } from '../toolbar/tools.tsx';
-import { RibbonDialog, RibbonField, RibbonGroup } from './controls.tsx';
+import { RibbonDialog, RibbonField, RibbonGroup, RibbonTab } from './controls.tsx';
 
 type Dialog = 'table' | 'pivot' | 'picture' | 'shape' | 'text' | 'chart' | 'slicer';
 
@@ -35,7 +35,7 @@ export function InsertRibbon() {
     return () => setDialog(next);
   }
   return (
-    <>
+    <RibbonTab>
       <RibbonGroup label="Tables">
         <Tool label="PivotTable" icon="table" className="ribbon-label" onClick={show('pivot')}>
           PivotTable
@@ -113,7 +113,7 @@ export function InsertRibbon() {
       ) : null}
       {dialog === 'chart' ? <ChartGallery close={close} /> : null}
       {dialog === 'slicer' && pivots.length ? <SlicerInsert close={close} /> : null}
-    </>
+    </RibbonTab>
   );
 }
 

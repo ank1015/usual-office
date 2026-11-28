@@ -10,8 +10,8 @@ pub(crate) const DEFAULT_ROWS: u32 = 1000;
 pub(crate) const DEFAULT_COLS: u32 = 26;
 pub(crate) const MAX_FROZEN: u32 = 100;
 
-/// Size and dimension overrides for one sheet. Unlisted rows are 21 pixels high and
-/// unlisted columns are 100 pixels wide. Hidden entries do not change those defaults.
+/// Size and dimension overrides for one sheet. Unlisted rows are 20 pixels high and
+/// unlisted columns are 64 pixels wide. Hidden entries do not change those defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

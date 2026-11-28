@@ -259,7 +259,7 @@
 
 .grid-frozen-headers {
   position: sticky;
-  left: 46px;
+  left: 42px;
   z-index: 3; /* over the scrolled headers and their handles and arrows */
   flex: none;
   height: 100%;
@@ -269,7 +269,7 @@
 
 .grid-band {
   position: sticky;
-  top: 21px;
+  top: 20px;
   z-index: 5;
   display: flex;
   overflow: clip;
@@ -298,14 +298,14 @@
   left: 0;
   z-index: 2;
   flex: none;
-  width: 46px;
+  width: 42px;
   height: 100%;
 }
 
 .grid-pane-corner,
 .grid-pane-left {
   position: sticky;
-  left: 46px;
+  left: 42px;
   z-index: 1;
   flex: none;
   height: 100%;

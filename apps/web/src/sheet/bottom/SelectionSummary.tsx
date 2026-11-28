@@ -1,5 +1,6 @@
-// The selection's summary at the bottom bar's right end, as Sheets has it: the sum of the
-// selected numbers by default, or another statistic chosen from its menu.
+// The selection's statistics on the status bar's right, as Excel shows them when more than one
+// cell with something in it is selected: Average, Count and Sum by default. Clicking them opens
+// "Customize Status Bar", which chooses the ones shown (Numerical Count, Minimum, Maximum too).
 
 import {
   type CellFormat,
@@ -8,24 +9,31 @@ import {
   type NumberFormat,
   type Range,
 } from '@usual-office/core';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { cellKey, useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
-import { MenuItem, PopupTool } from '../toolbar/tools.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 
-export type Statistic = 'sum' | 'average' | 'min' | 'max' | 'count' | 'countNumbers';
+export type Statistic = 'average' | 'count' | 'countNumbers' | 'min' | 'max' | 'sum';
 
 const NAMES: Record<Statistic, string> = {
-  sum: 'Sum',
   average: 'Average',
+  count: 'Count',
+  countNumbers: 'Numerical Count',
   min: 'Min',
   max: 'Max',
-  count: 'Count',
-  countNumbers: 'Count numbers',
+  sum: 'Sum',
 };
 
-const ORDER: Statistic[] = ['sum', 'average', 'min', 'max', 'count', 'countNumbers'];
+/** Their names in the Customize Status Bar menu. */
+const MENU_NAMES: Record<Statistic, string> = {
+  ...NAMES,
+  min: 'Minimum',
+  max: 'Maximum',
+};
+
+const ORDER: Statistic[] = ['average', 'count', 'countNumbers', 'min', 'max', 'sum'];
 
 type Totals = {
   count: number;
@@ -65,8 +73,8 @@ export function summarize(
 }
 
 /**
- * A number as Sheets' automatic format shows it: thousands separated, up to ten significant
- * digits after the point, and without the noise of binary fractions (0.1 + 0.2).
+ * A number as the General format shows it: thousands separated, up to ten significant digits
+ * after the point, and without the noise of binary fractions (0.1 + 0.2).
  */
 export function formatNumber(n: number): string {
   const clean = Number(n.toPrecision(15));
@@ -96,26 +104,22 @@ const isMoreThanOneCell = (ranges: Range[]) =>
   ranges.some((r) => r.endRow > r.startRow || r.endCol > r.startCol) ||
   new Set(ranges.map((r) => `${r.startRow}:${r.startCol}`)).size > 1;
 
-export function SelectionSummary({
-  chosen,
-  onChoose,
-}: {
-  chosen: Statistic;
-  onChoose: (statistic: Statistic) => void;
-}) {
+// The statistics shown, kept while the editor is open.
+const DEFAULT_SHOWN: Statistic[] = ['average', 'count', 'sum'];
+
+export function SelectionSummary() {
   const { view, selection, ranges } = useEditor();
+  const [shown, setShown] = useState<Statistic[]>(DEFAULT_SHOWN);
+  const menu = useDropdown();
   const totals = useMemo(
     () => summarize(view.cells, [...selection.prior, selection.last], view.formats),
     [view.cells, view.formats, selection],
   );
-  // As Sheets: nothing for one cell, or for cells with nothing in them.
+  // As Excel: nothing for one cell, or for cells with nothing in them.
   if (totals.count === 0 || !isMoreThanOneCell(ranges)) return null;
 
-  // Without numbers, only the counts mean anything.
-  const offered = totals.numbers === 0 ? ORDER.filter((s) => s.startsWith('count')) : ORDER;
-  const shown = offered.includes(chosen) ? chosen : 'count';
-  // As Sheets: in the first number's format. The counts are counts; with the automatic or the
-  // text format, a number is shown as the automatic format shows it.
+  // In the first number's format. The counts are counts; with General or Text, a number is
+  // shown as General shows it.
   const shownValue = (s: Statistic) => {
     const value = valueOf(s, totals);
     const { format } = totals;
@@ -127,30 +131,44 @@ export function SelectionSummary({
       format.kind === 'text';
     return plain ? formatNumber(value) : engineFormatNumber(value, format).text;
   };
+  // Without numbers, only the counts mean anything.
+  const available = (s: Statistic) => totals.numbers > 0 || s === 'count' || s === 'countNumbers';
   const text = (s: Statistic) => `${NAMES[s]}: ${shownValue(s)}`;
+  const visible = ORDER.filter((s) => shown.includes(s) && available(s));
+  const label = visible.map(text).join('  ');
 
   return (
-    <PopupTool
-      label={text(shown)}
-      content={<span>{text(shown)}</span>}
-      className="sheet-summary"
-      popupLabel="Selection summary"
-      popupClassName="summary-menu"
-    >
-      {({ close }) =>
-        offered.map((s) => (
-          <MenuItem
-            key={s}
-            checked={s === shown}
-            onSelect={() => {
-              onChoose(s);
-              close();
-            }}
-          >
-            {text(s)}
-          </MenuItem>
-        ))
-      }
-    </PopupTool>
+    <>
+      <button
+        type="button"
+        className="x-status-button x-summary"
+        aria-label={label === '' ? 'Customize Status Bar' : label}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => menu.toggle(e.currentTarget)}
+      >
+        {visible.map((s) => (
+          <span key={s}>{text(s)}</span>
+        ))}
+      </button>
+      <Dropdown state={menu} label="Customize Status Bar">
+        {() => (
+          <MenuEntries
+            entries={[
+              { type: 'heading', label: 'Customize Status Bar' },
+              ...ORDER.map((s) => ({
+                label: MENU_NAMES[s],
+                note: available(s) ? shownValue(s) : undefined,
+                checked: shown.includes(s),
+                keepOpen: true,
+                run: () =>
+                  setShown((now) => (now.includes(s) ? now.filter((x) => x !== s) : [...now, s])),
+              })),
+            ]}
+          />
+        )}
+      </Dropdown>
+    </>
   );
 }

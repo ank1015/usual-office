@@ -1,8 +1,8 @@
-export const ROW_HEADER = 46;
-export const COLUMN_HEADER = 21;
+export const ROW_HEADER = 42;
+export const COLUMN_HEADER = 20;
 export const ADD_ROWS_HEIGHT = 38;
-export const DEFAULT_ROW_HEIGHT = 21;
-export const DEFAULT_COLUMN_WIDTH = 100;
+export const DEFAULT_ROW_HEIGHT = 20;
+export const DEFAULT_COLUMN_WIDTH = 64;
 
 // Keep the native scroll extent below browser layout limits. Larger sheets still use their
 // real cell sizes in the rendered window; only their scrollbar travel is compressed.
