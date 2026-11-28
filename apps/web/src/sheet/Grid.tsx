@@ -38,6 +38,7 @@ import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { SheetIcon } from './SheetIcon.tsx';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
+import { useFillHandle } from './fill/useFillHandle.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 const MOVES: Record<string, [Dimension, number]> = {
@@ -86,7 +87,8 @@ export function Grid() {
       ),
     [columnCount, layout.columns],
   );
-  const viewport = useGridViewport(rows.total, cols.total);
+  const { zoom } = editor;
+  const viewport = useGridViewport(rows.total, cols.total, zoom);
   const [editing, setEditing] = useState<string>();
   const [nameDraft, setNameDraft] = useState<string>();
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
@@ -266,8 +268,9 @@ export function Grid() {
     const rect = grid.getBoundingClientRect();
     const view = viewport.read();
     const { x, y } = view;
-    const left = clientX - rect.left - grid.clientLeft;
-    const top = clientY - rect.top - grid.clientTop;
+    // In the grid's own pixels: the view is drawn scaled by the zoom.
+    const left = (clientX - rect.left - grid.clientLeft) / zoom;
+    const top = (clientY - rect.top - grid.clientTop) / zoom;
     if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
     const inRowHeader = left < ROW_HEADER;
     const inColHeader = top < COLUMN_HEADER;
@@ -348,6 +351,8 @@ export function Grid() {
     if (gesture.clickToReveal) reveal(gesture.clickToReveal);
     drag.current = undefined;
   }
+
+  const fill = useFillHandle(editor, hit, rows, cols, editing !== undefined);
 
   const frozenTop = rows.offset(Math.min(layout.frozenRows, rowCount));
   const frozenLeft = cols.offset(Math.min(layout.frozenColumns, columnCount));
@@ -438,7 +443,9 @@ export function Grid() {
         aria-label="Sheet"
         aria-rowcount={rowCount + 1}
         aria-colcount={columnCount + 1}
-        style={{ scrollPadding: `${COLUMN_HEADER + frozenTop}px 0 0 ${ROW_HEADER + frozenLeft}px` }}
+        style={{
+          scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+        }}
         onScroll={viewport.sync}
         onPointerDown={startDrag}
         onPointerMove={updateDrag}
@@ -493,6 +500,7 @@ export function Grid() {
           editing={editing}
           frozenRows={layout.frozenRows}
           frozenColumns={layout.frozenColumns}
+          fill={fill}
           onResize={onResize}
           onFit={onFit}
           onShow={onShow}

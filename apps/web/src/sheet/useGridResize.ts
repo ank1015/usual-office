@@ -14,7 +14,10 @@ export type Resizing = { axis: Dimension; index: number; edge: number; size: num
  * Dragging a header's edge: the size follows the pointer (shown by a guide line) and is set when
  * the pointer is released, if it changed.
  */
-export function useGridResize(onResize: (axis: Dimension, index: number, size: number) => void) {
+export function useGridResize(
+  onResize: (axis: Dimension, index: number, size: number) => void,
+  zoom = 1,
+) {
   const [resizing, setResizing] = useState<Resizing>();
 
   function start(e: ReactPointerEvent, axis: Dimension, index: number, edge: number, size: number) {
@@ -30,7 +33,8 @@ export function useGridResize(onResize: (axis: Dimension, index: number, size: n
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       const to = axis === 'col' ? ev.clientX : ev.clientY;
-      current = clamp(Math.round(size + to - from), MIN_SIZE, MAX_SIZE);
+      // The pointer moves in window pixels; the grid is drawn scaled by the zoom.
+      current = clamp(Math.round(size + (to - from) / zoom), MIN_SIZE, MAX_SIZE);
       setResizing({ axis, index, edge, size: current });
     };
     const stop = () => {

@@ -5,6 +5,7 @@ import { openPanel } from '../panels.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { PaintFormatTool } from './PaintFormatTool.tsx';
 import { Tool } from './tools.tsx';
+import { ZoomTool } from './ZoomTool.tsx';
 
 export const historyShortcuts: Shortcut[] = [
   { keys: 'mod+z', run: (editor) => editor.undo() },
@@ -20,9 +21,7 @@ export function HistoryTools() {
       <Tool label="Redo" icon="redo" disabled={!editor.canRedo} onClick={editor.redo} />
       <Tool label="Print" icon="print" onClick={() => openPanel('print')} />
       <PaintFormatTool />
-      <Tool label="Zoom" className="zoom-tool" caret>
-        100%
-      </Tool>
+      <ZoomTool />
     </>
   );
 }

@@ -3,6 +3,8 @@ import { type CSSProperties, useState } from 'react';
 
 import { cellLook } from './cellStyle.ts';
 import { CopyMark } from './CopyMark.tsx';
+import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
+import type { FillHandle } from './fill/useFillHandle.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -52,6 +54,7 @@ type Props = {
   onShow: (axis: Dimension, run: HiddenRun) => void;
   /** Freezes that many rows or columns, from dragging the frozen divider. */
   onFreeze: (axis: Dimension, count: number) => void;
+  fill: FillHandle;
 };
 
 const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
@@ -105,12 +108,13 @@ export function GridWindow({
   onFit,
   onShow,
   onFreeze,
+  fill,
 }: Props) {
   const [addCount, setAddCount] = useState('1000');
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
-  const resize = useGridResize(onResize);
+  const resize = useGridResize(onResize, viewport.zoom);
   const frozen = frozenArea(rows, cols, frozenRows, frozenColumns, {
     width: x.size,
     height: y.size,
@@ -155,13 +159,13 @@ export function GridWindow({
   const addRows =
     count >= 1 && count <= MAX_ROWS_TO_ADD ? Math.min(count, MAX_ROWS - rows.count) : 0;
 
-  const pane = { rows, cols, ranges, active, cellAt, formatAt, nextInputColumn, editing };
+  const pane = { rows, cols, ranges, active, cellAt, formatAt, nextInputColumn, editing, fill };
   const headers = { ranges, resize, onFit, onShow };
 
   return (
     <div
       className="grid-stage"
-      style={{ width: viewport.stageWidth, height: viewport.stageHeight }}
+      style={{ width: viewport.stageWidth, height: viewport.stageHeight, zoom: viewport.zoom }}
     >
       <GridGuides
         rows={rows}
@@ -170,6 +174,7 @@ export function GridWindow({
         frozen={frozen}
         grid={viewport.ref}
         resizing={resize.resizing}
+        zoom={viewport.zoom}
         onFreeze={onFreeze}
       />
       <div
@@ -286,6 +291,7 @@ type PaneProps = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  fill: FillHandle;
 };
 
 /**
@@ -306,6 +312,7 @@ function GridPane({
   formatAt,
   nextInputColumn,
   editing,
+  fill,
 }: PaneProps) {
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -367,11 +374,13 @@ function GridPane({
                     {text}
                   </span>
                 ) : null}
+                <FillHandleMark fill={fill} row={row} col={col} />
               </div>
             );
           })}
         </div>
       ))}
+      <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
     </div>
   );
 }
