@@ -24,7 +24,7 @@ describe('the function library through the wasm engine', () => {
     });
     const categories = new Set<FunctionCategory>(catalog.map((f) => f.category));
     expect([...categories].toSorted()).toEqual([
-      'Array',
+      'Compatibility',
       'Date',
       'Engineering',
       'Financial',

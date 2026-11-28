@@ -1,9 +1,9 @@
 //! A workbook, changed by operations.
 
 use usual_core::{
-    Border, BorderPatch, BorderStyle, CalculationMode, Change, DefinedName, Error, FormatPatch,
-    FormulaError, MAX_COLS, MAX_ROWS, MergeHow, Op, PageScale, PageSetup, PrintPlanRequest,
-    PrintScope, Range, Value, Workbook, file,
+    Border, BorderPatch, BorderStyle, CalculationMode, CellRef, Change, DefinedName, Error,
+    FormatPatch, FormulaError, MAX_COLS, MAX_ROWS, MergeHow, Op, PageScale, PageSetup,
+    PrintPlanRequest, PrintScope, Range, Value, Workbook, file,
 };
 
 fn set(sheet: &str, row: u32, col: u32, input: &str) -> Op {
@@ -132,6 +132,7 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_insert_operations(&sheet))
         .chain(refused_data_operations(&sheet))
         .chain(refused_print_and_formula_operations(&sheet))
+        .chain(refused_name_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
@@ -684,7 +685,28 @@ fn named(sheet: &str, id: &str, name: &str, refers_to: &str) -> DefinedName {
         refers_to: refers_to.into(),
         comment: None,
         scope: None,
+        anchor: None,
     }
+}
+
+fn refused_name_operations(sheet: &str) -> Vec<Op> {
+    vec![
+        Op::SetDefinedName {
+            definition: DefinedName {
+                anchor: Some(CellRef {
+                    row: 1_048_576,
+                    col: 0,
+                }),
+                ..named(sheet, "bad-anchor", "OtherValue", "=A1")
+            },
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bad-backslash", "\\a-b", "=1"),
+        },
+        Op::SetDefinedName {
+            definition: named(sheet, "bare-backslash", "\\", "=1"),
+        },
+    ]
 }
 
 fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {

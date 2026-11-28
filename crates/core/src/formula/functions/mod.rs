@@ -58,7 +58,9 @@ pub(super) enum Lazy {
     Choose,
 }
 
-/// The category a function is listed under.
+/// The category a function is listed under, as Excel's Insert Function lists it: array
+/// functions are Lookup & Reference's (SEQUENCE Math & Trig's), and the functions Excel keeps
+/// only for older workbooks (STDEV, RANK, CEILING…) are Compatibility's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub enum FunctionCategory {
@@ -70,8 +72,8 @@ pub enum FunctionCategory {
     Date,
     Info,
     Financial,
-    Array,
     Engineering,
+    Compatibility,
 }
 
 /// A function, as the app lists it: as Google Sheets' help describes it.
@@ -500,7 +502,7 @@ pub(super) fn coordinate(n: f64) -> u32 {
 }
 
 use FunctionCategory::{
-    Array as Arr, Date, Engineering, Financial, Info, Logical, Lookup, Math, Statistical, Text,
+    Compatibility, Date, Engineering, Financial, Info, Logical, Lookup, Math, Statistical, Text,
 };
 
 static SPECS: &[Spec] = &[
@@ -520,8 +522,6 @@ static SPECS: &[Spec] = &[
     spec(Math, "SQRT", 1, 1, "s", math::sqrt, "SQRT(value)", "Returns the positive square root of a positive number."),
     spec(Math, "ABS", 1, 1, "s", math::abs, "ABS(value)", "Returns the absolute value of a number."),
     spec(Math, "SIGN", 1, 1, "s", math::sign, "SIGN(value)", "Given an input number, returns -1 if it is negative, 1 if positive, and 0 if it is zero."),
-    spec(Math, "CEILING", 1, 2, "ss", math::ceiling, "CEILING(value, [factor])", "Rounds a number up to the nearest integer multiple of specified significance."),
-    spec(Math, "FLOOR", 1, 2, "ss", math::floor, "FLOOR(value, [factor])", "Rounds a number down to the nearest integer multiple of specified significance."),
     spec(Math, "MROUND", 2, 2, "ss", math::mround, "MROUND(value, factor)", "Rounds one number to the nearest integer multiple of another."),
     spec(Math, "EXP", 1, 1, "s", math::exp, "EXP(exponent)", "Returns Euler's number, e (~2.718) raised to a power."),
     spec(Math, "LN", 1, 1, "s", math::ln, "LN(value)", "Returns the logarithm of a number, base e (Euler's number)."),
@@ -545,6 +545,7 @@ static SPECS: &[Spec] = &[
     spec(Math, "RADIANS", 1, 1, "s", math::radians, "RADIANS(angle)", "Converts an angle value in degrees to radians."),
     spec(Math, "EVEN", 1, 1, "s", math::even, "EVEN(value)", "Rounds a number up to the nearest even integer."),
     spec(Math, "ODD", 1, 1, "s", math::odd, "ODD(value)", "Rounds a number up to the nearest odd integer."),
+    spec(Math, "SEQUENCE", 1, 4, "ssss", array::sequence, "SEQUENCE(rows, [columns], [start], [step])", "Returns an array of sequential numbers, such as 1, 2, 3, 4."),
     // Statistical
     spec(Statistical, "AVERAGE", 1, MANY, "|r", stats::average, "AVERAGE(value1, [value2, …])", "Returns the numerical average value in a dataset, ignoring text."),
     spec(Statistical, "AVERAGEA", 1, MANY, "|r", stats::averagea, "AVERAGEA(value1, [value2, …])", "Returns the numerical average value in a dataset."),
@@ -562,16 +563,8 @@ static SPECS: &[Spec] = &[
     spec(Statistical, "MINA", 1, MANY, "|r", stats::mina, "MINA(value1, [value2, …])", "Returns the minimum numeric value in a dataset."),
     spec(Statistical, "MINIFS", 3, MANY, "rrs|rs", stats::minifs, "MINIFS(range, criteria_range1, criterion1, [criteria_range2, criterion2, …])", "Returns the minimum value in a range of cells, filtered by a set of criteria."),
     spec(Statistical, "MEDIAN", 1, MANY, "|r", stats::median, "MEDIAN(value1, [value2, …])", "Returns the median value in a numeric dataset."),
-    spec(Statistical, "MODE", 1, MANY, "|r", stats::mode, "MODE(value1, [value2, …])", "Returns the most commonly occurring value in a dataset."),
     spec(Statistical, "LARGE", 2, 2, "rs", stats::large, "LARGE(data, n)", "Returns the nth largest element from a data set, where n is user-defined."),
     spec(Statistical, "SMALL", 2, 2, "rs", stats::small, "SMALL(data, n)", "Returns the nth smallest element from a data set, where n is user-defined."),
-    spec(Statistical, "RANK", 2, 3, "srs", stats::rank, "RANK(value, data, [is_ascending])", "Returns the rank of a specified value in a dataset."),
-    spec(Statistical, "STDEV", 1, MANY, "|r", stats::stdev, "STDEV(value1, [value2, …])", "Calculates the standard deviation based on a sample."),
-    spec(Statistical, "STDEVP", 1, MANY, "|r", stats::stdevp, "STDEVP(value1, [value2, …])", "Calculates the standard deviation based on an entire population."),
-    spec(Statistical, "VAR", 1, MANY, "|r", stats::var, "VAR(value1, [value2, …])", "Calculates the variance based on a sample."),
-    spec(Statistical, "VARP", 1, MANY, "|r", stats::varp, "VARP(value1, [value2, …])", "Calculates the variance based on an entire population."),
-    spec(Statistical, "PERCENTILE", 2, 2, "rs", stats::percentile, "PERCENTILE(data, percentile)", "Returns the value at a given percentile of a dataset."),
-    spec(Statistical, "QUARTILE", 2, 2, "rs", stats::quartile, "QUARTILE(data, quartile_number)", "Returns a value nearest to a specified quartile of a dataset."),
     spec(Statistical, "CORREL", 2, 2, "rr", stats::correl, "CORREL(data_y, data_x)", "Calculates r, the Pearson product-moment correlation coefficient of a dataset."),
     // Logical
     lazy(Logical, "IF", 2, 3, Lazy::If, "IF(logical_expression, value_if_true, [value_if_false])", "Returns one value if a logical expression is TRUE and another if it is FALSE."),
@@ -608,8 +601,8 @@ static SPECS: &[Spec] = &[
     spec(Text, "TEXT", 2, 2, "ss", text::text, "TEXT(number, format)", "Converts a number into text according to a specified format."),
     spec(Text, "CHAR", 1, 1, "s", text::char, "CHAR(table_number)", "Converts a number into a character according to the current Unicode table."),
     spec(Text, "CODE", 1, 1, "s", text::code, "CODE(string)", "Returns the numeric Unicode map value of the first character in the string provided."),
-    spec(Text, "HYPERLINK", 1, 2, "ss", text::hyperlink, "HYPERLINK(url, [link_label])", "Creates a hyperlink inside a cell."),
     spec(Text, "SPLIT", 2, 4, "ssss", text::split, "SPLIT(text, delimiter, [split_by_each], [remove_empty_text])", "Divides text around a specified character or string, and puts each fragment into a separate cell in the row."),
+    spec(Text, "T", 1, 1, "s", info::t, "T(value)", "Returns string arguments as text."),
     // Lookup
     spec(Lookup, "VLOOKUP", 3, 4, "srss", lookup::vlookup, "VLOOKUP(search_key, range, index, [is_sorted])", "Vertical lookup. Searches down the first column of a range for a key and returns the value of a specified cell in the row found."),
     spec(Lookup, "HLOOKUP", 3, 4, "srss", lookup::hlookup, "HLOOKUP(search_key, range, index, [is_sorted])", "Horizontal lookup. Searches across the first row of a range for a key and returns the value of a specified cell in the column found."),
@@ -626,6 +619,12 @@ static SPECS: &[Spec] = &[
     spec(Lookup, "ADDRESS", 2, 5, "sssss", lookup::address, "ADDRESS(row, column, [absolute_relative_mode], [use_a1_notation], [sheet])", "Returns a cell reference as a string."),
     spec(Lookup, "INDIRECT", 1, 2, "ss", lookup::indirect, "INDIRECT(cell_reference_as_string, [is_A1_notation])", "Returns a cell reference specified by a string.").dynamic(),
     spec(Lookup, "OFFSET", 3, 5, "Rssss", lookup::offset, "OFFSET(cell_reference, offset_rows, offset_columns, [height], [width])", "Returns a range reference shifted a specified number of rows and columns from a starting cell reference.").dynamic(),
+    spec(Lookup, "HYPERLINK", 1, 2, "ss", text::hyperlink, "HYPERLINK(url, [link_label])", "Creates a hyperlink inside a cell."),
+    spec(Lookup, "UNIQUE", 1, 3, "rss", array::unique, "UNIQUE(range, [by_column], [exactly_once])", "Returns unique rows in the provided source range, discarding duplicates. Rows are returned in the order in which they first appear in the source range.").arrays(),
+    spec(Lookup, "SORT", 1, MANY, "r|rs", array::sort, "SORT(range, sort_column, is_ascending, [sort_column2, is_ascending2, …])", "Sorts the rows of a given array or range by the values in one or more columns.").arrays(),
+    spec(Lookup, "FILTER", 2, MANY, "|r", array::filter, "FILTER(range, condition1, [condition2, …])", "Returns a filtered version of the source range, returning only rows or columns that meet the specified conditions.").arrays(),
+    spec(Lookup, "TRANSPOSE", 1, 1, "r", array::transpose, "TRANSPOSE(array_or_range)", "Transposes the rows and columns of an array or range of cells.").arrays(),
+    spec(Lookup, "ARRAYFORMULA", 1, 1, "r", array::arrayformula, "ARRAYFORMULA(array_formula)", "Enables the display of values returned from an array formula into multiple rows and/or columns and the use of non-array functions with arrays.").arrays(),
     // Date
     spec(Date, "DATE", 3, 3, "sss", date::date, "DATE(year, month, day)", "Converts a provided year, month, and day into a date."),
     spec(Date, "TIME", 3, 3, "sss", date::time, "TIME(hour, minute, second)", "Converts a provided hour, minute, and second into a time."),
@@ -658,7 +657,6 @@ static SPECS: &[Spec] = &[
     spec(Info, "ISEVEN", 1, 1, "s", info::iseven, "ISEVEN(value)", "Checks whether the provided value is even."),
     spec(Info, "ISODD", 1, 1, "s", info::isodd, "ISODD(value)", "Checks whether the provided value is odd."),
     spec(Info, "N", 1, 1, "s", info::n, "N(value)", "Returns the argument provided as a number."),
-    spec(Info, "T", 1, 1, "s", info::t, "T(value)", "Returns string arguments as text."),
     spec(Info, "NA", 0, 0, "", info::na, "NA()", "Returns the \"value not available\" error, #N/A."),
     spec(Info, "TYPE", 1, 1, "r", info::type_, "TYPE(value)", "Returns a number associated with the type of data passed into the function."),
     spec(Info, "ERROR.TYPE", 1, 1, "e", info::error_type, "ERROR.TYPE(reference)", "Returns a number corresponding to the error value in a different cell."),
@@ -670,14 +668,6 @@ static SPECS: &[Spec] = &[
     spec(Financial, "IRR", 1, 2, "rs", financial::irr, "IRR(cashflow_amounts, [rate_guess])", "Calculates the internal rate of return on an investment based on a series of periodic cash flows."),
     spec(Financial, "RATE", 3, 6, "ssssss", financial::rate, "RATE(number_of_periods, payment_per_period, present_value, [future_value], [end_or_beginning], [rate_guess])", "Calculates the interest rate of an annuity investment based on constant-amount periodic payments and the assumption of a constant interest rate."),
     spec(Financial, "NPER", 3, 5, "sssss", financial::nper, "NPER(rate, payment_amount, present_value, [future_value], [end_or_beginning])", "Calculates the number of payment periods for an investment based on constant-amount periodic payments and a constant interest rate."),
-    // Array
-    spec(Arr, "SEQUENCE", 1, 4, "ssss", array::sequence, "SEQUENCE(rows, [columns], [start], [step])", "Returns an array of sequential numbers, such as 1, 2, 3, 4."),
-    spec(Arr, "UNIQUE", 1, 3, "rss", array::unique, "UNIQUE(range, [by_column], [exactly_once])", "Returns unique rows in the provided source range, discarding duplicates. Rows are returned in the order in which they first appear in the source range.").arrays(),
-    spec(Arr, "SORT", 1, MANY, "r|rs", array::sort, "SORT(range, sort_column, is_ascending, [sort_column2, is_ascending2, …])", "Sorts the rows of a given array or range by the values in one or more columns.").arrays(),
-    spec(Arr, "FILTER", 2, MANY, "|r", array::filter, "FILTER(range, condition1, [condition2, …])", "Returns a filtered version of the source range, returning only rows or columns that meet the specified conditions.").arrays(),
-    spec(Arr, "TRANSPOSE", 1, 1, "r", array::transpose, "TRANSPOSE(array_or_range)", "Transposes the rows and columns of an array or range of cells.").arrays(),
-    spec(Arr, "ARRAYFORMULA", 1, 1, "r", array::arrayformula, "ARRAYFORMULA(array_formula)", "Enables the display of values returned from an array formula into multiple rows and/or columns and the use of non-array functions with arrays.").arrays(),
-
     // Engineering
     spec(Engineering, "BIN2DEC", 1, 1, "s", engineering::bin2dec, "BIN2DEC(number)", "Converts a binary number to decimal."),
     spec(Engineering, "BIN2HEX", 1, 2, "ss", engineering::bin2hex, "BIN2HEX(number, [places])", "Converts a binary number to hexadecimal."),
@@ -729,4 +719,15 @@ static SPECS: &[Spec] = &[
     spec(Engineering, "OCT2BIN", 1, 2, "ss", engineering::oct2bin, "OCT2BIN(number, [places])", "Converts a octal number to binary."),
     spec(Engineering, "OCT2DEC", 1, 1, "s", engineering::oct2dec, "OCT2DEC(number)", "Converts a octal number to decimal."),
     spec(Engineering, "OCT2HEX", 1, 2, "ss", engineering::oct2hex, "OCT2HEX(number, [places])", "Converts a octal number to hexadecimal."),
+    // Compatibility
+    spec(Compatibility, "CEILING", 1, 2, "ss", math::ceiling, "CEILING(value, [factor])", "Rounds a number up to the nearest integer multiple of specified significance."),
+    spec(Compatibility, "FLOOR", 1, 2, "ss", math::floor, "FLOOR(value, [factor])", "Rounds a number down to the nearest integer multiple of specified significance."),
+    spec(Compatibility, "MODE", 1, MANY, "|r", stats::mode, "MODE(value1, [value2, …])", "Returns the most commonly occurring value in a dataset."),
+    spec(Compatibility, "RANK", 2, 3, "srs", stats::rank, "RANK(value, data, [is_ascending])", "Returns the rank of a specified value in a dataset."),
+    spec(Compatibility, "STDEV", 1, MANY, "|r", stats::stdev, "STDEV(value1, [value2, …])", "Calculates the standard deviation based on a sample."),
+    spec(Compatibility, "STDEVP", 1, MANY, "|r", stats::stdevp, "STDEVP(value1, [value2, …])", "Calculates the standard deviation based on an entire population."),
+    spec(Compatibility, "VAR", 1, MANY, "|r", stats::var, "VAR(value1, [value2, …])", "Calculates the variance based on a sample."),
+    spec(Compatibility, "VARP", 1, MANY, "|r", stats::varp, "VARP(value1, [value2, …])", "Calculates the variance based on an entire population."),
+    spec(Compatibility, "PERCENTILE", 2, 2, "rs", stats::percentile, "PERCENTILE(data, percentile)", "Returns the value at a given percentile of a dataset."),
+    spec(Compatibility, "QUARTILE", 2, 2, "rs", stats::quartile, "QUARTILE(data, quartile_number)", "Returns a value nearest to a specified quartile of a dataset."),
 ];
