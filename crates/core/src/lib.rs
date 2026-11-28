@@ -18,6 +18,7 @@ pub mod layout;
 pub mod numfmt;
 mod objects;
 pub mod op;
+mod page_layout;
 pub mod range;
 mod sheet;
 mod structure;
@@ -31,7 +32,9 @@ pub use format::{
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::translate_formula;
-pub use formula::{Clock, FunctionCategory, FunctionInfo, function_catalog};
+pub use formula::{
+    CalculationMode, Clock, DefinedName, FunctionCategory, FunctionInfo, function_catalog,
+};
 pub use home::*;
 pub use insert::*;
 pub use layout::{ColumnLayout, RowLayout, SheetLayout};
@@ -43,5 +46,6 @@ pub use objects::{
     TableColumnView, TableStyle, TableView, Trendline, TrendlineKind,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
+pub use page_layout::*;
 pub use range::Range;
 pub use workbook::{CellView, SheetInfo, Workbook};

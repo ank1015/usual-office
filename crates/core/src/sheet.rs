@@ -8,7 +8,7 @@ use crate::objects::Objects;
 use crate::range::Regions;
 use crate::{
     Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
-    FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, Range, SheetLayout,
+    FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, PageLayout, Range, SheetLayout,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +23,7 @@ pub(crate) struct Sheet {
     pub(crate) vertical: Regions<Border>,
     pub(crate) merges: Vec<Range>,
     pub(crate) rows: Axis,
+    pub(crate) page_layout: PageLayout,
     pub(crate) columns: Axis,
     /// Links, comments, the filter, tables and charts.
     pub(crate) objects: Objects,
@@ -41,6 +42,7 @@ impl Sheet {
             vertical: Regions::default(),
             merges: Vec::new(),
             rows: Axis::new(DEFAULT_ROWS),
+            page_layout: PageLayout::default(),
             columns: Axis::new(DEFAULT_COLS),
             objects: Objects::default(),
         }
@@ -199,6 +201,7 @@ impl Sheet {
         self.columns.resize(columns);
         if shrink {
             let bounds = self.bounds();
+            self.page_layout.clip(bounds);
             self.cells.retain(|&at, _| bounds.has(at));
             self.objects.clip(bounds);
             self.formats.clip(bounds);

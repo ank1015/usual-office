@@ -319,6 +319,7 @@ impl Workbook {
             }
         }
         let rule_changes = self.rule_formulas_after_move(index, &name, change)?;
+        let names = self.names_after_move(id, &name, change)?;
         // Each checks its own refusals before it changes anything.
         let source_tables = self.sheets[index]
             .objects
@@ -330,6 +331,7 @@ impl Workbook {
         self.sheets[index].restructure(change)?;
         self.objects_restructured(index, objects, change);
         self.move_pivot_sources(id, change, &source_tables);
+        self.update_name_references(names);
         for (sheet, id, input) in rule_changes {
             if let Some(rule) = self.sheets[sheet]
                 .objects
@@ -416,7 +418,7 @@ impl Workbook {
         let before = sheet.cells.len();
         edit(sheet)?;
         if before != sheet.cells.len() {
-            self.formulas.sheets_changed(&self.sheets);
+            self.formulas.inputs_pruned(&self.sheets);
         }
         Ok(())
     }
@@ -436,10 +438,12 @@ impl Workbook {
             let changes =
                 self.formulas
                     .renamed_inputs(&self.sheets, &self.sheets[index].name, &name)?;
+            let names = self.names_after_sheet_rename(&self.sheets[index].name, &name)?;
             for (place, input) in changes {
                 self.sheets[place.sheet].cells.insert(place.at, input);
             }
             self.sheets[index].name = name;
+            self.update_name_references(names);
             self.formulas.sheets_changed(&self.sheets);
         }
         Ok(())
@@ -449,6 +453,7 @@ impl Workbook {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
         let removed = self.sheets.remove(index);
+        self.update_names_for_removed_sheet(id, &removed.name);
         self.disconnect_pivots(
             &removed
                 .objects

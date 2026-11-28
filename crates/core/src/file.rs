@@ -22,11 +22,12 @@ mod v4;
 mod v5;
 mod v6;
 mod v7;
+mod v8;
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
 /// The version of the file this app writes.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +61,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v7::FileV7::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v8::FileV8::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -88,6 +89,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         5 => v5::read(header),
         6 => v6::read(header),
         7 => v7::read(header),
+        8 => v8::read(header),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }

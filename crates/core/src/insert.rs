@@ -79,7 +79,7 @@ impl Workbook {
             Op::RemovePivotTable { sheet, id } => self.remove_pivot(&sheet, &id),
             Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, slicer),
             Op::RemoveSlicer { sheet, id } => self.remove_slicer(&sheet, &id),
-            op => self.apply_object(op),
+            op => self.apply_page_layout(op),
         }
     }
 

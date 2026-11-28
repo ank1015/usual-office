@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use usual_core::{FunctionCategory, Value, function_catalog};
 
-const LIBRARY: [(FunctionCategory, &str); 9] = [
+const LIBRARY: [(FunctionCategory, &str); 10] = [
     (
         FunctionCategory::Math,
         "SUM SUMIF SUMIFS SUMPRODUCT PRODUCT ROUND ROUNDUP ROUNDDOWN INT TRUNC MOD POWER SQRT ABS \
@@ -45,6 +45,14 @@ const LIBRARY: [(FunctionCategory, &str); 9] = [
     (
         FunctionCategory::Array,
         "SEQUENCE UNIQUE SORT FILTER TRANSPOSE ARRAYFORMULA",
+    ),
+    (
+        FunctionCategory::Engineering,
+        "BIN2DEC BIN2HEX BIN2OCT BITAND BITLSHIFT BITOR BITRSHIFT BITXOR COMPLEX CONVERT DEC2BIN \
+         DEC2HEX DEC2OCT DELTA ERF ERF.PRECISE ERFC ERFC.PRECISE GESTEP HEX2BIN HEX2DEC HEX2OCT \
+         IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMCOSH IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN \
+         IMLOG10 IMLOG2 IMPOWER IMPRODUCT IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMSUM IMTAN \
+         OCT2BIN OCT2DEC OCT2HEX",
     ),
 ];
 

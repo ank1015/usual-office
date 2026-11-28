@@ -233,6 +233,7 @@ fn outside(range: Range, inner: Range) -> Vec<Range> {
 impl Sheet {
     /// Moves everything on the sheet. Checked first: refused, it changes nothing.
     pub(crate) fn restructure(&mut self, change: Move) -> Result<(), Error> {
+        let areas = self.page_layout.moved_areas(change)?;
         let merges = self
             .merges
             .iter()
@@ -288,6 +289,7 @@ impl Sheet {
                 })
                 .chain(self.merges.iter().map(|&m| far(m)))
                 .chain(self.formats.0.iter().map(|r| far(r.range)))
+                .chain(areas.iter().copied().map(far))
                 .max()
                 .unwrap_or(0)
                 .min(change.limit());
@@ -299,6 +301,7 @@ impl Sheet {
             axis.grow(needed.max(old_count));
         }
         let bounds = self.bounds();
+        self.page_layout.restructure(change, bounds, areas);
         self.formats.clip(bounds);
         self.horizontal.clip(self.horizontal_bounds());
         self.vertical.clip(self.vertical_bounds());
