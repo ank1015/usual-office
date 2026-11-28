@@ -32,6 +32,8 @@ import {
 } from './gridGeometry.ts';
 import { GridMerges, type GridPlacement } from './GridMerges.tsx';
 import { contains, type Dimension, mergeAt, mergesIn, type Selection } from './gridSelection.ts';
+import { useTableLook } from './table/TableCells.tsx';
+import { TableTabs } from './table/TableTabs.tsx';
 import { useGridResize } from './useGridResize.ts';
 import { useLinks } from './links/links.ts';
 import type { useGridViewport } from './useGridViewport.ts';
@@ -282,6 +284,7 @@ export function GridWindow({
         colItems={scrollingColumns}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
+      <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
       {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
         <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
@@ -375,6 +378,7 @@ function GridPane({
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
   const { showFormulas } = useEditor();
   const links = useLinks();
+  const tableLook = useTableLook();
 
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -419,6 +423,7 @@ function GridPane({
                   ? input
                   : display(cell);
             const look = cellLook(formatAt(row, col), value, text);
+            const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
               !shown &&
@@ -435,10 +440,12 @@ function GridPane({
                 aria-colindex={col + 2}
                 aria-label={`${label}${row + 1}`}
                 aria-selected={selected}
-                className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''}`}
-                style={{ ...look.box, left, width }}
+                className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''} ${table?.className ?? ''}`}
+                style={{ ...table?.style, ...look.box, left, width }}
               >
-                {text ? (
+                {table?.content !== undefined && !shown ? (
+                  table.content
+                ) : text ? (
                   <span
                     className={maxWidth === undefined ? undefined : 'grid-label'}
                     style={{
@@ -452,6 +459,7 @@ function GridPane({
                     {shown && isFormula(text) ? <FormulaText text={text} /> : text}
                   </span>
                 ) : null}
+                {table?.extra}
                 <FillHandleMark fill={fill} row={row} col={col} />
               </div>
             );

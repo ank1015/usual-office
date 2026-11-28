@@ -123,23 +123,6 @@ test('clicking a partially visible cell reveals it without scrolling during a ra
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(m1Box.x + m1Box.width - right);
 });
 
-test('disabled editor controls leave the keyboard with the selected cell', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 820 });
-  await newSpreadsheet(page);
-  const input = page.getByRole('textbox', { name: 'Cell input' });
-  const disabledControls = [page.getByRole('button', { name: 'Convert to table', exact: true })];
-  for (const [i, control] of disabledControls.entries()) {
-    const selected = cell(page, `B${i + 4}`);
-    await selected.click();
-    await expect(control).toBeDisabled();
-    await control.click({ force: true });
-    await expect(input).toBeFocused();
-    await page.keyboard.type('42');
-    await page.keyboard.press('Enter');
-    await expect(selected).toHaveText('42');
-  }
-});
-
 test('a spreadsheet is still there after a reload', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('textbox', { name: 'File name' }).fill('Budget');

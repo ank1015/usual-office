@@ -10,6 +10,7 @@ import { Grid } from './Grid.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
+import { TablePopups } from './table/TablePopups.tsx';
 import { Toolbar, ToolbarToggle } from './toolbar/Toolbar.tsx';
 import './sheet.css';
 
@@ -93,6 +94,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
         <SheetPanels />
         <CommentCard />
         <LinkLayer />
+        <TablePopups />
       </div>
     </EditorContext>
   );

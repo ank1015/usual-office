@@ -17,6 +17,7 @@ import { historyShortcuts } from './toolbar/HistoryTools.tsx';
 import { insertShortcuts } from './toolbar/InsertTools.tsx';
 import { numberShortcuts } from './toolbar/NumberTools.tsx';
 import { textShortcuts } from './toolbar/TextTools.tsx';
+import { tableShortcuts } from './table/tableActions.ts';
 
 export type Shortcut = {
   /**
@@ -27,6 +28,8 @@ export type Shortcut = {
   run: (editor: Editor) => void;
   /** Whether it also runs while a cell is being edited. */
   whileEditing?: boolean;
+  /** When it applies; without it, always. A key it does not apply to does what it would. */
+  when?: (editor: Editor) => boolean;
 };
 
 const all: Shortcut[] = [
@@ -42,6 +45,7 @@ const all: Shortcut[] = [
   ...fillShortcuts,
   ...commentShortcuts,
   ...linkShortcuts,
+  ...tableShortcuts,
 ];
 
 function keysOf(e: KeyboardEvent) {
@@ -59,7 +63,8 @@ export function runShortcut(e: KeyboardEvent, editor: Editor, editing: boolean):
   const found = all.find(
     (s) =>
       (typeof s.keys === 'string' ? [s.keys] : s.keys).includes(pressed) &&
-      (!editing || s.whileEditing === true),
+      (!editing || s.whileEditing === true) &&
+      (s.when?.(editor) ?? true),
   );
   if (found === undefined) return false;
   e.preventDefault();
