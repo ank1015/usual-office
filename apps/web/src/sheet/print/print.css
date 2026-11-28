@@ -520,9 +520,9 @@
   display: grid;
   place-items: center;
   font-size: 11px;
-  background: #f3eff5;
-  color: #463e54;
-  border: 1px solid #dfd9e4;
+  background: #f2f2f2;
+  color: #000;
+  border: 1px solid #bfbfbf;
 }
 
 /* The header and footer: left, centre and right, between the side margins. */
