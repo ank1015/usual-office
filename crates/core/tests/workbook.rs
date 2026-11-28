@@ -151,3 +151,24 @@ fn every_error_has_a_code_and_a_message() {
         assert!(!error.to_string().is_empty());
     }
 }
+
+#[test]
+fn a_rename_that_would_make_an_input_too_long_is_refused_atomically() {
+    let mut workbook = Workbook::new();
+    let sheet = first_sheet(&workbook);
+    workbook.apply(set(&sheet, 0, 0, "=Sheet1!A3")).unwrap();
+    let formula = "=Sheet1!A3";
+    let padding = " ".repeat(usual_core::MAX_INPUT_LEN - formula.len());
+    workbook
+        .apply(set(&sheet, 1, 0, &format!("{formula}{padding}")))
+        .unwrap();
+    let before = workbook.clone();
+    assert!(matches!(
+        workbook.apply(Op::RenameSheet {
+            sheet,
+            name: "A longer sheet name".into()
+        }),
+        Err(Error::InputTooLong { .. }),
+    ));
+    assert_eq!(workbook, before);
+}

@@ -83,6 +83,10 @@ button {
 .error {
   margin: 0;
   padding: 6px 16px;
+}
+
+.error,
+.grid td.formula-error {
   background: #fce8e6;
   color: #a50e0e;
 }
