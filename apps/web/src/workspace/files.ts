@@ -21,25 +21,6 @@ export function kindOf(file: FileRecord): Kind {
 
 export const lastOpened = (file: FileRecord) => file.lastOpenedAt ?? file.updatedAt;
 
-export function groupOf(time: number, now: Date): string {
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  if (time >= midnight.getTime()) return 'Today';
-  midnight.setDate(midnight.getDate() - 7);
-  return time >= midnight.getTime() ? 'Previous 7 days' : 'Earlier';
-}
-
-export function dateOf(time: number, now: Date, group: string): string {
-  const date = new Date(time);
-  return group === 'Today'
-    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    : date.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-      });
-}
-
 const encoder = new TextEncoder();
 
 export function sizeOf(file: FileRecord): string {

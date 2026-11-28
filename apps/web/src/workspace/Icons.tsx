@@ -18,7 +18,6 @@ export function FileIcon({ kind, size = 20 }: { kind: Kind; size?: number }) {
 }
 
 const paths = {
-  search: 'M14 8.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Zm-1.5 4 4.5 4.5',
   upload: 'M10 13V4M6 8l4-4 4 4M4 16h12',
   caret: 'm6 8 4 4 4-4',
 };

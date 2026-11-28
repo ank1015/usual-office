@@ -1,7 +1,7 @@
 // Where files are kept: in the browser, in IndexedDB. **This is the users' data**, and before
 // there is a cloud copy nothing else has it. The database's shape is versioned like the
-// engine's file (DB_VERSION and `upgrade`): a change to it is a new version that upgrades every
-// earlier one, and needs a person's review.
+// engine's file (DB_VERSION and `upgrade`): the spec must need a shape change, and a test
+// must show that every earlier version still opens (docs/decisions/0008-no-person-reviews.md).
 
 type Metadata = {
   id: string;
@@ -32,9 +32,18 @@ function upgrade(db: IDBDatabase, from: number): void {
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let blocked = false;
+    request.addEventListener('blocked', () => {
+      blocked = true;
+      reject(
+        new Error('Close other Usual Office tabs, then reload to finish updating your files.'),
+      );
+    });
     request.addEventListener('upgradeneeded', (event) => upgrade(request.result, event.oldVersion));
     request.addEventListener('success', () => {
       const db = request.result;
+      // The rejected requests must not silently run once the old tab is closed.
+      if (blocked) return db.close();
       db.addEventListener('versionchange', () => {
         db.close();
         opening = undefined;
@@ -55,7 +64,7 @@ async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => (
     const tx = db.transaction(FILES, mode);
     const result = fn(tx.objectStore(FILES));
     tx.addEventListener('complete', () => resolve(result()));
-    tx.addEventListener('abort', () => reject(tx.error));
+    tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted.')));
   });
 }
 
@@ -66,19 +75,48 @@ export async function listFiles(): Promise<FileRecord[]> {
   });
 }
 
-/** Opens a file and records the visit without rewriting content from a stale snapshot. */
-export async function openFile(id: string): Promise<FileRecord | undefined> {
+export async function readFile(id: string): Promise<FileRecord> {
+  const file = await run('readonly', (store) => {
+    const request: IDBRequest<FileRecord | undefined> = store.get(id);
+    return () => request.result;
+  });
+  if (file === undefined) throw new Error('There is no such file.');
+  return file;
+}
+
+/** Read and write in the same transaction so another tab's save cannot be lost. */
+function changeFile(id: string, change: (file: FileRecord) => void) {
   return run('readwrite', (store) => {
     const request: IDBRequest<FileRecord | undefined> = store.get(id);
     request.addEventListener('success', () => {
       const file = request.result;
       if (file !== undefined) {
-        file.lastOpenedAt = Date.now();
+        change(file);
         store.put(file);
       }
     });
     return () => request.result;
   });
+}
+
+export function openFile(id: string): Promise<FileRecord | undefined> {
+  return changeFile(id, (file) => {
+    file.lastOpenedAt = Date.now();
+  });
+}
+
+export async function updateFile(id: string, changes: { name?: string; content?: string }) {
+  const file = await changeFile(id, (current) => {
+    current.lastOpenedAt ??= current.updatedAt;
+    current.updatedAt = Date.now();
+    if (changes.name !== undefined) current.name = changes.name;
+    if (changes.content !== undefined) {
+      if (current.kind !== 'sheet') throw new Error('Only spreadsheets can be edited.');
+      current.content = changes.content;
+    }
+  });
+  if (file === undefined) throw new Error('There is no such file.');
+  return file;
 }
 
 /** Writes a batch atomically, in place of any files with those IDs. */

@@ -50,10 +50,32 @@ button.primary {
   border-bottom: 1px solid var(--line);
 }
 
+.bar h1 {
+  font-size: 18px;
+  margin: 0;
+  flex: 1;
+}
+
 .bar a {
   color: inherit;
   text-decoration: none;
   font-size: 20px;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.files {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.files th,
+.files td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
 }
 
 .editor {

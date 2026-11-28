@@ -78,13 +78,10 @@ test('a file can be deleted from the workspace', async ({ page }) => {
   await page.goto('/');
 
   await page.getByRole('button', { name: 'More actions for To delete' }).click();
+  page.once('dialog', (dialog) => void dialog.accept());
   await page
     .getByRole('menu', { name: 'Actions for To delete' })
     .getByRole('menuitem', { name: 'Delete' })
-    .click();
-  await page
-    .getByRole('dialog', { name: 'Delete To delete?' })
-    .getByRole('button', { name: 'Delete' })
     .click();
   await expect(page.getByRole('link', { name: 'To delete' })).toHaveCount(0);
 });

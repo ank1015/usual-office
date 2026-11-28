@@ -2,7 +2,7 @@ import { type Op, toA1, type Workbook } from '@usual-office/core';
 import { useRef, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
-import { putFile, type SheetFile } from '../storage.ts';
+import { type SheetFile, updateFile } from '../storage.ts';
 import { Grid } from './Grid.tsx';
 import { SheetTabs } from './SheetTabs.tsx';
 
@@ -14,7 +14,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
   const [sheets, setSheets] = useState(() => workbook.sheets());
   const [sheet, setSheet] = useState(sheets[0]?.id ?? '');
   const [cells, setCells] = useState(() => workbook.cells(sheet));
-  const latest = useRef(file);
+  const savedName = useRef(file.name);
   const [opening, setOpening] = useState(0);
   const cellInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>('saved');
@@ -22,20 +22,13 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
   const saves = useRef(Promise.resolve());
 
   /** Saves, one save after another, so that the last change is the one kept. */
-  function save(changes: Partial<Pick<SheetFile, 'name'>>) {
-    const snapshot = {
-      ...latest.current,
-      ...changes,
-      content: workbook.toJson(),
-      updatedAt: Date.now(),
-    };
-    latest.current = snapshot;
+  function save(changes: { name: string } | { content: string }) {
     setStatus('saving');
     const finish = (result: Status) => {
       if (saves.current === saving) setStatus(result);
     };
     const saving = saves.current
-      .then(() => putFile(snapshot))
+      .then(() => updateFile(file.id, changes))
       .then(
         () => finish('saved'),
         () => finish('failed'),
@@ -74,7 +67,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
       setSheets(workbook.sheets());
       if (op.type === 'addSheet') openSheet(op.id);
     }
-    save({});
+    save({ content: workbook.toJson() });
   }
 
   return (
@@ -89,7 +82,10 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
           defaultValue={file.name}
           onBlur={(e) => {
             const name = e.currentTarget.value.trim();
-            if (name !== '' && name !== latest.current.name) save({ name });
+            if (name !== '' && name !== savedName.current) {
+              savedName.current = name;
+              save({ name });
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur();

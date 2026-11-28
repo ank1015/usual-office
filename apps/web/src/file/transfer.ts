@@ -1,6 +1,6 @@
 import { CoreError, Workbook } from '@usual-office/core';
 
-import type { FileRecord } from '../storage.ts';
+import { type FileRecord, readFile } from '../storage.ts';
 
 async function readWorkbook(file: File): Promise<string | undefined> {
   const bytes = await file.arrayBuffer();
@@ -44,7 +44,8 @@ export async function importFile(file: File, now: number): Promise<FileRecord> {
   return { ...metadata, kind: 'upload', content: file };
 }
 
-export function downloadFile(file: FileRecord): void {
+export async function downloadFile(id: string): Promise<void> {
+  const file = await readFile(id);
   const workbook = file.kind === 'sheet';
   const url = URL.createObjectURL(
     workbook ? new Blob([file.content], { type: 'application/json' }) : file.content,
