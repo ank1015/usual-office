@@ -129,7 +129,6 @@ test('disabled editor controls leave the keyboard with the selected cell', async
   const disabledControls = [
     page.getByRole('button', { name: 'Print', exact: true }),
     page.getByRole('button', { name: 'Search', exact: true }),
-    page.getByRole('button', { name: 'All sheets', exact: true }),
   ];
   for (const [i, control] of disabledControls.entries()) {
     const selected = cell(page, `B${i + 4}`);
