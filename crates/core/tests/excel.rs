@@ -1119,3 +1119,73 @@ fn pages_fit_to_a_number_of_pages_with_custom_margins_and_no_less_than_ten_perce
     assert!((pages[0].scale - 0.1).abs() < 1e-9);
     assert!(pages.len() > 1);
 }
+
+#[test]
+fn a_list_can_come_from_a_name_and_offers_its_choices() {
+    let mut workbook = book(&[("E1", "Apple"), ("E2", "Pear"), ("E3", ""), ("E4", "=1/0")]);
+    define(&mut workbook, name("fruits", "Fruits", "=$E$1:$E$4", None)).unwrap();
+    let list = |formula: &str| {
+        validation(
+            ValidationCriteria::List {
+                source: usual_core::ValidationList::Formula {
+                    formula: formula.into(),
+                },
+            },
+            ValidationAlertStyle::Blocking,
+        )
+    };
+    workbook
+        .apply(Op::SetDataValidation {
+            sheet: FIRST.into(),
+            range: range("A1:A3"),
+            rule: Some(list("=Fruits")),
+        })
+        .unwrap();
+    let at = CellRef { row: 1, col: 0 };
+    assert_eq!(
+        workbook.validation_choices(FIRST, at).unwrap(),
+        ["Apple", "Pear"]
+    );
+    set(&mut workbook, "A2", "pear");
+    assert!(matches!(
+        workbook.apply(common_set("A2", "Plum")),
+        Err(Error::DataValidationFailed)
+    ));
+    // The list follows its cells.
+    set(&mut workbook, "E3", "Plum");
+    set(&mut workbook, "A2", "Plum");
+    assert_eq!(value(&workbook, "A2"), t("Plum"));
+    // Relative references move from the rule's first cell.
+    workbook
+        .apply(Op::SetDataValidation {
+            sheet: FIRST.into(),
+            range: range("C1:C2"),
+            rule: Some(list("=E1:E2")),
+        })
+        .unwrap();
+    assert_eq!(
+        workbook
+            .validation_choices(FIRST, CellRef { row: 1, col: 2 })
+            .unwrap(),
+        ["Pear", "Plum"]
+    );
+    // A list without its dropdown offers nothing to pick from.
+    workbook
+        .apply(Op::SetDataValidation {
+            sheet: FIRST.into(),
+            range: range("D1"),
+            rule: Some(DataValidation {
+                in_cell_dropdown: false,
+                ..list("=Fruits")
+            }),
+        })
+        .unwrap();
+    assert!(
+        workbook
+            .validation_choices(FIRST, CellRef { row: 0, col: 3 })
+            .unwrap()
+            .is_empty()
+    );
+    let json = file::to_json(&workbook);
+    assert_eq!(file::from_json(&json).unwrap(), workbook);
+}

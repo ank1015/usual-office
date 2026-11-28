@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use crate::{CellRef, Value};
 
-pub(crate) use detached::evaluate;
+pub(crate) use detached::{evaluate, evaluate_values};
 
 /// Two values in Excel's order (numbers, then text without case, then booleans; empty as 0,
 /// empty text or FALSE), `None` when either is an error.

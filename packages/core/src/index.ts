@@ -424,6 +424,11 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.dataValidation(sheet, at));
   }
 
+  /** The choices a list rule offers in the cell's dropdown, in order. */
+  validationChoices(sheet: string, at: CellRef): string[] {
+    return call(() => this.#inner.validationChoices(sheet, at));
+  }
+
   /** Checks a prospective input without changing the workbook. */
   validateCellInput(sheet: string, at: CellRef, input: string): ValidationResult {
     return call(() => this.#inner.validateCellInput(sheet, at, input));

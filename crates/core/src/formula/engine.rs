@@ -919,6 +919,32 @@ impl Formulas {
         place: Place,
         formula: &Formula,
     ) -> Value {
+        match self.answer_alone(sheets, place, formula, false) {
+            Answer::Value(value) => value,
+            Answer::Array(array) => array.values[0].clone(),
+        }
+    }
+
+    /// Every value a formula gives, row by row: one, or an array's (a range's) all.
+    pub(super) fn evaluate_alone_values(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+    ) -> Vec<Value> {
+        match self.answer_alone(sheets, place, formula, true) {
+            Answer::Value(value) => vec![value],
+            Answer::Array(array) => array.values.clone(),
+        }
+    }
+
+    fn answer_alone(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+        values: bool,
+    ) -> Answer {
         let (pending, open, reads) = (BTreeSet::new(), BTreeMap::new(), Reads::default());
         let book = Book {
             sheets,
@@ -930,12 +956,15 @@ impl Formulas {
             now: self.now(),
         };
         super::eval::set_this_year(self.this_year());
-        let mut evaluation = Evaluation::new(formula, place, self.seed());
+        let mut evaluation = if values {
+            Evaluation::of_values(formula, place, self.seed())
+        } else {
+            Evaluation::new(formula, place, self.seed())
+        };
         loop {
             match evaluation.run(formula, &book) {
                 Step::Read(source) => evaluation.cycle(source),
-                Step::Done(Answer::Value(value)) => return value,
-                Step::Done(Answer::Array(array)) => return array.values[0].clone(),
+                Step::Done(answer) => return answer,
             }
         }
     }

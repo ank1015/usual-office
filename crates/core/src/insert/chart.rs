@@ -281,6 +281,7 @@ pub struct ParetoPoint {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct BoxSummary {
+    pub mean: f64,
     pub first_quartile: f64,
     pub median: f64,
     pub third_quartile: f64,
@@ -407,7 +408,20 @@ fn histogram(data: &[Option<f64>], bins: Option<u32>) -> Vec<ChartBin> {
             count,
         }];
     }
-    let n = bins.unwrap_or_else(|| (1..=512).find(|i| i * i >= count).unwrap_or(512));
+    // Excel's automatic bins follow Scott's rule: a width of 3.5 standard deviations over the
+    // cube root of the count.
+    let n = bins.unwrap_or_else(|| {
+        let values = numbers(data).collect::<Vec<_>>();
+        let mean = values.iter().sum::<f64>() / f64::from(count);
+        let spread = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>()
+            / f64::from(count.saturating_sub(1).max(1)))
+        .sqrt();
+        let width = 3.5 * spread / f64::from(count).cbrt();
+        let wanted = ((max - min) / width).ceil();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let wanted = if wanted.is_finite() { wanted as u32 } else { 1 };
+        wanted.clamp(1, 512)
+    });
     let point = |i| {
         let t = f64::from(i) / f64::from(n);
         min * (1.0 - t) + max * t
@@ -419,9 +433,10 @@ fn histogram(data: &[Option<f64>], bins: Option<u32>) -> Vec<ChartBin> {
             count: 0,
         })
         .collect::<Vec<_>>();
+    // As Excel's, a bin holds its end and not its start; the first holds the lowest value too.
     for value in numbers(data) {
         let index = bins
-            .partition_point(|bin| bin.end <= value)
+            .partition_point(|bin| bin.end < value)
             .min(bins.len() - 1);
         bins[index].count += 1;
     }
@@ -469,27 +484,40 @@ fn pareto(
         .collect())
 }
 
+/// Excel's default box: quartiles by exclusive median, the medians of the values below and
+/// above the median (the median itself left out when the count is odd); whiskers reach the
+/// furthest values within 1.5 interquartile ranges.
 fn box_summary(data: &[Option<f64>]) -> Option<BoxSummary> {
     let mut values = numbers(data).collect::<Vec<_>>();
     if values.is_empty() {
         return None;
     }
     values.sort_unstable_by(f64::total_cmp);
-    let quantile = |fraction: f64| {
-        let pos = f64::from((values.len() - 1) as u32) * fraction;
-        let lower = usize::try_from(pos as i32).unwrap_or_default();
-        let upper = (lower + 1).min(values.len() - 1);
-        let fraction = pos.fract();
-        values[lower] * (1.0 - fraction) + values[upper] * fraction
+    let median = |values: &[f64]| {
+        let half = values.len() / 2;
+        if values.len() % 2 == 1 {
+            values[half]
+        } else {
+            f64::midpoint(values[half - 1], values[half])
+        }
     };
-    let first = quantile(0.25);
-    let third = quantile(0.75);
+    let half = values.len() / 2;
+    let (lower, upper) = if values.len() == 1 {
+        (&values[..], &values[..])
+    } else {
+        (&values[..half], &values[values.len() - half..])
+    };
+    let first = median(lower);
+    let third = median(upper);
     let spread = 1.5 * (third - first);
     let below = values.partition_point(|v| *v < first - spread);
     let above = values.partition_point(|v| *v <= third + spread);
+    #[allow(clippy::cast_precision_loss)]
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
     Some(BoxSummary {
+        mean,
         first_quartile: first,
-        median: quantile(0.5),
+        median: median(&values),
         third_quartile: third,
         lower_whisker: values[below],
         upper_whisker: values[above - 1],

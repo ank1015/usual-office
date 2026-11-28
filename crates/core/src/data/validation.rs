@@ -83,6 +83,11 @@ pub enum ValidationList {
     Range {
         source: ValidationRangeSource,
     },
+    /// Excel's Source written as a formula (`=Fruits`, `=$A$1:$A$9`, `=INDIRECT(B1)`),
+    /// for the rule's first cell: its values, row by row, are the choices.
+    Formula {
+        formula: String,
+    },
     /// A list source removed by a structural edit.
     Unavailable,
 }
@@ -250,7 +255,13 @@ impl DataValidation {
     /// Whether the rule has what only version 10 of the file holds.
     pub(crate) fn is_v10(&self) -> bool {
         !self.in_cell_dropdown
-            || matches!(self.criteria, ValidationCriteria::Any)
+            || matches!(
+                self.criteria,
+                ValidationCriteria::Any
+                    | ValidationCriteria::List {
+                        source: ValidationList::Formula { .. }
+                    }
+            )
             || self
                 .error_alert
                 .as_ref()
@@ -302,6 +313,7 @@ impl DataValidation {
                     }
                     Ok(())
                 }
+                ValidationList::Formula { formula } => check_formula(formula),
                 ValidationList::Unavailable => Ok(()),
             },
         }
@@ -317,7 +329,10 @@ impl DataValidation {
             | ValidationCriteria::TextLength { comparison } => std::iter::once(&comparison.first)
                 .chain(&comparison.second)
                 .any(|bound| matches!(bound, ValidationBound::Formula { .. })),
-            ValidationCriteria::Custom { .. } => true,
+            ValidationCriteria::Custom { .. }
+            | ValidationCriteria::List {
+                source: ValidationList::Formula { .. },
+            } => true,
             ValidationCriteria::List {
                 source: ValidationList::Range { source },
             } => source.sheet == sheet && source.range.has(at),
@@ -345,7 +360,10 @@ impl DataValidation {
                     }
                 }
             }
-            ValidationCriteria::Custom { formula } => change(formula)?,
+            ValidationCriteria::Custom { formula }
+            | ValidationCriteria::List {
+                source: ValidationList::Formula { formula },
+            } => change(formula)?,
             ValidationCriteria::List { .. } | ValidationCriteria::Any => {}
         }
         Ok(())
@@ -483,36 +501,84 @@ impl Workbook {
                 Value::Number(n) => n != 0.0,
                 _ => false,
             },
-            ValidationCriteria::List { source } => self.validation_list_contains(source, value),
+            ValidationCriteria::List { source } => {
+                self.validation_list_contains(sheet, at, source, value)
+            }
             ValidationCriteria::Any => true,
         }
     }
 
-    fn validation_list_contains(&self, list: &ValidationList, value: &Value) -> bool {
+    fn validation_list_contains(
+        &self,
+        sheet: usize,
+        at: CellRef,
+        list: &ValidationList,
+        value: &Value,
+    ) -> bool {
         if matches!(value, Value::Error(_)) {
             return false;
         }
         let proposed = crate::objects::value_text(value).to_lowercase();
+        self.list_choices(sheet, at, list)
+            .iter()
+            .any(|choice| choice.to_lowercase() == proposed)
+    }
+
+    /// A list's choices for a cell, in order, errors and empty cells left out.
+    fn list_choices(&self, sheet: usize, at: CellRef, list: &ValidationList) -> Vec<String> {
+        let texts = |values: Vec<Value>| {
+            values
+                .into_iter()
+                .filter(|value| !matches!(value, Value::Error(_) | Value::Empty))
+                .map(|value| crate::objects::value_text(&value))
+                .filter(|text| !text.is_empty())
+                .collect()
+        };
         match list {
-            ValidationList::Values { values } => values
-                .iter()
-                .any(|choice| choice.to_lowercase() == proposed),
+            ValidationList::Values { values } => values.clone(),
             ValidationList::Range { source } => {
-                self.sheet_index(&source.sheet).ok().is_some_and(|index| {
-                    let Some(range) = source.range.intersection(self.sheets[index].bounds()) else {
-                        return false;
-                    };
-                    (range.start_row..=range.end_row).any(|row| {
-                        (range.start_col..=range.end_col).any(|col| {
-                            let choice = self.value_at(index, CellRef { row, col });
-                            !matches!(choice, Value::Error(_))
-                                && crate::objects::value_text(&choice).to_lowercase() == proposed
+                let Ok(index) = self.sheet_index(&source.sheet) else {
+                    return Vec::new();
+                };
+                let Some(range) = source.range.intersection(self.sheets[index].bounds()) else {
+                    return Vec::new();
+                };
+                texts(
+                    (range.start_row..=range.end_row)
+                        .flat_map(|row| {
+                            (range.start_col..=range.end_col).map(move |col| CellRef { row, col })
                         })
-                    })
-                })
+                        .map(|at| self.data_value(index, at))
+                        .collect(),
+                )
             }
-            ValidationList::Unavailable => false,
+            ValidationList::Formula { formula } => texts(crate::formula::evaluate_values(
+                &self.formulas,
+                &self.sheets,
+                sheet,
+                at,
+                formula,
+            )),
+            ValidationList::Unavailable => Vec::new(),
         }
+    }
+
+    /// The choices a list rule offers in a cell's dropdown, as Excel lists them; empty when
+    /// the cell has no list rule or the rule hides its dropdown.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown sheet or invalid address.
+    pub fn validation_choices(&self, sheet: &str, at: CellRef) -> Result<Vec<String>, Error> {
+        let Some(rule) = self.data_validation(sheet, at)? else {
+            return Ok(Vec::new());
+        };
+        let index = self.sheet_index(sheet)?;
+        Ok(match &rule.criteria {
+            ValidationCriteria::List { source } if rule.in_cell_dropdown => {
+                self.list_choices(index, at, source)
+            }
+            _ => Vec::new(),
+        })
     }
 
     pub(crate) fn edit_with_validation(

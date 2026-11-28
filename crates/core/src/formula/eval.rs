@@ -162,7 +162,15 @@ pub(super) struct Evaluation {
 
 impl Evaluation {
     pub(super) fn new(formula: &Formula, place: Place, seed: u64) -> Self {
-        let written = written(formula);
+        Self::with_written(formula, place, seed, written(formula))
+    }
+
+    /// An evaluation whose written range gives its cells' values, as a list's source does.
+    pub(super) fn of_values(formula: &Formula, place: Place, seed: u64) -> Self {
+        Self::with_written(formula, place, seed, false)
+    }
+
+    fn with_written(formula: &Formula, place: Place, seed: u64, written: bool) -> Self {
         Self {
             place,
             tasks: vec![Task::Root(written), Task::Enter(formula.root)],
