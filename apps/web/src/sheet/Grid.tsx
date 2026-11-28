@@ -47,6 +47,8 @@ import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
 import { useFillHandle } from './fill/useFillHandle.ts';
+import { FilterPopups } from './filter/FilterPopups.tsx';
+import { useSheetFilter, withFilteredRows } from './filter/sheetFilter.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 const MOVES: Record<string, [Dimension, number]> = {
@@ -81,9 +83,15 @@ export function Grid() {
   const onAppendRows = (rows: number) =>
     editor.apply({ type: 'setSheetSize', sheet, rows, columns: columnCount });
   const data = useMemo(() => indexCells(cells), [cells]);
+  const { filtered } = useSheetFilter();
   const rows = useMemo(
-    () => new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowSizes(layout, formats, data.get, merges)),
-    [rowCount, layout, formats, data, merges],
+    () =>
+      new GridAxis(
+        rowCount,
+        DEFAULT_ROW_HEIGHT,
+        withFilteredRows(rowSizes(layout, formats, data.get, merges), filtered),
+      ),
+    [rowCount, layout, formats, data, merges, filtered],
   );
   const cols = useMemo(
     () =>
@@ -596,6 +604,7 @@ export function Grid() {
         />
       )}
       {formula.assist}
+      <FilterPopups />
     </>
   );
 }

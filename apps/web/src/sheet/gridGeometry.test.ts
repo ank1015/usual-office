@@ -60,6 +60,23 @@ test('hidden rows take no space, and moves find the nearest shown one', () => {
   ).toEqual([1, 2, 5, 6, 7, 8]);
 });
 
+test('rows a filter hides take no space and are skipped, but are not hidden by hand', () => {
+  const axis = new GridAxis(8, 21, [
+    [1, undefined, false, true],
+    [2, 40, true, true],
+    [3, undefined, true],
+    [5, 30, undefined, true],
+  ]);
+  expect(axis.hidden).toEqual([{ start: 2, end: 3 }]);
+  expect(axis.size(1)).toBe(0);
+  expect(axis.size(5)).toBe(0);
+  expect(axis.isHidden(1)).toBe(true);
+  expect(axis.total).toBe(4 * 21);
+  expect(axis.shown(1, 1)).toBe(4);
+  expect(axis.shown(5, 1)).toBe(6);
+  expect(axis.shown(5, -1)).toBe(4);
+});
+
 test('the nearest boundary to a point, past the frozen part scrolled', () => {
   const axis = new GridAxis(100, 100, []);
   expect(boundaryAt(axis, 40, 0, 0)).toBe(0);

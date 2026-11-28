@@ -11,6 +11,7 @@ import { clearFormattingItems, clipboardItems, clipboardShortcuts } from './clip
 import type { MenuEntry } from './entries.ts';
 import { insertItems } from './insertItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
+import { sortItems } from './sortItems.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
@@ -175,6 +176,7 @@ export function GridMenu() {
   const sections: MenuEntry[][] = [
     clipboardItems(editor),
     rowColumnItems(editor),
+    sortItems(editor),
     insertItems(editor),
     clearFormattingItems(editor),
   ];

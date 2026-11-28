@@ -30,45 +30,52 @@ export function lowerBound(length: number, matches: (index: number) => boolean) 
 /** A run of hidden rows or columns, `start` to `end` inclusive. */
 export type HiddenRun = { start: number; end: number };
 
+function addToRuns(runs: HiddenRun[], index: number) {
+  const run = runs.at(-1);
+  if (run?.end === index - 1) run.end = index;
+  else runs.push({ start: index, end: index });
+}
+
 /**
  * The pixel offset of any boundary, indexed by the cumulative deltas of the sized overrides.
- * A hidden row or column takes no space: its size is 0.
+ * A hidden row or column takes no space: its size is 0. So does a row a filter hides
+ * (`filtered`), which is not hidden by hand: it is not among `hidden`, which can be shown again.
  */
 export class GridAxis {
   readonly count: number;
   readonly defaultSize: number;
-  /** The hidden ones, as runs in order. */
+  /** The ones hidden by hand, as runs in order. */
   readonly hidden: HiddenRun[] = [];
+  /** Those and the filtered ones: every one that takes no space, as runs in order. */
+  readonly #skipped: HiddenRun[] = [];
   readonly #changes: { index: number; delta: number }[] = [];
 
   constructor(
     count: number,
     defaultSize: number,
-    overrides: Iterable<readonly [number, number | undefined, (boolean | undefined)?]>,
+    overrides: Iterable<
+      readonly [number, number | undefined, (boolean | undefined)?, (boolean | undefined)?]
+    >,
   ) {
     this.count = count;
     this.defaultSize = defaultSize;
     let delta = 0;
-    for (const [index, given, hidden] of overrides) {
+    for (const [index, given, hidden, filtered] of overrides) {
       if (index >= count) continue;
-      if (hidden === true) {
-        const run = this.hidden.at(-1);
-        if (run?.end === index - 1) run.end = index;
-        else this.hidden.push({ start: index, end: index });
-      }
-      const size = hidden === true ? 0 : given;
+      if (hidden === true) addToRuns(this.hidden, index);
+      const skipped = hidden === true || filtered === true;
+      if (skipped) addToRuns(this.#skipped, index);
+      const size = skipped ? 0 : given;
       if (size === undefined || size === defaultSize) continue;
       delta += size - defaultSize;
       this.#changes.push({ index, delta });
     }
   }
 
-  /** The hidden run that holds an index, if it is hidden. */
+  /** The run of hidden (or filtered) ones that holds an index, if it is one of them. */
   #runAt(index: number) {
-    const run =
-      this.hidden[
-        lowerBound(this.hidden.length, (i) => (this.hidden[i]?.end ?? Infinity) >= index)
-      ];
+    const runs = this.#skipped;
+    const run = runs[lowerBound(runs.length, (i) => (runs[i]?.end ?? Infinity) >= index)];
     return run !== undefined && run.start <= index ? run : undefined;
   }
 

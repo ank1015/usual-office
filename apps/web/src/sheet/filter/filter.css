@@ -1,0 +1,259 @@
+/* Filters and sorting: the filter's outline and buttons, its headers, its menu, the sort dialog. */
+:root {
+  --filter: #188038;
+  --filter-soft: #e6f4ea;
+}
+
+.filter-tool[aria-pressed='true'],
+.filter-tool[aria-pressed='true']:not(:disabled):hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.filter-outline {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 0 solid var(--filter);
+  pointer-events: none;
+}
+
+.filter-button {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: white;
+  color: var(--filter);
+}
+
+.filter-button:hover,
+.filter-button[aria-expanded='true'] {
+  background: var(--filter-soft);
+}
+
+.grid-header[data-filter='true']:not([data-on='true']) {
+  background: var(--filter-soft);
+}
+
+/* A column's filter menu. */
+.filter-menu {
+  position-area: none;
+  width: 300px;
+  max-height: min(86vh, 720px);
+  margin: 0;
+  padding: 6px 0 0;
+}
+
+.filter-menu .filter-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.filter-menu .filter-section-toggle:hover {
+  background: var(--hover);
+}
+
+.filter-menu .filter-section-toggle svg {
+  flex: none;
+  transition: transform 0.1s;
+}
+
+.filter-menu .filter-section-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.filter-section {
+  display: grid;
+  gap: 8px;
+  padding: 4px 16px 10px;
+}
+
+.filter-section select,
+.filter-section input[type='text'],
+.filter-section input[type='search'] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.filter-section select:focus,
+.filter-section input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.filter-section input[aria-invalid='true'] {
+  border-color: #d93025;
+}
+
+.filter-values-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.filter-values-head button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.filter-values-head .filter-count {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.filter-values {
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filter-values label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  accent-color: var(--accent);
+}
+
+.filter-values .filter-value-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-values .filter-value-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.filter-buttons {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+
+.filter-buttons button {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--accent);
+  font: inherit;
+}
+
+.filter-buttons .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.filter-buttons button:disabled {
+  opacity: 0.5;
+}
+
+.filter-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgb(0 0 0 / 15%);
+  border-radius: 2px;
+}
+
+/* Advanced range sorting options. */
+.sheet-dialog.sort-dialog {
+  width: 480px;
+}
+
+.sort-dialog .sort-keys {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+
+.sort-dialog .sort-key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sort-dialog .sort-key-label {
+  width: 56px;
+  color: var(--muted);
+}
+
+.sort-dialog select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  font: inherit;
+}
+
+.sort-dialog .sort-key label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.sheet-dialog.sort-dialog .sort-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.sheet-dialog.sort-dialog .sort-remove:hover {
+  background: var(--hover);
+}
+
+.sheet-dialog.sort-dialog .sort-add {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+
+.sheet-dialog.sort-dialog .sort-add:hover {
+  text-decoration: underline;
+}

@@ -17,6 +17,7 @@ import {
   linesName,
   span,
 } from './rowColumnItems.ts';
+import { sortSheet } from './sortItems.ts';
 
 const MIN_SIZE = 2;
 const MAX_SIZE = 2000;
@@ -143,6 +144,13 @@ export function HeaderMenu({
       <MenuItem onSelect={run(clear)}>{`Clear ${lines}`}</MenuItem>
       <MenuItem onSelect={run(hide)}>{`Hide ${lines}`}</MenuItem>
       <MenuItem onSelect={() => setResizing(true)}>{`Resize ${lines}`}</MenuItem>
+      {axis === 'col' ? (
+        <>
+          <MenuDivider />
+          <MenuItem onSelect={run(() => sortSheet(editor, true))}>Sort sheet A → Z</MenuItem>
+          <MenuItem onSelect={run(() => sortSheet(editor, false))}>Sort sheet Z → A</MenuItem>
+        </>
+      ) : null}
     </div>
   );
 }
