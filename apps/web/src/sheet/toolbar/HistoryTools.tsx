@@ -2,6 +2,7 @@
 
 import { useEditor } from '../editor.tsx';
 import type { Shortcut } from '../shortcuts.ts';
+import { PaintFormatTool } from './PaintFormatTool.tsx';
 import { Tool } from './tools.tsx';
 
 export const historyShortcuts: Shortcut[] = [
@@ -17,7 +18,7 @@ export function HistoryTools() {
       <Tool label="Undo" icon="undo" disabled={!editor.canUndo} onClick={editor.undo} />
       <Tool label="Redo" icon="redo" disabled={!editor.canRedo} onClick={editor.redo} />
       <Tool label="Print" icon="print" />
-      <Tool label="Paint format" icon="paint" />
+      <PaintFormatTool />
       <Tool label="Zoom" className="zoom-tool" caret>
         100%
       </Tool>
