@@ -199,17 +199,6 @@
   text-decoration: underline;
 }
 
-/* The older dialogs' button style is not the ✕'s. */
-.editor :is(.x-insert-function, .x-function-arguments) button.x-dialog-close {
-  border: 0;
-  background: transparent;
-  color: var(--x-text);
-}
-
-.editor :is(.x-insert-function, .x-function-arguments) button.x-dialog-close:hover {
-  background: var(--x-hover);
-}
-
 /* Next, then Insert with preview; ✕ cancels, as Excel's has no Cancel. */
 .x-insert-function .ribbon-dialog-actions .primary {
   order: -1;

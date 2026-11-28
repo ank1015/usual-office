@@ -1010,6 +1010,19 @@
   background: var(--x-hover);
 }
 
+/* The older dialogs' button style (find.css: .sheet-dialog button) is not the ✕'s. */
+.editor .sheet-dialog button.x-dialog-close:not(.sheet-tool),
+.editor button.x-dialog-close {
+  border: 0;
+  background: transparent;
+  color: var(--x-text);
+}
+
+.editor .sheet-dialog button.x-dialog-close:not(.sheet-tool):not(:disabled):hover,
+.editor button.x-dialog-close:hover {
+  background: var(--x-hover);
+}
+
 .editor .sheet-dialog-buttons,
 .editor .ribbon-dialog-actions {
   display: flex;
