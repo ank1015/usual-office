@@ -8,32 +8,51 @@ phases. Each ends with the app shipped and working as before for someone who nev
 
 - The engine changes a workbook only by operations (120 of them) and is read through about 50
   queries; their types are generated from the Rust code (`packages/core`).
-- The editor undoes by keeping whole copies of the workbook, and saves the whole file after
-  every change. The clock is read on the device at each change.
+- (Before phase 1.) The editor undid by keeping whole copies of the workbook, and saved the
+  whole file after every change. The clock was read on the device at each change.
 - Files, their names and Version History are in IndexedDB. There is no server, no account, and
   the engine runs only in the browser.
 
-## Phase 1: changes, not copies (in the browser, no server)
+## Phase 1: changes, not copies (in the browser, no server) — done
 
 The groundwork every later phase stands on. Nothing changes for the person using the app.
+How the open points were settled: [0012](../decisions/0012-changes-and-reverses.md).
 
-- **The envelope.** Every change the editor makes is one envelope: its operations, an ID, the
-  device and its count, the time it was made, who made it (on this device: "you"), and the
-  engine's version. The engine applies an envelope with its time, never the device's clock.
-- **Applying gives back its reverse.** `apply` returns the operations that undo it, and which
-  sheets, ranges and objects it changed (so the grid redraws only those).
-- **Undo from reverses.** Undo and redo apply reverse operations; no copy of the workbook is
-  kept for them. Restoring a version is an operation.
-- **Saving changes.** IndexedDB keeps, per file, a saved copy and the changes made since; the
-  copy is renewed now and then (a new database version, upgraded from v4). Version History
-  is read from that list.
-- **The engine outside the browser.** `packages/core` loads in Node (and so in a Worker) from
-  the same wasm, with tests there.
-- **For agents later:** reads by address (`A1:D20`: values, formulas, formats), a short summary
-  of a sheet, and a JSON Schema of every operation, generated from the Rust types.
-- **Checked by:** two copies of a workbook given the same envelopes in the same order end the
-  same, file and values, in a test over random changes; undo after every operation gives back
-  the workbook before it.
+- [x] **The envelope.** Every change the editor makes is one envelope: its operations, an ID,
+      the device and its count, the time it was made, who made it (on this device: "you"), and
+      the engine's version (`Envelope`, `crates/core/src/envelope.rs`; made by
+      `apps/web/src/sheet/changes.ts`). The engine applies an envelope with its time, never the
+      device's clock (`applyEnvelope`), all or none, and seeds the random functions from its ID,
+      so that copies agree on `RAND()` too. The per-minute `tick` still moves the clock for
+      display.
+- [x] **Applying gives back its reverse.** `applyEnvelope` (and `apply_with_reverse`) returns
+      the operations that undo it, and which sheets, cells (a rectangle around them), layout and
+      kinds of objects it changed. The reverse is one `restore` operation of only what the change
+      altered, as it was, found by comparing what it may touch before and after; rows, columns
+      and cells inserted or deleted are reversed by the opposite operation, then a `restore` of
+      what it does not bring back. The editor reads the sheet list and the layout again only when
+      they changed; the grid still reads the open sheet's cells after every change.
+- [x] **Undo from reverses.** Undo and redo apply reverse operations as new envelopes; no
+      copy of the workbook is kept for them. Restoring a version is an operation,
+      `replaceWorkbook`, whose reverse is a `restore`.
+- [x] **Saving changes.** IndexedDB version 5 keeps, per spreadsheet, its saved copy and the
+      envelopes since (`changes`); a failed save's changes are saved with the next. The editor
+      renews the copy every 500 changes or 2 MB of them, with each version kept, on opening a file
+      with changes after its copy, and on leaving it. Version History is as it was: its versions
+      are saved copies (those of version 4 are kept), the current one the copy and its changes.
+- [x] **The engine outside the browser.** `packages/core` loads in Node from the same wasm
+      (`loadCoreNode()` from `@usual-office/core/node`); its tests load it so, and one runs it in
+      a Node program of its own.
+- [x] **For agents later:** reads by address (`readRange(sheet, "A1:D20")`, by sheet ID or
+      name: values, inputs, formats), a short summary of a sheet (`sheetSummary`), and JSON
+      Schemas of every operation and of the envelope, generated from the Rust types (schemars)
+      and exported from `packages/core/schema/`.
+- [x] **Checked by:** two copies of a workbook given the same envelopes in the same order end
+      the same, file and values, in a test over random changes; every kind of operation is
+      applied and undone and redone on a workbook with something of everything, and the engine's
+      own tests check every operation they apply is undone exactly (`tests/reverse.rs`, the
+      `verify-reverse` feature); random changes are undone back to the start; the browser's undo
+      tests; the storage upgrade test from versions 1 to 4.
 
 ## Phase 2: changes from many copies at once (engine and editor, still no server)
 
@@ -45,6 +64,9 @@ What makes changes made at the same time on different copies end the same everyw
   change whose target is gone (a row someone deleted) is dropped. Built:
   `Workbook::transform(op, past)` (`transform` in `packages/core`), with its rules (ties, what
   shrinks and what is split) in [0011](../decisions/0011-moving-a-change-past-another.md).
+  An undo's `restore` is moved too, so it ends the workbook as it would have had it come
+  first; one past a replaced workbook (a version restored) is dropped, and operations on a
+  sheet a restore or a version takes away are dropped.
 - **A device's copy.** The confirmed workbook (changes the order has placed) and the pending
   ones on top: received changes go on the confirmed copy, pending ones are moved past them and
   applied again. Undo moves its reverse past others' changes the same way.

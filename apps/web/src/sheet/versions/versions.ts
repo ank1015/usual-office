@@ -1,8 +1,9 @@
 // Version History, kept on this device: earlier states of the workbook, in IndexedDB
-// (`storage.ts`, which also limits how many are kept). A version is the workbook as it was
-// before a change: as it opened, when it is first changed; then, while it is edited, at most
-// one every few minutes; before a version is restored; and whenever asked (Save a version).
-// Which version is being looked at is kept outside React, as `panels.ts` is.
+// (`storage.ts`, which also limits how many are kept). A version is a saved copy of the
+// workbook as it was before a change: as it opened, when it is first changed; then, while it
+// is edited, at most one every few minutes; before a version is restored; and whenever asked
+// (Save a version). The workbook as it is now is the file's own saved copy and the changes
+// after it. Which version is being looked at is kept outside React, as `panels.ts` is.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
@@ -58,24 +59,30 @@ export async function keepVersion(fileId: string, content: string): Promise<bool
 }
 
 export type VersionRecorder = {
-  /** After a change is saved: keeps the version before it, when it is time to. */
-  saved: (content: string) => void;
-  /** The next change saved keeps the version before it, whenever the last was kept. */
+  /** Before a change: whether it is time to keep the version before it. */
+  due: () => boolean;
+  /**
+   * A change was made, and `before` is the workbook's file before it. Gives what keeps it as a
+   * version, to call once the change is saved.
+   */
+  keep: (before: string) => () => void;
+  /** A change was saved: the workbook as it is now was, as of now. */
+  saved: () => void;
+  /** The next change keeps the version before it, whenever the last was kept. */
   keepNext: () => void;
 };
 
 /**
- * Keeps the versions of an open file as it is edited. `opened` is its content as it opened,
- * `openedAt` when that was last changed.
+ * Keeps the versions of an open file as it is edited. `openedAt` is when the file as it opened
+ * was last changed.
  */
 export function useVersionRecorder(
   fileId: string,
-  opened: string,
   openedAt: number,
   report: (cause: unknown) => void,
 ): VersionRecorder {
-  // What was saved last, and when: the version a change replaces.
-  const previous = useRef({ content: opened, at: openedAt });
+  // When the workbook as it is was saved: the time of the version a change replaces.
+  const previous = useRef(openedAt);
   // When a version was last kept: never, so the first change keeps the opened workbook.
   const lastKept = useRef(-Infinity);
   const latestReport = useRef(report);
@@ -86,17 +93,20 @@ export function useVersionRecorder(
   useEffect(() => stopViewing, []);
 
   return {
-    saved: (content) => {
-      const before = previous.current;
-      previous.current = { content, at: Date.now() };
-      if (before.content === content || Date.now() - lastKept.current < VERSION_INTERVAL_MS) return;
+    due: () => Date.now() - lastKept.current >= VERSION_INTERVAL_MS,
+    keep: (before) => {
       lastKept.current = Date.now();
-      void addVersion(fileId, before.content, before.at).then(
-        (added) => {
-          if (added !== undefined) keptOne();
-        },
-        (cause: unknown) => latestReport.current(cause),
-      );
+      const at = previous.current;
+      return () =>
+        void addVersion(fileId, before, at).then(
+          (added) => {
+            if (added !== undefined) keptOne();
+          },
+          (cause: unknown) => latestReport.current(cause),
+        );
+    },
+    saved: () => {
+      previous.current = Date.now();
     },
     keepNext: () => {
       lastKept.current = -Infinity;

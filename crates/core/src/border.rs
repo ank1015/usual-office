@@ -8,6 +8,7 @@ use crate::{Change, Error, Range};
 /// A stroke on an edge of a cell.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Border {
     pub style: BorderStyle,
@@ -17,6 +18,7 @@ pub struct Border {
 /// The stroke styles supported on a cell edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum BorderStyle {
     Solid,
@@ -30,6 +32,7 @@ pub enum BorderStyle {
 /// Changes to the sides or inside lines of a range.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BorderPatch {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
@@ -55,6 +58,7 @@ pub struct BorderPatch {
 /// One marked line segment along the top or left edge at `(row, col)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BorderEdge {
     pub row: u32,
     pub col: u32,
@@ -65,6 +69,7 @@ pub struct BorderEdge {
 /// `endRow` may be the sheet's row count, the line under its last row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BorderRegion {
     pub range: Range,
     pub border: Border,
@@ -73,6 +78,7 @@ pub struct BorderRegion {
 /// Marked horizontal and vertical lines, as rectangles that do not overlap.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BorderRegions {
     pub horizontal: Vec<BorderRegion>,
     pub vertical: Vec<BorderRegion>,
@@ -81,6 +87,7 @@ pub struct BorderRegions {
 /// Marked horizontal and vertical edges, each ordered by row then column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BorderLines {
     pub horizontal: Vec<BorderEdge>,
     pub vertical: Vec<BorderEdge>,

@@ -1,6 +1,7 @@
-import { CoreError, Workbook } from '@usual-office/core';
+import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
-import { type FileRecord, readFile } from '../storage.ts';
+import { type FileRecord, readSheet } from '../storage.ts';
+import { opening } from './FilePage.tsx';
 
 async function readWorkbook(file: File): Promise<string | undefined> {
   const bytes = await file.arrayBuffer();
@@ -45,15 +46,23 @@ export async function importFile(file: File, now: number): Promise<FileRecord> {
 }
 
 export async function downloadFile(id: string): Promise<void> {
-  const file = await readFile(id);
-  const workbook = file.kind === 'sheet';
+  const { file, changes } = await readSheet(id);
   const url = URL.createObjectURL(
-    workbook ? new Blob([file.content], { type: 'application/json' }) : file.content,
+    file.kind === 'sheet'
+      ? new Blob([current(file.content, changes)], { type: 'application/json' })
+      : file.content,
   );
   const link = document.createElement('a');
   link.href = url;
-  link.download = workbook ? `${file.name}.usheet` : file.content.name;
+  link.download = file.kind === 'sheet' ? `${file.name}.usheet` : file.content.name;
   // Do not use the file's MIME type to render uploads in the app: only offer them as downloads.
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** A spreadsheet's file as it is now: its saved copy with the changes after it. */
+function current(content: string, changes: Envelope[]): string {
+  if (changes.length === 0) return content;
+  using workbook = opening(content, changes);
+  return workbook.toJson();
 }

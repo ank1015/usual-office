@@ -13,6 +13,7 @@ pub(crate) const MAX_FROZEN: u32 = 100;
 /// entries do not change those defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SheetLayout {
     pub row_count: u32,
@@ -26,6 +27,7 @@ pub struct SheetLayout {
 /// Overrides for one column, or for each of a run of them, from `col` to `end`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ColumnLayout {
     pub col: u32,
@@ -41,6 +43,7 @@ pub struct ColumnLayout {
 /// Overrides for one row, or for each of a run of them, from `row` to `end`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RowLayout {
     pub row: u32,
@@ -51,6 +54,43 @@ pub struct RowLayout {
     pub height: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+}
+
+/// A sheet's rows (or columns) as it keeps them, exactly: what undo puts back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AxisState {
+    pub frozen: u32,
+    /// The runs of lines with overrides, in order and apart.
+    pub runs: Vec<AxisRun>,
+    /// The lines collapsed outline groups hide, as spans in order and apart.
+    pub outline_hidden: Vec<AxisSpan>,
+}
+
+/// Lines `start` to `end` with the same overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AxisRun {
+    pub start: u32,
+    pub end: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub pixels: Option<u32>,
+    pub hidden: bool,
+}
+
+/// Lines `start` to `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AxisSpan {
+    pub start: u32,
+    pub end: u32,
 }
 
 /// A run of rows (or columns), `start` to `end`, all with the same overrides.
@@ -91,6 +131,81 @@ pub(crate) enum AxisEdit {
 }
 
 impl Axis {
+    /// What it keeps, exactly.
+    pub(crate) fn state(&self) -> AxisState {
+        AxisState {
+            frozen: self.frozen,
+            runs: self
+                .runs
+                .iter()
+                .map(|run| AxisRun {
+                    start: run.start,
+                    end: run.end,
+                    pixels: run.dim.pixels,
+                    hidden: run.dim.hidden,
+                })
+                .collect(),
+            outline_hidden: self
+                .outline_hidden
+                .iter()
+                .map(|&(start, end)| AxisSpan { start, end })
+                .collect(),
+        }
+    }
+
+    /// Checks that a state could be this axis's: runs and spans in order, apart and on it.
+    pub(crate) fn check_state(&self, state: &AxisState) -> Result<(), Error> {
+        let spans = state
+            .runs
+            .iter()
+            .map(|run| (run.start, run.end))
+            .chain(std::iter::once((u32::MAX, u32::MAX)))
+            .collect::<Vec<_>>();
+        let hidden = state
+            .outline_hidden
+            .iter()
+            .map(|span| (span.start, span.end))
+            .collect::<Vec<_>>();
+        let ordered = |spans: &[(u32, u32)]| {
+            spans.windows(2).all(|w| w[0].1 < w[1].0)
+                && spans.iter().all(|&(start, end)| start <= end)
+        };
+        let last = spans.len() - 1;
+        if state.frozen > MAX_FROZEN
+            || !ordered(&spans)
+            || spans[..last].iter().any(|&(_, end)| end >= self.count)
+            || !ordered(&hidden)
+            || hidden.iter().any(|&(_, end)| end >= self.count)
+        {
+            return Err(Error::InvalidRestore(
+                "rows or columns to put back must be on the sheet, in order and apart",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Puts back a state given by [`Axis::state`], checked by [`Axis::check_state`].
+    pub(crate) fn restore(&mut self, state: AxisState) {
+        self.frozen = state.frozen;
+        self.runs = state
+            .runs
+            .into_iter()
+            .map(|run| Run {
+                start: run.start,
+                end: run.end,
+                dim: Dimension {
+                    pixels: run.pixels,
+                    hidden: run.hidden,
+                },
+            })
+            .collect();
+        self.outline_hidden = state
+            .outline_hidden
+            .into_iter()
+            .map(|span| (span.start, span.end))
+            .collect();
+    }
+
     pub(crate) fn new(count: u32) -> Self {
         Self {
             count,

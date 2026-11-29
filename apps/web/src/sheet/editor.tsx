@@ -1,17 +1,20 @@
 // The editor's state, shared by everything in the spreadsheet editor: the workbook, the open
 // sheet, the selection, and the history of changes. Each feature reads it with `useEditor()`
 // and changes the workbook only through `apply`, so that every change can be undone, is saved,
-// and is shown.
+// and is shown. A change is an envelope (`changes.ts`), which the engine applies and answers
+// with the operations that reverse it: undo applies those, as a change of its own.
 
 import {
+  type Applied,
   type CellRef,
   type CellView,
+  type Envelope,
   type Op,
   type Range,
   type SheetInfo,
   type SheetLayout,
   CoreError,
-  Workbook,
+  type Workbook,
 } from '@usual-office/core';
 import {
   createContext,
@@ -23,6 +26,7 @@ import {
   useState,
 } from 'react';
 
+import { envelope } from './changes.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
@@ -35,7 +39,24 @@ const TICK_MS = 60_000;
 
 /** An operation the engine refused: its error's code (`CoreError`) and message. */
 type Refusal = { operation: Op['type']; message: string; code?: string };
-type Snapshot = { json: string; sheet: string };
+/** A step of undo or redo: the operations that go back (or forward), and the sheet it was on. */
+type Step = { ops: Op[]; sheet: string };
+
+/** A change made, as the editor gives it to be saved. */
+export type Change = {
+  envelope: Envelope;
+  applied: Applied;
+  /** The workbook's file before the change, when `wantsBefore` asked for it. */
+  before?: string;
+};
+
+/** What the editor tells of the changes it makes. */
+export type ChangeHandlers = {
+  /** After each change: to save it. */
+  onChange: (change: Change) => void;
+  /** Before each change: whether the workbook's file before it is wanted (for a version). */
+  wantsBefore?: () => boolean;
+};
 
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
@@ -72,8 +93,7 @@ export type Editor = {
   redo: () => void;
   /**
    * Makes a whole workbook file the workbook (an earlier version of it), as one change: saved,
-   * and undone as one, as undo itself replaces the workbook. The engine has no operation that
-   * replaces a workbook; this is the one other way it changes, and only by its own file.
+   * and undone as one (`replaceWorkbook`).
    */
   restore: (json: string) => void;
   canUndo: boolean;
@@ -132,23 +152,17 @@ function firstShown(sheets: SheetInfo[]) {
   return (sheets.find((s) => !s.hidden) ?? sheets[0])?.id ?? '';
 }
 
-/**
- * The editor's state for a workbook. `onChange` is given the workbook's file after each
- * change, to save it.
- */
-export function useEditorState(initial: Workbook, onChange: (json: string) => void): Editor {
-  // The workbook is changed in place by `apply`; `version` says when. Undo and redo replace it.
-  const [book, setBook] = useState(initial);
-  // The workbook's file as of the last change, read only in handlers: two changes in one event
-  // each see the one before.
-  const snapshot = useRef<string>(null);
-  const [history, setHistory] = useState<{ undos: Snapshot[]; redos: Snapshot[] }>({
+/** The editor's state for a workbook, which it changes in place. */
+export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor {
+  const [history, setHistory] = useState<{ undos: Step[]; redos: Step[] }>({
     undos: [],
     redos: [],
   });
+  // Read in handlers: two changes in one event each see the one before.
+  const steps = useRef(history);
   const cellInput = useRef<HTMLTextAreaElement>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
-  const [sheets, setSheets] = useState(() => initial.sheets());
+  const [sheets, setSheets] = useState(() => book.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
   const [opening, setOpening] = useState(0);
@@ -158,14 +172,6 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
   const [zoom, setZoom] = useState(1);
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
-
-  // A workbook made by undo or redo is this editor's to free; the first is its page's.
-  useEffect(
-    () => () => {
-      if (book !== initial) book.free();
-    },
-    [book, initial],
-  );
 
   // The engine has no clock: it is moved on each minute, so that `TODAY()` and the filters by
   // date follow the date while the sheet is open. It works nothing out unless the date changed.
@@ -189,13 +195,33 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     setOpening((n) => n + 1);
   }
 
-  /** After the workbook changed: save it, re-read it, and keep the open sheet one that exists. */
-  function changed(workbook: Workbook, ops: Op[], onSheet: string) {
-    const json = workbook.toJson();
-    snapshot.current = json;
-    onChange(json);
-    const now = workbook.sheets();
-    setSheets(now);
+  function record(next: { undos: Step[]; redos: Step[] }) {
+    steps.current = next;
+    setHistory(next);
+  }
+
+  /**
+   * Applies operations as one change, an envelope: all, or (one refused) none. Gives back what
+   * the engine answered, or the refusal.
+   */
+  function commit(ops: Op[]): { applied: Applied } | { refused: unknown } {
+    const before = handlers.wantsBefore?.() === true ? book.toJson() : undefined;
+    const change = envelope(ops);
+    let applied: Applied;
+    try {
+      applied = book.applyEnvelope(change);
+    } catch (refused) {
+      return { refused };
+    }
+    handlers.onChange({ envelope: change, applied, ...(before === undefined ? {} : { before }) });
+    return { applied };
+  }
+
+  /** After the workbook changed: re-read it, and keep the open sheet one that exists. */
+  function changed(applied: Applied, ops: Op[], onSheet: string) {
+    // The tabs are drawn again only when the list of sheets changed.
+    const now = book.sheets();
+    if (applied.changed.sheets) setSheets(now);
     setVersion((v) => v + 1);
     const added = ops.findLast((op) => op.type === 'addSheet' || op.type === 'duplicateSheet');
     if (added !== undefined) {
@@ -203,14 +229,10 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {
       openSheet(firstShown(now));
     } else {
+      const moved = applied.changed.on.find((change) => change.sheet === onSheet);
       const { rowCount, columnCount } =
-        onSheet !== sheet ||
-        ops.length === 0 ||
-        ops.some(
-          ({ type }) =>
-            type === 'setSheetSize' || type === 'deleteRows' || type === 'deleteColumns',
-        )
-          ? workbook.layout(onSheet)
+        onSheet !== sheet || moved?.all === true || moved?.layout === true
+          ? book.layout(onSheet)
           : view.layout;
       if (
         [...selection.prior, selection.last].some(
@@ -228,19 +250,12 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
     const ops = growTables(book, Array.isArray(input) ? input : [input]);
-    const before = (snapshot.current ??= book.toJson());
-    let done = 0;
-    try {
-      for (const op of ops) {
-        book.apply(op);
-        done++;
-      }
-    } catch (e) {
-      // All or nothing: what the first operations did is undone.
-      if (done > 0) setBook(Workbook.fromJson(before));
-      const op = ops[done];
+    const result = commit(ops);
+    if ('refused' in result) {
+      const e = result.refused;
+      // The engine says which operation it refused only by its message: the first is named.
       setError({
-        operation: op?.type ?? 'setCell',
+        operation: ops[0]?.type ?? 'setCell',
         message: e instanceof Error ? e.message : String(e),
         ...(e instanceof CoreError ? { code: e.code } : {}),
       });
@@ -252,39 +267,61 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
         ? previous
         : undefined,
     );
-    setHistory(({ undos }) => ({
-      undos: [...undos, { json: before, sheet }].slice(-HISTORY),
+    record({
+      undos: [...steps.current.undos, { ops: result.applied.reverse, sheet }].slice(-HISTORY),
       redos: [],
-    }));
-    changed(book, ops, sheet);
+    });
+    changed(result.applied, ops, sheet);
     return true;
   }
 
   function travel(direction: 'undo' | 'redo') {
-    const from = direction === 'undo' ? history.undos : history.redos;
+    const { undos, redos } = steps.current;
+    const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
     if (entry === undefined) return;
-    const back = { json: (snapshot.current ??= book.toJson()), sheet };
-    setHistory(({ undos, redos }) =>
+    const result = commit(entry.ops);
+    if ('refused' in result) {
+      // What undo would put back no longer fits the workbook: the history is of no more use.
+      record({ undos: [], redos: [] });
+      const e = result.refused;
+      setError({
+        operation: entry.ops[0]?.type ?? 'restore',
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CoreError ? { code: e.code } : {}),
+      });
+      return;
+    }
+    const back = { ops: result.applied.reverse, sheet };
+    record(
       direction === 'undo'
         ? { undos: undos.slice(0, -1), redos: [...redos, back] }
         : { undos: [...undos, back], redos: redos.slice(0, -1) },
     );
-    const next = Workbook.fromJson(entry.json);
-    setBook(next);
     setError(undefined);
     // Back on the sheet the change was made on, when it is still there.
-    changed(next, [], entry.sheet);
+    changed(result.applied, [], entry.sheet);
     focusGrid();
   }
 
   function restore(json: string) {
-    const next = Workbook.fromJson(json);
-    const back = { json: (snapshot.current ??= book.toJson()), sheet };
-    setHistory(({ undos }) => ({ undos: [...undos, back].slice(-HISTORY), redos: [] }));
-    setBook(next);
+    const ops: Op[] = [{ type: 'replaceWorkbook', file: json }];
+    const result = commit(ops);
+    if ('refused' in result) {
+      const e = result.refused;
+      setError({
+        operation: 'replaceWorkbook',
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CoreError ? { code: e.code } : {}),
+      });
+      return;
+    }
+    record({
+      undos: [...steps.current.undos, { ops: result.applied.reverse, sheet }].slice(-HISTORY),
+      redos: [],
+    });
     setError(undefined);
-    changed(next, [], sheet);
+    changed(result.applied, [], sheet);
     focusGrid();
   }
 

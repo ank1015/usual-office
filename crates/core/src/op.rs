@@ -12,6 +12,7 @@ use crate::{
 /// The shape of the merges to make in a range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum MergeHow {
     All,
@@ -25,6 +26,7 @@ pub enum MergeHow {
 /// operations on the same workbook always give the same workbook.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -645,11 +647,18 @@ pub enum Op {
     },
     /// Removes a chart.
     RemoveChart { chart: String },
+    /// Puts back what a change took away, exactly as it was (see [`crate::Restore`]): what
+    /// applying a change gives back to undo it, not an edit a person makes.
+    Restore(Box<crate::Restore>),
+    /// Makes a workbook file (of any version this engine reads) the workbook, as restoring an
+    /// earlier version does.
+    ReplaceWorkbook { file: String },
 }
 
 /// Which way inserted cells push the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum InsertShift {
     Down,
@@ -659,6 +668,7 @@ pub enum InsertShift {
 /// Which way the cells after deleted ones move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum DeleteShift {
     Up,

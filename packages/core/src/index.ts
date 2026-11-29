@@ -5,6 +5,7 @@
 import init, {
   cellStyleCatalog as wasmCellStyleCatalog,
   changeDecimals as wasmChangeDecimals,
+  engineVersion as wasmEngineVersion,
   fileVersion,
   formatNumber as wasmFormatNumber,
   fromA1 as wasmFromA1,
@@ -72,9 +73,38 @@ import type {
   ValidationResult,
   ShapePreset,
   Slicer,
+  Applied,
+  Envelope,
+  RangeRead,
+  SheetSummary,
 } from '../wasm/usual_wasm.js';
 
 export type {
+  Applied,
+  Author,
+  AxisRun,
+  AxisSpan,
+  AxisState,
+  CellInput,
+  CellRead,
+  CellText,
+  Changed,
+  Envelope,
+  ListRestore,
+  NameSummary,
+  ObjectSummary,
+  RangeRead,
+  Region,
+  RegionsRestore,
+  Restore,
+  SheetChange,
+  SheetParts,
+  SheetPut,
+  SheetRestore,
+  SheetSummary,
+  Table,
+  TableColumn,
+  TableSummary,
   AxisOptions,
   Baseline,
   Border,
@@ -318,7 +348,8 @@ export class Workbook implements Disposable {
   /**
    * Applies an operation. Refused, it throws a `CoreError` and changes nothing. The engine has
    * no clock: the operation is applied at the time now, so that what it works out sees a current
-   * `TODAY()` and `NOW()`, and `RAND()` changes with each edit, as in Sheets.
+   * `TODAY()` and `NOW()`, and `RAND()` changes with each edit, as in Sheets. A convenience for
+   * tests and scripts: the editor applies changes as envelopes (`applyEnvelope`).
    */
   apply(op: Op): void {
     call(() => this.#inner.applyAt(op, clockNow()));
@@ -333,6 +364,29 @@ export class Workbook implements Disposable {
    */
   transform(op: Op, past: Op, pastFirst = true): Op[] {
     return call(() => this.#inner.transform(op, past, pastFirst));
+  }
+
+  /**
+   * Applies a change: all of its operations, or (one refused) none, at the time it was made,
+   * never the time now. Gives back the operations that reverse it, and what it changed.
+   * Refused, it throws a `CoreError` and changes nothing.
+   */
+  applyEnvelope(envelope: Envelope): Applied {
+    return call(() => this.#inner.applyEnvelope(envelope));
+  }
+
+  /**
+   * A range's values, inputs (formulas as written) and formats, row by row, by its address
+   * (`A1:D20`, `B3`, `A:C`), on a sheet given by its ID or name. Whole rows or columns are read
+   * to the sheet's used end.
+   */
+  readRange(sheet: string, address: string): RangeRead {
+    return call(() => this.#inner.readRange(sheet, address));
+  }
+
+  /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
+  sheetSummary(sheet: string): SheetSummary {
+    return call(() => this.#inner.sheetSummary(sheet));
   }
 
   /**
@@ -601,7 +655,7 @@ export function fromA1(address: string): CellRef {
 }
 
 /** The time now, as the engine's clock takes it: local time is UTC plus the offset. */
-function clockNow(): Clock {
+export function clockNow(): Clock {
   const date = new Date();
   return { unixMs: date.getTime(), utcOffsetMinutes: -date.getTimezoneOffset() };
 }
@@ -648,6 +702,11 @@ export function changeDecimals(
   more: boolean,
 ): NumberFormat | undefined {
   return call(() => wasmChangeDecimals(format, value, more));
+}
+
+/** The engine's version, which every change it makes carries (`Envelope.engine`). */
+export function engineVersion(): string {
+  return wasmEngineVersion();
 }
 
 /** The version of the workbook file this build writes. */

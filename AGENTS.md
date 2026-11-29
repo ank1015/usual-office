@@ -21,9 +21,13 @@ When this file and a folder's disagree, the folder's is the more specific, and w
 | `scripts`        | Setup, the checks, the wasm build.                                                   |
 | `docs/decisions` | Why things are as they are. Read before changing something that looks odd.           |
 
-How a change flows: the app turns what a person does into an operation (`Op`), the engine
-applies it (`Workbook.apply`), and the app saves the engine's file (`toJson`) to IndexedDB.
-`boundaries.json` says what each part may depend on, and `pnpm check` enforces it.
+How a change flows: the app turns what a person does into operations (`Op`), puts them in an
+envelope (who, where, when: `apps/web/src/sheet/changes.ts`), and the engine applies it
+(`Workbook.applyEnvelope`), at the envelope's time, all or none. The engine gives back the
+operations that reverse it, which undo applies as a change of its own, and what it changed.
+The app saves the envelope to IndexedDB, after the file's saved copy, which it renews now and
+then (`toJson`). `boundaries.json` says what each part may depend on, and `pnpm check`
+enforces it.
 
 ## Commands
 
@@ -70,11 +74,14 @@ fail), `boundaries.json`. These are the ones no tool checks, with why:
   or its state another way. Why: people, agents and tests then do the same thing; and when
   editing goes live and multiplayer, operations are what is sent and merged.
 - **In the editor, every change goes through `apply`** (`apps/web/src/sheet/editor.tsx`), as
-  operations: never `workbook.apply` from a feature. Why: `apply` makes a change one undoable,
-  saved step, and it is the one place operations can later be logged, sent and merged.
-- **The engine is pure Rust**: no browser, no clock, no randomness. IDs come from the caller.
-  Why: the same operations always give the same document, so tests are exact, and the engine can
-  run anywhere (on a server, for agents, later).
+  operations: never `workbook.apply` from a feature. Why: `apply` makes a change one envelope,
+  one undoable, saved step, and it is the one place changes are logged, and later sent and
+  merged. Undo applies the reverse the engine gave, as a new envelope; no copy of the workbook
+  is kept for it.
+- **The engine is pure Rust**: no browser, no clock, no randomness. IDs come from the caller,
+  and the time from the envelope. Why: the same envelopes always give the same document, so
+  tests are exact, every copy ends the same, and the engine runs anywhere (it runs in Node
+  already: `@usual-office/core/node`).
 - **Types are written once, in Rust.** TypeScript gets them generated (tsify); never write a
   TypeScript type by hand for something Rust defines.
 - **Files are the users' data.** The engine's file format and the browser storage's shape are

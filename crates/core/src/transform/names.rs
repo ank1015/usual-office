@@ -7,7 +7,7 @@
 use crate::{
     CellRef, ChartAnchor, ChartSpec, ClipboardRange, ClipboardValidation, ConditionalRule,
     DataAxis, DataRange, DataValidation, DeleteShift, DrawingPlacement, InsertShift, MAX_COLS,
-    MAX_ROWS, Op, PasteMode, PivotTable, Range, Slicer,
+    MAX_ROWS, Op, PasteMode, PivotTable, Range, Restore, Slicer,
 };
 
 /// What a place's change does to the operation naming it: `Err` when the place is gone, and
@@ -134,9 +134,13 @@ pub(crate) trait Places {
         rules: &mut Vec<ClipboardValidation>,
     ) -> Kept;
     /// A pivot table: its corner, its source and its fields (columns of the source).
-    fn pivot(&mut self, sheet: &str, pivot: &mut PivotTable);
+    fn pivot(&mut self, sheet: &str, pivot: &mut PivotTable) -> Kept;
     /// A slicer: its corner, and its field (a column of its table's or pivot's source).
     fn slicer(&mut self, sheet: &str, slicer: &mut Slicer) -> Kept;
+    /// What a restore (an undo) puts back: parts of sheets, whole sheets, the order of sheets
+    /// and the defined names, each exactly as it was. It is moved as the engine moves those
+    /// parts, so that it ends the workbook as it would have ended had it been applied first.
+    fn restore(&mut self, restore: &mut Restore) -> Kept;
 }
 
 fn cell_at(m: &mut impl Places, on: On, row: &mut u32, col: &mut u32) -> Kept {
@@ -267,11 +271,14 @@ const fn axis_of_delete(shift: DeleteShift) -> DataAxis {
 pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
     use DataAxis::{Columns, Rows};
     match op {
-        // Nothing on a sheet that is there now.
+        // Nothing on a sheet that is there now. (A whole file replaces everything: it names no
+        // place. What it does to what is moved past it is in `Effect::of`.)
         Op::AddSheet { .. }
         | Op::PasteSheet { .. }
         | Op::SetCalculationMode { .. }
-        | Op::CalculateWorkbook => {}
+        | Op::CalculateWorkbook
+        | Op::ReplaceWorkbook { .. } => {}
+        Op::Restore(restore) => m.restore(restore)?,
         // The sheet, and nothing in it.
         Op::RenameSheet { sheet, .. }
         | Op::RemoveSheet { sheet }
@@ -446,7 +453,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         }
         Op::SetPivotTable { sheet, pivot } => {
             m.sheet(sheet)?;
-            m.pivot(sheet, pivot);
+            m.pivot(sheet, pivot)?;
         }
         Op::RemovePivotTable { sheet, id } => {
             m.sheet(sheet)?;

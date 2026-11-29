@@ -3,7 +3,7 @@
   "crates": {
     "usual-core": {
       "workspace": [],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["schemars", "serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
       "workspace": ["usual-core"],

@@ -121,7 +121,7 @@ impl Mover<'_> {
         if paste == Paste::Over(PasteMode::LinkToSource) {
             // Links read the copied cells where they are now.
             let from = source.sheet.clone();
-            if matches!(&self.effect, Effect::RemoveSheet { sheet, .. } if *sheet == from) {
+            if self.removes(&from) {
                 return Err(Gone);
             }
             self.block(On::Sheet(&from), &mut source.range)?;

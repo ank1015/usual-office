@@ -10,8 +10,10 @@ use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook};
 
 /// A table as it is kept (and written in the file).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Table {
+pub struct Table {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) range: Range,
@@ -23,8 +25,10 @@ pub(crate) struct Table {
 
 /// A table's column as it is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct TableColumn {
+pub struct TableColumn {
     /// The name, kept only for a table without a header: with one, the header cell names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
@@ -34,6 +38,7 @@ pub(crate) struct TableColumn {
 /// A table, as `tables(sheet)` lists it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TableView {
     /// Unique among the workbook's tables.
@@ -52,6 +57,7 @@ pub struct TableView {
 /// A table's column, as listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TableColumnView {
     /// With a header, its header cell's value as text: "Column N" when that is empty (N
@@ -65,6 +71,7 @@ pub struct TableColumnView {
 /// offers for its cells. `auto` is Sheets' "None": no type.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -95,6 +102,7 @@ pub enum ColumnType {
 /// One choice of a dropdown column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DropdownOption {
     pub value: String,
@@ -119,6 +127,7 @@ impl TableStyle {
 /// How a table looks.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableStyle {
     /// The table's colour, `#rrggbb`, from which the app draws its header and bands; the

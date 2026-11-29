@@ -12,6 +12,7 @@ use crate::{HeaderFooterText, PrintFields};
 /// A run of a header's or footer's section: its text, and how it is formatted.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HeaderFooterRun {
     pub text: String,
@@ -42,6 +43,7 @@ pub struct HeaderFooterRun {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RunUnderline {
     Single,
@@ -50,6 +52,7 @@ pub enum RunUnderline {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RunScript {
     Superscript,
@@ -68,6 +71,7 @@ fn toggle<T: PartialEq>(now: &mut Option<T>, to: T) {
 /// A header's or footer's three sections as runs.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct HeaderFooterRuns {
     pub left: Vec<HeaderFooterRun>,

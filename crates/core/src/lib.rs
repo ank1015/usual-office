@@ -9,6 +9,7 @@
 pub mod border;
 pub mod cell;
 pub mod data;
+mod envelope;
 mod error;
 pub mod file;
 pub mod format;
@@ -22,9 +23,16 @@ mod objects;
 pub mod op;
 mod page_layout;
 pub mod range;
+mod read;
+mod restore;
+mod reverse;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod sheet;
 mod structure;
 mod transform;
+#[cfg(feature = "verify-reverse")]
+mod verify;
 pub mod workbook;
 
 pub use border::{
@@ -32,6 +40,7 @@ pub use border::{
 };
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
+pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;
 pub use format::{
     Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,
@@ -44,16 +53,24 @@ pub use formula::{
 pub use header_codes::{HeaderFooterRun, HeaderFooterRuns, RunScript, RunUnderline};
 pub use home::*;
 pub use insert::*;
-pub use layout::{ColumnLayout, RowLayout, SheetLayout};
+pub use layout::{AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
     ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,
     DataLabels, DataRange, DataSortKey, DataSortOptions, DataSortOrder, DropdownOption, Filter,
     FilterCriteria, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, RelativeDate,
-    SeriesData, SeriesKind, SortKey, Stacking, TableColumnView, TableStyle, TableView, Trendline,
-    TrendlineKind,
+    SeriesData, SeriesKind, SortKey, Stacking, Table, TableColumn, TableColumnView, TableStyle,
+    TableView, Trendline, TrendlineKind,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use page_layout::*;
-pub use range::Range;
+pub use range::{Range, Region};
+pub use read::{
+    CellRead, MAX_READ_CELLS, NameSummary, ObjectSummary, RangeRead, SheetSummary, TableSummary,
+    parse_range, range_a1,
+};
+pub use restore::{
+    CellInput, CellText, ListRestore, RegionsRestore, Restore, SheetParts, SheetPut, SheetRestore,
+};
+pub use reverse::{Applied, Changed, SheetChange};
 pub use workbook::{CellView, SheetInfo, Workbook};

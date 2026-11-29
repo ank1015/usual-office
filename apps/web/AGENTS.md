@@ -15,8 +15,9 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
 
 ## Rules
 
-- **The app changes a document only by applying an `Op`** to the engine, then saves the engine's
-  file. It never builds or edits a document's JSON itself.
+- **The app changes a document only by applying operations** to the engine, in an envelope
+  (`src/sheet/changes.ts`), then saves the envelope. It never builds or edits a document's
+  JSON itself. Undo applies the reverse the engine gave back, as an envelope of its own.
 - **Everything a person can use has a role and a name** (a label, `aria-label`): that is how the
   tests, screen readers and agents driving a browser find it.
 - **The keyboard goes to one input** in the sheet (the formula bar's), which keeps the focus.
@@ -29,7 +30,11 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
   the upgrade must not hang because of it. Before there is a cloud copy, a mistake here loses
   people's files for good.
 - **Saving**: each change is saved once applied, one save after another; the status says when
-  all are saved ("All changes saved"). Tests wait for it before reloading.
+  all are saved ("All changes saved"). Tests wait for it before reloading. A spreadsheet is
+  kept as a saved copy of its file and the envelopes after it (database version 5); opening
+  applies them to the copy. `SheetEditor` renews the copy every `RENEW_CHANGES` changes or
+  `RENEW_BYTES`, with each version kept, on opening a file with changes after its copy, and on
+  leaving it. A change whose save failed is saved with the next.
 
 ## Seeing it
 

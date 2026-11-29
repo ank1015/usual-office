@@ -957,3 +957,153 @@ fn an_insertion_and_a_deletion_at_the_same_place() {
         );
     }
 }
+
+/// What undoes `change` on `book`, which it applies: one restore.
+fn undo(book: &mut Workbook, change: Op) -> Op {
+    let reverse = book.apply_with_reverse(change).unwrap().reverse;
+    let [restore @ Op::Restore(_)] = <[Op; 1]>::try_from(reverse).unwrap() else {
+        panic!("undone by one restore");
+    };
+    restore
+}
+
+#[test]
+fn an_undo_puts_back_what_it_kept_where_it_is_now() {
+    let mut book = sheets(&[("C4", "1"), ("A9", "=SUM(C3:C5)")]);
+    let bold = op(
+        json!({ "type": "setFormat", "sheet": ONE, "range": area("C3:D5"),
+        "format": { "bold": true } }),
+    );
+    let typed = set(ONE, "C4", "=A1+Data!A1");
+    let formats = undo(&mut book, bold);
+    let typing = undo(&mut book, typed);
+    let lines = undo(
+        &mut book,
+        op(json!({ "type": "setRowHeight", "sheet": ONE, "start": 3, "end": 4, "height": 40 })),
+    );
+    for past in [
+        rows(ONE, 0, 2),
+        rows(ONE, 3, 1),
+        delete_rows(ONE, 0, 1),
+        columns(ONE, 0, 1),
+        delete_columns(ONE, 3, 3),
+        op(json!({ "type": "insertCells", "sheet": ONE, "range": area("C1:C2"), "shift": "down" })),
+        op(json!({ "type": "renameSheet", "sheet": TWO, "name": "Figures" })),
+    ] {
+        for restore in [&formats, &typing, &lines] {
+            moved(&book, restore, &past);
+            as_if_first(&book, restore, &past);
+        }
+    }
+    // Two rows inserted above: the bold to take out is where those cells are now.
+    let [Op::Restore(moved)] = &moved(&book, &formats, &rows(ONE, 0, 2))[..] else {
+        panic!("one restore");
+    };
+    let removed = &moved.sheets[0].parts.formats.as_ref().unwrap().removed;
+    assert_eq!(removed, &[serde_json::from_value(area("C5:D7")).unwrap()]);
+}
+
+#[test]
+fn an_undo_of_what_is_gone_is_dropped() {
+    let mut book = sheets(&[("C4", "1")]);
+    let typing = undo(&mut book, set(ONE, "C4", "2"));
+    assert_eq!(moved(&book, &typing, &delete_rows(ONE, 3, 3)), []);
+    let added = undo(
+        &mut book,
+        op(json!({ "type": "addSheet", "id": "sheet-3", "name": "More" })),
+    );
+    // Undoing a sheet added, past that sheet removed: there is nothing left to take out.
+    let gone = op(json!({ "type": "removeSheet", "sheet": "sheet-3" }));
+    assert_eq!(moved(&book, &added, &gone), []);
+    // Past a workbook replaced, what it put back is of the workbook that was.
+    let version = op(json!({ "type": "replaceWorkbook",
+        "file": usual_core::file::to_json(&sheets(&[])) }));
+    assert_eq!(book.transform(&typing, &version), []);
+    // A workbook replaced names no place: it is moved past anything unchanged.
+    assert_eq!(
+        moved(&book, &version, &rows(ONE, 0, 2)),
+        std::slice::from_ref(&version)
+    );
+    assert_eq!(moved(&book, &version, &typing), [version]);
+}
+
+#[test]
+fn an_undo_the_change_cannot_follow_is_left_as_it_is() {
+    let mut book = sheets(&[]);
+    // Undoing an unmerge puts the merge back; cells inserted in one of its columns would cut
+    // it, so applied first it would refuse them.
+    book.apply(op(
+        json!({ "type": "merge", "sheet": ONE, "range": area("C3:D4"), "how": "all" }),
+    ))
+    .unwrap();
+    let merge = undo(
+        &mut book,
+        op(json!({ "type": "unmerge", "sheet": ONE, "range": area("C3:D4") })),
+    );
+    let cut = op(
+        json!({ "type": "insertCells", "sheet": ONE, "range": area("C4"),
+        "shift": "down" }),
+    );
+    assert_eq!(book.transform(&merge, &cut), [merge]);
+}
+
+/// A restore of `book` that takes away the second sheet, its table and its chart, as undoing
+/// adding them would.
+fn taking_away(book: &Workbook) -> Op {
+    assert!(book.sheets().iter().any(|s| s.id == TWO));
+    op(
+        json!({ "type": "restore", "drop": [TWO], "sheets": [{ "sheet": ONE, "parts": {
+        "tables": { "order": [], "items": [] }, "charts": { "order": [], "items": [] } } }] }),
+    )
+}
+
+#[test]
+fn what_an_undo_or_a_version_takes_away_takes_the_operations_on_it() {
+    let book = book();
+    let undo = taking_away(&book);
+    let mut without = book.clone();
+    without
+        .apply(op(json!({ "type": "removeSheet", "sheet": TWO })))
+        .unwrap();
+    let version = op(json!({ "type": "replaceWorkbook",
+        "file": usual_core::file::to_json(&without) }));
+    for past in [&undo, &version] {
+        assert_eq!(moved(&book, &set(TWO, "A1", "x"), past), []);
+        assert_eq!(
+            moved(&book, &set(ONE, "A1", "x"), past),
+            [set(ONE, "A1", "x")]
+        );
+        let chart = op(json!({ "type": "removeChart", "chart": "c1" }));
+        let renamed = op(json!({ "type": "renameTable", "table": "t1", "name": "Prices" }));
+        let expected: &[Op] = if past == &undo {
+            &[]
+        } else {
+            std::slice::from_ref(&chart)
+        };
+        assert_eq!(moved(&book, &chart, past), expected);
+        let expected: &[Op] = if past == &undo {
+            &[]
+        } else {
+            std::slice::from_ref(&renamed)
+        };
+        assert_eq!(moved(&book, &renamed, past), expected);
+    }
+    // Every operation of every kind moved past the undo is one the engine takes.
+    let mut after = book.clone();
+    after.apply(undo.clone()).unwrap();
+    for sample in super::samples(&book) {
+        for moved in book.transform(&sample, &undo) {
+            after
+                .clone()
+                .apply(moved.clone())
+                .unwrap_or_else(|e| panic!("{e}: {sample:?}"));
+        }
+    }
+    // Past the version, those on the sheet it does not have are dropped. (What else it does
+    // not have, it would take reading all of it to know: the engine refuses those.)
+    for sample in super::samples(&book) {
+        if serde_json::to_value(&sample).unwrap()["sheet"] == TWO {
+            assert_eq!(book.transform(&sample, &version), [], "{sample:?}");
+        }
+    }
+}

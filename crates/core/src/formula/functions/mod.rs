@@ -63,6 +63,7 @@ pub(super) enum Lazy {
 /// only for older workbooks (STDEV, RANK, CEILING…) are Compatibility's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FunctionCategory {
     Math,
     Statistical,
@@ -79,6 +80,7 @@ pub enum FunctionCategory {
 /// A function, as the app lists it: as Google Sheets' help describes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FunctionInfo {
     pub name: String,
     pub category: FunctionCategory,

@@ -250,10 +250,78 @@ fn variant(op: &Op) -> usize {
         Op::UpdateChart { .. } => 105,
         Op::MoveChart { .. } => 106,
         Op::RemoveChart { .. } => 107,
+        Op::Restore(_) => 108,
+        Op::ReplaceWorkbook { .. } => 109,
     }
 }
 
-const VARIANTS: usize = 108;
+const VARIANTS: usize = 110;
+
+/// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
+/// and a sheet added.
+fn many_changes() -> Vec<Op> {
+    let pen = json!({ "style": "solid", "color": "#000000" });
+    [
+        json!({ "type": "setCell", "sheet": ONE, "row": 5, "col": 2, "input": "=A6+Data!B3" }),
+        json!({ "type": "setCell", "sheet": ONE, "row": 6, "col": 3, "input": "x" }),
+        json!({ "type": "setFormat", "sheet": ONE, "range": area("C3:D8"),
+            "format": { "bold": true } }),
+        json!({ "type": "setBorders", "sheet": ONE, "range": area("C3:D8"),
+            "borders": { "top": pen, "bottom": pen } }),
+        json!({ "type": "setDataValidation", "sheet": ONE, "range": area("C3:D8"),
+            "rule": { "criteria": { "type": "custom", "formula": "=D3>A3" },
+                "ignoreBlank": true } }),
+        json!({ "type": "merge", "sheet": ONE, "range": area("C10:D11"), "how": "all" }),
+        json!({ "type": "setRowHeight", "sheet": ONE, "start": 2, "end": 3, "height": 30 }),
+        json!({ "type": "setNote", "sheet": ONE, "row": 6, "col": 3, "text": "Hi" }),
+        json!({ "type": "setLink", "sheet": ONE, "row": 6, "col": 2,
+            "url": "https://example.org" }),
+        json!({ "type": "addComment", "sheet": ONE, "row": 6, "col": 2, "id": "th2",
+            "author": "Sam", "text": "New", "at": 2 }),
+        json!({ "type": "setConditionalRule", "sheet": ONE, "rule": { "id": "cr2",
+            "ranges": [area("C3:D8")], "anchor": at("C3"),
+            "effect": { "type": "condition",
+                "condition": { "type": "customFormula", "formula": "=C3>A3" },
+                "format": { "italic": true } } } }),
+        json!({ "type": "moveDrawing", "sheet": ONE, "id": "d1",
+            "placement": { "type": "overCells", "anchor": anchor("D12"),
+                "width": 60, "height": 60 } }),
+        json!({ "type": "moveComponent", "sheet": ONE, "id": "k1",
+            "placement": { "type": "inRange", "range": area("N5:O8") } }),
+        json!({ "type": "moveChart", "chart": "c1", "anchor": anchor("D12"), "width": 300,
+            "height": 200 }),
+        json!({ "type": "resizeTable", "table": "t1", "range": area("E1:F7") }),
+        json!({ "type": "setPrintTitles", "sheet": ONE,
+            "rows": { "start": 2, "end": 3 }, "columns": { "start": 2, "end": 3 } }),
+        json!({ "type": "addOutlineGroup", "sheet": ONE, "group": { "id": "g2",
+            "axis": "columns", "start": 2, "end": 3, "collapsed": false } }),
+        json!({ "type": "setDefinedName", "definition": { "id": "n2", "name": "Here",
+            "sheet": ONE, "refersTo": "=$C$3:$D$8+Data!B3", "anchor": at("C3") } }),
+        json!({ "type": "setCell", "sheet": TWO, "row": 2, "col": 1, "input": "6" }),
+        json!({ "type": "setFilterCriteria", "sheet": TWO, "column": 1,
+            "criteria": { "hiddenValues": ["3"] } }),
+        json!({ "type": "addSheet", "id": "sheet-3", "name": "More" }),
+        json!({ "type": "setCell", "sheet": "sheet-3", "row": 0, "col": 0,
+            "input": "=Sheet1!C5" }),
+    ]
+    .into_iter()
+    .map(op)
+    .collect()
+}
+
+/// A restore made on `book`, as redo makes one: the reverse of undoing [`many_changes`].
+fn redo(book: &Workbook) -> Op {
+    let mut changed = book.clone();
+    let undo = changed
+        .apply_ops_with_reverse(many_changes())
+        .unwrap()
+        .reverse;
+    let redo = changed.apply_ops_with_reverse(undo).unwrap().reverse;
+    let [restore @ Op::Restore(_)] = <[Op; 1]>::try_from(redo).unwrap() else {
+        panic!("a redo is one restore");
+    };
+    restore
+}
 
 /// One operation of every kind, each valid on [`book`], each naming something a change can
 /// move: cells below row 2 and right of column B where it can.
@@ -279,7 +347,9 @@ fn samples(book: &Workbook) -> Vec<Op> {
         "effect": { "type": "condition",
             "condition": { "type": "customFormula", "formula": "=C3>A3" },
             "format": { "italic": true } } });
-    [
+    let mut version = book.clone();
+    version.apply(set(ONE, "C5", "Then")).unwrap();
+    let mut samples: Vec<Op> = [
         json!({ "type": "setCell", "sheet": ONE, "row": 5, "col": 2, "input": "=A6+Data!B3" }),
         json!({ "type": "addSheet", "id": "sheet-3", "name": "More" }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
@@ -427,10 +497,13 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "moveChart", "chart": "c1", "anchor": anchor("D12"), "width": 300,
             "height": 200 }),
         json!({ "type": "removeChart", "chart": "c1" }),
+        json!({ "type": "replaceWorkbook", "file": usual_core::file::to_json(&version) }),
     ]
     .into_iter()
     .map(op)
-    .collect()
+    .collect();
+    samples.push(redo(book));
+    samples
 }
 
 /// The structural changes, each valid on [`book`], that the samples are moved past.
@@ -479,6 +552,9 @@ fn every_operation_has_a_sample_valid_on_the_book() {
             .unwrap_or_else(|e| panic!("{e}: {sample:?}"));
     }
     assert_eq!(samples.len(), VARIANTS);
+    // Every kind there is: the schema's list is the engine's, which `tests/reverse.rs` also
+    // checks every kind of.
+    assert_eq!(VARIANTS, usual_core::schema::op_kinds().len());
 }
 
 #[test]
@@ -607,8 +683,9 @@ fn deletes(op: &Op) -> bool {
 fn differs_by_design(op: &Op, change: &Op) -> bool {
     use Op as O;
     match op {
-        // A copy of a sheet is of the sheet as it is when it is made.
-        O::DuplicateSheet { .. } | O::PasteSheet { .. } => true,
+        // A copy of a sheet is of the sheet as it is when it is made; a workbook replaced
+        // replaces what was done before it too.
+        O::DuplicateSheet { .. } | O::PasteSheet { .. } | O::ReplaceWorkbook { .. } => true,
         // These read the cells to rearrange or fill them: moving cells first changes what
         // they read.
         O::SortData { .. }
