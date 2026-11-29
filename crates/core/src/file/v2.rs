@@ -1,11 +1,10 @@
 //! Version 2 adds sheet properties and the state around each cell's input. Version 3 keeps
 //! all of it, and writes it as this version does.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::{CellV1 as Cell, empty_workbook, invalid, read_cells};
 use crate::range::Region;
-use crate::sheet::Sheet;
 use crate::{
     Border, BorderPatch, CellFormat, Change, Error, MergeHow, Op, Range, SheetLayout, Workbook,
 };
@@ -20,7 +19,7 @@ struct FileV2 {
     sheets: Vec<SheetV2>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SheetV2 {
     pub(super) id: String,
@@ -35,34 +34,10 @@ pub(super) struct SheetV2 {
     pub(super) merges: Vec<Range>,
 }
 
-impl From<&Sheet> for SheetV2 {
-    fn from(sheet: &Sheet) -> Self {
-        Self {
-            id: sheet.id.clone(),
-            name: sheet.name.clone(),
-            color: sheet.color.clone(),
-            hidden: sheet.hidden,
-            layout: sheet.manual_layout(),
-            cells: sheet
-                .cells
-                .iter()
-                .map(|(at, input)| Cell {
-                    row: at.row,
-                    col: at.col,
-                    input: input.clone(),
-                })
-                .collect(),
-            formats: sheet.formats.0.clone(),
-            horizontal: sheet.horizontal.0.clone(),
-            vertical: sheet.vertical.0.clone(),
-            merges: sheet.merges.clone(),
-        }
-    }
-}
-
-pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
-    let file: FileV2 = serde_json::from_value(json).map_err(invalid)?;
+pub(super) fn read(json: &str) -> Result<Workbook, Error> {
+    let file: FileV2 = serde_json::from_str(json).map_err(invalid)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    workbook.formulas.set_defer_recalc(true);
     // Add all sheets visibly first; a hidden first sheet is valid if a later sheet is shown.
     let mut hidden = Vec::new();
     for sheet in file.sheets {
@@ -78,6 +53,8 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
+    workbook.formulas.set_defer_recalc(false);
+    workbook.formulas.rebuild(&workbook.sheets);
     Ok(workbook)
 }
 

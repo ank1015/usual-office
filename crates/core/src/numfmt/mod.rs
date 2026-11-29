@@ -10,6 +10,10 @@ mod input;
 mod pattern;
 mod render;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use serde::{Deserialize, Serialize};
 
 pub(crate) use date::{date_of, months_after};
@@ -17,6 +21,37 @@ pub use input::{Typed, read as read_typed};
 use pattern::{DatePart, Pattern, Token, Unit};
 
 use crate::{FormulaError, NumberFormat, NumberFormatKind, Value};
+
+const MAX_PATTERN_CACHE: usize = 256;
+
+thread_local! {
+    static PATTERN_CACHE: RefCell<HashMap<String, Rc<Pattern>>> = RefCell::new(HashMap::new());
+}
+
+fn parsed_pattern(pattern: &str) -> Option<Rc<Pattern>> {
+    PATTERN_CACHE.with(|cache| {
+        if let Some(found) = cache.borrow().get(pattern) {
+            return Some(Rc::clone(found));
+        }
+        let parsed = Rc::new(Pattern::parse(pattern).ok()?);
+        let mut map = cache.borrow_mut();
+        if map.len() >= MAX_PATTERN_CACHE {
+            map.clear();
+        }
+        map.insert(pattern.to_owned(), Rc::clone(&parsed));
+        Some(parsed)
+    })
+}
+
+fn pattern_str(format: &NumberFormat) -> Option<&str> {
+    if format.kind == NumberFormatKind::Automatic {
+        return None;
+    }
+    format
+        .pattern
+        .as_deref()
+        .or_else(|| default_pattern(format.kind))
+}
 
 /// What a cell shows: its text, the colour its format gives it (`[Red]`), if any, and its fill
 /// (`*x`), if it has one.
@@ -55,7 +90,14 @@ impl Shown {
 
     /// A text rendered by a pattern, its fill marked: the first fill is the one drawn, as in
     /// Sheets; any other is its character once.
-    fn rendered(text: &str, color: Option<&str>) -> Self {
+    fn rendered(text: String, color: Option<&str>) -> Self {
+        if !text.contains(render::FILL_MARK) {
+            return Self {
+                text,
+                color: color.map(str::to_owned),
+                fill: None,
+            };
+        }
         let fill = text
             .split_once(render::FILL_MARK)
             .and_then(|(before, rest)| {
@@ -116,12 +158,12 @@ pub fn is_valid_pattern(pattern: &str) -> bool {
 pub fn display(value: &Value, format: Option<&NumberFormat>) -> Shown {
     match value {
         Value::Number(n) => format_number(*n, format),
-        Value::Text(text) => match format.and_then(pattern_of).map(|p| Pattern::parse(&p)) {
-            Some(Ok(pattern)) => {
+        Value::Text(text) => match format.and_then(pattern_str).and_then(parsed_pattern) {
+            Some(pattern) => {
                 let (text, color) = render::text(&pattern, text);
-                Shown::rendered(&text, color)
+                Shown::rendered(text, color)
             }
-            _ => Shown::plain(text.clone()),
+            None => Shown::plain(text.clone()),
         },
         Value::Bool(b) => Shown::plain(if *b { "TRUE" } else { "FALSE" }.into()),
         Value::Empty => Shown::plain(String::new()),
@@ -133,11 +175,11 @@ pub fn display(value: &Value, format: Option<&NumberFormat>) -> Shown {
 /// outside years 1 to 9999, shows the number as the automatic format does.
 pub fn format_number(n: f64, format: Option<&NumberFormat>) -> Shown {
     let shown = format
-        .and_then(pattern_of)
-        .and_then(|p| Pattern::parse(&p).ok())
+        .and_then(pattern_str)
+        .and_then(parsed_pattern)
         .and_then(|pattern| render::number(&pattern, n));
     match shown {
-        Some((text, color)) => Shown::rendered(&text, color),
+        Some((text, color)) => Shown::rendered(text, color),
         None => Shown::plain(digits::general(n)),
     }
 }
@@ -175,7 +217,7 @@ fn family(format: &NumberFormat) -> Option<Family> {
         K::Accounting | K::Currency | K::CurrencyRounded => Family::Currency,
         K::Date | K::Time | K::DateTime | K::Duration => Family::Moment,
         K::Custom => {
-            let pattern = Pattern::parse(format.pattern.as_deref()?).ok()?;
+            let pattern = parsed_pattern(format.pattern.as_deref()?)?;
             let first = pattern.sections.first()?;
             if first.is_date() {
                 Family::Moment
@@ -260,7 +302,7 @@ fn edit_style(format: &NumberFormat) -> Option<EditStyle> {
             _ => return None,
         }
     }
-    let pattern = Pattern::parse(&pattern_of(format)?).ok()?;
+    let pattern = parsed_pattern(pattern_str(format)?)?;
     let first = pattern.sections.first()?;
     if !first.is_date() {
         return first
@@ -309,19 +351,20 @@ pub(crate) fn edit_text(input: &str, format: Option<&NumberFormat>) -> String {
     if input.starts_with('=') {
         return input.to_owned();
     }
+    let Some(style) = edit_style(format) else {
+        return input.to_owned();
+    };
     let Some(Value::Number(n)) = Value::parse(input) else {
         return input.to_owned();
     };
-    let pattern = match edit_style(format) {
-        None => return input.to_owned(),
-        Some(EditStyle::Percent) => return format!("{}%", digits::plain(n * 100.0)),
-        Some(EditStyle::Date) => "M/d/yyyy",
-        Some(EditStyle::Time) => "h:mm:ss AM/PM",
-        Some(EditStyle::DateTime) => "M/d/yyyy h:mm:ss AM/PM",
-        Some(EditStyle::Duration) => "[h]:mm:ss",
+    let pattern = match style {
+        EditStyle::Percent => return format!("{}%", digits::plain(n * 100.0)),
+        EditStyle::Date => "M/d/yyyy",
+        EditStyle::Time => "h:mm:ss AM/PM",
+        EditStyle::DateTime => "M/d/yyyy h:mm:ss AM/PM",
+        EditStyle::Duration => "[h]:mm:ss",
     };
-    Pattern::parse(pattern)
-        .ok()
+    parsed_pattern(pattern)
         .and_then(|p| render::number(&p, n))
         .map_or_else(|| input.to_owned(), |(text, _)| text)
 }

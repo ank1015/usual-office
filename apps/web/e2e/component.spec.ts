@@ -113,3 +113,39 @@ test('inserts a sandboxed component that reads and edits cells reactively and su
   await kpiRegion.getByRole('button', { name: 'Delete KPI Card', exact: true }).click();
   await expect(kpiRegion).toHaveCount(0);
 });
+
+test('scrolled components stay behind column and row headers', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Component', exact: true }).click();
+
+  const region = page.getByRole('region', { name: 'Component 1', exact: true });
+  await expect(region).toBeVisible();
+
+  // Scroll down and right so the component overlaps the header axes' viewport coordinates.
+  await page.getByRole('grid', { name: 'Sheet' }).evaluate((el) => {
+    el.scrollTop = 60;
+    el.scrollLeft = 80;
+  });
+
+  // Hit-testing a point on the column header and row header above the scrolled component must hit
+  // the header itself, not the component overlay.
+  const colHeader = page.getByRole('columnheader', { name: 'C', exact: true });
+  const colBox = await colHeader.boundingBox();
+  if (colBox === null) throw new Error('Column header C not visible');
+  const topHit = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.closest('.sheet-component') === null,
+    [colBox.x + colBox.width / 2, colBox.y + colBox.height / 2] as const,
+  );
+  expect(topHit).toBe(true);
+
+  const rowHeader = page.getByRole('rowheader', { name: '5', exact: true });
+  const rowBox = await rowHeader.boundingBox();
+  if (rowBox === null) throw new Error('Row header 5 not visible');
+  const sideHit = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.closest('.sheet-component') === null,
+    [rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2] as const,
+  );
+  expect(sideHit).toBe(true);
+});

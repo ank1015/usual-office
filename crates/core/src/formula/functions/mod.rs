@@ -336,14 +336,6 @@ pub(super) enum Grid {
     Cell(Value),
 }
 
-/// A value in a grid, with its position from the grid's top left.
-#[derive(Debug, Clone)]
-pub(super) struct Item {
-    pub(super) row: usize,
-    pub(super) col: usize,
-    pub(super) value: Value,
-}
-
 impl Grid {
     pub(super) fn rows(&self) -> usize {
         match self {
@@ -379,41 +371,35 @@ impl Grid {
         }
     }
 
-    /// The values that are not empty, row by row.
-    pub(super) fn items(&self, book: &Book) -> Vec<Item> {
+    /// Streams non-empty values without allocating intermediate `Vec<Item>` buffers.
+    pub(super) fn visit_values<E>(
+        &self,
+        book: &Book,
+        mut f: impl FnMut(&Value) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
         match self {
-            Self::Range(area) => book
-                .cells_in(*area)
-                .iter()
-                .map(|(at, value)| Item {
-                    row: (at.row - area.first.row) as usize,
-                    col: (at.col - area.first.col) as usize,
-                    value: value.clone(),
-                })
-                .collect(),
-            Self::Array(array) => array
-                .values
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| !matches!(v, Value::Empty))
-                .map(|(i, value)| Item {
-                    row: i / array.cols,
-                    col: i % array.cols,
-                    value: value.clone(),
-                })
-                .collect(),
-            Self::Value(Value::Empty) | Self::Cell(Value::Empty) => Vec::new(),
-            Self::Value(value) | Self::Cell(value) => vec![Item {
-                row: 0,
-                col: 0,
-                value: value.clone(),
-            }],
+            Self::Range(area) => book.visit_values(*area, f),
+            Self::Array(array) => {
+                for value in &array.values {
+                    if !matches!(value, Value::Empty) {
+                        f(value)?;
+                    }
+                }
+                Ok(())
+            }
+            Self::Value(Value::Empty) | Self::Cell(Value::Empty) => Ok(()),
+            Self::Value(value) | Self::Cell(value) => f(value),
         }
     }
 
     /// The values that are not empty.
-    pub(super) fn values(&self, book: &Book) -> impl Iterator<Item = Value> {
-        self.items(book).into_iter().map(|item| item.value)
+    pub(super) fn values(&self, book: &Book) -> Vec<Value> {
+        let mut out = Vec::new();
+        let _ = self.visit_values(book, |value| {
+            out.push(value.clone());
+            Ok::<(), ()>(())
+        });
+        out
     }
 
     /// Its rows and columns that can hold anything: a whole column stops at the sheet's end.

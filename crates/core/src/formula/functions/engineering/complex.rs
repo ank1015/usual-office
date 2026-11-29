@@ -296,9 +296,10 @@ fn fold(
         unit: None,
     };
     for grid in call.grids(0) {
-        for item in grid.items(call.book) {
-            total = operation(total, Complex::parse(item.value)?)?;
-        }
+        grid.visit_values(call.book, |value| {
+            total = operation(total, Complex::parse(value.clone())?)?;
+            Ok(())
+        })?;
     }
     total.operand()
 }

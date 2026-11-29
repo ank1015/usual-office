@@ -141,20 +141,39 @@ impl Value {
 }
 
 pub(crate) fn is_decimal(s: &str) -> bool {
-    let body = s.strip_prefix(['+', '-']).unwrap_or(s);
-    let (mantissa, exponent) = match body.find(['e', 'E']) {
-        Some(i) => (&body[..i], Some(&body[i + 1..])),
-        None => (body, None),
-    };
-    let digits = mantissa.chars().filter(char::is_ascii_digit).count();
-    let points = mantissa.chars().filter(|&c| c == '.').count();
-    let mantissa_ok =
-        digits > 0 && points <= 1 && mantissa.chars().all(|c| c.is_ascii_digit() || c == '.');
-    let exponent_ok = exponent.is_none_or(|e| {
-        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
-        !e.is_empty() && e.chars().all(|c| c.is_ascii_digit())
-    });
-    mantissa_ok && exponent_ok
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    if matches!(bytes.first(), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let mut digits = false;
+    let mut point = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'0'..=b'9' => digits = true,
+            b'.' if !point => point = true,
+            b'e' | b'E' => {
+                if !digits {
+                    return false;
+                }
+                i += 1;
+                if matches!(bytes.get(i), Some(b'+' | b'-')) {
+                    i += 1;
+                }
+                let exp_start = i;
+                while i < bytes.len() {
+                    if !bytes[i].is_ascii_digit() {
+                        return false;
+                    }
+                    i += 1;
+                }
+                return i > exp_start;
+            }
+            _ => return false,
+        }
+        i += 1;
+    }
+    digits
 }
 
 #[cfg(test)]

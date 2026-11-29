@@ -97,7 +97,7 @@ impl Sheet {
         }
         if let Some(inside) = range.intersection(self.bounds()) {
             self.formats
-                .patch(inside, |format| patch.patched(format), fill);
+                .patch_merged(inside, |format| patch.patched(format), fill);
         }
         Ok(())
     }

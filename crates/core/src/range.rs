@@ -121,7 +121,12 @@ impl<T> Default for Regions<T> {
 
 impl<T: Clone> Regions<T> {
     pub(crate) fn get(&self, at: CellRef) -> Option<&T> {
-        self.0.iter().find(|r| r.range.has(at)).map(|r| &r.value)
+        let end = self.0.partition_point(|r| r.range.start_row <= at.row);
+        self.0[..end]
+            .iter()
+            .rev()
+            .find(|r| r.range.has(at))
+            .map(|r| &r.value)
     }
 
     pub(crate) fn clip(&mut self, bounds: Range) {
@@ -136,14 +141,25 @@ impl<T: Clone> Regions<T> {
     }
 
     pub(crate) fn set(&mut self, range: Range, value: Option<T>) {
+        if !self.has_overlap(range) {
+            if let Some(value) = value {
+                self.insert_sorted(Region { range, value });
+            }
+            return;
+        }
         self.edit(range, |_| None, |_| {});
         if let Some(value) = value {
-            let index = self.0.partition_point(|r| r.range < range);
-            self.0.insert(index, Region { range, value });
+            self.insert_sorted(Region { range, value });
         }
     }
 
     pub(crate) fn patch(&mut self, range: Range, patch: impl Fn(&T) -> Option<T>, fill: Option<T>) {
+        if !self.has_overlap(range) {
+            if let Some(value) = fill {
+                self.insert_sorted(Region { range, value });
+            }
+            return;
+        }
         let mut uncovered = if fill.is_some() { vec![range] } else { vec![] };
         let mut remainder = Vec::new();
         self.edit(range, patch, |inside| {
@@ -165,10 +181,33 @@ impl<T: Clone> Regions<T> {
         }
     }
 
+    fn has_overlap(&self, range: Range) -> bool {
+        let upper = self
+            .0
+            .partition_point(|r| r.range.start_row <= range.end_row);
+        self.0[..upper]
+            .iter()
+            .rev()
+            .any(|r| r.range.intersection(range).is_some())
+    }
+
+    fn insert_sorted(&mut self, region: Region<T>) {
+        if self.0.last().is_none_or(|last| last.range <= region.range) {
+            self.0.push(region);
+        } else {
+            let index = self.0.partition_point(|r| r.range < region.range);
+            self.0.insert(index, region);
+        }
+    }
+
     fn edit(&mut self, range: Range, patch: impl Fn(&T) -> Option<T>, mut hit: impl FnMut(Range)) {
-        let old = std::mem::take(&mut self.0);
-        self.0.reserve(old.len());
-        for region in old {
+        let upper = self
+            .0
+            .partition_point(|r| r.range.start_row <= range.end_row);
+        let tail = self.0.split_off(upper);
+        let head = std::mem::take(&mut self.0);
+        self.0.reserve(head.len() + tail.len());
+        for region in head {
             let Some(inside) = region.range.intersection(range) else {
                 self.0.push(region);
                 continue;
@@ -187,6 +226,7 @@ impl<T: Clone> Regions<T> {
             }
         }
         self.0.sort_unstable_by_key(|r| r.range);
+        self.0.extend(tail);
     }
 
     pub(crate) fn entries(&self) -> Vec<(CellRef, T)> {
@@ -200,5 +240,74 @@ impl<T: Clone> Regions<T> {
         }
         entries.sort_unstable_by_key(|(at, _)| *at);
         entries
+    }
+}
+
+impl<T: Clone + PartialEq> Regions<T> {
+    /// Like [`Self::patch`], then coalesces adjacent rectangles that hold the same value so
+    /// cell-by-cell formatting stays compact in memory and in saved files.
+    pub(crate) fn patch_merged(
+        &mut self,
+        range: Range,
+        patch: impl Fn(&T) -> Option<T>,
+        fill: Option<T>,
+    ) {
+        if !self.has_overlap(range) {
+            if let Some(value) = fill {
+                self.insert_coalesced(Region { range, value });
+            }
+            return;
+        }
+        self.patch(range, patch, fill);
+    }
+
+    fn insert_coalesced(&mut self, region: Region<T>) {
+        // Fast path: merge into an immediately adjacent matching region (above/below or left/right).
+        let upper = self
+            .0
+            .partition_point(|r| r.range.start_row <= region.range.end_row.saturating_add(1));
+        for i in (0..upper).rev() {
+            let existing = &self.0[i];
+            if existing.value != region.value {
+                continue;
+            }
+            let a = existing.range;
+            let b = region.range;
+            let merged = if a.start_col == b.start_col
+                && a.end_col == b.end_col
+                && (a.end_row.checked_add(1) == Some(b.start_row)
+                    || b.end_row.checked_add(1) == Some(a.start_row))
+            {
+                Some(Range {
+                    start_row: a.start_row.min(b.start_row),
+                    end_row: a.end_row.max(b.end_row),
+                    ..a
+                })
+            } else if a.start_row == b.start_row
+                && a.end_row == b.end_row
+                && (a.end_col.checked_add(1) == Some(b.start_col)
+                    || b.end_col.checked_add(1) == Some(a.start_col))
+            {
+                Some(Range {
+                    start_col: a.start_col.min(b.start_col),
+                    end_col: a.end_col.max(b.end_col),
+                    ..a
+                })
+            } else {
+                None
+            };
+            if let Some(combined) = merged {
+                let start_changed =
+                    combined.start_row != a.start_row || combined.start_col != a.start_col;
+                self.0[i].range = combined;
+                if start_changed {
+                    let item = self.0.remove(i);
+                    self.insert_sorted(item);
+                }
+                return;
+            }
+        }
+        // No adjacent match; insert in sorted order.
+        self.insert_sorted(region);
     }
 }

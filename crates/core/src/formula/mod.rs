@@ -35,7 +35,7 @@ pub(crate) use rewrite::{moved_input, removed_sheet};
 pub(crate) use structured::Rename;
 use structured::TableRef;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Place {
     pub sheet: usize,
     pub at: CellRef,

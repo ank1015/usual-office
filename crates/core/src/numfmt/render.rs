@@ -49,34 +49,37 @@ fn text_section(pattern: &Pattern) -> Option<usize> {
 /// The section a number is shown by, and whether it is given a minus sign.
 fn pick(pattern: &Pattern, n: f64) -> Option<(&Section, bool)> {
     let text = text_section(pattern);
-    let numeric: Vec<&Section> = pattern
-        .sections
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| Some(i) != text)
-        .map(|(_, s)| s)
-        .collect();
-    if numeric.is_empty() {
+    let mut numeric = [None; 4];
+    let mut count = 0;
+    for (i, section) in pattern.sections.iter().enumerate() {
+        if Some(i) != text && count < 4 {
+            numeric[count] = Some(section);
+            count += 1;
+        }
+    }
+    if count == 0 {
         return None;
     }
-    if numeric.iter().any(|s| s.condition.is_some()) {
-        for section in numeric.iter().take(2) {
+    let slice = &numeric[..count];
+    if slice.iter().flatten().any(|s| s.condition.is_some()) {
+        for section in slice.iter().take(2).flatten() {
             if let Some((comparison, limit)) = section.condition
                 && comparison.holds(n, limit)
             {
                 return Some((section, n < 0.0));
             }
         }
-        let rest = numeric.iter().find(|s| s.condition.is_none())?;
+        let rest = slice.iter().flatten().find(|s| s.condition.is_none())?;
         return Some((rest, n < 0.0));
     }
-    Some(match numeric.len() {
-        1 => (numeric[0], n < 0.0),
-        2 if n < 0.0 => (numeric[1], false),
-        2 => (numeric[0], false),
-        _ if n < 0.0 => (numeric[1], false),
-        _ if n == 0.0 => (numeric[2], false),
-        _ => (numeric[0], false),
+    let at = |i: usize| numeric[i].expect("numeric section exists");
+    Some(match count {
+        1 => (at(0), n < 0.0),
+        2 if n < 0.0 => (at(1), false),
+        2 => (at(0), false),
+        _ if n < 0.0 => (at(1), false),
+        _ if n == 0.0 => (at(2), false),
+        _ => (at(0), false),
     })
 }
 
@@ -160,26 +163,26 @@ fn digits(section: &Section, n: f64) -> String {
     }
     let int_end = layout.point.or(layout.exponent).unwrap_or(tokens.len());
     let frac_end = layout.exponent.unwrap_or(tokens.len());
-    let placeholders = |range: std::ops::Range<usize>| -> Vec<Placeholder> {
-        tokens[range]
+    let frac_count = match layout.point {
+        Some(p) => tokens[p + 1..frac_end]
+            .iter()
+            .filter(|t| matches!(t, Token::Digit(_)))
+            .count(),
+        None => 0,
+    };
+    let value = Digits::new(n);
+    let (whole, fraction, exponent) = if layout.exponent.is_some() {
+        let int_places: Vec<Placeholder> = tokens[..int_end]
             .iter()
             .filter_map(|t| match t {
                 Token::Digit(p) => Some(*p),
                 _ => None,
             })
-            .collect()
-    };
-    let int_places = placeholders(0..int_end);
-    let frac_places = match layout.point {
-        Some(p) => placeholders(p + 1..frac_end),
-        None => Vec::new(),
-    };
-    let value = Digits::new(n);
-    let (whole, fraction, exponent) = if layout.exponent.is_some() {
-        let (w, f, e) = scientific(&value, &int_places, frac_places.len());
+            .collect();
+        let (w, f, e) = scientific(&value, &int_places, frac_count);
         (w, f, Some(e))
     } else {
-        let (w, f) = value.fixed(frac_places.len());
+        let (w, f) = value.fixed(frac_count);
         (w, f, None)
     };
     let mut out = whole_part(
