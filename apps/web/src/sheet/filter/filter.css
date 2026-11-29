@@ -195,7 +195,7 @@
   gap: 8px;
 }
 
-.filter-dialog-row :is(select, input) {
+.filter-dialog-row :is(.x-select, input) {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
@@ -209,7 +209,7 @@
   font: inherit;
 }
 
-.filter-dialog-row :is(select, input):focus {
+.filter-dialog-row :is(.x-select, input):focus {
   border-bottom: 2px solid var(--x-green);
   outline: none;
 }
@@ -268,14 +268,9 @@
   color: var(--muted);
 }
 
-.sort-dialog select {
+.sort-dialog .x-select {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: white;
-  font: inherit;
 }
 
 .sort-dialog .sort-key label {

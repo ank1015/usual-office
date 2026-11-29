@@ -19,6 +19,7 @@ import { sheetFilter } from '../../filter/sheetFilter.ts';
 import { effectiveCellFormat } from '../CellDecorations.tsx';
 import { Icon, openDialog, RibbonDialog } from '../controls.tsx';
 import { currentRegion, guessHeaders, lineName, usedPart } from './region.ts';
+import { Select } from '../Select.tsx';
 
 /** Sort Ascending / Sort Descending: by the active cell's column, as Excel's. */
 export function quickSort(editor: Editor, ascending: boolean) {
@@ -396,7 +397,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
               onPointerDown={() => setSelected(at)}
             >
               <span className="x-sort-name">{name}</span>
-              <select
+              <Select
                 aria-label={axis === 'rows' ? 'Column' : 'Row'}
                 value={level.index}
                 onChange={(e) => update(at, { index: Number(e.currentTarget.value) })}
@@ -406,8 +407,8 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                     {lineName(editor, range, axis, line, hasHeaders)}
                   </option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 aria-label="Sort On"
                 value={level.on}
                 onChange={(e) => {
@@ -426,9 +427,9 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                 <option value="cellColor">Cell Color</option>
                 <option value="fontColor">Font Color</option>
                 <option value="icon">Conditional Formatting Icon</option>
-              </select>
+              </Select>
               {level.on === 'values' ? (
-                <select
+                <Select
                   aria-label="Order"
                   value={
                     level.order === 'list' ? (level.listAscending ? 'list' : 'list-z') : level.order
@@ -450,11 +451,11 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                     </>
                   ) : null}
                   <option value="custom">Custom List...</option>
-                </select>
+                </Select>
               ) : (
                 <span className="x-sort-appearance">
                   {level.on === 'icon' ? (
-                    <select
+                    <Select
                       aria-label="Icon"
                       value={level.icon ? `${level.icon.set}:${level.icon.index}` : ''}
                       onChange={(e) => {
@@ -474,7 +475,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                           {`${icon.set} ${ICON_NAMES[icon.index] ?? icon.index + 1} icon`}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   ) : (
                     <>
                       <span
@@ -485,7 +486,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                             level.color ?? (level.on === 'cellColor' ? '#ffffff' : '#000000'),
                         }}
                       />
-                      <select
+                      <Select
                         aria-label="Color"
                         value={level.color ?? ''}
                         onChange={(e) => update(at, { color: e.currentTarget.value || undefined })}
@@ -495,17 +496,17 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                             {color ?? (level.on === 'cellColor' ? 'No Cell Color' : 'Automatic')}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </>
                   )}
-                  <select
+                  <Select
                     aria-label="Position"
                     value={level.top ? 'top' : 'bottom'}
                     onChange={(e) => update(at, { top: e.currentTarget.value === 'top' })}
                   >
                     <option value="top">On Top</option>
                     <option value="bottom">On Bottom</option>
-                  </select>
+                  </Select>
                 </span>
               )}
             </div>

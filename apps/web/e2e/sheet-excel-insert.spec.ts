@@ -3,6 +3,8 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/');
@@ -183,7 +185,7 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
     'Average of Sales',
   );
   await settings.getByRole('tab', { name: 'Show Values As' }).click();
-  await settings.getByRole('combobox', { name: 'Show values as' }).selectOption('% of Grand Total');
+  await selectIn(settings.getByRole('combobox', { name: 'Show values as' }), '% of Grand Total');
   await settings.getByRole('button', { name: 'OK' }).click();
   await expect(report.getByRole('columnheader', { name: 'Average of Sales' })).toBeVisible();
   await expect(rows.last()).toHaveText('Grand Total100.00%');

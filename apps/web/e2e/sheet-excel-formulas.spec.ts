@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { optionsOf } from './ribbon.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
@@ -290,8 +292,8 @@ test('Name Manager defines, lists, edits and deletes names', async ({ page }) =>
   await expect(refersTo).toHaveValue('=Sheet1!$A$1');
   await name.fill('TaxRate');
   await form.getByRole('textbox', { name: 'Comment' }).fill('The tax rate');
-  await expect(form.getByRole('combobox', { name: 'Scope' })).toHaveValue('');
-  await expect(form.getByRole('combobox', { name: 'Scope' }).locator('option')).toHaveText([
+  await expect(form.getByRole('combobox', { name: 'Scope' })).toHaveText('Workbook');
+  expect(await optionsOf(form.getByRole('combobox', { name: 'Scope' }))).toEqual([
     'Workbook',
     'Sheet1',
   ]);

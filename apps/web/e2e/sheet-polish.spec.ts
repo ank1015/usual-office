@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
-import { convertToTable, toggleFilter } from './ribbon.ts';
+import { convertToTable, selectIn, toggleFilter } from './ribbon.ts';
 
 // Excel's reference window, where Home shows all its groups (spec/reference/excel).
 test.use({ viewport: { width: 1512, height: 806 } });
@@ -313,7 +313,7 @@ test.describe('find', () => {
     await page.keyboard.press('ControlOrMeta+Shift+h');
     const dialog = page.getByRole('dialog', { name: 'Find and replace' });
     await dialog.getByRole('textbox', { name: 'Find', exact: true }).fill('needle');
-    await dialog.getByRole('combobox').selectOption({ label: 'All sheets' });
+    await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'All sheets');
     await dialog.getByRole('button', { name: 'Find', exact: true }).click();
     await expect(nameBox(page)).toHaveValue('B2');
     await dialog.getByRole('button', { name: 'Find', exact: true }).click();

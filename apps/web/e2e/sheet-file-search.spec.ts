@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { optionsOf } from './ribbon.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
@@ -324,7 +326,8 @@ test.describe('the File menu', () => {
     await openFile(page, 'Options', 'Regional Format Settings…');
     const dialog = page.getByRole('dialog', { name: 'Regional Format Settings' });
     const locale = dialog.getByRole('combobox', { name: 'Locale' });
-    await expect(locale.getByRole('option')).toHaveText(['English (United States)']);
+    await expect(locale).toHaveText('English (United States)');
+    expect(await optionsOf(locale)).toEqual(['English (United States)']);
     await dialog.getByRole('button', { name: 'OK' }).click();
     await expect(dialog).toBeHidden();
 

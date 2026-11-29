@@ -76,7 +76,7 @@
 }
 
 /* Text boxes show their focus by their border, not an outline. */
-.editor :is(input, textarea, select):focus-visible {
+.editor :is(input, textarea, .x-select):focus-visible {
   outline: none;
 }
 
@@ -626,6 +626,95 @@
   content: '';
 }
 
+/* ─── The dialogs' dropdown (Select.tsx): Fluent's Dropdown ────────────────────────────── */
+
+.editor .x-select {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: default;
+}
+
+.editor .x-select:hover:not(:disabled) {
+  border-color: var(--x-text-3);
+  border-bottom-color: var(--x-text);
+}
+
+.editor .x-select:focus-visible,
+.editor .x-select[aria-expanded='true'] {
+  outline: none;
+  border-bottom: 2px solid var(--x-green);
+}
+
+.editor .x-select:disabled {
+  border-color: var(--x-stroke-soft);
+  background: #f5f5f5;
+  color: var(--x-disabled);
+}
+
+.editor .x-select:disabled .x-icon {
+  color: var(--x-disabled);
+}
+
+.x-select-text {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.x-menu.x-select-list {
+  max-height: 300px;
+  padding: 4px 0;
+}
+
+.x-select-option {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  color: var(--x-text);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.x-select-option[data-active] {
+  background: var(--x-hover);
+}
+
+.x-select-option[aria-selected='true'] {
+  background: var(--x-checked);
+}
+
+.x-select-option[aria-selected='true'][data-active] {
+  background: var(--x-pressed);
+}
+
+/* Moved to by the keyboard: Fluent's focus line on the option. */
+.x-select:focus-visible + .x-select-list .x-select-option[data-active] {
+  outline: 1px solid var(--x-text);
+  outline-offset: -1px;
+}
+
+.x-select-option[aria-disabled='true'] {
+  color: var(--x-disabled);
+}
+
 /* ─── Menus, dropdowns, galleries ───────────────────────────────────────────────────────── */
 
 .x-menu {
@@ -1123,9 +1212,9 @@
   font-size: 14px;
 }
 
-.editor .ribbon-field > :is(input, select, textarea),
+.editor .ribbon-field > :is(input, .x-select, textarea),
 .editor .ribbon-dialog-fields [type='search'],
-.editor .x-pane :is(input:not([type='checkbox'], [type='radio'], [type='color']), select) {
+.editor .x-pane :is(input:not([type='checkbox'], [type='radio'], [type='color']), .x-select) {
   min-height: 32px;
   padding: 0 8px;
   border: 1px solid var(--x-stroke);
@@ -1136,8 +1225,8 @@
   font: inherit;
 }
 
-.editor .ribbon-field > :is(input, select, textarea):focus,
-.editor .x-pane :is(input, select):focus {
+.editor .ribbon-field > :is(input, .x-select, textarea):focus,
+.editor .x-pane :is(input, .x-select):focus {
   border-bottom: 2px solid var(--x-green);
 }
 

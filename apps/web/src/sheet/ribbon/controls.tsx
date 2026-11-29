@@ -855,7 +855,7 @@ export function RibbonDialog({
     // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
     dialog
       ?.querySelector<HTMLElement>(
-        '.ribbon-dialog-fields :is(input:not([type=hidden]), select, textarea), .sheet-dialog-buttons .primary',
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea), .sheet-dialog-buttons .primary',
       )
       ?.focus();
     return () => {

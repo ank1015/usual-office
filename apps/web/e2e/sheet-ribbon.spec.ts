@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 test('applying a validation rule returns typing to the grid', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet', exact: true }).click();
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Data Validation', exact: true });
-  await dialog.getByRole('combobox', { name: 'Allow', exact: true }).selectOption('wholeNumber');
+  await selectIn(dialog.getByRole('combobox', { name: 'Allow', exact: true }), 'Whole number');
   await dialog.getByRole('textbox', { name: 'Minimum', exact: true }).fill('1');
   await dialog.getByRole('textbox', { name: 'Maximum', exact: true }).fill('10');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();

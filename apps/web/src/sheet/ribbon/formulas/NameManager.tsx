@@ -12,6 +12,7 @@ import { columnLetters, sheetPrefix } from '../../formula/tokens.ts';
 import { openPane } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
 import { shownValue } from './InsertFunction.tsx';
+import { Select } from '../Select.tsx';
 
 let opened = 0;
 
@@ -256,7 +257,7 @@ function DefineName({
       </label>
       <label className="x-pane-field">
         <span>Scope</span>
-        <select
+        <Select
           value={scope}
           onFocus={notPicking}
           onChange={(e) => setScope(e.currentTarget.value)}
@@ -267,7 +268,7 @@ function DefineName({
               {sheet.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         <span>Comment</span>

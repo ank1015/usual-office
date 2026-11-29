@@ -16,7 +16,7 @@
   color: var(--ribbon-muted);
   font-size: 12px;
 }
-.ribbon-field > :is(input, select, textarea),
+.ribbon-field > :is(input, .x-select, textarea),
 .ribbon-dialog-fields [type='search'] {
   min-height: 32px;
   min-width: 0;
