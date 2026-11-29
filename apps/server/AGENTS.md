@@ -1,8 +1,9 @@
 # apps/server: the server
 
 One Cloudflare Worker (decision `docs/decisions/0010-server.md`). Cloudflare serves the built
-app (`../web/dist`) as static files; only `/api` runs this code. Accounts, sessions and codes
-are in D1.
+app (`../web/dist`) as static files; only `/api` runs this code. Accounts, sessions, codes,
+files, who may open them and links are in D1; each file's workbook is in its room, a Durable
+Object running the engine (`docs/decisions/0013-rooms-and-sharing.md`).
 
 | File               | What it is                                                                 |
 | ------------------ | -------------------------------------------------------------------------- |
@@ -10,6 +11,8 @@ are in D1.
 | `src/auth.ts`      | Signing in with a code, sessions, signing out; the limits.                 |
 | `src/mail.ts`      | Sending a code (Cloudflare's Email Service), and the test hook.            |
 | `src/rateLimit.ts` | Counts per key in fixed windows, in D1.                                    |
+| `src/files/`       | Files on the server, sharing and links: their routes, and who may do what. |
+| `src/rooms/`       | A file's room (`WorkbookRoom`): the engine, the order of changes, limits.  |
 | `migrations/`      | The database's tables, applied in order by wrangler. The users' data.      |
 | `wrangler.jsonc`   | The Worker, for local runs and tests: a local database, no email.          |
 | `deploy-config.ts` | Makes the deploy's config from it, with what is set up on Cloudflare.      |
@@ -28,13 +31,46 @@ a code the app matches on (`src/http.ts`), which never changes once shipped.
 | `GET /api/me`             | the cookie      | `{account}`, or 401 `signed_out`.                      |
 | `POST /api/auth/sign-out` | the cookie      | `{ok}`, and the cookie cleared.                        |
 
+Files and sharing (`src/files/routes.ts`; signed in unless said; 404 for a file one may not
+open, as for none; 403 for a role that may not):
+
+| Route                               | Takes                               | Gives                                                        |
+| ----------------------------------- | ----------------------------------- | ------------------------------------------------------------ |
+| `GET /api/files`                    |                                     | `{files}`: owned and shared, each `{id, name, role, owner…}` |
+| `POST /api/files`                   | `{name, content, changes?}`         | 201 `{file}`: a backup, its room started. 413, 422.          |
+| `GET /api/files/:id`                |                                     | `{file}`                                                     |
+| `POST /api/files/:id/rename`        | `{name}`                            | `{file}`. Owner or editor.                                   |
+| `POST /api/files/:id/delete`        |                                     | `{ok}`. Owner. The room's storage goes too.                  |
+| `GET /api/files/:id/versions`       |                                     | `{versions}`: `{seq, at, size}`, newest first.               |
+| `GET /api/files/:id/versions/:seq`  |                                     | `{version}`: `{seq, at, file}`.                              |
+| `GET /api/files/:id/socket`         | WebSocket; the cookie, or a guest's | The room (`packages/core/src/protocol.ts`).                  |
+| `GET /api/files/:id/sharing`        |                                     | `{owner, people, link?}`: `link` for the owner only.         |
+| `POST /api/files/:id/invite`        | `{email, role}`                     | The sharing. Owner.                                          |
+| `POST /api/files/:id/access`        | `{email, role}` (`null` removes)    | The sharing. Owner.                                          |
+| `POST /api/files/:id/link`          | `{enabled, role}`                   | The sharing, and `path` when the link is made. Owner.        |
+| `POST /api/files/:id/link/token`    |                                     | `{path}`: another token of the link, to copy. Owner.         |
+| `POST /api/files/:id/link/revoke`   |                                     | The sharing, with no link. Owner.                            |
+| `POST /api/links/open` (no account) | `{token, name}`                     | `{file, role, author}` and the guest's cookie. 404, 429.     |
+
+The socket: signed out it says `denied` (`signed_out`), without access `denied` (`no_access`),
+and closes with 4003. The room closes with 1008 for what is not the protocol, 1013 for an
+engine newer than the server's, 4009 for a copy ahead of the order (connect again afresh).
+
 ## Rules
 
 - **Only JSON from this site's own pages.** A POST is read only as `application/json`, and one
   whose `Origin` is another site is refused: with the SameSite cookie, that is what stops
   another site acting for a signed-in person.
-- **Nothing that signs anyone in is kept as it is.** Codes, session tokens and (later) link
-  tokens are kept as SHA-256 hashes, and compared in constant time.
+- **Nothing that signs anyone in is kept as it is.** Codes, session tokens, link tokens and
+  guests' tokens are kept as SHA-256 hashes; codes are compared in constant time, tokens looked
+  up by their hash.
+- **A room trusts only the Worker.** It takes who is connecting from the identity the Worker
+  found (`X-Room-Identity`), after checking the session or the guest against D1; nothing else
+  reaches a Durable Object. A change of access tells the room (`setAccess`), which tells or
+  closes the connections it is for.
+- **A room's storage is the users' data**, as D1 is: its tables change only with an upgrade
+  that reads every earlier shape. A Durable Object class is added, renamed or removed only by a
+  new entry in `migrations` of `wrangler.jsonc`, never by editing one.
 - **A count that limits is changed in the statement that reads it** (`UPDATE … RETURNING`), so
   that requests at the same time cannot all slip under it.
 - **Migrations are the users' data.** One on `main` is never edited; a change is a new file.
@@ -51,6 +87,11 @@ a code the app matches on (`src/http.ts`), which never changes once shipped.
 
 **Add a table or column**: a new file in `migrations/`, `NNNN_what.sql`; the tests apply it.
 
+**Test a room**: `test/rooms.ts` has a `Device`, a WebSocket to the Worker that speaks the
+protocol, and `server.hibernate(file)` puts a room away as Cloudflare does; see
+`test/rooms.test.ts`.
+
 **Run it**: `pnpm build`, then `pnpm --filter @usual-office/server dev` (http://localhost:8787,
 a local database, codes in the answer to `/api/auth/start`). Its tests: `pnpm vitest run
-apps/server` and `pnpm playwright test --project server`.
+apps/server` and `pnpm playwright test --project server`. The Worker imports the engine's wasm
+(`packages/core/wasm`), so build it first (`pnpm build`).

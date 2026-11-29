@@ -4,8 +4,13 @@ The server (`apps/server`, decision [0010](decisions/0010-server.md)) is deploye
 the app, as one Worker. Until the steps below are done it is deployed without its API:
 the app works as before, and **Sign in** says signing in isn't available (the API answers 503).
 
-Nothing here is a secret kept in the repository. Codes and session tokens are random and kept
-only as hashes, so the server needs no secret of its own.
+Nothing here is a secret kept in the repository. Codes, session tokens and link tokens are
+random and kept only as hashes, so the server needs no secret of its own.
+
+What the server keeps: accounts, sessions, files, who may open them (invitations, access), links
+and guests in D1 (`apps/server/migrations/`); each file's workbook, its changes and its versions
+in the file's room, a Durable Object (step 4). The files API and sharing are listed in
+`apps/server/AGENTS.md`.
 
 ## 1. The API token
 
@@ -46,6 +51,29 @@ there: recreate the preview database to clear it.
 The next deploy binds the Email Service as `EMAIL` and sends codes from that address. Without
 `EMAIL_FROM` (or without a database), there is no email binding, and asking for a code
 answers 503.
+
+## 4. The rooms (Durable Objects)
+
+Each file on the server has a room: a Durable Object of the class `WorkbookRoom`, with SQLite
+storage, bound as `ROOMS` (decision [0013](decisions/0013-rooms-and-sharing.md)). Nothing is
+created by hand: `wrangler deploy` makes the class from the `migrations` entry of
+`apps/server/wrangler.jsonc` (`v1`, `new_sqlite_classes: ["WorkbookRoom"]`) the first time it
+deploys it. SQLite-backed Durable Objects are on the Workers Free plan too.
+
+- The API token (step 1) needs nothing more: deploying the Worker deploys its Durable Objects.
+- **The first deploy with the rooms must be `wrangler deploy`** (production, from `main`):
+  Cloudflare applies a Durable Object migration only on a deploy, never on `wrangler versions
+upload`, which is how CI uploads a preview.
+- **Previews.** Cloudflare makes no preview URLs for a Worker that has Durable Objects, so the
+  preview step (`versions upload --preview-alias`) no longer gives one once the rooms are
+  deployed. Until CI deploys previews another way (for example a Worker of their own per pull
+  request, `wrangler deploy --name usual-office-pr-<number>`, with the preview database), a pull
+  request has no preview address.
+- A class is never renamed or removed by editing its migration: a new entry is added after it
+  (`renamed_classes`, `deleted_classes`). Deleting a class deletes every file's workbook.
+
+Signed-out use needs none of this: the rooms are reached only through the files API, which needs
+the database (step 2).
 
 ## What CI does
 

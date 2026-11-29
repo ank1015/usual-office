@@ -17,6 +17,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0010 | [One Worker for the app and its API, accounts in D1, signing in with an emailed code](0010-server.md) |
 | 0011 | [Moving a change past another made at the same time](0011-moving-a-change-past-another.md)            |
 | 0012 | [Reverses from what changed; stored changes are the users' data](0012-changes-and-reverses.md)        |
+| 0013 | [A file's room, and sharing it](0013-rooms-and-sharing.md)                                            |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
