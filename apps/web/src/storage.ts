@@ -33,6 +33,20 @@ export type SheetFile = Metadata & {
   seq?: number;
   /** The number of the last change kept, in the copy or after it. Absent: `seq`. */
   lastSeq?: number;
+  /**
+   * Set when the file is also on the server (backed up, shared with this account, or opened by
+   * a link): which file it is there. Optional, so that no database version is needed: records
+   * without it are files only in this browser, and an older app ignores it.
+   */
+  server?: ServerLink;
+};
+
+/** A spreadsheet's file on the server (apps/server), and what this device may do with it. */
+export type ServerLink = {
+  id: string;
+  role: 'owner' | 'edit' | 'view';
+  /** The change of the server's order its saved copy was taken at. */
+  seq: number;
 };
 /** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };
@@ -292,6 +306,70 @@ export async function openFile(id: string): Promise<OpenedFile | undefined> {
   return opened === undefined ? undefined : { file: opened, changes };
 }
 
+/** Marks a spreadsheet as being on the server, as `server`. */
+export async function markServerFile(id: string, server: ServerLink): Promise<SheetFile> {
+  const marked = await changeFile(id, (current, tx) => {
+    if (current.kind !== 'sheet') return undefined;
+    current.server = server;
+    tx.objectStore(FILES).put(current);
+    return current;
+  });
+  return found(marked);
+}
+
+/**
+ * Keeps a file of the server's on this device: a new spreadsheet, or the one already marked as
+ * it, whose copy is then replaced (unless it has changes after its copy, which only a sync can
+ * bring to the server: it is then kept as it is). Gives the spreadsheet kept.
+ */
+export async function keepServerCopy(
+  server: ServerLink,
+  name: string,
+  content: string,
+): Promise<SheetFile> {
+  const kept = await run(
+    'readwrite',
+    (tx) => {
+      let result: SheetFile | undefined;
+      const files = tx.objectStore(FILES);
+      const request: IDBRequest<FileRecord[]> = files.getAll();
+      request.addEventListener('success', () => {
+        const known = request.result.find(
+          (file): file is SheetFile => file.kind === 'sheet' && file.server?.id === server.id,
+        );
+        const now = Date.now();
+        if (known === undefined) {
+          result = {
+            id: crypto.randomUUID(),
+            kind: 'sheet',
+            name,
+            content,
+            createdAt: now,
+            updatedAt: now,
+            server,
+          };
+          writeOpened(tx, result, true);
+          return;
+        }
+        result = known;
+        if ((known.lastSeq ?? known.seq ?? 0) === (known.seq ?? 0)) {
+          known.content = content;
+          known.name = name;
+          known.server = server;
+          known.updatedAt = now;
+        } else {
+          // Local changes not on the server: its role may still have changed.
+          known.server = { ...server, seq: known.server?.seq ?? server.seq };
+        }
+        writeOpened(tx, known, false);
+      });
+      return () => result;
+    },
+    RECENT_STORES,
+  );
+  return found(kept);
+}
+
 export async function createSpreadsheet(content: string): Promise<SheetFile> {
   const now = Date.now();
   const file: SheetFile = {
@@ -319,6 +397,8 @@ export async function copyFile(id: string): Promise<FileRecord> {
           createdAt: now,
           updatedAt: now,
         };
+        // A copy is this browser's only, not the server's file.
+        if (copy.kind === 'sheet') delete copy.server;
         writeOpened(tx, copy, true);
         // A spreadsheet's changes after its copy are the copy's too.
         if (source.kind === 'sheet') {

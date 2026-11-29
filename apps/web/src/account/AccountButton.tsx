@@ -124,7 +124,7 @@ function AccountMenu({
 }
 
 /** Excel's dialog: a card over a dimmed page, its title in green, ✕ at its top right. */
-function AccountDialog({
+export function AccountDialog({
   title,
   close,
   children,
@@ -172,7 +172,7 @@ function AccountDialog({
   );
 }
 
-function SignInDialog({ close }: { close: () => void }) {
+export function SignInDialog({ close }: { close: () => void }) {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
