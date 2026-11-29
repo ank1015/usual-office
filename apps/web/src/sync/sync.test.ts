@@ -379,21 +379,28 @@ function run(seed: number, steps: number) {
   return order.head();
 }
 
-test('copies changing one workbook at once, through the order, all end as the server', () => {
-  const seeds = Number(process.env['SYNC_SEEDS'] ?? 12);
-  const steps = Number(process.env['SYNC_STEPS'] ?? 250);
-  let placed = 0;
-  const first = Number(process.env['SYNC_FIRST'] ?? 1);
-  for (let seed = first; seed < first + seeds; seed++) {
-    try {
-      placed += run(seed, steps);
-    } catch (cause) {
-      throw new Error(`seed ${seed}`, { cause });
+const SEEDS = Number(process.env['SYNC_SEEDS'] ?? 12);
+const STEPS = Number(process.env['SYNC_STEPS'] ?? 250);
+
+test(
+  'copies changing one workbook at once, through the order, all end as the server',
+  () => {
+    const [seeds, steps] = [SEEDS, STEPS];
+    let placed = 0;
+    const first = Number(process.env['SYNC_FIRST'] ?? 1);
+    for (let seed = first; seed < first + seeds; seed++) {
+      try {
+        placed += run(seed, steps);
+      } catch (cause) {
+        throw new Error(`seed ${seed}`, { cause });
+      }
     }
-  }
-  // The changes did meet: most were placed, not refused or dropped.
-  expect(placed).toBeGreaterThan(seeds * steps * 0.15);
-}, 120_000);
+    // The changes did meet: most were placed, not refused or dropped.
+    expect(placed).toBeGreaterThan(seeds * steps * 0.15);
+    // Long runs take as long as they are.
+  },
+  Math.max(120_000, SEEDS * STEPS * 10),
+);
 
 /** Two devices online, and a way to deliver every message still on its way. */
 function pair(file = startingFile()) {
@@ -563,4 +570,37 @@ test('given the whole file, a device drops its change the file already holds', (
   expect(order.head()).toBe(1);
   expect(a.copy.pending).toEqual([]);
   expect(contents(a.copy.view)).toEqual(contents(order.workbook));
+});
+
+test("a change sent again, which the server's file already holds, is taken off", () => {
+  const { order, a } = pair();
+  a.make([{ type: 'insertRows', sheet: ONE, at: 0, count: 1 }]);
+  toServer(a);
+  a.offline();
+  // As the server's rooms do: the whole file, which holds the change, and nothing to say so.
+  const link = new Link();
+  a.link = link;
+  a.copy.connect(link);
+  link.setOpen(true);
+  a.copy.receive({
+    type: 'welcome',
+    head: 1,
+    snapshot: { seq: 1, file: order.file() },
+    changes: [],
+  });
+  const resent = link.toServer.find((message) => message.type === 'submit');
+  if (resent?.type !== 'submit') throw new Error('The change was not sent again.');
+  // Answered with the `seq` it was placed at, which the copy holds.
+  a.copy.receive({ type: 'ack', id: resent.envelope.id, seq: 1 });
+  expect(a.copy.pending).toEqual([]);
+  expect(contents(a.copy.view)).toEqual(contents(order.workbook));
+});
+
+test('a device that may only view sends nothing', () => {
+  const { order, a } = pair();
+  a.copy.receive({ type: 'joined', author: { id: 'robin', name: 'Robin' }, role: 'view' });
+  expect(a.copy.status.role).toBe('view');
+  a.make([{ type: 'setCell', sheet: ONE, row: 0, col: 0, input: 'not sent' }]);
+  expect(a.link?.toServer).toEqual([]);
+  expect(order.head()).toBe(0);
 });

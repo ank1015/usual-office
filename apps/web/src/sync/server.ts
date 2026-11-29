@@ -147,6 +147,12 @@ export class OrderServer {
       this.#options.newer(envelope);
       return;
     }
+    // Sent again (its answer was lost): answered as it was, as the server's rooms do.
+    const placedAt = this.#order.seqOf(envelope.id);
+    if (placedAt !== undefined) {
+      device.send({ type: 'ack', id: envelope.id, seq: placedAt });
+      return;
+    }
     const head = this.#order.head();
     if (base !== head) {
       device.send({ type: 'stale', id: envelope.id, head });
