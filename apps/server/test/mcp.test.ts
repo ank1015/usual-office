@@ -441,15 +441,28 @@ describe('changing', () => {
   });
 });
 
-test("without the test hook, the tools say the server's workbooks aren't there yet", async () => {
+test("without the test hook, the tools work on the server's workbooks, in their rooms", async () => {
   const rooms = await startServer({ origin: AGENT_ORIGIN, memoryWorkbooks: false });
   try {
     const { tokens } = await connect(rooms, 'sam@example.com');
     const client = await mcpClient(rooms, tokens.access_token);
     expect(await ok(client, 'list_files')).toEqual({ files: [] });
-    expect(await refusal(client, 'create_file', { name: 'x' })).toBe(
-      "Workbooks on the server aren't available yet.",
-    );
+    const made = (await ok(client, 'create_file', { name: 'Budget' })).file as { id: string };
+    expect(await ok(client, 'list_files')).toMatchObject({ files: [{ id: made.id }] });
+    await ok(client, 'set_values', { file: made.id, anchor: 'A1', values: [['2'], ['=A1*3']] });
+    expect(await ok(client, 'read_range', { file: made.id, range: 'A1:A2' })).toMatchObject({
+      values: [[2], [6]],
+    });
+    // A change the engine refuses comes back as the tool's error, and changes nothing.
+    expect(
+      await refusal(client, 'apply_operations', {
+        file: made.id,
+        operations: [{ type: 'removeSheet', sheet: 'Sheet1' }],
+      }),
+    ).toBeTruthy();
+    expect(await ok(client, 'read_range', { file: made.id, range: 'A2' })).toMatchObject({
+      values: [[6]],
+    });
   } finally {
     await rooms.dispose();
   }
