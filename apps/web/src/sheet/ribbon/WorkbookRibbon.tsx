@@ -4,6 +4,7 @@
 
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { ShareButton } from '../../share/ShareButton.tsx';
 import { useEditor } from '../editor.tsx';
 import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
@@ -125,6 +126,7 @@ export function WorkbookRibbon() {
             aria-hidden="true"
           />
         </div>
+        <ShareButton afterClose={editor.focusGrid} />
       </div>
       <div className="x-ribbon" hidden={collapsed}>
         {TABS.map(({ name, Commands }, at) => (

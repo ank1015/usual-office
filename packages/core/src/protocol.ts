@@ -12,11 +12,14 @@
 // - The server refuses changes from an engine older than it accepts (`update`): the device
 //   updates the app before it sends again. A device does not apply a change from a newer engine
 //   than its own: it updates first.
+// - Before `welcome`, and again when the owner changes what it may do, the server says who the
+//   device is to it (`joined`): the author its changes are credited to, which the server sets on
+//   every change it places whatever the envelope said, and whether it may change the workbook.
 //
 // Messages are JSON. This file is the only definition of them: the server (apps/server) and the
 // devices (the app) both use it.
 
-import type { Envelope } from '../wasm/usual_wasm.js';
+import type { Author, Envelope } from '../wasm/usual_wasm.js';
 
 /** A change as the order has placed it. */
 export type Placed = { seq: number; envelope: Envelope };
@@ -33,6 +36,11 @@ export type ClientMessage =
 
 /** From the server to a device. */
 export type ServerMessage =
+  /**
+   * Who the device is to the server: the author its placed changes carry (its account, or the
+   * name a guest typed), and whether it may `submit` (`edit`) or only receive (`view`).
+   */
+  | { type: 'joined'; author: Author; role: 'edit' | 'view' }
   /**
    * The answer to `hello`: the changes placed after the device's `seq`, or, when there are too
    * many or the device has no copy, the workbook's file at `seq` and the changes after it.

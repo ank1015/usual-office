@@ -7,13 +7,14 @@ test('a route goes to its address and back', () => {
     { page: 'workspace' },
     { page: 'sheet', id: 'a b/c' },
     { page: 'file', id: 'x #/y' },
+    { page: 'link', token: 'Ab-c_9' },
   ] as const) {
     expect(parseRoute(hrefOf(route))).toEqual(route);
   }
 });
 
 test('an address that is no page is the workspace', () => {
-  for (const hash of ['', '#', '#/nothing', '#/sheet/', '#/sheet/a/b']) {
+  for (const hash of ['', '#', '#/nothing', '#/sheet/', '#/sheet/a/b', '#/link/', '#/link/a/b']) {
     expect(parseRoute(hash)).toEqual({ page: 'workspace' });
   }
 });

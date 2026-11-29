@@ -5,7 +5,8 @@
 
 import { join } from 'node:path';
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
+import type { Envelope } from '@usual-office/core';
 import { createTestHarness, experimental_readRawConfig, type TestHarness } from 'wrangler';
 
 const root = join(import.meta.dirname, '..');
@@ -20,6 +21,27 @@ export type Server = {
   /** Removes every row, between tests. */
   reset: () => Promise<void>;
   dispose: () => Promise<void>;
+  /**
+   * Opens a WebSocket to the Worker, as a page of the app would (its Origin, `headers` such as
+   * the cookie): the socket, accepted, or the response when it was not upgraded.
+   */
+  connect: (path: string, headers?: HeadersInit) => Promise<WebSocket>;
+  /** Puts a room away as Cloudflare does when nothing happens: its connections stay open. */
+  hibernate: (fileId: string) => Promise<void>;
+  /** A file's room, called as the Worker calls it (RPC). */
+  room: (fileId: string) => Promise<Room>;
+};
+
+/**
+ * Part of the room's RPC (src/rooms/room.ts), as the Worker and phase 4's MCP endpoint call it.
+ * Written here, as the room's own types are Cloudflare's runtime's, not the tests'.
+ */
+export type Room = {
+  snapshot(): Promise<{ seq: number; file: string }>;
+  applyAsAgent(
+    envelope: Envelope,
+  ): Promise<{ placed: true; seq: number } | { placed: false; code: string; message: string }>;
+  head(): Promise<number>;
 };
 
 type Options = {
@@ -46,6 +68,8 @@ export const AGENT_ORIGIN = 'http://localhost';
 const TABLES = [
   'agent_links',
   'agent_connections',
+  'guests',
+  'invitations',
   'file_access',
   'links',
   'files',
@@ -86,7 +110,7 @@ export async function startServer({
     ],
   });
   await harness.listen();
-  const worker = harness.getWorker<{ DB: D1Database }>();
+  const worker = harness.getWorker<{ DB: D1Database; ROOMS: DurableObjectNamespace }>();
   let db = undefined as unknown as D1Database;
   if (database) {
     await worker.applyD1Migrations('DB');
@@ -114,6 +138,28 @@ export async function startServer({
       await db.batch(TABLES.map((table) => db.prepare(`DELETE FROM ${table}`)));
     },
     dispose: () => harness.close(),
+    async connect(path, init = {}) {
+      const headers = new Headers(init);
+      headers.set('Upgrade', 'websocket');
+      if (!headers.has('Origin')) headers.set('Origin', ORIGIN);
+      const response = (await harness.fetch(`${ORIGIN}${path}`, {
+        headers,
+      } as Parameters<typeof harness.fetch>[1])) as unknown as Response & {
+        // Miniflare's: accepted on this side before it is used.
+        webSocket: (WebSocket & { accept: () => void }) | null;
+      };
+      if (response.webSocket === null) {
+        throw new Error(`Not upgraded: ${response.status} ${await response.text()}`);
+      }
+      response.webSocket.accept();
+      return response.webSocket;
+    },
+    async room(fileId) {
+      const rooms = (await worker.getEnv()).ROOMS;
+      return rooms.get(rooms.idFromName(fileId)) as unknown as Room;
+    },
+    hibernate: (fileId) =>
+      worker.evictDurableObject('ROOMS', { name: fileId, webSockets: 'hibernate' }),
   };
 }
 

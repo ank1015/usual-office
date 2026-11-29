@@ -9,6 +9,8 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
 | `src/storage.ts` | Files in IndexedDB. The users' data: see below.                      |
 | `src/workspace/` | The workspace: every file, and making new ones.                      |
 | `src/account/`   | Signing in (optional), through the server's API (`apps/server`).     |
+| `src/sync/`      | The server's files API, and the room's WebSocket (`transportFor`).   |
+| `src/share/`     | Share button and dialog, backing up, opening a link, server files.   |
 | `src/sheet/`     | The spreadsheet editor: `SheetEditor` loads and saves, `Grid` edits. |
 | `e2e/`           | Browser tests, with Playwright, on the shipped build.                |
 | `vite.config.ts` | The build, and the service worker that makes it work offline.        |

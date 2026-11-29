@@ -84,25 +84,42 @@ What makes changes made at the same time on different copies end the same everyw
 
 ## Phase 3: the server, accounts, backup and live editing
 
-- **The server.** A Cloudflare Worker, with one Durable Object per workbook: it runs the same
-  engine, puts envelopes in order, refuses what the engine refuses, keeps the list of changes
-  and a copy now and then in its SQLite storage, and sends changes to the devices connected
-  over WebSockets. Version History comes from the list.
-- **Accounts.** Sign in with an email and a one-time code (sent through Cloudflare). Accounts,
-  files, who may open what, and links are in D1. Signed out, the app is unchanged. Built first:
-  the Worker with its API, the D1 tables, signing in and out, and the account in the top bar
-  ([0010](../decisions/0010-server.md); what to set up on Cloudflare: [docs/server.md](../server.md)).
-- **Backup.** On signing in, files in the browser go to the account (each device asks once
-  which). From then on each is a copy of the server's, kept offline as now; changes made
-  offline are sent when the device is back.
-- **Sharing.** The Share dialog: invite by email (an account), or a link that views or edits,
-  opened without an account under a typed name. The owner can stop either.
-- **Live.** Others' cursors and selections, by name and color; comments credited to accounts
-  or names; who changed a cell, in its history.
-- **Limits.** Size of a file and of a change, changes per second, storage per account.
-- **Checked by:** browser tests with two browsers and the real Worker running locally
-  (`wrangler dev`): live edits, an offline device catching up, a link without an account, a
-  signed-out app with no network.
+How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md).
+
+- [x] **The server.** A Cloudflare Worker, with one Durable Object per workbook (`WorkbookRoom`,
+      `apps/server/src/rooms`): it runs the same engine (the wasm, in the Worker), puts envelopes
+      in order (`protocol.ts`: placed only on the head, else `stale`), refuses what the engine
+      refuses, keeps the list of changes and a copy every 200 changes or 1 MB in its SQLite
+      storage, and sends changes to the devices connected over WebSockets (hibernating). It
+      credits each change to who is connected, and says so (`joined`). Version History comes
+      from its copies (`GET /api/files/:id/versions`); restoring one stays an operation.
+- [x] **Accounts.** Sign in with an email and a one-time code (sent through Cloudflare). Accounts,
+      files, who may open what, and links are in D1. Signed out, the app is unchanged. Built
+      first: the Worker with its API, the D1 tables, signing in and out, and the account in the
+      top bar ([0010](../decisions/0010-server.md); what to set up on Cloudflare:
+      [docs/server.md](../server.md)).
+- [ ] **Backup.** On signing in, files in the browser go to the account (each device asks once
+      which). From then on each is a copy of the server's, kept offline as now; changes made
+      offline are sent when the device is back. Built: the question and the upload (the saved
+      copy and its changes become the room's first copy), files marked as the server's, the
+      account's files listed and opened on another device, and a WebSocket `Transport` that
+      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`). Left:
+      the editor's sync client sending and receiving through it (phase 2's), a viewer's editor
+      read-only.
+- [x] **Sharing.** The Share dialog (the tab row's Share, as Excel has it): invite by email (an
+      account, or an address that has none yet), view or edit, remove; a link that views or
+      edits, off until the owner turns it on, opened without an account under a typed name (a
+      guest). The owner can stop either, and the room closes the connections it was for.
+- [ ] **Live.** Others' cursors and selections, by name and color; comments credited to accounts
+      or names; who changed a cell, in its history.
+- [x] **Limits.** Size of a file (10 MB) and of a change (1 MB), changes per second per
+      connection, files per account (1000). Storage per account: still open.
+- [ ] **Checked by:** browser tests with two browsers and the real Worker running locally
+      (`wrangler dev`): live edits, an offline device catching up, a link without an account, a
+      signed-out app with no network. Built: the rooms' tests in workerd (order, stale, refused,
+      view only, update, waking from hibernation, limits), the files, sharing and links routes',
+      and a browser test of backing up, opening on another browser and opening a link without
+      an account. Left: live edits and catching up, with the sync client.
 
 ## Phase 4: agents, through MCP
 
@@ -141,7 +158,5 @@ agent's changes (`apps/server/src/mcp/room.ts` says what they need: `snapshot()`
 
 ## Open questions
 
-- Is a link that edits without an account allowed for every file, or only when the owner turns
-  it on? (Planned: off until turned on.)
 - Should an agent link be able to create files, or only open the one it was made for?
 - How much storage an account has, and what happens when it is full.
