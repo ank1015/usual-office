@@ -67,6 +67,12 @@ export type Editor = {
   apply: (ops: Op | Op[]) => boolean;
   undo: () => void;
   redo: () => void;
+  /**
+   * Makes a whole workbook file the workbook (an earlier version of it), as one change: saved,
+   * and undone as one, as undo itself replaces the workbook. The engine has no operation that
+   * replaces a workbook; this is the one other way it changes, and only by its own file.
+   */
+  restore: (json: string) => void;
   canUndo: boolean;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
@@ -264,6 +270,16 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     focusGrid();
   }
 
+  function restore(json: string) {
+    const next = Workbook.fromJson(json);
+    const back = { json: (snapshot.current ??= book.toJson()), sheet };
+    setHistory(({ undos }) => ({ undos: [...undos, back].slice(-HISTORY), redos: [] }));
+    setBook(next);
+    setError(undefined);
+    changed(next, [], sheet);
+    focusGrid();
+  }
+
   return {
     workbook: book,
     sheet,
@@ -276,6 +292,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    restore,
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
     openSheet,

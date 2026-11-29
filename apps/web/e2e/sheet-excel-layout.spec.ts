@@ -482,10 +482,12 @@ async function openFile(page: Page, ...path: string[]) {
 
 async function rename(page: Page, name: string) {
   await openFile(page, 'Rename');
-  const box = page.getByRole('textbox', { name: 'File name' });
+  const dialog = page.getByRole('dialog', { name: 'Rename' });
+  const box = dialog.getByRole('textbox', { name: 'File name' });
   await expect(box).toBeFocused();
   await page.keyboard.type(name);
   await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
   await expect(page.getByRole('status')).toHaveText('All changes saved');
 }
 
@@ -508,17 +510,21 @@ test.describe('the File menu', () => {
       'Info',
       'Options',
     ]);
-    for (const name of ['Share', 'Move File', 'Version History'])
+    for (const name of ['Share', 'Move File'])
       await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute(
         'aria-disabled',
         'true',
       );
+    await expect(menu.getByRole('menuitem', { name: 'Version History' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await menu.getByRole('menuitem', { name: 'Options' }).click();
     await expect(
       page.getByRole('menu', { name: 'Options' }).getByRole('menuitem', {
-        name: 'Regional format settings',
+        name: 'Regional Format Settings…',
       }),
-    ).toHaveAttribute('aria-disabled', 'true');
+    ).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   test('New opens a blank workbook, and Open the recent ones', async ({ page }) => {
@@ -610,6 +616,7 @@ test.describe('the File menu', () => {
     const info = page.getByRole('menu', { name: 'Info' }).getByRole('definition');
     await expect(info.first()).toHaveText('Budget');
     await expect(info.nth(1)).toHaveText('This device');
-    await expect(info.nth(2)).toHaveText('1');
+    await expect(info.nth(2)).toHaveText(/^\d+(\.\d)? (bytes|KB)$/);
+    await expect(info.nth(3)).toHaveText('1');
   });
 });

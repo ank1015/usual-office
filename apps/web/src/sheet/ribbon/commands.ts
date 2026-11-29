@@ -23,12 +23,22 @@ export type Command = {
   entries?: (() => MenuEntry[]) | undefined;
   /** Opens its dropdown (a gallery, a colour grid), for a control with nothing to run. */
   open?: (() => void) | undefined;
+  /**
+   * Not on a ribbon tab (the File menu's, Excel's View tab's): run where it is, without
+   * showing a tab. `tab` then says only where Excel has it.
+   */
+  offRibbon?: boolean | undefined;
+  /** For a menu that is not on a tab (File): its items are found as the menu's, not under it. */
+  menuOnly?: boolean | undefined;
 };
 
-const commands = new Map<symbol, () => Command>();
+const commands = new Map<symbol, () => Command | Command[]>();
 
-/** Registers a command while its control is mounted: `read` gives it as of the last render. */
-export function registerCommand(read: () => Command): () => void {
+/**
+ * Registers a command while its control is mounted: `read` gives it as of the last render. It
+ * may give several (the commands that are on no tab register together).
+ */
+export function registerCommand(read: () => Command | Command[]): () => void {
   const key = Symbol();
   commands.set(key, read);
   return () => commands.delete(key);
@@ -36,7 +46,7 @@ export function registerCommand(read: () => Command): () => void {
 
 /** Every command registered, in the order their controls were mounted. */
 export function allCommands(): Command[] {
-  return Array.from(commands.values(), (read) => read());
+  return Array.from(commands.values(), (read) => read()).flat();
 }
 
 // The tab shown, and whether the ribbon is collapsed.

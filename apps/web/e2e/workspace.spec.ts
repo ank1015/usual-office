@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
 
-for (const version of [1, 2]) {
+for (const version of [1, 2, 3]) {
   test(`a version ${version} workspace keeps its files on upgrade and rename does not reopen them`, async ({
     page,
   }) => {
@@ -15,6 +15,14 @@ for (const version of [1, 2]) {
       const created = indexedDB.open('usual-office', oldVersion);
       created.addEventListener('upgradeneeded', () => {
         const files = created.result.createObjectStore('files', { keyPath: 'id' });
+        // Version 3 added the store that orders files opened at the same moment.
+        if (oldVersion >= 3) {
+          const sequence = created.result.createObjectStore('openSequence', {
+            autoIncrement: true,
+          });
+          sequence.add(0);
+          sequence.delete(1);
+        }
         files.put({
           id: 'kept',
           kind: 'sheet',
@@ -22,6 +30,7 @@ for (const version of [1, 2]) {
           createdAt: changed,
           updatedAt: oldVersion === 1 ? changed : Date.UTC(2026, 10, 28, 9),
           ...(oldVersion === 1 ? {} : { lastOpenedAt: changed }),
+          ...(oldVersion >= 3 ? { openSequence: 1 } : {}),
           content: JSON.stringify({
             format: 'usual-office/workbook',
             version: 1,
@@ -55,6 +64,22 @@ for (const version of [1, 2]) {
     await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'After upgrade' }).click();
     await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
+
+    // Version 4 keeps versions beside the files: the first change keeps the file as it was.
+    await page.getByRole('textbox', { name: 'Name box' }).fill('B1');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('changed\n');
+    await expect(page.getByRole('status')).toHaveText('All changes saved');
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page
+      .getByRole('menu', { name: 'File', exact: true })
+      .getByRole('menuitem', { name: 'Version History' })
+      .click();
+    await expect(
+      page
+        .getByRole('complementary', { name: 'Version History' })
+        .getByRole('button', { name: /^Version of/ }),
+    ).toHaveCount(1);
   });
 }
 
