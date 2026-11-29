@@ -143,8 +143,6 @@ test('horizontal align: the menu, its shortcuts, undo and reload', async ({ page
 
   await page.keyboard.press('ControlOrMeta+Shift+R');
   await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'right');
-  await page.keyboard.press('ControlOrMeta+Shift+L');
-  await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'left');
   await page.keyboard.press('ControlOrMeta+Shift+E');
   await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'center');
   await page.keyboard.press('ControlOrMeta+Shift+R');

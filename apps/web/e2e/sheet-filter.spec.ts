@@ -613,3 +613,27 @@ test('Date Filters: the periods follow today while the sheet is open; Before... 
   await page.reload();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/20/2026', '10/22/2026']);
 });
+
+test('Ctrl+Shift+L puts a filter on and takes it off, as Excel; it does not align', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, FRUIT);
+  await cell(page, 'B3').click();
+  await page.keyboard.press('ControlOrMeta+Shift+L');
+  await expect(filterButton(page, 'A')).toBeVisible();
+  await expect(cell(page, 'B3').locator('span')).not.toHaveCSS('text-align', 'left');
+  await expectFilter(page, true);
+  await page.keyboard.press('ControlOrMeta+Shift+L');
+  await expect(filterButton(page, 'A')).toHaveCount(0);
+
+  // The search shows it as Filter's keys.
+  await page.keyboard.press('Alt+KeyQ');
+  await page.getByRole('combobox', { name: 'Search for tools, help, and more' }).fill('filter');
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Search results' })
+      .getByRole('option', { name: 'Filter', exact: true })
+      .first(),
+  ).toContainText(/(Ctrl\+Shift\+L|Shift\+⌘\+L)/);
+});

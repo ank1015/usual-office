@@ -183,6 +183,14 @@ function openActiveMenu(editor: Editor) {
 }
 
 export const filterShortcuts: Shortcut[] = [
-  // Sheets has no key to create a filter; Ctrl+Alt+R opens the active column's filter menu.
+  // Excel's Ctrl+Shift+L puts a filter on, or takes it off.
+  {
+    keys: 'mod+shift+l',
+    run: (editor) => {
+      toggleFilter(editor);
+      editor.focusGrid();
+    },
+  },
+  // Ctrl+Alt+R opens the active column's filter menu.
   { keys: ['mod+alt+r', 'mod+alt+®'], run: openActiveMenu },
 ];

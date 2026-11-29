@@ -860,6 +860,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Filter',
       icon: 'filter',
+      shortcut: 'mod+shift+l',
       checked: filter !== null,
       run: () => {
         toggleFilter(editor);
