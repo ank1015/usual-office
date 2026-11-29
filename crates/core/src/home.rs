@@ -12,7 +12,9 @@ use crate::{
     MAX_INPUT_LEN, MergeHow, Op, Range, Workbook,
 };
 
-pub use clipboard::{ClipboardBorder, ClipboardCell, ClipboardFormat, ClipboardRange, PasteMode};
+pub use clipboard::{
+    ClipboardBorder, ClipboardCell, ClipboardFormat, ClipboardRange, ClipboardValidation, PasteMode,
+};
 pub use conditional::{
     ColorStop, ConditionalEffect, ConditionalFormat, ConditionalRule, DataBar, DatePeriod, IconSet,
     RuleIcon, Threshold,
@@ -247,6 +249,17 @@ impl Workbook {
                 shift,
             } => self.paste_range(&sheet, at, &source, None, Some(shift)),
             Op::PasteSheet { id, snapshot } => self.paste_sheet(id, &snapshot),
+            Op::PasteValidations {
+                sheet,
+                at,
+                source,
+                validations,
+            } => {
+                let mut changed = self.clone();
+                changed.paste_validations(&sheet, at, source, &validations)?;
+                *self = changed;
+                Ok(())
+            }
             op => self.apply_insert(op),
         }
     }

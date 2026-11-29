@@ -122,3 +122,47 @@ test('opening an outer group preserves its collapsed child when rows move', () =
       .map(({ row }) => row),
   ).toEqual([5, 6, 7]);
 });
+
+test('split options reach the engine: fixed widths, a destination and a skipped column', () => {
+  using book = Workbook.create();
+  write(book, 0, 0, 'AB  12CD');
+  const preview = book.splitTextPreview(sheet, area(0, 0, 0, 0), [], {
+    fixedWidths: [4, 6],
+    destination: { row: 2, col: 1 },
+    columns: [{ type: 'general' }, { type: 'skip' }],
+  });
+  expect(preview.writes).toEqual([
+    { at: { row: 2, col: 1 }, text: 'AB' },
+    { at: { row: 2, col: 2 }, text: 'CD' },
+  ]);
+});
+
+test('Excel grouping joins groups side by side and Clear Outline removes them', () => {
+  using book = Workbook.create();
+  book.apply({ type: 'groupLines', sheet, axis: 'rows', start: 1, end: 2, id: 'g' });
+  book.apply({ type: 'groupLines', sheet, axis: 'rows', start: 3, end: 4, id: 'h' });
+  expect(book.outlineGroups(sheet).map(({ id, start, end }) => [id, start, end])).toEqual([
+    ['g', 1, 4],
+  ]);
+  book.apply({ type: 'clearOutline', sheet });
+  expect(book.outlineGroups(sheet)).toEqual([]);
+});
+
+test('invalid cells are listed for Circle Invalid Data', () => {
+  using book = Workbook.create();
+  write(book, 0, 0, '7');
+  write(book, 1, 0, 'x');
+  book.apply({
+    type: 'setDataValidation',
+    sheet,
+    range: area(0, 0, 1, 0),
+    rule: {
+      criteria: {
+        type: 'wholeNumber',
+        comparison: { operator: 'greater', first: { type: 'value', value: 0 } },
+      },
+      ignoreBlank: true,
+    },
+  });
+  expect(book.invalidCells(sheet, area(0, 0, 9, 0))).toEqual([{ row: 1, col: 0 }]);
+});

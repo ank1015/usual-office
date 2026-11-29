@@ -6,7 +6,7 @@
 
 use usual_core::{
     CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
-    Value, numfmt,
+    SplitOptions, Value, numfmt,
 };
 use wasm_bindgen::prelude::*;
 
@@ -492,14 +492,37 @@ impl Workbook {
         sheet: &str,
         #[wasm_bindgen(unchecked_param_type = "Range")] range: JsValue,
         #[wasm_bindgen(unchecked_param_type = "SplitDelimiter[]")] delimiters: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "SplitOptions | undefined")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let range: Range = serde_wasm_bindgen::from_value(range)?;
         let delimiters: Vec<SplitDelimiter> = serde_wasm_bindgen::from_value(delimiters)?;
+        let options: SplitOptions = if options.is_undefined() || options.is_null() {
+            SplitOptions::default()
+        } else {
+            serde_wasm_bindgen::from_value(options)?
+        };
         Ok(to_js(
             &self
                 .inner
-                .split_text_preview(sheet, range, &delimiters)
+                .split_text_preview(sheet, range, &delimiters, &options)
                 .map_err(error)?,
+        )?)
+    }
+
+    /// Excel's Circle Invalid Data: the cells of the range that fail their validation rule,
+    /// row by row, at most 255.
+    ///
+    /// # Errors
+    /// When the worksheet or range is invalid.
+    #[wasm_bindgen(js_name = invalidCells, unchecked_return_type = "CellRef[]")]
+    pub fn invalid_cells(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Range")] range: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let range: Range = serde_wasm_bindgen::from_value(range)?;
+        Ok(to_js(
+            &self.inner.invalid_cells(sheet, range).map_err(error)?,
         )?)
     }
 

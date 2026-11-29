@@ -1,178 +1,202 @@
-import { type DataAxis, type Range } from '@usual-office/core';
-import { useState } from 'react';
+// Data, as Excel for the web's simplified ribbon has it (spec/reference/excel, 15, 16, 22, 53,
+// 54, 65): Refresh All · Queries & Connections (no external data here: shown disabled) | Sort
+// Ascending · Sort Descending · Custom Sort | Filter | Data Validation · Split Text to Columns
+// · Flash Fill · Remove Duplicates | ⋯: Workbook Links, Convert to Data Type (disabled), Group
+// (Auto Outline) and Ungroup (Clear Outline).
 
-import { type Editor, useEditor } from '../editor.tsx';
-import { FilterTool } from '../filter/FilterTool.tsx';
-import { dataRegion } from '../filter/sheetFilter.ts';
-import { sortSheet } from '../menu/sortItems.ts';
-import { MenuItem, PopupTool, Tool } from '../toolbar/tools.tsx';
-import { RibbonGroup, RibbonTab } from './controls.tsx';
-import {
-  CustomSort,
-  DuplicateCleanup,
-  FillPreview,
-  SplitText,
-  ValidationSetup,
-} from './DataDialogs.tsx';
+import { useSyncExternalStore } from 'react';
 
-type Action = 'sort' | 'duplicates' | 'split' | 'flash' | 'validation';
+import { useEditor } from '../editor.tsx';
+import { sheetFilter, toggleFilter } from '../filter/sheetFilter.ts';
+import { Button, Group, MenuButton, RibbonTab, SplitButton } from './controls.tsx';
+import { flashFill, openRemoveDuplicates } from './data/duplicates.tsx';
+import { autoOutline, clearOutline, groupLines, ungroupLines } from './data/outline.tsx';
+import { openCustomSort, quickSort } from './data/sort.tsx';
+import { openTextToColumns } from './data/textToColumns.tsx';
+import { openDataValidation } from './data/validation.tsx';
+import './data/data.css';
 
-function dataRange(editor: Editor): Range {
-  const { last, active } = editor.selection;
-  return last.startCol !== last.endCol || last.startRow !== last.endRow
-    ? last
-    : dataRegion(editor.view.cells, active);
+// Below this window width the first groups' labels go, as Excel's simplified ribbon drops labels
+// before moving controls into ⋯: the Data Tools group then still fits a 1280-pixel window.
+const WIDE = '(min-width: 1500px)';
+
+function useWide() {
+  return useSyncExternalStore(
+    (listener) => {
+      const query = matchMedia(WIDE);
+      query.addEventListener('change', listener);
+      return () => query.removeEventListener('change', listener);
+    },
+    () => matchMedia(WIDE).matches,
+  );
 }
 
 export function DataRibbon() {
+  const wide = useWide();
   const editor = useEditor();
-  const { sheet, selection } = editor;
-  const [dialog, setDialog] = useState<Action>();
-  const close = () => setDialog(undefined);
-  const filter = editor.workbook.filter(sheet);
-  const groups = editor.workbook.outlineGroups(sheet);
-  function group(axis: DataAxis) {
-    const last = selection.last;
-    const [start, end] =
-      axis === 'rows' ? [last.startRow, last.endRow] : [last.startCol, last.endCol];
-    editor.apply({
-      type: 'addOutlineGroup',
-      sheet,
-      group: { id: crypto.randomUUID(), axis, start, end, collapsed: false },
-    });
-  }
-  function ungroup(axis: DataAxis) {
-    const { row, col } = selection.active;
-    const at = axis === 'rows' ? row : col;
-    const found = groups
-      .filter((entry) => entry.axis === axis && entry.start <= at && at <= entry.end)
-      .toSorted((a, b) => a.end - a.start - (b.end - b.start))[0];
-    if (found) editor.apply({ type: 'removeOutlineGroup', sheet, id: found.id });
-  }
+  const { sheet } = editor;
+  const { filter } = sheetFilter(editor);
+  const outlined = editor.workbook.outlineGroups(sheet).length > 0;
+  const filterOn = () => {
+    toggleFilter(editor);
+    editor.focusGrid();
+  };
   return (
-    <RibbonTab>
-      <RibbonGroup label="Sort and filter">
-        <Tool
+    <RibbonTab label="Data tools">
+      <Group
+        name="Data"
+        more={<Button label="Workbook Links" icon="data:workbook-links" disabled />}
+      >
+        <SplitButton
+          label="Refresh All"
+          icon="data:refresh-all"
+          text={wide}
+          disabled
+          arrowDisabled
+          menu={() => [
+            { label: 'Refresh All', icon: 'data:refresh-all', disabled: true },
+            { label: 'Refresh', icon: 'data:refresh-all', disabled: true },
+          ]}
+        />
+        <Button
+          label="Queries & Connections"
+          icon="data:queries-connections"
+          text={wide}
+          disabled
+        />
+      </Group>
+      <Group
+        name="Convert to Data Type"
+        more={
+          <MenuButton
+            label="Convert to Data Type"
+            icon="data:data-type"
+            disabled
+            menu={() => [
+              { label: 'Stocks', disabled: true },
+              { label: 'Currencies', disabled: true },
+              { label: 'Geography', disabled: true },
+            ]}
+          />
+        }
+      />
+      <Group name="Sort">
+        <Button
           label="Sort Ascending"
-          className="ribbon-label"
-          onClick={() => sortSheet(editor, true)}
-        >
-          A → Z
-        </Tool>
-        <Tool
+          icon="sort-ascending"
+          text={wide}
+          onClick={() => quickSort(editor, true)}
+        />
+        <Button
           label="Sort Descending"
-          className="ribbon-label"
-          onClick={() => sortSheet(editor, false)}
-        >
-          Z → A
-        </Tool>
-        <Tool label="Custom Sort" className="ribbon-label" onClick={() => setDialog('sort')}>
-          Custom Sort
-        </Tool>
-        <FilterTool />
-        <Tool
-          label="Clear filter"
-          className="ribbon-label"
-          disabled={filter === null}
-          onClick={() => editor.apply({ type: 'clearFilterCriteria', sheet })}
-        >
-          Clear
-        </Tool>
-        <Tool
-          label="Reapply filter"
-          className="ribbon-label"
-          disabled={filter === null}
-          onClick={() => editor.apply({ type: 'reapplyFilter', sheet })}
-        >
-          Reapply
-        </Tool>
-      </RibbonGroup>
-      <RibbonGroup label="Data tools">
-        <Tool
+          icon="sort-descending"
+          text={wide}
+          onClick={() => quickSort(editor, false)}
+        />
+        <Button
+          label="Custom Sort"
+          icon="custom-sort"
+          text={wide}
+          onClick={() => openCustomSort(editor)}
+        />
+      </Group>
+      <Group name="Filter">
+        <SplitButton
+          label="Filter"
+          icon="filter"
+          text
+          pressed={filter !== null}
+          onClick={filterOn}
+          menu={() => [
+            { label: 'Filter', icon: 'filter', checked: filter !== null, run: filterOn },
+            {
+              label: 'Clear',
+              icon: 'clear-filter',
+              disabled: filter === null || filter.criteria.length === 0,
+              run: () => {
+                editor.apply({ type: 'clearFilterCriteria', sheet });
+                editor.focusGrid();
+              },
+            },
+            {
+              label: 'Reapply',
+              icon: 'reapply-filter',
+              disabled: filter === null,
+              run: () => {
+                editor.apply({ type: 'reapplyFilter', sheet });
+                editor.focusGrid();
+              },
+            },
+          ]}
+        />
+      </Group>
+      <Group name="Data Tools">
+        <Button
           label="Data Validation"
-          className="ribbon-label"
-          onClick={() => setDialog('validation')}
-        >
-          Data Validation
-        </Tool>
-        <Tool
+          icon="data:data-validation"
+          text
+          onClick={() => openDataValidation(editor)}
+        />
+        <Button
           label="Split Text to Columns"
-          className="ribbon-label"
-          onClick={() => setDialog('split')}
-        >
-          Split Text to Columns
-        </Tool>
-        <Tool label="Flash Fill" className="ribbon-label" onClick={() => setDialog('flash')}>
-          Flash Fill
-        </Tool>
-        <Tool
+          icon="data:text-to-columns"
+          text
+          onClick={() => openTextToColumns(editor)}
+        />
+        <Button
+          label="Flash Fill"
+          icon="data:flash-fill"
+          text
+          shortcut="mod+e"
+          onClick={() => flashFill(editor)}
+        />
+        <Button
           label="Remove Duplicates"
-          className="ribbon-label"
-          onClick={() => setDialog('duplicates')}
-        >
-          Remove Duplicates
-        </Tool>
-      </RibbonGroup>
-      <RibbonGroup label="Outline">
-        <PopupTool label="Group" content="Group">
-          {({ close: dismiss }) =>
-            (['rows', 'columns'] as const).map((axis) => (
-              <MenuItem
-                key={axis}
-                onSelect={() => {
-                  group(axis);
-                  dismiss();
-                }}
-              >
-                Group {axis}
-              </MenuItem>
-            ))
-          }
-        </PopupTool>
-        <PopupTool label="Ungroup" content="Ungroup" disabled={groups.length === 0}>
-          {({ close: dismiss }) =>
-            (['rows', 'columns'] as const).map((axis) => (
-              <MenuItem
-                key={axis}
-                onSelect={() => {
-                  ungroup(axis);
-                  dismiss();
-                }}
-              >
-                Ungroup {axis}
-              </MenuItem>
-            ))
-          }
-        </PopupTool>
-        <PopupTool label="Outline groups" content="Outline groups" disabled={groups.length === 0}>
-          {({ close: dismiss }) =>
-            groups.map((entry) => (
-              <MenuItem
-                key={entry.id}
-                onSelect={() => {
-                  editor.apply({
-                    type: 'setOutlineCollapsed',
-                    sheet,
-                    id: entry.id,
-                    collapsed: !entry.collapsed,
-                  });
-                  dismiss();
-                }}
-              >
-                {entry.collapsed ? 'Expand' : 'Collapse'} {entry.axis} {entry.start + 1}–
-                {entry.end + 1}
-              </MenuItem>
-            ))
-          }
-        </PopupTool>
-      </RibbonGroup>
-      {dialog === 'sort' ? <CustomSort range={dataRange(editor)} close={close} /> : null}
-      {dialog === 'validation' ? <ValidationSetup range={selection.last} close={close} /> : null}
-      {dialog === 'split' ? <SplitText range={selection.last} close={close} /> : null}
-      {dialog === 'flash' ? <FillPreview range={dataRange(editor)} close={close} /> : null}
-      {dialog === 'duplicates' ? (
-        <DuplicateCleanup range={dataRange(editor)} close={close} />
-      ) : null}
+          icon="data:remove-duplicates"
+          text
+          onClick={() => openRemoveDuplicates(editor)}
+        />
+      </Group>
+      <Group
+        name="Outline"
+        more={
+          <>
+            <SplitButton
+              label="Group"
+              icon="data:group"
+              onClick={() => groupLines(editor)}
+              menu={() => [
+                { label: 'Group', icon: 'data:group', run: () => groupLines(editor) },
+                {
+                  label: 'Auto Outline',
+                  icon: 'data:auto-outline',
+                  run: () => autoOutline(editor),
+                },
+              ]}
+            />
+            <SplitButton
+              label="Ungroup"
+              icon="data:ungroup"
+              disabled={!outlined}
+              onClick={() => ungroupLines(editor)}
+              menu={() => [
+                {
+                  label: 'Ungroup',
+                  icon: 'data:ungroup',
+                  disabled: !outlined,
+                  run: () => ungroupLines(editor),
+                },
+                {
+                  label: 'Clear Outline',
+                  icon: 'data:clear-outline',
+                  disabled: !outlined,
+                  run: () => clearOutline(editor),
+                },
+              ]}
+            />
+          </>
+        }
+      />
     </RibbonTab>
   );
 }

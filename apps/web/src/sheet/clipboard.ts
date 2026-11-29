@@ -10,6 +10,7 @@ import {
   type Border,
   type BorderPatch,
   type CellFormat,
+  type ClipboardValidation,
   type Op,
   type Range,
   translateFormula,
@@ -48,6 +49,9 @@ export type Copied = {
   formats: { row: number; col: number; format: CellFormat }[];
   /** The cells' links: pasted with the cells, as in Sheets. */
   links?: { row: number; col: number; url: string }[];
+  /** The data validation rules in the range, as the engine copies them: a paste of everything
+   * puts them on the cells pasted, in place of the rules there, as Excel does. */
+  validations?: ClipboardValidation[];
   /** Lines above (`horizontal`) and left of (`vertical`) a cell, rows and columns + 1 included. */
   borders: { horizontal: Edge[]; vertical: Edge[] };
   widths: number[];
@@ -361,6 +365,7 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
   const cells = copied(view.cells, range);
   const formats = copied(workbook.formats(sheet), range);
   const links = copied(workbook.links(sheet), range);
+  const validations = workbook.copyRange(sheet, range).validations ?? [];
   const lines = { ...range, endRow: range.endRow + 1, endCol: range.endCol + 1 };
   const horizontal = copied(view.borders.horizontal, { ...lines, endCol: range.endCol });
   const vertical = copied(view.borders.vertical, { ...lines, endRow: range.endRow });
@@ -385,6 +390,7 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     cells,
     formats,
     links,
+    ...(validations.length > 0 ? { validations } : {}),
     borders: { horizontal, vertical },
     widths,
     text: toTsv(grid),
@@ -548,6 +554,8 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
         { type: 'clearFormat', sheet: c.sheet, range: source },
         { type: 'setBorders', sheet: c.sheet, range: source, borders: NO_BORDERS },
       );
+      if (mode === 'all' && c.validations !== undefined)
+        ops.push({ type: 'setDataValidation', sheet: c.sheet, range: source });
     }
   }
   let needRows = editor.view.layout.rowCount;
@@ -566,6 +574,8 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
       }
       continue;
     }
+    const rules = mode === 'all' && c.sourceRows === undefined;
+    if (rules) body.push({ type: 'setDataValidation', sheet, range: area });
     if (mode !== 'format') body.push({ type: 'clearCells', sheet, ranges: [area] });
     if (mode !== 'values' && mode !== 'typed') {
       body.push({ type: 'clearFormat', sheet, range: area });
@@ -575,9 +585,17 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
     }
     for (let i = 0; i < down; i++) {
       for (let j = 0; j < across; j++) {
-        body.push(
-          ...tileOps(editor, c, mode, area.startRow + i * rows, area.startCol + j * cols, move),
-        );
+        const top = area.startRow + i * rows;
+        const left = area.startCol + j * cols;
+        body.push(...tileOps(editor, c, mode, top, left, move));
+        if (rules && c.validations !== undefined)
+          body.push({
+            type: 'pasteValidations',
+            sheet,
+            at: { row: top, col: left },
+            source: c.range,
+            validations: c.validations,
+          });
       }
     }
   }
