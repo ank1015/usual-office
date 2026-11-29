@@ -484,11 +484,14 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
             sheet, row, column, ..
         } => {
             m.sheet(sheet)?;
-            if let Some(row) = row {
-                m.line(On::Sheet(sheet), Rows, row)?;
-            }
-            if let Some(column) = column {
-                m.line(On::Sheet(sheet), Columns, column)?;
+            // A break is before a line after the first: one moved up to the first is gone.
+            for (line, axis) in [(row, Rows), (column, Columns)] {
+                if let Some(line) = line {
+                    m.line(On::Sheet(sheet), axis, line)?;
+                    if *line == 0 {
+                        return Err(Gone);
+                    }
+                }
             }
         }
         Op::SetPrintTitles {

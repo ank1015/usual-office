@@ -622,6 +622,10 @@ fn differs_by_design(op: &Op, change: &Op) -> bool {
         O::Merge { .. } | O::MergeAndCenter { .. } => deletes(change),
         // Rows inserted among checkboxes get them, as they get the range's format.
         O::SetCheckboxes { .. } => matches!(change, O::InsertRows { .. }),
+        // The rules already there that a new one cuts are each written for their piece's first
+        // cell: cut before a deletion or after it, a reference of a piece can be to a deleted
+        // cell in one order and not in the other.
+        O::SetDataValidation { .. } => deletes(change) || moves_cells(change),
         // Copied cells are put down whole.
         O::InsertCopiedCells { .. } | O::PasteValidations { .. } => {
             deletes(change) || moves_cells(change)
@@ -630,9 +634,10 @@ fn differs_by_design(op: &Op, change: &Op) -> bool {
         O::SetTableColumn { .. } => matches!(change, O::DeleteRows { .. }),
         // Borders on the edge of cells that move, and ranges torn by them, are not kept as
         // they were.
-        O::SetBorders { .. } | O::ApplyBorderPreset { .. } | O::ResizeTable { .. } => {
-            moves_cells(change)
+        O::SetBorders { .. } | O::ApplyBorderPreset { .. } => {
+            moves_cells(change) || deletes(change)
         }
+        O::ResizeTable { .. } => moves_cells(change),
         // Two structural changes: moving cells of some columns does not move whole rows, and
         // a formula naming a sheet that is gone keeps the name it had.
         _ if structural(op) => {
@@ -643,6 +648,20 @@ fn differs_by_design(op: &Op, change: &Op) -> bool {
         }
         _ => false,
     }
+}
+
+/// What a workbook holds: its file, with formats and borders cell by cell (a file keeps them
+/// as rectangles, which the same cells can be cut into in more than one way).
+fn contents(book: &Workbook) -> Json {
+    let mut file: Json = serde_json::from_str(&usual_core::file::to_json(book)).unwrap();
+    for sheet in file["sheets"].as_array_mut().unwrap() {
+        let id = sheet["id"].as_str().unwrap().to_owned();
+        sheet["formats"] = serde_json::to_value(book.formats(&id).unwrap()).unwrap();
+        let borders = serde_json::to_value(book.borders(&id).unwrap()).unwrap();
+        sheet["horizontal"] = borders["horizontal"].clone();
+        sheet["vertical"] = borders["vertical"].clone();
+    }
+    file
 }
 
 fn apply_all(book: &Workbook, ops: &[Op]) -> Option<Workbook> {
@@ -679,10 +698,8 @@ fn every_operation_moved_past_every_change_does_what_it_meant() {
                 continue;
             };
             compared += 1;
-            let (ja, jb) = (usual_core::file::to_json(&a), usual_core::file::to_json(&b));
+            let (ja, jb) = (contents(&a), contents(&b));
             if ja != jb {
-                let ja: Json = serde_json::from_str(&ja).unwrap();
-                let jb: Json = serde_json::from_str(&jb).unwrap();
                 let mut paths = Vec::new();
                 diff("", &ja, &jb, &mut paths);
                 differ.push(format!(
