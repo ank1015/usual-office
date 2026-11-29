@@ -91,7 +91,8 @@ describe('files', () => {
     );
     expect(tooLarge.status).toBe(413);
     expect(await listed(sam)).toEqual([]);
-  });
+    // A 10 MB workbook is sent and opened: slower than a test's usual 5 s on CI.
+  }, 60_000);
 
   test('signed out, no file is listed or made; nor from another site', async () => {
     expect((await get('/api/files')).status).toBe(401);
