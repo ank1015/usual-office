@@ -51,6 +51,7 @@ p { margin: 0 0 12px; }
   cursor: pointer;
 }
 .link:hover:not(:disabled) { text-decoration: underline; }
+p .link { margin: 0; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .buttons button {
   min-width: 80px; height: 32px; padding: 0 16px; border: 1px solid var(--stroke);
@@ -69,14 +70,19 @@ function nonce(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
 }
 
-function page(title: string, body: string, script = ''): { html: string; policy: string } {
+function page(
+  title: string,
+  body: string,
+  script = '',
+  formTargets: string[] = [],
+): { html: string; policy: string } {
   const n = nonce();
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
 <title>${escapeHtml(title)} - Usual Office</title>
 <style nonce="${n}">${STYLE}</style>
 </head>
@@ -93,7 +99,8 @@ ${script === '' ? '' : `<script nonce="${n}">${script}</script>`}
     `style-src 'nonce-${n}'`,
     `script-src 'nonce-${n}'`,
     "connect-src 'self'",
-    "form-action 'self'",
+    // A form may post here, and be sent on to the client (its redirect, after Allow or Deny).
+    ["form-action 'self'", ...formTargets].join(' '),
     "frame-ancestors 'none'",
     "base-uri 'none'",
   ].join('; ');
@@ -110,7 +117,9 @@ export function htmlResponse(
   headers.set('Cache-Control', 'no-store');
   headers.set('Content-Security-Policy', policy);
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'no-referrer');
+  // Not `no-referrer`: a form posted under it says `Origin: null`, and the consent form's must be
+  // this site's.
+  headers.set('Referrer-Policy', 'same-origin');
   return new Response(html, { status, headers });
 }
 
@@ -254,7 +263,14 @@ ${local}
   </div>
 </form>`,
     SIGN_OUT_SCRIPT,
+    [redirectSource(details.redirectUri)],
   );
+}
+
+/** The client's redirect as a policy source: its origin, or a native app's scheme. */
+function redirectSource(uri: string): string {
+  const url = new URL(uri);
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : url.protocol;
 }
 
 /** Something about the request is wrong, and it cannot go back to the client: said here. */

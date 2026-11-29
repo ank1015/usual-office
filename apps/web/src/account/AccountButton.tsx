@@ -1,15 +1,20 @@
 // The account, at the top bar's right, as Excel's: signed out, "Sign in", which opens the
 // sign-in dialog (an email, then the code sent to it); signed in, a circle with the account's
-// initials, whose menu has its email and Sign out.
+// initials, whose menu has its email, Connected agents (the agents it let act for it, each with
+// Revoke) and Sign out.
 
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { Icon } from '../sheet/ribbon/Icon.tsx';
 import {
   type Account,
+  type ConnectedAgent,
+  connectedAgents,
   finishSignIn,
   messageOf,
+  type Problem,
   type Result,
+  revokeAgent,
   signOut,
   startSignIn,
   useAccount,
@@ -20,7 +25,7 @@ import './account.css';
 /** `afterClose` gives the keyboard back where it belongs once a dialog or the menu closes. */
 export function AccountButton({ afterClose }: { afterClose?: (() => void) | undefined }) {
   const account = useAccount();
-  const [dialog, setDialog] = useState<'sign-in' | 'sign-out-failed'>();
+  const [dialog, setDialog] = useState<'sign-in' | 'sign-out-failed' | 'agents'>();
   const [problem, setProblem] = useState<Result>();
   const close = () => {
     setDialog(undefined);
@@ -36,6 +41,7 @@ export function AccountButton({ afterClose }: { afterClose?: (() => void) | unde
         <AccountMenu
           account={account}
           afterClose={afterClose}
+          showAgents={() => setDialog('agents')}
           signOut={async () => {
             const result = await signOut();
             if (!result.ok) {
@@ -46,6 +52,7 @@ export function AccountButton({ afterClose }: { afterClose?: (() => void) | unde
         />
       )}
       {dialog === 'sign-in' && <SignInDialog close={close} />}
+      {dialog === 'agents' && <AgentsDialog close={close} />}
       {dialog === 'sign-out-failed' && problem !== undefined && !problem.ok && (
         <AccountDialog title="Sign out" close={close}>
           <p className="account-error" role="alert">
@@ -67,10 +74,12 @@ export function AccountButton({ afterClose }: { afterClose?: (() => void) | unde
 function AccountMenu({
   account,
   afterClose,
+  showAgents,
   signOut: onSignOut,
 }: {
   account: Account;
   afterClose: (() => void) | undefined;
+  showAgents: () => void;
   signOut: () => Promise<void>;
 }) {
   const id = useId();
@@ -107,6 +116,16 @@ function AccountMenu({
           </span>
           <span className="account-email">{account.email}</span>
         </div>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            menu.current?.hidePopover();
+            showAgents();
+          }}
+        >
+          Connected agents
+        </button>
         <button
           type="button"
           role="menuitem"
@@ -315,4 +334,68 @@ function SignInDialog({ close }: { close: () => void }) {
       </div>
     </AccountDialog>
   );
+}
+
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+/** The agents the account let act for it (Claude, through MCP), each with Revoke. */
+function AgentsDialog({ close }: { close: () => void }) {
+  const [agents, setAgents] = useState<ConnectedAgent[]>();
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    void connectedAgents().then((result) => {
+      if (!live) return;
+      if (result.ok) setAgents(result.agents);
+      else setProblem(agentsMessage(result.problem));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function revoke(agent: ConnectedAgent) {
+    setProblem(undefined);
+    const result = await revokeAgent(agent.id);
+    if (result.ok) setAgents((shown) => shown?.filter((other) => other.id !== agent.id));
+    else setProblem(agentsMessage(result.problem));
+  }
+
+  return (
+    <AccountDialog title="Connected agents" close={close}>
+      {agents !== undefined && agents.length === 0 && <p>No agents are connected.</p>}
+      {agents !== undefined && agents.length > 0 && (
+        <ul className="account-agents" aria-label="Connected agents">
+          {agents.map((agent) => (
+            <li key={agent.id}>
+              <span className="account-agent">
+                <span>{agent.name}</span>
+                <span className="account-agent-since">
+                  Connected {DAY_FORMAT.format(agent.connectedAt)}
+                </span>
+              </span>
+              <button
+                type="button"
+                aria-label={`Revoke ${agent.name}`}
+                onClick={() => void revoke(agent)}
+              >
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem !== undefined && (
+        <p className="account-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </AccountDialog>
+  );
+}
+
+function agentsMessage(problem: Problem) {
+  return problem === 'offline'
+    ? "You're offline. Connect to the internet to see your agents."
+    : "Connected agents aren't available right now. Try again later.";
 }

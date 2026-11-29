@@ -186,3 +186,27 @@ export function messageOf(problem: Problem, retryAfter?: number): string {
       return "Signing in isn't available right now. Try again later.";
   }
 }
+
+/** An agent the account connected (OAuth, decision 0014), which acts for it. */
+export type ConnectedAgent = { id: string; name: string; connectedAt: number };
+
+/** The account's connected agents, newest first. */
+export async function connectedAgents(): Promise<
+  { ok: true; agents: ConnectedAgent[] } | { ok: false; problem: Problem }
+> {
+  const result = await call('/api/agents');
+  if (result === 'offline') return { ok: false, problem: 'offline' };
+  const agents = result.body?.['agents'];
+  if (!result.response.ok || !Array.isArray(agents)) return { ok: false, problem: 'unavailable' };
+  return { ok: true, agents: agents as ConnectedAgent[] };
+}
+
+/** Stops a connected agent: it can do nothing more for the account. */
+export async function revokeAgent(id: string): Promise<Result> {
+  const result = await call('/api/agents/revoke', { id });
+  // Already gone is as good as revoked.
+  if (result !== 'offline' && (result.response.ok || result.response.status === 404)) {
+    return { ok: true };
+  }
+  return failed(result);
+}

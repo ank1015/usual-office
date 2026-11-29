@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on --var WORKBOOKS:memory --infer-origin-from-routes=false",
     "serve:e2e": "e2e/serve.sh"
   },
   "devDependencies": {

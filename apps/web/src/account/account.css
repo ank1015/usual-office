@@ -290,3 +290,49 @@
   background: #f0f0f0;
   color: #bdbdbd;
 }
+
+/* Connected agents: one row each, its name and when, and Revoke at the right. */
+.account-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-agents li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #e0e0e0;
+}
+
+.account-agents li:last-child {
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.account-agent {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-agent-since {
+  color: var(--a-text-3);
+  font-size: 12px;
+}
+
+.account-agents button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--a-stroke);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.account-agents button:hover {
+  background: var(--a-hover);
+}
