@@ -234,6 +234,33 @@ impl<T: Clone> Regions<T> {
         self.0.extend(tail);
     }
 
+    /// The rectangles a file wrote, each with the value these regions (the file's rectangles
+    /// applied as operations, which check them) hold at its top-left: so that a workbook read
+    /// from its file has the rectangles of the workbook that wrote it, not those the operations
+    /// join or split. `None` when they overlap, or one holds nothing.
+    pub(crate) fn as_written(&self, written: &[Range]) -> Option<Self> {
+        let mut ranges = written.to_vec();
+        ranges.sort_unstable();
+        let mut open: Vec<Range> = Vec::new();
+        let mut regions = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            open.retain(|r| r.end_row >= range.start_row);
+            if open.iter().any(|r| r.intersection(range).is_some()) {
+                return None;
+            }
+            open.push(range);
+            let top_left = CellRef {
+                row: range.start_row,
+                col: range.start_col,
+            };
+            regions.push(Region {
+                range,
+                value: self.get(top_left)?.clone(),
+            });
+        }
+        Some(Self(regions))
+    }
+
     pub(crate) fn entries(&self) -> Vec<(CellRef, T)> {
         let mut entries = Vec::new();
         for Region { range, value } in &self.0 {

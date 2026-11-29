@@ -115,6 +115,11 @@ pub(super) fn read_sheet(
     {
         return Err(invalid("an input is outside the sheet"));
     }
+    let written = (
+        data.formats.iter().map(|r| r.range).collect::<Vec<_>>(),
+        data.horizontal.iter().map(|r| r.range).collect::<Vec<_>>(),
+        data.vertical.iter().map(|r| r.range).collect::<Vec<_>>(),
+    );
     read_merges(workbook, &id, bounds, data.merges)?;
     // With the merges in place, an input in a covered cell is refused, not silently lost.
     read_cells(workbook, &id, data.cells)?;
@@ -136,6 +141,17 @@ pub(super) fn read_sheet(
     for region in data.vertical {
         check_range(vertical, region.range)?;
         read_lines(workbook, &id, region, true, columns)?;
+    }
+    // Kept as the file has them: reading a file gives back the workbook that wrote it.
+    let sheet = workbook.sheet_mut(&id).map_err(invalid)?;
+    if let Some(formats) = sheet.formats.as_written(&written.0) {
+        sheet.formats = formats;
+    }
+    if let Some(lines) = sheet.horizontal.as_written(&written.1) {
+        sheet.horizontal = lines;
+    }
+    if let Some(lines) = sheet.vertical.as_written(&written.2) {
+        sheet.vertical = lines;
     }
     if data.hidden {
         hidden.push(id);
