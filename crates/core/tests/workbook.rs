@@ -108,7 +108,7 @@ fn a_refused_operation_changes_nothing() {
         Op::DeleteRows {
             sheet: sheet.clone(),
             start: 0,
-            end: 1000,
+            end: MAX_ROWS,
         },
         Op::DeleteColumns {
             sheet: "no-such-sheet".into(),
@@ -117,7 +117,7 @@ fn a_refused_operation_changes_nothing() {
         },
         Op::InsertCells {
             sheet: sheet.clone(),
-            range: region(0, 26, 0, 26),
+            range: region(0, MAX_COLS, 0, MAX_COLS),
             shift: usual_core::InsertShift::Down,
         },
         Op::DeleteCells {
@@ -501,7 +501,7 @@ fn layout_refusals(sheet: &str) -> [(Op, &'static str); 8] {
             Op::Freeze {
                 sheet: sheet.into(),
                 rows: 2,
-                columns: 27,
+                columns: 101,
             },
             "out_of_bounds",
         ),
@@ -627,21 +627,17 @@ fn full_sheet_edits_keep_formats_and_borders_compact_until_listed() {
 
     let json = file::to_json(&workbook);
     assert!(json.len() < 1000);
-    let mut opened = file::from_json(&json).unwrap();
+    let opened = file::from_json(&json).unwrap();
     assert_eq!(opened, workbook);
-    opened
-        .apply(Op::SetSheetSize {
-            sheet: sheet.clone(),
-            rows: 1,
-            columns: 1,
-        })
-        .unwrap();
-    assert_eq!(opened.formats(&sheet).unwrap().len(), 1);
-    let edges = opened.borders(&sheet).unwrap().horizontal;
+    // The readers by region give one rectangle for the whole sheet, not a record per cell.
+    let formats = opened.format_regions(&sheet).unwrap();
+    assert_eq!(formats.len(), 1);
+    assert_eq!(formats[0].range, full);
+    let edges = opened.border_regions(&sheet).unwrap().horizontal;
     assert_eq!(edges.len(), 1);
     assert_eq!(
-        (edges[0].row, edges[0].col, &edges[0].border),
-        (1, 0, &border)
+        (edges[0].range, &edges[0].border),
+        (region(1, 0, MAX_ROWS - 1, MAX_COLS - 1), &border)
     );
 }
 
@@ -816,7 +812,7 @@ fn refused_print_and_formula_operations(sheet: &str) -> Vec<Op> {
         },
         Op::AddPrintArea {
             sheet: sheet.into(),
-            area: region(0, 0, 1001, 0),
+            area: region(0, 0, MAX_ROWS, 0),
         },
         Op::SetPageBreak {
             sheet: sheet.into(),
@@ -1227,10 +1223,11 @@ fn a_defined_name_can_follow_a_renamed_table() {
 }
 
 #[test]
-fn moving_blank_print_cells_keeps_the_area_past_the_old_sheet_edge() {
+fn moving_blank_print_cells_off_the_sheet_drops_their_area() {
     let mut workbook = Workbook::new();
     let sheet = first_sheet(&workbook);
     let last = workbook.layout(&sheet).unwrap().row_count - 1;
+    assert_eq!(last, MAX_ROWS - 1);
     workbook
         .apply(Op::SetPrintAreas {
             sheet: sheet.clone(),
@@ -1244,11 +1241,9 @@ fn moving_blank_print_cells_keeps_the_area_past_the_old_sheet_edge() {
             shift: usual_core::InsertShift::Down,
         })
         .unwrap();
-    assert_eq!(
-        workbook.page_layout(&sheet).unwrap().print_areas,
-        [region(last + 1, 0, last + 1, 0)]
-    );
-    assert_eq!(workbook.layout(&sheet).unwrap().row_count, last + 2);
+    // The sheet keeps Excel's size: the blank cell pushed past its end goes, and its area.
+    assert_eq!(workbook.page_layout(&sheet).unwrap().print_areas, []);
+    assert_eq!(workbook.layout(&sheet).unwrap().row_count, MAX_ROWS);
     assert_eq!(
         file::from_json(&file::to_json(&workbook)).unwrap(),
         workbook

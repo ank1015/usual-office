@@ -33,8 +33,7 @@ pub use data::*;
 pub use error::Error;
 pub use format::{
     Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,
-    NumberFormat,
-    NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
+    NumberFormat, NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::translate_formula;
 pub use formula::{

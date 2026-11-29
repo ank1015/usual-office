@@ -10,9 +10,8 @@ use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
     BorderLines, BorderRegion, BorderRegions, CellFormat, CellRef, Change, DeleteShift, Error,
-    FormatPatch, FormatRegion, FormattedCell,
-    InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, NumberFormatKind, Op, Range,
-    SheetLayout, Value, numfmt,
+    FormatPatch, FormatRegion, FormattedCell, InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS,
+    NumberFormat, NumberFormatKind, Op, Range, SheetLayout, Value, numfmt,
 };
 
 /// A workbook. It always has at least one visible sheet.

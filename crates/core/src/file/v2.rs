@@ -74,7 +74,9 @@ pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
             return Err(invalid("a version 2 file cannot hold Home formatting"));
         }
         if has_runs(&sheet.layout) {
-            return Err(invalid("a version 2 file cannot hold runs of rows or columns"));
+            return Err(invalid(
+                "a version 2 file cannot hold runs of rows or columns",
+            ));
         }
         read_sheet(&mut workbook, sheet, &mut hidden)?;
     }
@@ -125,7 +127,9 @@ pub(super) fn read_sheet(
         ..bounds
     };
     if data.layout.frozen_rows > rows || data.layout.frozen_columns > columns {
-        return Err(invalid("more rows or columns are frozen than the sheet has"));
+        return Err(invalid(
+            "more rows or columns are frozen than the sheet has",
+        ));
     }
     if data
         .cells
@@ -202,7 +206,9 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
     for col in layout.columns {
         let end = col.end.unwrap_or(col.col);
         if end >= layout.column_count || end < col.col {
-            return Err(invalid("a column override is outside the sheet or reversed"));
+            return Err(invalid(
+                "a column override is outside the sheet or reversed",
+            ));
         }
         if let Some(width) = col.width {
             workbook

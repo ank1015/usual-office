@@ -215,7 +215,6 @@ impl Sheet {
         }
     }
 
-
     pub(crate) fn formats(&self) -> Vec<FormattedCell> {
         self.formats
             .entries()

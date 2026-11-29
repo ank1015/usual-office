@@ -786,13 +786,14 @@ fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
     // Every row is 24 high but row 4, which is 40: three entries, not a million.
     assert_eq!(layout.rows.len(), 3);
     assert_eq!(
-        (layout.rows[2].row, layout.rows[2].end, layout.rows[2].height),
+        (
+            layout.rows[2].row,
+            layout.rows[2].end,
+            layout.rows[2].height
+        ),
         (4, Some(1_048_575), Some(24))
     );
-    assert_eq!(
-        (layout.columns[0].col, layout.columns[0].end),
-        (2, Some(4))
-    );
+    assert_eq!((layout.columns[0].col, layout.columns[0].end), (2, Some(4)));
     assert_eq!(
         workbook
             .cell("sheet-1", 1_048_575, 16_383)

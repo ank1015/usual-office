@@ -135,16 +135,35 @@ fn inserted_rows_push_the_cells_below_down() {
     assert_eq!(input(&workbook, S, "A3"), None);
     assert_eq!(input(&workbook, S, "A4").as_deref(), Some("moves"));
     assert_eq!(input(&workbook, S, "C7").as_deref(), Some("also"));
-    assert_eq!(workbook.layout(S).unwrap().row_count, 1002);
+    // A sheet always has Excel's rows: the empty last ones go.
+    assert_eq!(workbook.layout(S).unwrap().row_count, MAX_ROWS);
 }
 
 #[test]
-fn rows_can_be_inserted_after_the_last() {
+fn rows_can_be_inserted_after_the_last_used_one() {
     let mut workbook = Workbook::new();
     set(&mut workbook, S, "A1000", "last");
     apply(&mut workbook, insert_rows(1000, 5));
-    assert_eq!(workbook.layout(S).unwrap().row_count, 1005);
+    assert_eq!(workbook.layout(S).unwrap().row_count, MAX_ROWS);
     assert_eq!(input(&workbook, S, "A1000").as_deref(), Some("last"));
+}
+
+#[test]
+fn rows_or_columns_that_would_push_cells_off_the_sheet_are_refused() {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, S, &format!("A{MAX_ROWS}"), "last");
+    set(&mut workbook, S, "XFD1", "right");
+    let before = workbook.clone();
+    for op in [insert_rows(0, 1), insert_columns(0, 1)] {
+        assert_eq!(workbook.apply(op).unwrap_err(), Error::CellsOffSheet);
+        assert_eq!(workbook, before);
+    }
+    assert_eq!(Error::CellsOffSheet.code(), "cells_off_sheet");
+    // With the last row empty, its row is the one that goes.
+    set(&mut workbook, S, &format!("A{MAX_ROWS}"), "");
+    apply(&mut workbook, insert_rows(0, 1));
+    assert_eq!(input(&workbook, S, "XFD2").as_deref(), Some("right"));
+    assert_eq!(workbook.cells(S).unwrap().len(), 1);
 }
 
 #[test]
@@ -165,7 +184,8 @@ fn deleted_rows_take_their_cells_and_pull_the_rest_up() {
     assert_eq!(input(&workbook, S, "B2").as_deref(), Some("b"));
     assert_eq!(input(&workbook, S, "A3"), None);
     assert_eq!(workbook.cells(S).unwrap().len(), 3);
-    assert_eq!(workbook.layout(S).unwrap().row_count, 998);
+    // As many new rows come in at the end.
+    assert_eq!(workbook.layout(S).unwrap().row_count, MAX_ROWS);
 }
 
 #[test]
@@ -178,22 +198,25 @@ fn columns_are_inserted_and_deleted_as_rows_are() {
     assert_eq!(input(&workbook, S, "A1").as_deref(), Some("a"));
     assert_eq!(input(&workbook, S, "E1").as_deref(), Some("b"));
     assert_eq!(input(&workbook, S, "F3").as_deref(), Some("c"));
-    assert_eq!(workbook.layout(S).unwrap().column_count, 29);
+    assert_eq!(workbook.layout(S).unwrap().column_count, MAX_COLS);
     apply(&mut workbook, delete_columns(0, 1));
     assert_eq!(input(&workbook, S, "C1").as_deref(), Some("b"));
     assert_eq!(input(&workbook, S, "D3").as_deref(), Some("c"));
     assert_eq!(workbook.cells(S).unwrap().len(), 2);
-    assert_eq!(workbook.layout(S).unwrap().column_count, 27);
+    assert_eq!(workbook.layout(S).unwrap().column_count, MAX_COLS);
 }
 
 #[test]
-fn a_sheet_keeps_at_least_one_row_and_column() {
+fn deleting_every_row_and_column_empties_the_sheet_and_keeps_its_size() {
     let mut workbook = Workbook::new();
     set(&mut workbook, S, "B2", "x");
-    apply(&mut workbook, delete_rows(0, 999));
-    apply(&mut workbook, delete_columns(0, 25));
+    apply(&mut workbook, delete_rows(0, MAX_ROWS - 1));
+    apply(&mut workbook, delete_columns(0, MAX_COLS - 1));
     let layout = workbook.layout(S).unwrap();
-    assert_eq!((layout.row_count, layout.column_count), (1, 1));
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (MAX_ROWS, MAX_COLS)
+    );
     assert!(workbook.cells(S).unwrap().is_empty());
 }
 
@@ -461,7 +484,7 @@ fn deleting_cells_and_shifting_up_moves_only_their_columns() {
     assert_eq!(input(&workbook, S, "B2"), None);
     assert_eq!(input(&workbook, S, "C3").as_deref(), Some("c3"));
     assert_eq!(input(&workbook, S, "D1").as_deref(), Some("=B1&C3&#REF!"));
-    assert_eq!(workbook.layout(S).unwrap().row_count, 1000);
+    assert_eq!(workbook.layout(S).unwrap().row_count, MAX_ROWS);
 }
 
 #[test]
@@ -485,7 +508,7 @@ fn deleting_cells_and_shifting_left_moves_only_their_rows() {
 }
 
 #[test]
-fn inserting_cells_pushes_their_columns_down_and_grows_the_sheet() {
+fn inserting_cells_pushes_their_columns_down() {
     let mut workbook = Workbook::new();
     set(&mut workbook, S, "B1", "b1");
     set(&mut workbook, S, "B1000", "last");
@@ -507,7 +530,7 @@ fn inserting_cells_pushes_their_columns_down_and_grows_the_sheet() {
         input(&workbook, S, "A1").as_deref(),
         Some("=B3&C1&SUM(B3:B5)&SUM(B1:C3)")
     );
-    assert_eq!(workbook.layout(S).unwrap().row_count, 1002);
+    assert_eq!(workbook.layout(S).unwrap().row_count, MAX_ROWS);
 }
 
 #[test]
@@ -531,7 +554,7 @@ fn inserting_cells_and_shifting_right() {
     assert_eq!(input(&workbook, S, "A2").as_deref(), Some("a2"));
     assert_eq!(input(&workbook, S, "C5").as_deref(), Some("=B1&C1&A2"));
     // Nothing reached past the last column, so the sheet keeps its size.
-    assert_eq!(workbook.layout(S).unwrap().column_count, 26);
+    assert_eq!(workbook.layout(S).unwrap().column_count, MAX_COLS);
 }
 
 #[test]
@@ -845,13 +868,13 @@ fn refused_structural_changes_change_nothing() {
     let before = workbook.clone();
     let refused = [
         insert_rows(0, 0),
-        insert_rows(1001, 1),
+        insert_rows(MAX_ROWS, 1),
         insert_rows(0, MAX_ROWS),
-        insert_columns(27, 1),
-        insert_columns(0, MAX_COLS - 25),
+        insert_columns(MAX_COLS, 1),
+        insert_columns(0, MAX_COLS),
         delete_rows(5, 4),
-        delete_rows(0, 1000),
-        delete_columns(26, 26),
+        delete_rows(0, MAX_ROWS),
+        delete_columns(MAX_COLS, MAX_COLS),
         Op::InsertRows {
             sheet: "nope".into(),
             at: 0,
@@ -859,7 +882,12 @@ fn refused_structural_changes_change_nothing() {
         },
         Op::DeleteCells {
             sheet: S.into(),
-            range: range("A1000:A1001"),
+            range: Range {
+                start_row: MAX_ROWS - 1,
+                start_col: 0,
+                end_row: MAX_ROWS,
+                end_col: 0,
+            },
             shift: DeleteShift::Up,
         },
         Op::InsertCells {
