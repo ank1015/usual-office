@@ -383,7 +383,8 @@ describe('limits', () => {
     // Built again without it: a small change is placed at 1.
     a.submit(a.envelope([setCell(0, 1, 'small')]), 0);
     expect(await a.expect('ack')).toMatchObject({ seq: 1 });
-  });
+    // A 10 MB workbook is uploaded, opened and built again: slower than a test's usual 5 s on CI.
+  }, 60_000);
 });
 
 describe('for agents (the MCP endpoint, through RPC)', () => {
