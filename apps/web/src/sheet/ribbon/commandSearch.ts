@@ -221,6 +221,16 @@ export function rankActions(query: string, actions: Action[], most: number): Act
   return ranked;
 }
 
+/** How many recent searches are kept. */
+export const MOST_RECENT = 5;
+
+/** The recent searches after one more: newest first, each once, blanks not kept. */
+export function withRecent(recent: readonly string[], text: string): string[] {
+  const query = text.trim();
+  if (query === '') return [...recent];
+  return [query, ...recent.filter((r) => r !== query)].slice(0, MOST_RECENT);
+}
+
 export type CellMatch = {
   sheet: string;
   sheetName: string;
@@ -237,7 +247,7 @@ export type CellMatch = {
  * at most `most`, and how many there are in all (counted up to `count`).
  */
 export function findCells(
-  sheets: { id: string; name: string; cells: () => CellView[] }[],
+  sheets: { id: string; name: string; cells: () => Pick<CellView, 'row' | 'col' | 'display'>[] }[],
   query: string,
   most: number,
   count = 1000,

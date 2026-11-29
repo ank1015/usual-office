@@ -349,7 +349,7 @@ export function fileMenu(
         { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: () => openPanel('print') },
       ],
     },
-    { label: 'Print', icon: 'layout:print-blue', shortcut: 'mod+p', run: () => openPanel('print') },
+    { label: 'Print', icon: 'layout:print-blue', run: () => openPanel('print') },
     { type: 'divider' },
     {
       label: 'Rename',

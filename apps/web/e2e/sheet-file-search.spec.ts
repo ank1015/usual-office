@@ -344,18 +344,16 @@ test.describe('the File menu', () => {
   });
 });
 
+function pane(page: Page) {
+  return page.getByRole('complementary', { name: 'Version History' });
+}
+
+function earlier(page: Page) {
+  return pane(page).getByRole('button', { name: /^Version of/ });
+}
+
 test.describe('Version History', () => {
-  function pane(page: Page) {
-    return page.getByRole('complementary', { name: 'Version History' });
-  }
-
-  function earlier(page: Page) {
-    return pane(page).getByRole('button', { name: /^Version of/ });
-  }
-
-  test('keeps the workbook as it opened, shows it read-only, and restores it', async ({
-    page,
-  }) => {
+  test('keeps the workbook as it opened, shows it read-only, and restores it', async ({ page }) => {
     await newSpreadsheet(page);
     await page.keyboard.type('first\n');
     await saved(page);

@@ -11,7 +11,13 @@ import { flushSync } from 'react-dom';
 import { useEditor } from '../editor.tsx';
 import { single } from '../gridSelection.ts';
 import { openPanel, rememberQuery } from '../panels.ts';
-import { type Action, type CellMatch, findCells, rankActions } from './commandSearch.ts';
+import {
+  type Action,
+  type CellMatch,
+  findCells,
+  rankActions,
+  withRecent,
+} from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
 import { IS_MAC, searchableItems, shortcutText } from './menu.tsx';
@@ -19,7 +25,6 @@ import { useOffRibbonCommands } from './offRibbonCommands.tsx';
 
 const MOST_ACTIONS = 8;
 const MOST_CELLS = 5;
-const MOST_RECENT = 5;
 const RECENT_KEY = 'usual-office:recent-searches';
 
 type Option =
@@ -39,9 +44,8 @@ function readRecent(): string[] {
 }
 
 function remember(text: string) {
-  const query = text.trim();
-  if (query === '') return;
-  const next = [query, ...readRecent().filter((r) => r !== query)].slice(0, MOST_RECENT);
+  if (text.trim() === '') return;
+  const next = withRecent(readRecent(), text);
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {

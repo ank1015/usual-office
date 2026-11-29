@@ -261,12 +261,12 @@ export function WorkbookOrVersion({
   return (
     <>
       <VersionBar
-        key={viewing.id}
+        key={`bar:${viewing.id}`}
         version={viewing}
         name={file?.name ?? 'Untitled spreadsheet'}
         restore={() => restore(viewing)}
       />
-      <VersionView key={viewing.id} version={viewing} />
+      <VersionView key={`view:${viewing.id}`} version={viewing} />
     </>
   );
 }
