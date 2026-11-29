@@ -1,60 +1,11 @@
-// The open sheet's links; opening one; and whether the insert link box is open. The box's state
-// is kept outside React because shortcuts and menu items are given only the editor; `LinkLayer`
-// shows it.
+// The open sheet's links, and opening one. Insert › Link's dialog (`InsertLink.tsx`) makes them.
 
 import { type Op, type Range, type Workbook } from '@usual-office/core';
-import { useSyncExternalStore } from 'react';
-
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
-import { closeParentheses } from '../formula/tokens.ts';
 import { contains, type Selection, sameRange } from '../gridSelection.ts';
-import type { Shortcut } from '../shortcuts.ts';
-import { hrefOf, resolvePlace, typedLink, withTypedLink } from './linkUrl.ts';
+import { hrefOf, resolvePlace, typedLink } from './linkUrl.ts';
 
 type Cell = { sheet: string; row: number; col: number };
-
-/** The cell the box links. `opened` counts openings: each starts the box afresh. */
-type State = { at: Cell | undefined; opened: number };
-
-let state: State = { at: undefined, opened: 0 };
-const listeners = new Set<() => void>();
-
-function set(next: State) {
-  state = next;
-  for (const listener of listeners) listener();
-}
-
-/**
- * Opens the box on the active cell, to insert a link or edit the one it has. An edit under way
- * is put in first, as leaving the cell would.
- */
-export function openLinkBox(editor: Editor) {
-  const session = editor.edit.get();
-  if (session !== undefined) {
-    editor.edit.set(undefined);
-    const input = closeParentheses(session.text);
-    if (input !== session.initial) {
-      editor.apply(withTypedLink({ type: 'setCell', ...session.origin, input }));
-    }
-  }
-  const { row, col } = editor.selection.active;
-  set({ at: { sheet: editor.sheet, row, col }, opened: state.opened + 1 });
-}
-
-export function closeLinkBox() {
-  if (state.at !== undefined) set({ ...state, at: undefined });
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function useLinkBox(): State {
-  return useSyncExternalStore(subscribe, () => state);
-}
-
-export const linkShortcuts: Shortcut[] = [{ keys: 'mod+k', run: openLinkBox, whileEditing: true }];
 
 // The links of one sheet as of one change, kept for the panes that draw it.
 let cache:

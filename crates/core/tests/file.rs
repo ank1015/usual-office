@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use usual_core::file::{self, VERSION};
+use usual_core::file::{self, LATEST, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
 /// A file as the current version writes it back: every sheet at Excel's size, whatever size the
@@ -36,7 +36,7 @@ fn fixtures() -> Vec<(u32, String)> {
 #[test]
 fn every_version_has_a_fixture() {
     let versions: Vec<u32> = fixtures().into_iter().map(|(v, _)| v).collect();
-    assert_eq!(versions, (1..=VERSION).collect::<Vec<_>>());
+    assert_eq!(versions, (1..=LATEST).collect::<Vec<_>>());
 }
 
 #[test]
@@ -90,12 +90,12 @@ fn a_workbook_comes_back_from_its_file_the_same() {
 fn a_newer_file_is_refused() {
     let json = format!(
         r#"{{"format":"usual-office/workbook","version":{},"sheets":[]}}"#,
-        VERSION + 1
+        LATEST + 1
     );
     assert_eq!(
         file::from_json(&json),
         Err(Error::NewerFile {
-            version: VERSION + 1
+            version: LATEST + 1
         })
     );
 }
@@ -871,6 +871,68 @@ fn the_v15_fixture_keeps_components_bindings_and_fallback_on_a_sheet_of_excel_s_
         file::from_json(&prior.to_string()),
         Err(Error::InvalidFile(_))
     ));
+}
+
+#[test]
+fn the_v16_fixture_keeps_the_pivot_s_value_filters() {
+    use usual_core::{PivotTopBy, PivotValueCondition, Value};
+
+    let fixture = include_str!("fixtures/v16.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let pivot = &workbook.pivot_tables("sheet-1").unwrap()[0];
+    assert_eq!(pivot.value_filters.len(), 2);
+    assert_eq!(
+        pivot.value_filters[0].condition,
+        PivotValueCondition::Top {
+            count: 1.0,
+            by: PivotTopBy::Items,
+            bottom: false
+        }
+    );
+    // East is 40 and West 60, both over 35; the largest rep of each: Bob 30, Ann 40.
+    let data = workbook.pivot_data("sheet-1", "p1").unwrap();
+    let labels: Vec<_> = data.row_labels.iter().map(|l| l[1].clone()).collect();
+    assert_eq!(
+        labels,
+        [Value::Text("Bob".into()), Value::Text("Ann".into())]
+    );
+    assert_eq!(data.grand_totals, [Some(70.0)]);
+
+    let saved = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    // A version 15 file cannot hold them.
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(15);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}
+
+#[test]
+fn a_workbook_is_written_at_version_16_only_while_a_pivot_has_value_filters() {
+    let mut workbook = file::from_json(include_str!("fixtures/v16.json")).unwrap();
+    let version = |workbook: &Workbook| {
+        serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()["version"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(version(&workbook), u64::from(LATEST));
+    let mut pivot = workbook.pivot_tables("sheet-1").unwrap()[0].clone();
+    pivot.value_filters.clear();
+    workbook
+        .apply(Op::SetPivotTable {
+            sheet: "sheet-1".into(),
+            pivot,
+        })
+        .unwrap();
+    // Without them, an app of version 15 opens it.
+    assert_eq!(version(&workbook), u64::from(VERSION));
 }
 
 #[test]

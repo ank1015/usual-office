@@ -5,14 +5,15 @@
 // argument with its value, the function's result, and OK putting the formula in the cell.
 
 import type { FunctionInfo, Value } from '@usual-office/core';
-import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
 import { insertFunction } from '../../formula/FunctionsMenu.tsx';
+import { addressOf, sheetPrefix } from '../../formula/tokens.ts';
 import { openPanel } from '../../panels.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../menu.tsx';
+import { Select } from '../Select.tsx';
 import {
   allFunctions,
   argumentsOf,
@@ -56,8 +57,6 @@ export function InsertFunctionDialog({ close }: { close: () => void }) {
   const [query, setQuery] = useState('');
   const [choice, setChoice] = useState<Choice>('recent');
   const [selected, setSelected] = useState<string>();
-  const categories = useDropdown();
-  const categoryButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const searching = query.trim() !== '';
   const shown = useMemo(
@@ -145,37 +144,22 @@ export function InsertFunctionDialog({ close }: { close: () => void }) {
       </div>
       <div className="x-function-category">
         <span id="x-function-category-label">Select category</span>
-        <button
-          ref={categoryButton}
-          type="button"
-          role="combobox"
-          className="x-dialog-select"
+        <Select
           aria-labelledby="x-function-category-label"
-          aria-haspopup="menu"
-          aria-expanded={categories.open}
-          onClick={(e) => categories.toggle(e.currentTarget)}
+          value={searching ? 'recommended' : choice}
+          onChange={(e) => {
+            setChoice(e.currentTarget.value as Choice);
+            setQuery('');
+            setSelected(undefined);
+          }}
         >
-          <span>{searching ? 'Recommended' : choiceName(choice)}</span>
-          <Icon icon="chevron-down" size={16} />
-        </button>
-        <Dropdown state={categories} label="Select category" className="x-dialog-select-menu">
-          {() => (
-            <MenuEntries
-              entries={(['recent', 'all', ...DIALOG_CATEGORIES.map((c) => c.id)] as Choice[]).map(
-                (c) => ({
-                  label: choiceName(c),
-                  checked: !searching && c === choice,
-                  run: () => {
-                    setChoice(c);
-                    setQuery('');
-                    setSelected(undefined);
-                    requestAnimationFrame(() => categoryButton.current?.focus());
-                  },
-                }),
-              )}
-            />
-          )}
-        </Dropdown>
+          {searching ? <option value="recommended">Recommended</option> : null}
+          {(['recent', 'all', ...DIALOG_CATEGORIES.map((c) => c.id)] as Choice[]).map((c) => (
+            <option key={c} value={c}>
+              {choiceName(c)}
+            </option>
+          ))}
+        </Select>
       </div>
       <div
         ref={list}
@@ -303,15 +287,97 @@ function boxesFor(info: FunctionInfo, values: string[]) {
 
 const caption = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
+/**
+ * A range picked on the grid while an argument box has the keyboard goes into the box, as
+ * Excel's range picking does: the box last focused stays the one picked for, the dialog being
+ * modeless, until another control takes the keyboard. The selection, moved by the picking, is
+ * put back when the dialog closes.
+ */
+function usePicking(
+  editor: Editor,
+  put: (box: number, reference: string) => void,
+  inputs: { current: (HTMLInputElement | null)[] },
+) {
+  const [armed, setArmed] = useState<number>();
+  const picking = useRef(false);
+  const latest = useRef({ editor, armed, put });
+  useLayoutEffect(() => {
+    latest.current = { editor, armed, put };
+  });
+  const [start] = useState(() => ({ sheet: editor.sheet, selection: editor.selection }));
+
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const now = latest.current;
+      if (now.armed === undefined || e.button !== 0) return;
+      if (!(e.target instanceof Element) || e.target.closest('.grid') === null) return;
+      // Before the grid's own handler: an edit under way would take the reference instead.
+      if (now.editor.edit.get() !== undefined) now.editor.edit.set(undefined);
+      picking.current = true;
+    };
+    const onUp = () => {
+      if (!picking.current) return;
+      picking.current = false;
+      const box = inputs.current[latest.current.armed ?? -1];
+      // Back to the box, once the grid has taken the press.
+      requestAnimationFrame(() => {
+        box?.focus();
+        box?.setSelectionRange(box.value.length, box.value.length);
+      });
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointerup', onUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+    };
+  }, [inputs]);
+
+  // Each change of the selection while picking is the box's reference.
+  const { selection, sheet, sheets, view } = editor;
+  useEffect(() => {
+    const { armed: box, put: into } = latest.current;
+    if (!picking.current || box === undefined) return;
+    const { last } = selection;
+    const { rowCount, columnCount } = view.layout;
+    const kind =
+      last.startRow === 0 && last.endRow === rowCount - 1
+        ? 'col'
+        : last.startCol === 0 && last.endCol === columnCount - 1
+          ? 'row'
+          : 'cell';
+    const name = sheets.find((s) => s.id === sheet)?.name ?? '';
+    into(box, (sheet === start.sheet ? '' : sheetPrefix(name)) + addressOf(last, kind));
+  }, [selection, sheet, sheets, view.layout, start.sheet]);
+
+  /** Puts the selection back as it was when the dialog opened. */
+  function restore() {
+    if (editor.sheet === start.sheet) editor.setSelection(start.selection);
+  }
+  return { armed, setArmed, restore };
+}
+
 export function FunctionArguments({ name, close }: { name: string; close: () => void }) {
   const editor = useEditor();
   const info = functionNamed(name);
-  const { active } = editor.selection;
+  // The cell the formula goes in: the active one as the dialog opens, wherever picking moves it.
+  const [active] = useState(editor.selection.active);
   const [values, setValues] = useState<string[]>(() => {
     const input =
       editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';
     return writtenArguments(input, name) ?? [];
   });
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const pick = usePicking(
+    editor,
+    (box, reference) =>
+      setValues((now) => {
+        const next = [...now];
+        next[box] = reference;
+        return next;
+      }),
+    inputs,
+  );
   if (info === undefined) return null;
   const boxes = boxesFor(info, values);
   const last = boxes.reduce((n, _, i) => ((values[i] ?? '').trim() !== '' ? i + 1 : n), 0);
@@ -322,8 +388,14 @@ export function FunctionArguments({ name, close }: { name: string; close: () => 
   const missing = boxes.some((box, i) => !box.optional && (values[i] ?? '').trim() === '');
   const result = missing ? undefined : evaluate(editor, formula);
 
+  function cancel() {
+    pick.restore();
+    close();
+  }
+
   function ok() {
     editor.edit.set(undefined);
+    pick.restore();
     if (
       editor.apply({
         type: 'setCell',
@@ -343,9 +415,10 @@ export function FunctionArguments({ name, close }: { name: string; close: () => 
     <RibbonDialog
       title="Function Arguments"
       className="x-function-arguments"
-      close={close}
+      close={cancel}
       action="OK"
       submit={ok}
+      modeless
     >
       <h3 className="x-arguments-name">{name}</h3>
       <div className="x-arguments">
@@ -356,8 +429,20 @@ export function FunctionArguments({ name, close }: { name: string; close: () => 
             <label key={box.name} className="x-argument">
               <span data-required={!box.optional || undefined}>{caption(box.name)}</span>
               <input
+                ref={(el) => {
+                  inputs.current[i] = el;
+                }}
                 aria-label={caption(box.name)}
+                data-picking={pick.armed === i || undefined}
                 value={values[i] ?? ''}
+                onFocus={() => pick.setArmed(i)}
+                onBlur={(e) => {
+                  // Another of the dialog's controls taking the keyboard ends picking for it;
+                  // the grid taking it, as a range is picked, does not.
+                  const to = e.relatedTarget;
+                  if (to instanceof Node && e.currentTarget.closest('dialog')?.contains(to))
+                    pick.setArmed(undefined);
+                }}
                 onChange={(e) => {
                   const next = [...values];
                   next[i] = e.currentTarget.value;

@@ -4,6 +4,7 @@ import {
   toA1,
   type Border,
   type CellView,
+  type HeaderFooterRun,
   type PrintPage as Plan,
   type Range,
 } from '@usual-office/core';
@@ -316,22 +317,56 @@ export function PrintPage({
       </div>
       {(
         [
-          ['header', plan.header, { top: plan.headerMargin }],
-          ['footer', plan.footer, { bottom: plan.footerMargin }],
+          ['header', plan.headerRuns, { top: plan.headerMargin }],
+          ['footer', plan.footerRuns, { bottom: plan.footerMargin }],
         ] as const
-      ).map(([band, text, place]) =>
-        text.left === '' && text.center === '' && text.right === '' ? null : (
+      ).map(([band, runs, place]) =>
+        runs.left.length === 0 && runs.center.length === 0 && runs.right.length === 0 ? null : (
           <div
             key={band}
             className={`print-band print-${band}`}
             style={{ ...place, left: sides[0] * 96, right: sides[1] * 96 }}
           >
-            <span>{text.left}</span>
-            <span>{text.center}</span>
-            <span>{text.right}</span>
+            {(['left', 'center', 'right'] as const).map((section) => (
+              <div key={section} className="print-section">
+                {runs[section].map((run, i) => (
+                  <span key={i} style={runStyle(run)}>
+                    {run.text}
+                  </span>
+                ))}
+              </div>
+            ))}
           </div>
         ),
       )}
     </div>
   );
+}
+
+/** A header's or footer's run as its codes format it: bold, italic, lines, script, font, size. */
+function runStyle(run: HeaderFooterRun): CSSProperties {
+  const lines = [
+    run.underline === undefined ? '' : 'underline',
+    run.strikethrough ? 'line-through' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const script = run.script !== undefined;
+  return {
+    fontWeight: run.bold ? 700 : undefined,
+    fontStyle: run.italic ? 'italic' : undefined,
+    textDecorationLine: lines === '' ? undefined : lines,
+    textDecorationStyle: run.underline === 'double' ? 'double' : undefined,
+    verticalAlign:
+      run.script === 'superscript' ? 'super' : run.script === 'subscript' ? 'sub' : undefined,
+    fontFamily: run.font === undefined ? undefined : `"${run.font}", var(--x-cell-font)`,
+    // A script's text is smaller, as Excel draws it.
+    fontSize:
+      run.size === undefined
+        ? script
+          ? '0.7em'
+          : undefined
+        : `${run.size * (script ? 0.7 : 1)}pt`,
+    color: run.color,
+  };
 }

@@ -18,6 +18,7 @@ import {
   topCondition,
   type TopRule,
 } from './filterRules.ts';
+import { Select } from '../ribbon/Select.tsx';
 
 type Target = {
   sheet: string;
@@ -83,7 +84,7 @@ function CustomFilterDialog({
     blank: boolean,
     onPick: (op: Operator | '') => void,
   ) => (
-    <select
+    <Select
       aria-label={label}
       value={value}
       onChange={(e) => onPick(e.currentTarget.value as Operator | '')}
@@ -94,7 +95,7 @@ function CustomFilterDialog({
           {operatorName(op, target.kind)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 
   return (
@@ -184,14 +185,14 @@ function TopFilterDialog({
     >
       <p className="filter-dialog-lead">Show</p>
       <div className="filter-dialog-row">
-        <select
+        <Select
           aria-label="Top or bottom"
           value={top ? 'top' : 'bottom'}
           onChange={(e) => setTop(e.currentTarget.value === 'top')}
         >
           <option value="top">Top</option>
           <option value="bottom">Bottom</option>
-        </select>
+        </Select>
         <input
           type="number"
           aria-label="Number"
@@ -201,14 +202,14 @@ function TopFilterDialog({
           value={count}
           onChange={(e) => setCount(e.currentTarget.value)}
         />
-        <select
+        <Select
           aria-label="Items or percent"
           value={percent ? 'percent' : 'items'}
           onChange={(e) => setPercent(e.currentTarget.value === 'percent')}
         >
           <option value="items">Items</option>
           <option value="percent">Percent</option>
-        </select>
+        </Select>
       </div>
     </RibbonDialog>
   );

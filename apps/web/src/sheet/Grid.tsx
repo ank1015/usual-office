@@ -15,7 +15,7 @@ import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
-import { NameBoxList } from './ribbon/FormulaBarParts.tsx';
+import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
@@ -141,8 +141,10 @@ export function Grid() {
   const [nameDraft, setNameDraft] = useState<string>();
   // Renders the grid again for a cell to bring into view (`pendingAddress`).
   const [, setReach] = useState(0);
-  // The formula bar shows more lines while expanded, as Excel's ⌄ at its end does.
+  // The formula bar shows more lines while expanded, as Excel's ⌄ at its end does; how many,
+  // its bottom edge dragged sets.
   const [barExpanded, setBarExpanded] = useState(false);
+  const [barLines, setBarLines] = useState(BAR_LINES);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
   // The pointer of a drag over the cells (a selection, or a reference pointed at).
@@ -293,7 +295,7 @@ export function Grid() {
     go(next, clamp(top, 0, y.logicalMax));
   }
 
-  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
     if (formula.onKey(e)) return;
     if (runShortcut(e, editor, editing !== undefined)) return;
@@ -602,7 +604,11 @@ export function Grid() {
 
   return (
     <>
-      <div className="formula x-formula-bar" data-expanded={barExpanded || undefined}>
+      <div
+        className="formula x-formula-bar"
+        data-expanded={barExpanded || undefined}
+        style={barExpanded ? { flexBasis: barHeight(barLines) } : undefined}
+      >
         <div className="name-box x-name-box">
           <input
             aria-label="Name box"
@@ -656,15 +662,24 @@ export function Grid() {
           </button>
         </div>
         <FormulaBarField text={editing}>
-          <input
+          {/* A text area, so that expanded it shows the text on several lines, wrapped; its
+              keys are the cells' (Enter puts the edit in, as in one line). */}
+          <textarea
             ref={input}
             className="cell-input"
             aria-label="Cell input"
+            rows={1}
+            wrap={barExpanded ? 'soft' : 'off'}
+            spellCheck={false}
             value={editing ?? current?.input ?? ''}
             onChange={formula.onChange}
             onSelect={formula.onSelect}
             onPointerDown={formula.onBarPointerDown}
-            onKeyDown={onKey}
+            onKeyDown={(e) => {
+              onKey(e);
+              // Never a new line from Enter: it is the cells' key.
+              if (e.key === 'Enter' && !e.defaultPrevented) e.preventDefault();
+            }}
             {...clipboardEvents(editor, editing !== undefined)}
           />
         </FormulaBarField>
@@ -679,6 +694,7 @@ export function Grid() {
         >
           <Icon icon={barExpanded ? 'chevron-up' : 'chevron-down'} size={16} />
         </button>
+        {barExpanded ? <BarResize lines={barLines} onLines={setBarLines} /> : null}
       </div>
       <div className="x-main">
         <OutlineFrame

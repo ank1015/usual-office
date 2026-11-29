@@ -76,7 +76,8 @@
   border-radius: 4px;
 }
 
-.filter-values label {
+.filter-values > label,
+.filter-value {
   display: flex;
   flex: none;
   align-items: center;
@@ -86,8 +87,39 @@
   accent-color: var(--x-green);
 }
 
-.filter-values label:hover {
+.filter-values > label:hover,
+.filter-value:hover {
   background: var(--x-hover);
+}
+
+.filter-value {
+  gap: 2px;
+}
+
+.filter-value label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+/* A group's ▸ (a year, a month), or the room for one. */
+.filter-twisty {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+}
+
+button.filter-twisty:hover {
+  background: var(--x-pressed);
 }
 
 .filter-values input {
@@ -195,7 +227,7 @@
   gap: 8px;
 }
 
-.filter-dialog-row :is(select, input) {
+.filter-dialog-row :is(.x-select, input) {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
@@ -209,7 +241,7 @@
   font: inherit;
 }
 
-.filter-dialog-row :is(select, input):focus {
+.filter-dialog-row :is(.x-select, input):focus {
   border-bottom: 2px solid var(--x-green);
   outline: none;
 }
@@ -268,14 +300,9 @@
   color: var(--muted);
 }
 
-.sort-dialog select {
+.sort-dialog .x-select {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: white;
-  font: inherit;
 }
 
 .sort-dialog .sort-key label {

@@ -743,3 +743,35 @@
 .insert-apart {
   display: contents;
 }
+
+/* Value Filter and Top 10 Filter: Excel's one row of what to show. */
+.editor .x-dialog.sheet-dialog.pivot-value-filter {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.pivot-value-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pivot-value-filter-row .x-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.editor .pivot-value-filter-row input {
+  box-sizing: border-box;
+  width: 88px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.editor .pivot-value-filter-row input:focus {
+  outline: none;
+  border-bottom: 2px solid var(--x-green);
+}

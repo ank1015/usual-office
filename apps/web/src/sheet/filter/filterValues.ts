@@ -141,3 +141,51 @@ export function columnColors(
   }
   return { colors: [...colors].toSorted(), none: colored < endRow - startRow };
 }
+
+/** A date's year, month (1 to 12) and day, from its serial number, as Excel counts them. */
+export function dateParts(serial: number): { year: number; month: number; day: number } {
+  const whole = Math.floor(serial);
+  // Excel's 1900 has a 29 February, serial 60, as Lotus 1-2-3's had.
+  if (whole === 60) return { year: 1900, month: 2, day: 29 };
+  const date = new Date(Date.UTC(1900, 0, whole < 60 ? whole : whole - 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+/** Orders by a number of each. */
+const by =
+  <T>(key: (t: T) => number) =>
+  (a: T, b: T) =>
+    key(a) - key(b);
+
+export type DayNode = { day: number; values: ListedValue[] };
+export type MonthNode = { month: number; days: DayNode[] };
+export type YearNode = { year: number; months: MonthNode[] };
+
+/**
+ * A date column's values as Excel's filter lists them: the dates grouped by year, then month,
+ * then day, each in order; the other values (text, (Blanks)) after them.
+ */
+export function dateTree(values: ListedValue[]): { years: YearNode[]; rest: ListedValue[] } {
+  const years: YearNode[] = [];
+  const rest: ListedValue[] = [];
+  for (const v of values) {
+    if (v.kind !== 'date' || v.value?.type !== 'number') {
+      rest.push(v);
+      continue;
+    }
+    const { year, month, day } = dateParts(v.value.value);
+    let y = years.find((n) => n.year === year);
+    if (y === undefined) years.push((y = { year, months: [] }));
+    let m = y.months.find((n) => n.month === month);
+    if (m === undefined) y.months.push((m = { month, days: [] }));
+    let d = m.days.find((n) => n.day === day);
+    if (d === undefined) m.days.push((d = { day, values: [] }));
+    d.values.push(v);
+  }
+  years.sort(by((n) => n.year));
+  for (const y of years) {
+    y.months.sort(by((n) => n.month));
+    for (const m of y.months) m.days.sort(by((n) => n.day));
+  }
+  return { years, rest };
+}

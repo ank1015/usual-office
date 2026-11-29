@@ -2,6 +2,8 @@ import { inflateSync } from 'node:zlib';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1400, height: 820 });
   await page.goto('/');
@@ -143,8 +145,6 @@ test('horizontal align: the menu, its shortcuts, undo and reload', async ({ page
 
   await page.keyboard.press('ControlOrMeta+Shift+R');
   await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'right');
-  await page.keyboard.press('ControlOrMeta+Shift+L');
-  await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'left');
   await page.keyboard.press('ControlOrMeta+Shift+E');
   await expect(label(cell(page, 'A1'))).toHaveCSS('text-align', 'center');
   await page.keyboard.press('ControlOrMeta+Shift+R');
@@ -181,7 +181,7 @@ test('vertical align and wrapping: wrapped text shows on several lines', async (
   await expect.poll(async () => (await box(label(b2))).y - (await box(b2)).y).toBeLessThan(2);
 
   const pane = await alignmentPane(page);
-  await pane.getByRole('combobox', { name: 'Text control' }).selectOption('Clip');
+  await selectIn(pane.getByRole('combobox', { name: 'Text control' }), 'Clip');
   await expect.poll(async () => (await box(b2)).height).toBe(20);
   await expect(label(b2)).toHaveCSS('white-space', 'nowrap');
   await pane.getByRole('button', { name: 'Close' }).click();

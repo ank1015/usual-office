@@ -105,10 +105,17 @@ export function DataRibbon() {
           label="Filter"
           icon="filter"
           text
+          shortcut="mod+shift+l"
           pressed={filter !== null}
           onClick={filterOn}
           menu={() => [
-            { label: 'Filter', icon: 'filter', checked: filter !== null, run: filterOn },
+            {
+              label: 'Filter',
+              icon: 'filter',
+              shortcut: 'mod+shift+l',
+              checked: filter !== null,
+              run: filterOn,
+            },
             {
               label: 'Clear',
               icon: 'clear-filter',

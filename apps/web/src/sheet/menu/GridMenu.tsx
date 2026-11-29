@@ -15,9 +15,19 @@ import { sortItems } from './sortItems.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
-export function Entries({ entries, close }: { entries: MenuEntry[]; close: () => void }) {
+export function Entries({
+  entries,
+  close,
+  submenu,
+}: {
+  entries: MenuEntry[];
+  close: () => void;
+  /** The submenu open, when the menu's sections share one: else each list keeps its own. */
+  submenu?: [string | undefined, (label: string | undefined) => void] | undefined;
+}) {
   // The submenu open, by its item's label.
-  const [open, setOpen] = useState<string>();
+  const own = useState<string>();
+  const [open, setOpen] = submenu ?? own;
   return entries.map((entry, i) =>
     entry === 'divider' ? (
       <MenuDivider key={`divider-${i}`} />
@@ -152,6 +162,8 @@ export function GridMenu() {
   const editor = useEditor();
   const menu = useRef<HTMLDivElement>(null);
   const at = editor.contextMenu;
+  // One submenu open across the menu's sections: hovering any other item closes it.
+  const submenu = useState<string>();
 
   useLayoutEffect(() => {
     const el = menu.current;
@@ -189,6 +201,8 @@ export function GridMenu() {
       popover="auto"
       style={{ left: at.x, top: at.y }}
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           editor.setContextMenu(undefined);
           editor.focusGrid();
@@ -214,7 +228,7 @@ export function GridMenu() {
       {sections.map((entries, i) => (
         <div key={i} className="menu-section">
           {i > 0 ? <MenuDivider /> : null}
-          <Entries entries={entries} close={close} />
+          <Entries entries={entries} close={close} submenu={submenu} />
         </div>
       ))}
     </div>

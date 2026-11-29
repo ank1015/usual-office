@@ -171,6 +171,8 @@ export function PopupTool({
           aria-label={popupLabel ?? label}
           popover="auto"
           onToggle={(e) => {
+            // React passes a nested popover's toggle up to this one's handler.
+            if (e.target !== e.currentTarget) return;
             if (e.newState === 'open') {
               if (!e.currentTarget.contains(document.activeElement)) focusFirst(e.currentTarget);
             } else if (!document.activeElement || document.activeElement === document.body) {

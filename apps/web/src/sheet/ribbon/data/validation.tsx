@@ -18,6 +18,7 @@ import { useId, useRef, useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { Icon, openDialog, RibbonDialog } from '../controls.tsx';
 import { absoluteText } from './region.ts';
+import { Select } from '../Select.tsx';
 
 type Allow = ValidationCriteria['type'];
 
@@ -351,7 +352,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
             <>
               <label className="x-field">
                 <span>Allow</span>
-                <select
+                <Select
                   value={form.allow}
                   onChange={(e) => set({ allow: e.currentTarget.value as Allow })}
                 >
@@ -360,11 +361,11 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label className="x-field">
                 <span>Data</span>
-                <select
+                <Select
                   value={form.operator}
                   disabled={!comparing}
                   onChange={(e) => set({ operator: e.currentTarget.value as ValidationOperator })}
@@ -374,7 +375,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               {comparing ? (
                 <>
@@ -495,7 +496,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                 <span>Style</span>
                 <span className="x-style-input">
                   {style === undefined ? null : <Icon icon={style[2]} size={20} />}
-                  <select
+                  <Select
                     value={form.style}
                     disabled={!form.showAlert}
                     onChange={(e) => set({ style: e.currentTarget.value as ValidationAlertStyle })}
@@ -505,7 +506,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                         {label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </span>
               </label>
               <label className="x-field">

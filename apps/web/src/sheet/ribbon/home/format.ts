@@ -121,7 +121,7 @@ export const textShortcuts: Shortcut[] = [
 
 export const alignShortcuts: Shortcut[] = (
   [
-    ['l', 'left'],
+    // Not L: Ctrl+Shift+L is Excel's Filter (`filterShortcuts`).
     ['e', 'center'],
     ['r', 'right'],
   ] as const

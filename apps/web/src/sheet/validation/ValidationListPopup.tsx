@@ -66,6 +66,8 @@ function ChoiceList({ at }: { at: CellRef }) {
       tabIndex={-1}
       popover="auto"
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           closeValidationList();
           if (document.activeElement === document.body) editor.focusGrid();

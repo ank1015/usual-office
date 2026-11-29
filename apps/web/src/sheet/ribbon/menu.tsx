@@ -121,11 +121,17 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
   if (items.length === 0 && e.key !== 'Escape' && e.key !== 'Tab') return;
   let next: number;
   switch (e.key) {
-    case 'Escape':
+    case 'Escape': {
       e.preventDefault();
       e.stopPropagation();
-      close(false);
+      // A submenu opened by hovering, the keyboard still in this menu, closes alone.
+      const sub = Array.from(menu.querySelectorAll<HTMLElement>('[data-submenu]')).find(
+        (s) => s.parentElement?.closest('[popover]') === menu && s.matches(':popover-open'),
+      );
+      if (sub === undefined) close(false);
+      else sub.hidePopover();
       return;
+    }
     case 'Tab':
       e.preventDefault();
       close(true);
@@ -230,8 +236,12 @@ export function useDropdown() {
     place: () => {
       if (ref.current !== null && button.current !== null) placeUnder(ref.current, button.current);
     },
-    /** For the popover's `onToggle`: a light dismiss closes it. */
-    onToggle: (e: { newState: string }) => {
+    /**
+     * For the popover's `onToggle`: a light dismiss closes it. React passes a submenu's toggle
+     * up to here too: only the dropdown's own counts, or closing a submenu would close it.
+     */
+    onToggle: (e: { newState: string; target: EventTarget; currentTarget: EventTarget }) => {
+      if (e.target !== e.currentTarget) return;
       if (e.newState === 'closed') {
         setOpen(false);
         if (!document.activeElement || document.activeElement === document.body) focusGrid();
@@ -465,6 +475,8 @@ export function MenuItemView({
           popover="auto"
           data-submenu=""
           onToggle={(e) => {
+            // React passes a nested popover's toggle up to this one's handler.
+            if (e.target !== e.currentTarget) return;
             if (e.newState === 'closed' && open) setOpen(false);
           }}
           onKeyDown={(e) =>

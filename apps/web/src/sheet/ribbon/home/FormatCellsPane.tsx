@@ -19,6 +19,7 @@ import { openPane } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
 import { activeCell, activeFormat, NUMBER_FORMATS, numberFormatName, parseSize } from './format.ts';
 import { OFFICE_FONTS } from './fonts.tsx';
+import { Select } from '../Select.tsx';
 
 export type FormatPage = 'number' | 'alignment' | 'font' | 'border';
 
@@ -170,7 +171,7 @@ function AlignmentPage() {
     <>
       <label className="x-pane-field">
         Horizontal
-        <select
+        <Select
           aria-label="Horizontal"
           value={format.horizontalAlign ?? 'general'}
           onChange={(e) => {
@@ -185,11 +186,11 @@ function AlignmentPage() {
           <option value="left">Left</option>
           <option value="center">Center</option>
           <option value="right">Right</option>
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Vertical
-        <select
+        <Select
           aria-label="Vertical"
           value={format.verticalAlign ?? 'bottom'}
           onChange={(e) =>
@@ -201,7 +202,7 @@ function AlignmentPage() {
           <option value="top">Top</option>
           <option value="middle">Middle</option>
           <option value="bottom">Bottom</option>
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Indent
@@ -219,7 +220,7 @@ function AlignmentPage() {
       </label>
       <label className="x-pane-field">
         Text control
-        <select
+        <Select
           aria-label="Text control"
           value={format.wrap ?? 'overflow'}
           onChange={(e) => {
@@ -230,7 +231,7 @@ function AlignmentPage() {
           <option value="overflow">Overflow</option>
           <option value="wrap">Wrap text</option>
           <option value="clip">Clip</option>
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field x-pane-check">
         <input
@@ -278,7 +279,7 @@ function FontPage() {
     <>
       <label className="x-pane-field">
         Font
-        <select
+        <Select
           aria-label="Font"
           value={format.fontFamily ?? ''}
           onChange={(e) => patch(editor, { fontFamily: e.currentTarget.value || null })}
@@ -289,11 +290,11 @@ function FontPage() {
               {name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Font style
-        <select
+        <Select
           aria-label="Font style"
           value={style}
           onChange={(e) => {
@@ -308,7 +309,7 @@ function FontPage() {
           <option>Italic</option>
           <option>Bold</option>
           <option>Bold Italic</option>
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Size
@@ -326,7 +327,7 @@ function FontPage() {
       </label>
       <label className="x-pane-field">
         Underline
-        <select
+        <Select
           aria-label="Underline"
           value={format.doubleUnderline ? 'double' : format.underline ? 'single' : 'none'}
           onChange={(e) => {
@@ -340,7 +341,7 @@ function FontPage() {
           <option value="none">None</option>
           <option value="single">Single</option>
           <option value="double">Double</option>
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Color
@@ -445,7 +446,7 @@ function BorderPage() {
       </div>
       <label className="x-pane-field">
         Line style
-        <select
+        <Select
           aria-label="Line style"
           value={style}
           onChange={(e) => setStyle(e.currentTarget.value as BorderStyle)}
@@ -455,7 +456,7 @@ function BorderPage() {
               {name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="x-pane-field">
         Color

@@ -4,8 +4,8 @@ mod common;
 
 use common::{FIRST, set};
 use usual_core::{
-    Error, HeaderFooter, HeaderFooterText, LineSpan, Op, PageOrder, PageSetup, PrintFields,
-    PrintPage, PrintPlanRequest, PrintScope, Workbook, file,
+    Error, HeaderFooter, HeaderFooterRun, HeaderFooterText, LineSpan, Op, PageOrder, PageSetup,
+    PrintFields, PrintPage, PrintPlanRequest, PrintScope, RunScript, RunUnderline, Workbook, file,
 };
 
 fn plan(workbook: &Workbook, scope: PrintScope) -> Vec<PrintPage> {
@@ -150,6 +150,153 @@ fn print_titles_repeat_on_every_page_and_move_with_their_rows() {
     }
 }
 
+fn run(text: &str) -> HeaderFooterRun {
+    HeaderFooterRun {
+        text: text.into(),
+        ..HeaderFooterRun::default()
+    }
+}
+
+/// The one page of a sheet with this header and footer.
+fn with_header_footer(header: HeaderFooterText, footer: HeaderFooterText) -> PrintPage {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, "A1", "x");
+    workbook
+        .apply(Op::SetHeaderFooter {
+            sheet: FIRST.into(),
+            header_footer: HeaderFooter {
+                header,
+                footer,
+                ..HeaderFooter::default()
+            },
+        })
+        .unwrap();
+    plan(&workbook, PrintScope::Sheet).remove(0)
+}
+
+#[test]
+fn headers_and_footers_apply_excels_formatting_codes() {
+    let page = with_header_footer(
+        sections(
+            "&BBold&B plain &IItalic &UUnder&U&I",
+            "&\"Georgia,Bold Italic\"&14Title &10small",
+            "&KFF0000Red &E2x&E &SOld&S &Xup&X&Ydown",
+        ),
+        HeaderFooterText::default(),
+    );
+    let runs = &page.header_runs;
+    assert_eq!(
+        runs.left,
+        [
+            HeaderFooterRun {
+                bold: true,
+                ..run("Bold")
+            },
+            run(" plain "),
+            HeaderFooterRun {
+                italic: true,
+                ..run("Italic ")
+            },
+            HeaderFooterRun {
+                italic: true,
+                underline: Some(RunUnderline::Single),
+                ..run("Under")
+            },
+        ]
+    );
+    let georgia = HeaderFooterRun {
+        bold: true,
+        italic: true,
+        font: Some("Georgia".into()),
+        ..run("")
+    };
+    assert_eq!(
+        runs.center,
+        [
+            HeaderFooterRun {
+                size: Some(14.0),
+                ..run("Title ")
+            }
+            .with(&georgia),
+            HeaderFooterRun {
+                size: Some(10.0),
+                ..run("small")
+            }
+            .with(&georgia),
+        ]
+    );
+    let red = |r: HeaderFooterRun| HeaderFooterRun {
+        color: Some("#ff0000".into()),
+        ..r
+    };
+    assert_eq!(
+        runs.right,
+        [
+            red(run("Red ")),
+            red(HeaderFooterRun {
+                underline: Some(RunUnderline::Double),
+                ..run("2x")
+            }),
+            red(run(" ")),
+            red(HeaderFooterRun {
+                strikethrough: true,
+                ..run("Old")
+            }),
+            red(run(" ")),
+            red(HeaderFooterRun {
+                script: Some(RunScript::Superscript),
+                ..run("up")
+            }),
+            red(HeaderFooterRun {
+                script: Some(RunScript::Subscript),
+                ..run("down")
+            }),
+        ]
+    );
+    // The text alone, the codes worked out and the formatting left out.
+    assert_eq!(
+        page.header,
+        sections(
+            "Bold plain Italic Under",
+            "Title small",
+            "Red 2x Old updown"
+        )
+    );
+}
+
+#[test]
+fn a_page_number_in_a_font_style_a_size_alone_and_an_unclosed_font() {
+    let page = with_header_footer(
+        HeaderFooterText::default(),
+        sections("&\"-,Bold\"&P of &N", "&12", "&\"Arial"),
+    );
+    assert_eq!(
+        page.footer_runs.left,
+        [HeaderFooterRun {
+            bold: true,
+            ..run("1 of 1")
+        }]
+    );
+    // A size alone shows nothing; an unclosed font is shown as typed.
+    assert!(page.footer_runs.center.is_empty());
+    assert_eq!(page.footer_runs.right, [run("&\"Arial")]);
+}
+
+trait With {
+    /// This run's text and size, in the font and style of `other`.
+    fn with(self, other: &HeaderFooterRun) -> HeaderFooterRun;
+}
+
+impl With for HeaderFooterRun {
+    fn with(self, other: &HeaderFooterRun) -> HeaderFooterRun {
+        HeaderFooterRun {
+            text: self.text,
+            size: self.size,
+            ..other.clone()
+        }
+    }
+}
+
 #[test]
 fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
     let mut workbook = Workbook::new();
@@ -163,7 +310,7 @@ fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
     set_two(&mut workbook);
     let texts = HeaderFooter {
         header: sections("&F", "&A", "&D &T"),
-        footer: sections("", "Page &P of &N", "R&&D &X"),
+        footer: sections("", "Page &P of &N", "R&&D &Q"),
         different_first: true,
         first_header: sections("", "Cover", ""),
         first_footer: HeaderFooterText::default(),
@@ -184,7 +331,8 @@ fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
         pages[1].header,
         sections("Budget", "Sheet1", "11/29/2026 9:30 AM")
     );
-    assert_eq!(pages[1].footer, sections("", "Page 2 of 4", "R&D &X"));
+    // An unknown code is shown as typed.
+    assert_eq!(pages[1].footer, sections("", "Page 2 of 4", "R&D &Q"));
     // The next sheet's first page is its own first page.
     assert_eq!(pages[3].sheet, "two");
     assert_eq!(pages[3].header, sections("", "Cover", ""));

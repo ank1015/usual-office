@@ -92,6 +92,8 @@ function Popup({
       aria-label={label}
       popover="auto"
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState !== 'closed') return;
         // Another of the tables' popups may have replaced this one.
         if (tablePopup() === popup) closeTablePopup();

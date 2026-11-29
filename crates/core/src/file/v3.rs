@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
-use super::{CellV1 as Cell, FORMAT, VERSION, empty_workbook, invalid};
+use super::{CellV1 as Cell, FORMAT, LATEST, VERSION, empty_workbook, invalid};
 use crate::insert::InsertObjects;
 use crate::objects::Table;
 use crate::range::Region;
@@ -135,7 +135,12 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
     fn from(workbook: &'a Workbook) -> Self {
         Self {
             format: FORMAT,
-            version: VERSION,
+            // The version that holds it: a later one only for what only it holds.
+            version: if workbook.sheets.iter().any(|s| s.objects.insert.is_v16()) {
+                LATEST
+            } else {
+                VERSION
+            },
             sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
@@ -458,6 +463,12 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
     if file.version < 15 && file.sheets.iter().any(|sheet| sheet.insert.is_v15()) {
         return Err(invalid(format!(
             "a version {} file cannot hold components",
+            file.version
+        )));
+    }
+    if file.version < 16 && file.sheets.iter().any(|sheet| sheet.insert.is_v16()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold a PivotTable's value filters",
             file.version
         )));
     }

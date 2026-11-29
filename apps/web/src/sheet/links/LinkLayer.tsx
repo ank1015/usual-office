@@ -1,22 +1,14 @@
-// Links in the grid: the insert link box, the chip a selected link shows (as Sheets' link
+// Links in the grid: the chip a selected link shows (as Sheets' link
 // preview: the link, Copy, Edit and Remove), and Ctrl/⌘+click opening a link.
 
 import { fromA1 } from '@usual-office/core';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
 import { LinkIcon } from './icons.tsx';
-import { LinkBox } from './LinkBox.tsx';
 import { hrefOf, linkLabel } from './linkUrl.ts';
-import {
-  closeLinkBox,
-  followLink,
-  isOneCell,
-  linksOf,
-  openLinkBox,
-  useLinkBox,
-  useLinks,
-} from './links.ts';
+import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
+import { followLink, isOneCell, linksOf, useLinks } from './links.ts';
 import { useCellAnchor } from './useCellAnchor.ts';
 import './links.css';
 
@@ -79,7 +71,7 @@ function LinkChip() {
         className="sheet-tool"
         aria-label="Edit link"
         onPointerDown={keepFocus}
-        onClick={() => openLinkBox(editor)}
+        onClick={() => openInsertLink(editor)}
       >
         <LinkIcon name="edit" />
       </button>
@@ -99,7 +91,8 @@ function LinkChip() {
 /** Ctrl/⌘+click on a linked cell opens its link, in place of adding the cell to the selection. */
 function useOpenOnModClick(editor: Editor) {
   const latest = useRef(editor);
-  useEffect(() => {
+  // As soon as a change is drawn: a click on a cell just shown as a link finds it.
+  useLayoutEffect(() => {
     latest.current = editor;
   });
   useEffect(() => {
@@ -125,9 +118,6 @@ function useOpenOnModClick(editor: Editor) {
 
 export function LinkLayer() {
   const editor = useEditor();
-  const { at, opened } = useLinkBox();
   useOpenOnModClick(editor);
-  // The box is this editor's: it does not stay open for the next one.
-  useEffect(() => closeLinkBox, []);
-  return at === undefined ? <LinkChip /> : <LinkBox key={opened} at={at} />;
+  return <LinkChip />;
 }

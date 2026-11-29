@@ -7,6 +7,7 @@ import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { closeFilterPopup, columnName } from './sheetFilter.ts';
+import { Select } from '../ribbon/Select.tsx';
 
 export function SortDialog({ range }: { range: Range }) {
   const editor = useEditor();
@@ -64,7 +65,7 @@ export function SortDialog({ range }: { range: Range }) {
           {keys.map((key, i) => (
             <div key={i} className="sort-key">
               <span className="sort-key-label">{i === 0 ? 'Sort by' : 'then by'}</span>
-              <select
+              <Select
                 aria-label={i === 0 ? 'Sort by' : `Then by ${i}`}
                 value={key.column}
                 onChange={(e) => update(i, { column: Number(e.currentTarget.value) })}
@@ -74,7 +75,7 @@ export function SortDialog({ range }: { range: Range }) {
                     {nameOf(col)}
                   </option>
                 ))}
-              </select>
+              </Select>
               <label>
                 <input
                   type="radio"

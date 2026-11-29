@@ -21,6 +21,8 @@ export type FormulaTable = {
 /** What references are read in: the tables, and the cell the formula is in. */
 export type RefContext = {
   tables: FormulaTable[];
+  /** The defined names the formula's sheet sees, for suggesting: what each refers to. */
+  names?: { name: string; refersTo: string; comment?: string | undefined }[] | undefined;
   at?: { sheet: string; row: number; col: number } | undefined;
 };
 

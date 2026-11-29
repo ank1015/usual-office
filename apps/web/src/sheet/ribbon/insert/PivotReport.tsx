@@ -1,13 +1,13 @@
 // A PivotTable's report over the cells at its anchor, drawn as Excel's are (compact form, the
 // default style "Light 16": a blue header row, bold outer items and totals). Each report column
-// is the sheet's column under it, widened to fit what it shows, as Excel fits them. A click in
+// is the sheet's column under it, as wide: a change to the report widens the sheet's columns to
+// fit it, as Excel's autofit does (`pivot/fit.ts`). A click in
 // it selects the report and opens the PivotTable Fields pane; Row Labels' ⌄ sorts, a report
 // filter's ⌄ chooses its values; the right-click menu sorts, shows the field list or deletes it.
 
-import { formatNumber, type PivotTable, type Value } from '@usual-office/core';
+import { type PivotTable, type Value } from '@usual-office/core';
 import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
 
-import { display } from '../../clipboard.ts';
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
@@ -19,24 +19,12 @@ import { type Point } from './geometry.ts';
 import { selectPivot, useObjects } from './objectStore.ts';
 import { Apart, ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { readPivotData } from './pivot/data.ts';
-import { layoutReport, labelText, type ReportCell } from './pivot/layout.ts';
+import { display } from '../../clipboard.ts';
+import { pivotOps, reportLayout } from './pivot/fit.ts';
+import { valueFilterEntries } from './pivot/ValueFilters.tsx';
+import { labelText, type ReportCell } from './pivot/layout.ts';
 import { pivotName, sourceOf } from './pivot/model.ts';
 import { openPivotFields, PIVOT_PANE } from './pivot/PivotFieldsPane.tsx';
-
-const PERCENT = { kind: 'percent', pattern: '0.00%' } as const;
-/** Excel's cell font, for fitting the report's columns to their text. */
-const FONT = '14.67px Calibri, Carlito, "Helvetica Neue", Arial, sans-serif';
-/** A cell's padding and a ⌄ button, beside its text. */
-const PADDING = 8;
-const MENU_WIDTH = 18;
-
-let measurer: CanvasRenderingContext2D | null | undefined;
-function textWidth(text: string, bold: boolean) {
-  measurer ??= document.createElement('canvas').getContext('2d');
-  if (measurer === null) return text.length * 7;
-  measurer.font = bold ? `bold ${FONT}` : FONT;
-  return measurer.measureText(text).width;
-}
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -74,7 +62,7 @@ export function PivotReport({
     openPivotFields(pivot.id);
   }
 
-  const update = (next: PivotTable) => editor.apply({ type: 'setPivotTable', sheet, pivot: next });
+  const update = (next: PivotTable) => editor.apply(pivotOps(workbook, sheet, next));
   const remove = () => {
     selectPivot(undefined);
     if (paneOpen) closePane();
@@ -150,12 +138,27 @@ export function PivotReport({
       {},
     );
   const data = result.data;
-  const format = (n: number | undefined, measure: number) => {
-    if (n === undefined) return '';
-    const showAs = pivot.measures[measure]?.showAs ?? 'normal';
-    return formatNumber(n, showAs === 'normal' ? undefined : PERCENT).text.trim();
+  // Row Labels' ⌄: the sorts, then each row field's Value Filters.
+  const rowEntries = (): MenuEntry[] => {
+    const filtersOf = (field: number) => () =>
+      valueFilterEntries(pivot, field, data.fields, update);
+    const [only] = pivot.rows;
+    return [
+      ...sortEntries(),
+      { type: 'divider' },
+      ...(pivot.rows.length === 1 && only !== undefined
+        ? [{ label: 'Value Filters', icon: 'filter', submenu: filtersOf(only) }]
+        : [
+            { type: 'heading', label: 'Value Filters' } as const,
+            ...pivot.rows.map((field) => ({
+              label: data.fields[field] ?? '',
+              submenuLabel: `Value Filters (${data.fields[field] ?? ''})`,
+              submenu: filtersOf(field),
+            })),
+          ]),
+    ];
   };
-  const layout = layoutReport(pivot, data, display, format);
+  const layout = reportLayout(pivot, data);
   const rowHeight = (i: number) => Math.max(20, rows.size(pivot.anchor.row + i) || 20);
 
   if (layout.placeholder) {
@@ -189,24 +192,8 @@ export function PivotReport({
     );
   }
 
-  const widths = Array.from({ length: layout.columns }, (_, c) => {
-    const sheetWidth = cols.size(pivot.anchor.col + c);
-    const fit = Math.max(
-      0,
-      ...layout.rows.map((row) => {
-        const cell = row[c];
-        if (cell === undefined || cell.text === '') return 0;
-        // A label spanning the header row is not fitted to (Column Labels' caption).
-        return (
-          textWidth(cell.text, cell.strong === true) +
-          PADDING +
-          (cell.depth ?? 0) * 10 +
-          (cell.menu === undefined ? 0 : MENU_WIDTH)
-        );
-      }),
-    );
-    return Math.ceil(Math.max(sheetWidth, fit));
-  });
+  // The sheet's columns, hidden ones and all: the report's cells sit in them.
+  const widths = Array.from({ length: layout.columns }, (_, c) => cols.size(pivot.anchor.col + c));
   return frame(
     <ReportRows
       cells={layout.rows}
@@ -216,7 +203,7 @@ export function PivotReport({
       data={data.fields}
       update={update}
       select={select}
-      sortEntries={sortEntries}
+      sortEntries={rowEntries}
     />,
     { width: widths.reduce((a, b) => a + b, 0) },
   );

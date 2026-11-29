@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { optionsOf } from './ribbon.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
@@ -315,12 +317,17 @@ test.describe('the File menu', () => {
     await expect(values.nth(1)).toHaveText('This device');
     await expect(values.nth(2)).toHaveText(/^\d+(\.\d)? (bytes|KB)$/);
     await expect(values.nth(3)).toHaveText('1');
+    // Escape closes Info, then the File menu.
     await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'File', exact: true })).toBeHidden();
 
     await openFile(page, 'Options', 'Regional Format Settings…');
     const dialog = page.getByRole('dialog', { name: 'Regional Format Settings' });
     const locale = dialog.getByRole('combobox', { name: 'Locale' });
-    await expect(locale.getByRole('option')).toHaveText(['English (United States)']);
+    await expect(locale).toHaveText('English (United States)');
+    expect(await optionsOf(locale)).toEqual(['English (United States)']);
     await dialog.getByRole('button', { name: 'OK' }).click();
     await expect(dialog).toBeHidden();
 

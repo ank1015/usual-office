@@ -106,7 +106,7 @@ export type Editor = {
   zoom: number;
   setZoom: (zoom: number) => void;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
-  cellInput: RefObject<HTMLInputElement | null>;
+  cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
   goToCell: RefObject<((at: CellRef) => void) | null>;
   /** Counts sheet openings: the grid starts afresh on each. */
@@ -160,7 +160,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   });
   // Read in handlers: two changes in one event each see the one before.
   const steps = useRef(history);
-  const cellInput = useRef<HTMLInputElement>(null);
+  const cellInput = useRef<HTMLTextAreaElement>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
   const [sheets, setSheets] = useState(() => book.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));

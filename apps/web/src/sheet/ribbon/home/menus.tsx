@@ -36,6 +36,7 @@ import { activeFormat, formatSelection, setFormat, stepFont, toggle } from './fo
 import { mergeEntries, mergeOrUnmerge } from './merge.tsx';
 import { cellStylesEntries, formatTableEntries } from './galleries.tsx';
 import { renameActiveSheet } from '../../bottom/SheetTabs.tsx';
+import { Select } from '../Select.tsx';
 
 export { conditionalEntries, openHighlightRules, mergeEntries, mergeOrUnmerge };
 export { cellStylesEntries, formatTableEntries };
@@ -630,13 +631,13 @@ function ReorderDialog({ close }: { close: () => void }) {
       }}
     >
       <RibbonField label="Move before">
-        <select value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}>
+        <Select value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}>
           {editor.sheets.map((s, i) => (
             <option key={s.id} value={i}>
               {s.name}
             </option>
           ))}
-        </select>
+        </Select>
       </RibbonField>
     </RibbonDialog>
   );
@@ -860,6 +861,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Filter',
       icon: 'filter',
+      shortcut: 'mod+shift+l',
       checked: filter !== null,
       run: () => {
         toggleFilter(editor);

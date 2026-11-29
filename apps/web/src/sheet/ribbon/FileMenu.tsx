@@ -20,6 +20,7 @@ import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
 import { TEMPLATES, templateFile } from './templates.ts';
 import './file-menu.css';
+import { Select } from './Select.tsx';
 
 /** How many recent files Open lists, as Excel's. */
 const RECENT = 10;
@@ -221,9 +222,9 @@ function RegionalDialog({ close }: { close: () => void }) {
       submit={close}
     >
       <RibbonField label="Locale">
-        <select defaultValue="en-US">
+        <Select defaultValue="en-US">
           <option value="en-US">English (United States)</option>
-        </select>
+        </Select>
       </RibbonField>
       <p className="x-dialog-note">
         Numbers, dates and times are shown as in English (United States), the only locale for now.

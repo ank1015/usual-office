@@ -1,7 +1,7 @@
 // Using the editor's ribbon, as Excel for the web's, in browser tests: by the names a person
 // reads on it (spec/sheets/ribbon.md).
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 /** Home's controls. */
 export function home(page: Page) {
@@ -66,4 +66,27 @@ export async function insertChart(page: Page, address: string) {
     .getByRole('menu', { name: 'Cell actions' })
     .getByRole('menuitem', { name: 'Insert chart' })
     .click();
+}
+
+/**
+ * Chooses an option in one of the dialogs' dropdowns (`Select.tsx`): opens it, then clicks the
+ * option by its text.
+ */
+export async function selectIn(dropdown: Locator, option: string) {
+  await dropdown.click();
+  await dropdown
+    .page()
+    .locator('[role="listbox"]:popover-open')
+    .getByRole('option', { name: option, exact: true })
+    .click();
+}
+
+/** The options a dialog's dropdown lists, by their text: opens it, reads them, closes it. */
+export async function optionsOf(dropdown: Locator): Promise<string[]> {
+  await dropdown.click();
+  const list = dropdown.page().locator('[role="listbox"]:popover-open');
+  await list.getByRole('option').first().waitFor();
+  const texts = await list.getByRole('option').allTextContents();
+  await dropdown.press('Escape');
+  return texts;
 }

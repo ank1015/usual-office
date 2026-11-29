@@ -2855,7 +2855,7 @@
       "required": ["header", "footer", "differentFirst", "firstHeader", "firstFooter"]
     },
     "HeaderFooterText": {
-      "description": "A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page\nnumber, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`\nthe sheet's, and `&&` an ampersand.",
+      "description": "A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page\nnumber, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`\nthe sheet's, `&&` an ampersand, and the formatting codes (`header_codes.rs`).",
       "type": "object",
       "properties": {
         "center": {
@@ -6001,10 +6001,201 @@
         },
         "source": {
           "$ref": "#/$defs/PivotSource"
+        },
+        "valueFilters": {
+          "description": "Since file version 16: at most one for each row or column field.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotValueFilter"
+          }
         }
       },
       "additionalProperties": false,
       "required": ["id", "anchor", "source", "rows", "columns", "measures", "filters"]
+    },
+    "PivotTopBy": {
+      "description": "Excel's Top 10 counts items, a percent of the total, or items up to a sum.",
+      "type": "string",
+      "enum": ["items", "percent", "sum"]
+    },
+    "PivotValueCondition": {
+      "description": "What a value filter keeps: the items whose value of its value field passes.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "equal"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "notEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greater"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "greaterOrEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "less"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lessOrEqual"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "value"]
+        },
+        {
+          "description": "From `from` to `to`, both kept, in either order.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "number",
+              "format": "double"
+            },
+            "to": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "between"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "from", "to"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "number",
+              "format": "double"
+            },
+            "to": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "notBetween"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "from", "to"]
+        },
+        {
+          "description": "Excel's Top 10: the `count` largest items (or smallest, with `bottom`), the largest items\nmaking up `count` percent of their total, or up to a sum of `count`.",
+          "type": "object",
+          "properties": {
+            "bottom": {
+              "type": "boolean"
+            },
+            "by": {
+              "$ref": "#/$defs/PivotTopBy"
+            },
+            "count": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "top"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "count", "by", "bottom"]
+        }
+      ]
+    },
+    "PivotValueFilter": {
+      "description": "Excel's Value Filters, on a row or column field: its items (within each item around them)\nwhose value of a value field fails the condition are left out of the report, its totals too.",
+      "type": "object",
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/PivotValueCondition"
+        },
+        "field": {
+          "description": "The row or column field it is on.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "measure": {
+          "description": "The value field it reads: an index into the measures.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["field", "measure", "condition"]
     },
     "PointShape": {
       "description": "The shape of a series' points.",

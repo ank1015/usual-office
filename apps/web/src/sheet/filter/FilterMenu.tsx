@@ -5,7 +5,7 @@
 // filter at a time, as in Excel: choosing one replaces the other.
 
 import type { ColorFilter, FilterCriteria } from '@usual-office/core';
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { openCustomSort } from '../ribbon/data/sort.tsx';
@@ -23,7 +23,13 @@ import {
   periodCondition,
   placeOf,
 } from './filterRules.ts';
-import { columnColors, columnValues } from './filterValues.ts';
+import {
+  columnColors,
+  columnValues,
+  dateTree,
+  type ListedValue,
+  type MonthNode,
+} from './filterValues.ts';
 import { closeFilterPopup, columnName, useSheetFilter } from './sheetFilter.ts';
 
 /** Keeps a popup inside the window, from where it was asked to open. */
@@ -433,6 +439,8 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
       popover="auto"
       style={{ left: at.x, top: at.y }}
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           closeFilterPopup();
           if (!document.activeElement || document.activeElement === document.body) {
@@ -494,21 +502,19 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
             {searching ? '(Select All Search Results)' : '(Select All)'}
           </label>
         )}
-        {listed.map((v) => (
-          <label key={v.text}>
-            <input
-              type="checkbox"
-              checked={marks.has(v.text)}
-              onChange={(e) => {
-                const next = new Set(marks);
-                if (e.currentTarget.checked) next.add(v.text);
-                else next.delete(v.text);
-                setMarks(next);
-              }}
+        {searching || kind !== 'date' ? (
+          listed.map((v) => (
+            <ValueBox
+              key={v.text}
+              label={shownText(v.text)}
+              values={[v]}
+              marks={marks}
+              set={setMarks}
             />
-            <span className="filter-value-text">{shownText(v.text)}</span>
-          </label>
-        ))}
+          ))
+        ) : (
+          <DateValues values={listed} marks={marks} set={setMarks} />
+        )}
       </div>
       <div className="filter-buttons">
         <button type="button" className="primary" disabled={nothing} onClick={ok}>
@@ -519,5 +525,159 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
         </button>
       </div>
     </div>
+  );
+}
+
+/** A month's dates' values. */
+const ofMonth = (m: MonthNode) => m.days.flatMap((d) => d.values);
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+type Marks = { marks: Set<string>; set: (next: Set<string>) => void };
+
+/**
+ * One checkbox of the list, for one value or a group of them (a year, a month, a day): checked
+ * when all of them are, mixed when some are; it checks or clears them all.
+ */
+function ValueBox({
+  label,
+  values,
+  marks,
+  set,
+  depth = 0,
+  spacer = false,
+  expanded,
+  onExpand,
+}: Marks & {
+  label: string;
+  values: ListedValue[];
+  depth?: number;
+  /** Room for a group's ▸, lining it up with groups beside it. */
+  spacer?: boolean;
+  /** For a group: whether it shows what is in it. */
+  expanded?: boolean | undefined;
+  onExpand?: (() => void) | undefined;
+}) {
+  const all = values.every((v) => marks.has(v.text));
+  const some = values.some((v) => marks.has(v.text));
+  return (
+    <div className="filter-value" style={{ paddingInlineStart: 8 + depth * 16 }}>
+      {onExpand === undefined ? (
+        spacer || depth > 0 ? (
+          <span className="filter-twisty" />
+        ) : null
+      ) : (
+        <button
+          type="button"
+          className="filter-twisty"
+          aria-label={label}
+          aria-expanded={expanded}
+          onClick={onExpand}
+        >
+          <Icon icon={expanded ? 'chevron-down' : 'chevron-right'} size={12} />
+        </button>
+      )}
+      <label>
+        <input
+          type="checkbox"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = some && !all;
+          }}
+          onChange={() => {
+            const next = new Set(marks);
+            for (const v of values) {
+              if (all) next.delete(v.text);
+              else next.add(v.text);
+            }
+            set(next);
+          }}
+        />
+        <span className="filter-value-text">{label}</span>
+      </label>
+    </div>
+  );
+}
+
+/**
+ * A date column's values as Excel lists them: by year, then month, then day, each a tri-state
+ * checkbox, the years and months folded until opened; then the column's other values.
+ */
+function DateValues({ values, ...marks }: Marks & { values: ListedValue[] }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (key: string) => {
+    const next = new Set(open);
+    if (!next.delete(key)) next.add(key);
+    setOpen(next);
+  };
+  const { years, rest } = dateTree(values);
+  return (
+    <>
+      {years.map((y) => {
+        const yearKey = String(y.year);
+        return (
+          <Fragment key={yearKey}>
+            <ValueBox
+              {...marks}
+              label={yearKey}
+              values={y.months.flatMap(ofMonth)}
+              expanded={open.has(yearKey)}
+              onExpand={() => toggle(yearKey)}
+            />
+            {open.has(yearKey)
+              ? y.months.map((m) => {
+                  const monthKey = `${y.year}-${m.month}`;
+                  const name = MONTHS[m.month - 1] ?? String(m.month);
+                  return (
+                    <Fragment key={monthKey}>
+                      <ValueBox
+                        {...marks}
+                        label={name}
+                        values={ofMonth(m)}
+                        depth={1}
+                        expanded={open.has(monthKey)}
+                        onExpand={() => toggle(monthKey)}
+                      />
+                      {open.has(monthKey)
+                        ? m.days.map((d) => (
+                            <ValueBox
+                              key={d.day}
+                              {...marks}
+                              label={String(d.day).padStart(2, '0')}
+                              values={d.values}
+                              depth={2}
+                            />
+                          ))
+                        : null}
+                    </Fragment>
+                  );
+                })
+              : null}
+          </Fragment>
+        );
+      })}
+      {rest.map((v) => (
+        <ValueBox
+          key={v.text}
+          {...marks}
+          label={shownText(v.text)}
+          values={[v]}
+          spacer={years.length > 0}
+        />
+      ))}
+    </>
   );
 }
