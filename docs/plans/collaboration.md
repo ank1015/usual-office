@@ -73,7 +73,7 @@ open points were settled: [0015](../decisions/0015-tabs-and-the-device-copy.md).
       and applied again (`apps/web/src/sync/device.ts`, speaking
       `packages/core/src/protocol.ts`). Undo moves its reverse past others' changes the same
       way, and so do the selection and an edit under way. A file on a server keeps its
-      device's copy and pending changes in IndexedDB (version 6), offline too.
+      device's copy and its own changes not sent in IndexedDB, offline too.
 - [x] **A stand-in server** in tests and between tabs (`sync/server.ts`): two tabs of the same
       file, on one device, edit it live through a `BroadcastChannel`; the tab holding a Web
       Lock holds the order, and another takes it over when it closes (`sync/tabs.ts`). This is
@@ -106,14 +106,14 @@ How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md)
       first: the Worker with its API, the D1 tables, signing in and out, and the account in the
       top bar ([0010](../decisions/0010-server.md); what to set up on Cloudflare:
       [docs/server.md](../server.md)).
-- [ ] **Backup.** On signing in, files in the browser go to the account (each device asks once
+- [x] **Backup.** On signing in, files in the browser go to the account (each device asks once
       which). From then on each is a copy of the server's, kept offline as now; changes made
       offline are sent when the device is back. Built: the question and the upload (the saved
       copy and its changes become the room's first copy), files marked as the server's, the
       account's files listed and opened on another device, and a WebSocket `Transport` that
-      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`). Left:
-      the editor's sync client sending and receiving through it (phase 2's), a viewer's editor
-      read-only.
+      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`), which
+      the editor's sync client sends and receives through (`apps/web/src/sync/stored.ts`); a
+      viewer's editor is read-only.
 - [x] **Sharing.** The Share dialog (the tab row's Share, as Excel has it): invite by email (an
       account, or an address that has none yet), view or edit, remove; a link that views or
       edits, off until the owner turns it on, opened without an account under a typed name (a
@@ -127,7 +127,9 @@ How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md)
       signed-out app with no network. Built: the rooms' tests in workerd (order, stale, refused,
       view only, update, waking from hibernation, limits), the files, sharing and links routes',
       and a browser test of backing up, opening on another browser and opening a link without
-      an account. Left: live edits and catching up, with the sync client.
+      an account, and one of the owner and a guest editing live, a row inserted while a cell is
+      typed, and a viewer only seeing (`apps/server/e2e/live.spec.ts`). Left: an offline device
+      catching up, in a browser.
 
 ## Phase 4: agents, through MCP
 

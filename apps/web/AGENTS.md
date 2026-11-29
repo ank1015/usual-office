@@ -44,8 +44,10 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
   their editor's changes go to it, and they save nothing of the workbook; their status says
   "All changes saved" once it has placed them. Others' changes reach the editor through
   `receive` (`src/sheet/editor.tsx`), never `apply`: it moves undo and redo, the selection and an
-  edit under way past them first. A file on a server (`server` in storage, version 6) is a
-  device of the server, keeping its copy and pending changes itself (`saveSynced`).
+  edit under way past them first. A file on a server (`server` in storage) is a device of its
+  room (`src/sync/stored.ts`), keeping its copy itself (`saveSynced`): its changes up to
+  `server.holds` are the order's, the later ones its own still to send. Shared to view, its
+  editor is read-only.
 - **Tests of the sync** run in Node on the real engine (`src/sync/sync.test.ts`): a randomised
   run of copies through the stand-in server, `SYNC_SEEDS` and `SYNC_STEPS` for longer runs.
 

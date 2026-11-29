@@ -21,9 +21,12 @@ device keeps what it shows.
   the server for its whole file.
 - **Undo is moved past others' changes; a refused undo empties the history**, as it already
   did. The selection and an edit under way move with rows and columns others insert or delete.
-- **A file on a server is kept in IndexedDB as its device's copy** (database version 6): the
-  saved copy and the changes after it are the server's, numbered as it numbers them, and the
-  device's pending changes beside them. Only the tab holding the file's lock keeps it.
+- **A file on a server is kept in IndexedDB as its device's copy**, with no new database
+  version: its changes stay numbered as this browser numbers them, those up to `server.holds`
+  the order's (held by the server's copy at `server.seq`, or placed after it: `server.placed`
+  of them), the later ones the device's own, still to send. An app of an older version sees a
+  file of its own, and its changes after are still the device's to send. Only the tab holding
+  the file's lock keeps it.
 - **The protocol says which change was in flight** when a connection closed (`unanswered` in
   `hello` and `welcome`), added to `packages/core/src/protocol.ts`: a device given the whole file
   then knows whether its change is already in it.
