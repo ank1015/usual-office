@@ -16,6 +16,7 @@ When this file and a folder's disagree, the folder's is the more specific, and w
 | `crates/wasm`    | The engine for the browser: `crates/core` behind wasm-bindgen. Nothing else.         |
 | `packages/core`  | The engine in TypeScript: loads the wasm, typed, with readable errors.               |
 | `apps/web`       | The app, in React: the workspace and the editors. Stores files in IndexedDB.         |
+| `apps/server`    | The server: a Cloudflare Worker serving the app and its API, accounts in D1.         |
 | `spec`           | What the product does: requirements, mocks, acceptance tests. Read `spec/README.md`. |
 | `scripts`        | Setup, the checks, the wasm build.                                                   |
 | `docs/decisions` | Why things are as they are. Read before changing something that looks odd.           |

@@ -13,6 +13,9 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,wasm,svg,woff,woff2,webmanifest}'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         navigateFallback: 'index.html',
+        // The server's API (apps/server) is never the app, and never kept: what it answers is
+        // always asked of the server. Only the files above are cached; nothing at run time.
+        navigateFallbackDenylist: [/^\/api(\/|$)/],
       },
       manifest: {
         name: 'Usual Office',

@@ -1,10 +1,13 @@
 name: CI
 
 # Every pull request and every push to main runs the full check (`pnpm check:full`), on the
-# same setup script a laptop and an agent's sandbox use. When it passes, the app goes to
-# Cloudflare: a preview for a pull request, at an address of its own that is posted on it, and
-# production for main. Without Cloudflare's secrets (CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID), nothing is deployed and the check still runs.
+# same setup script a laptop and an agent's sandbox use. When it passes, the app and its server
+# (apps/server: one Worker) go to Cloudflare: a preview for a pull request, at an address of its
+# own that is posted on it, and production for main. Without Cloudflare's secrets
+# (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), nothing is deployed and the check still
+# runs. The server's database and email come from the repository's variables (D1_DATABASE_ID,
+# D1_PREVIEW_DATABASE_ID, EMAIL_FROM: docs/server.md); without them it is deployed without its
+# API, and the app works as before.
 
 on:
   pull_request:
@@ -76,25 +79,42 @@ jobs:
           node-version-file: .nvmrc
       - uses: pnpm/action-setup@v6
         if: env.CLOUDFLARE_API_TOKEN != ''
-      - run: pnpm install --frozen-lockfile --filter @usual-office/web
+      - run: pnpm install --frozen-lockfile --filter @usual-office/server
         if: env.CLOUDFLARE_API_TOKEN != ''
       - uses: actions/download-artifact@v6
         if: env.CLOUDFLARE_API_TOKEN != ''
         with:
           name: app
           path: apps/web/dist/
+      # The database's migrations first, then the code that uses them.
       - name: Production
         if: env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'push'
-        working-directory: apps/web
-        run: pnpm exec wrangler deploy
+        working-directory: apps/server
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+        run: |
+          node deploy-config.ts
+          if [ -n "$D1_DATABASE_ID" ]; then
+            pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.json
+          fi
+          pnpm exec wrangler deploy --config wrangler.deploy.json
+      # Previews use a database of their own, never production's.
       - name: Preview
         if: env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'pull_request'
-        working-directory: apps/web
+        working-directory: apps/server
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          D1_DATABASE_ID: ${{ vars.D1_PREVIEW_DATABASE_ID }}
+          D1_DATABASE_NAME: usual-office-preview
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
         run: |
-          pnpm exec wrangler versions upload --preview-alias "pr-$PR" | tee upload.log
+          node deploy-config.ts
+          if [ -n "$D1_DATABASE_ID" ]; then
+            pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.json
+          fi
+          pnpm exec wrangler versions upload --config wrangler.deploy.json --preview-alias "pr-$PR" | tee upload.log
           url=$(grep -o "https://pr-$PR-[^ ]*workers.dev" upload.log | head -1)
           [ -n "$url" ] || { echo "No preview address in wrangler's output." >&2; exit 1; }
           gh pr comment "$PR" --edit-last --create-if-none \

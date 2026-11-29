@@ -1,0 +1,30 @@
+// The app on Cloudflare: one Worker. Cloudflare serves the built app (../web/dist) as static
+// files; every address that is not a file is index.html, which routes by its hash. Only /api
+// runs this Worker's code (src/index.ts), with accounts in D1 (migrations/).
+//
+// This file is for local runs and tests: its database is local (.wrangler/), and it has no
+// email. A deploy uses the config scripts/deploy-config.ts makes from it, with the database
+// and email set up on Cloudflare (docs/server.md).
+//
+//   pnpm --filter @usual-office/server dev       the built app and the API, at :8787
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "usual-office",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "preview_urls": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "usual-office",
+      "database_id": "local",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

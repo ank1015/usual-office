@@ -8,3 +8,4 @@ playwright-report/
 *.tsbuildinfo
 .DS_Store
 .claude/
+apps/server/wrangler.deploy.json

@@ -1,0 +1,10 @@
+{
+  // The Worker's code runs in Cloudflare's runtime, not a browser or Node: its own types.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src"],
+  "exclude": []
+}

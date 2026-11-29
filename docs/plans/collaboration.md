@@ -65,7 +65,9 @@ What makes changes made at the same time on different copies end the same everyw
   and a copy now and then in its SQLite storage, and sends changes to the devices connected
   over WebSockets. Version History comes from the list.
 - **Accounts.** Sign in with an email and a one-time code (sent through Cloudflare). Accounts,
-  files, who may open what, and links are in D1. Signed out, the app is unchanged.
+  files, who may open what, and links are in D1. Signed out, the app is unchanged. Built first:
+  the Worker with its API, the D1 tables, signing in and out, and the account in the top bar
+  ([0010](../decisions/0010-server.md); what to set up on Cloudflare: [docs/server.md](../server.md)).
 - **Backup.** On signing in, files in the browser go to the account (each device asks once
   which). From then on each is a copy of the server's, kept offline as now; changes made
   offline are sent when the device is back.

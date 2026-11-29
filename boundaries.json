@@ -24,9 +24,12 @@
         "@types/react-dom",
         "@vitejs/plugin-react",
         "vite",
-        "vite-plugin-pwa",
-        "wrangler"
+        "vite-plugin-pwa"
       ]
+    },
+    "@usual-office/server": {
+      "workspace": [],
+      "external": ["wrangler", "@cloudflare/workers-types"]
     }
   }
 }

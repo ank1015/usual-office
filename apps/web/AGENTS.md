@@ -8,10 +8,10 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
 | `src/route.ts`   | Where the app is, in the URL's hash (`#/`, `#/sheet/<id>`).          |
 | `src/storage.ts` | Files in IndexedDB. The users' data: see below.                      |
 | `src/workspace/` | The workspace: every file, and making new ones.                      |
+| `src/account/`   | Signing in (optional), through the server's API (`apps/server`).     |
 | `src/sheet/`     | The spreadsheet editor: `SheetEditor` loads and saves, `Grid` edits. |
 | `e2e/`           | Browser tests, with Playwright, on the shipped build.                |
 | `vite.config.ts` | The build, and the service worker that makes it work offline.        |
-| `wrangler.jsonc` | How it is deployed, to Cloudflare.                                   |
 
 ## Rules
 
