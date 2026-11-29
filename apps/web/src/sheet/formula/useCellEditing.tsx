@@ -319,7 +319,8 @@ export function useCellEditing(
   function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const text = e.currentTarget.value;
     const caret = e.currentTarget.selectionStart ?? text.length;
-    if (store.get() === undefined) setEditing(text, 'bar');
+    // An edit begun by typing is in the cell: one begun in the formula bar began on its press.
+    if (store.get() === undefined) setEditing(text, 'cell');
     store.update({ text, caret, pointing: undefined });
   }
 

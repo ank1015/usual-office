@@ -1087,6 +1087,54 @@
   white-space: inherit;
 }
 
+/* The caret, in a see-through copy of the text laid over it (CellEditor). */
+.grid-cell .grid-editor-caret {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: inherit;
+  padding: inherit;
+  color: transparent;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+
+.grid-cell .grid-editor-caret > span {
+  white-space: inherit;
+}
+
+.grid-cell .grid-editor-caret > span::before {
+  content: attr(data-before);
+}
+
+.grid-cell .grid-editor-caret > span::after {
+  content: attr(data-after);
+}
+
+.grid-cell .grid-editor-caret i {
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  margin-right: -1px;
+  border-left: 1px solid #000;
+  vertical-align: text-bottom;
+  /* Shown at once after each move, then blinking. */
+  animation: grid-caret-blink 1.06s steps(1) 0.5s infinite;
+}
+
+@keyframes grid-caret-blink {
+  50% {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-cell .grid-editor-caret i {
+    animation: none;
+  }
+}
+
 .grid-cell.grid-merged.editing {
   z-index: 5;
 }
