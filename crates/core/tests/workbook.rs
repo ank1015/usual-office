@@ -246,6 +246,7 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
                 name,
             }],
             sort,
+            value_filters: vec![],
         },
     };
     vec![
@@ -290,6 +291,18 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
                 descending: false,
             }),
         ),
+        // A value filter on a field that is not a row or column field.
+        {
+            let mut op = pivot(1, None, None);
+            if let Op::SetPivotTable { pivot, .. } = &mut op {
+                pivot.value_filters = vec![usual_core::PivotValueFilter {
+                    field: 0,
+                    measure: 0,
+                    condition: usual_core::PivotValueCondition::Greater { value: 1.0 },
+                }];
+            }
+            op
+        },
     ]
 }
 

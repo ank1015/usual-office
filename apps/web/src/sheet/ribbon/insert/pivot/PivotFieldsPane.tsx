@@ -26,6 +26,8 @@ import {
 } from './model.ts';
 import { openValueFieldSettings } from './ValueFieldSettings.tsx';
 import { readPivot, readPivotData } from './data.ts';
+import { pivotOps } from './fit.ts';
+import { valueFilterEntries } from './ValueFilters.tsx';
 
 export const PIVOT_PANE = 'pivot-fields';
 
@@ -70,7 +72,7 @@ function PivotFields({ id }: { id: string }) {
       </p>
     );
   const fields = data.data.fields;
-  const update = (next: PivotTable) => editor.apply({ type: 'setPivotTable', sheet, pivot: next });
+  const update = (next: PivotTable) => editor.apply(pivotOps(editor.workbook, sheet, next));
 
   const shown = fields
     .map((name, field) => ({ name, field }))
@@ -231,6 +233,7 @@ function AreaBox({
             <AreaChip
               key={`${field}-${index}`}
               name={name}
+              fields={fields}
               area={area}
               index={index}
               count={items.length}
@@ -249,6 +252,7 @@ function AreaBox({
 
 function AreaChip({
   name,
+  fields,
   area,
   index,
   count,
@@ -259,6 +263,7 @@ function AreaChip({
   onDragStart,
 }: {
   name: string;
+  fields: string[];
   area: Area;
   index: number;
   count: number;
@@ -311,6 +316,18 @@ function AreaChip({
       icon: 'insert:remove-field',
       run: () => update(removeField(pivot, area, index)),
     },
+    // A row or column field's Value Filters, as in its Row Labels or Column Labels menu.
+    ...(area === 'rows' || area === 'columns'
+      ? ([
+          { type: 'divider' },
+          {
+            label: 'Value Filters',
+            icon: 'filter',
+            submenuLabel: `Value Filters (${name})`,
+            submenu: () => valueFilterEntries(pivot, field, fields, update),
+          },
+        ] satisfies MenuEntry[])
+      : []),
     ...(area === 'values'
       ? ([
           { type: 'divider' },

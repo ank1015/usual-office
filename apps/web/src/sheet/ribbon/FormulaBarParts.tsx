@@ -1,4 +1,7 @@
-// The Name box's ⌄: the names defined in the workbook; choosing one selects its range.
+// The formula bar's parts: the Name box's ⌄ (the names defined in the workbook; choosing one
+// selects its range), and the expanded bar's bottom edge, dragged to show more lines or fewer.
+
+import { useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { goToRange, rangeOf, reachableNames } from './home/menus.tsx';
@@ -46,5 +49,51 @@ export function NameBoxList() {
         }}
       </Dropdown>
     </>
+  );
+}
+
+/** The lines the expanded formula bar shows at first, as Excel's; and at most. */
+export const BAR_LINES = 3;
+const MOST_LINES = 20;
+/** A line of the bar's text, and the space around its lines. */
+const LINE = 20;
+const AROUND = 6;
+
+/** The expanded bar's height for its lines. */
+export const barHeight = (lines: number) => lines * LINE + AROUND;
+
+/** The expanded bar's bottom edge: dragging it shows more lines or fewer, a whole line at a time. */
+export function BarResize({ lines, onLines }: { lines: number; onLines: (lines: number) => void }) {
+  const start = useRef<{ y: number; lines: number }>(undefined);
+  const set = (n: number) => onLines(Math.max(1, Math.min(MOST_LINES, n)));
+  return (
+    <div
+      className="x-formula-resize"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize Formula Bar"
+      aria-valuemin={1}
+      aria-valuemax={MOST_LINES}
+      aria-valuenow={lines}
+      tabIndex={-1}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { y: e.clientY, lines };
+      }}
+      onPointerMove={(e) => {
+        const from = start.current;
+        if (from === undefined) return;
+        set(from.lines + Math.round((e.clientY - from.y) / LINE));
+      }}
+      onPointerUp={() => {
+        start.current = undefined;
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        set(lines + (e.key === 'ArrowDown' ? 1 : -1));
+      }}
+    />
   );
 }

@@ -9,6 +9,7 @@ import { parseSelection, single } from '../gridSelection.ts';
 import { closePanel, lastQuery, rememberQuery } from '../panels.ts';
 import { PanelIcon } from './icons.tsx';
 import { makeMatcher, type Match, type Matcher, type Place, sheetMatches, step } from './search.ts';
+import { Select } from '../ribbon/Select.tsx';
 
 type Scope = 'all' | 'sheet' | 'range';
 
@@ -249,7 +250,7 @@ export function FindReplaceDialog() {
         />
         <label htmlFor="replace-scope">Search</label>
         <div className="replace-scope">
-          <select
+          <Select
             id="replace-scope"
             value={scope}
             onChange={(e) => chooseScope(e.currentTarget.value as Scope)}
@@ -257,7 +258,7 @@ export function FindReplaceDialog() {
             <option value="all">All sheets</option>
             <option value="sheet">This sheet</option>
             <option value="range">Specific range</option>
-          </select>
+          </Select>
           {scope === 'range' ? (
             <input
               aria-label="Range"

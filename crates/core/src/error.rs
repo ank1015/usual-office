@@ -164,7 +164,7 @@ impl fmt::Display for Error {
             Self::NewerFile { version } => write!(
                 f,
                 "the file is of version {version}, written by a newer app: this one reads up to {}",
-                crate::file::VERSION
+                crate::file::LATEST
             ),
             Self::InvalidId(id) => write!(f, "{id:?} is not an ID: one is 1 to 256 characters"),
             Self::DuplicateId { kind, id } => write!(f, "a {kind} has the ID {id:?} already"),

@@ -368,3 +368,39 @@ test('the triangle is drawn in the pane that holds the cell, and on a merged cel
   const merged = await cell(page, 'E3').boundingBox();
   expect(merged?.width).toBe(128);
 });
+
+test('the card is Excel’s: Resolve thread, ⋯, and a reply box with send and ✕', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await insertComment(page);
+  const box = card(page).getByRole('textbox', { name: 'Comment' });
+  await expect(box).toHaveAttribute('placeholder', 'Start a conversation');
+  const send = card(page).getByRole('button', { name: 'Comment', exact: true });
+  await expect(send).toHaveAttribute('title', /^Post comment \((Ctrl|⌘)\+Enter\)$/);
+  await expect(send).toBeDisabled();
+  await page.keyboard.type('Total');
+  await expect(send).toBeEnabled();
+  // Send is Excel's green once there is something to post.
+  await expect(send).toHaveCSS('color', 'rgb(15, 124, 65)');
+  await send.click();
+
+  const first = messages(page).first();
+  await expect(first.getByRole('button', { name: 'Resolve thread' })).toBeVisible();
+  await first.getByRole('button', { name: 'More options' }).click();
+  await expect(card(page).getByRole('menuitem')).toHaveText(['Edit comment', 'Delete thread']);
+  await page.keyboard.press('Escape');
+
+  // The reply box shows its buttons while it has the keyboard.
+  const reply = card(page).getByRole('textbox', { name: 'Reply' });
+  await expect(card(page).getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0);
+  await reply.click();
+  await expect(card(page).getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
+  await expect(card(page).getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await page.keyboard.type('Checked');
+  await card(page).getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(messages(page).nth(1).getByRole('button', { name: 'More options' })).toBeVisible();
+  await messages(page).nth(1).getByRole('button', { name: 'More options' }).click();
+  await expect(card(page).getByRole('menuitem')).toHaveText(['Edit comment', 'Delete comment']);
+});

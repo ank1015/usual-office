@@ -25,13 +25,22 @@ export function formulaTables(editor: Pick<Editor, 'workbook' | 'version' | 'she
   return tables;
 }
 
-/** What the formula being edited reads its references in: the tables, and its cell. */
+/**
+ * What the formula being edited reads its references in: the tables, the defined names its
+ * sheet sees, and its cell.
+ */
 export function refContext(editor: Editor): RefContext {
   const session = editor.edit.get();
   const origin = session?.origin;
   const sheet = editor.sheets.find((s) => s.id === origin?.sheet)?.name;
+  const on = origin?.sheet ?? editor.sheet;
+  const names = editor.workbook
+    .definedNames()
+    .filter((n) => n.scope === undefined || n.scope === on)
+    .map((n) => ({ name: n.name, refersTo: n.refersTo, comment: n.comment }));
   return {
     tables: formulaTables(editor),
+    names,
     at:
       origin === undefined || sheet === undefined
         ? undefined

@@ -3,6 +3,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/');
@@ -109,13 +111,13 @@ test('Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({ pa
   await sort.getByRole('checkbox', { name: 'My data has headers' }).check();
   const levels = sort.getByRole('listitem');
   await expect(levels).toHaveCount(1);
-  await expect(levels.first().getByRole('combobox', { name: 'Column' })).toHaveValue('0');
-  await expect(levels.first().getByRole('combobox', { name: 'Sort On' })).toHaveValue('values');
+  await expect(levels.first().getByRole('combobox', { name: 'Column' })).toHaveText('Team');
+  await expect(levels.first().getByRole('combobox', { name: 'Sort On' })).toHaveText('Cell Values');
   await sort.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(levels).toHaveCount(2);
   await expect(levels.nth(1)).toHaveAccessibleName('Then by');
-  await levels.nth(1).getByRole('combobox', { name: 'Column' }).selectOption({ label: 'Name' });
-  await levels.nth(1).getByRole('combobox', { name: 'Order' }).selectOption('descending');
+  await selectIn(levels.nth(1).getByRole('combobox', { name: 'Column' }), 'Name');
+  await selectIn(levels.nth(1).getByRole('combobox', { name: 'Order' }), 'Sort Descending');
   await sort.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(levels).toHaveCount(3);
   await sort.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -128,9 +130,9 @@ test('Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({ pa
   await page.getByRole('button', { name: 'Custom Sort', exact: true }).click();
   await sort.getByRole('checkbox', { name: 'My data has headers' }).check();
   await sort.getByRole('button', { name: 'Add', exact: true }).click();
-  await levels.nth(1).getByRole('combobox', { name: 'Column' }).selectOption({ label: 'Name' });
+  await selectIn(levels.nth(1).getByRole('combobox', { name: 'Column' }), 'Name');
   await sort.getByRole('button', { name: 'Move Up' }).click();
-  await expect(levels.first().getByRole('combobox', { name: 'Column' })).toHaveValue('1');
+  await expect(levels.first().getByRole('combobox', { name: 'Column' })).toHaveText('Name');
   await sort.getByRole('button', { name: 'OK', exact: true }).click();
   expect(await column(page, 'B', 4)).toEqual(['Name', 'a', 'a', 'b']);
   expect(await column(page, 'A', 4)).toEqual(['Team', 'x', 'y', 'x']);
@@ -143,12 +145,12 @@ test('Custom Sort: case, left to right, a custom list, and colour on top', async
   await openData(page);
   await page.getByRole('button', { name: 'Custom Sort', exact: true }).click();
   const sort = dialog(page, 'Custom Sort');
-  await sort.getByRole('combobox', { name: 'Order' }).selectOption('custom');
+  await selectIn(sort.getByRole('combobox', { name: 'Order' }), 'Custom List...');
   const lists = dialog(page, 'Custom Lists');
   await lists.getByRole('option', { name: /^Jan, Feb, Mar/ }).click();
   await expect(lists.getByRole('textbox', { name: 'List entries:' })).toHaveValue(/Jan\nFeb/);
   await lists.getByRole('button', { name: 'OK', exact: true }).click();
-  await expect(sort.getByRole('combobox', { name: 'Order' })).toHaveValue('list');
+  await expect(sort.getByRole('combobox', { name: 'Order' })).toHaveText(/^Jan, Feb, Mar/);
   await sort.getByRole('button', { name: 'OK', exact: true }).click();
   expect(await column(page, 'A', 3)).toEqual(['Jan', 'Feb', 'Mar']);
 
@@ -166,7 +168,7 @@ test('Custom Sort: case, left to right, a custom list, and colour on top', async
   await expect(options.getByRole('checkbox', { name: 'Case sensitive' })).not.toBeChecked();
   await options.getByRole('radio', { name: 'Sort left to right' }).check();
   await page.keyboard.press('Escape');
-  await expect(sort.getByRole('combobox', { name: 'Row' })).toHaveValue('4');
+  await expect(sort.getByRole('combobox', { name: 'Row' })).toHaveText('Row 5');
   await expect(sort.getByRole('checkbox', { name: 'My data has headers' })).toBeDisabled();
   await sort.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(cell(page, 'C5')).toHaveText('a');
@@ -182,9 +184,9 @@ test('Custom Sort by cell colour puts that colour on top', async ({ page }) => {
   await openData(page);
   await page.getByRole('button', { name: 'Custom Sort', exact: true }).click();
   const sort = dialog(page, 'Custom Sort');
-  await sort.getByRole('combobox', { name: 'Sort On' }).selectOption('cellColor');
-  await expect(sort.getByRole('combobox', { name: 'Position' })).toHaveValue('top');
-  await sort.getByRole('combobox', { name: 'Color' }).selectOption('#ffff00');
+  await selectIn(sort.getByRole('combobox', { name: 'Sort On' }), 'Cell Color');
+  await expect(sort.getByRole('combobox', { name: 'Position' })).toHaveText('On Top');
+  await selectIn(sort.getByRole('combobox', { name: 'Color' }), '#ffff00');
   await sort.getByRole('button', { name: 'OK', exact: true }).click();
   expect(await column(page, 'A', 3)).toEqual(['c', 'a', 'b']);
 });
@@ -221,8 +223,8 @@ test('Data Validation: a whole number rule, with Excel’s Stop alert, Retry and
   );
   await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toBeDisabled();
   await expect(form.getByRole('checkbox', { name: 'Ignore blank' })).toBeDisabled();
-  await form.getByRole('combobox', { name: 'Allow', exact: true }).selectOption('wholeNumber');
-  await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toHaveValue('between');
+  await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'Whole number');
+  await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toHaveText('between');
   await form.getByRole('textbox', { name: 'Minimum', exact: true }).fill('1');
   await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('10');
   await form.getByRole('tab', { name: 'Error Alert' }).click();
@@ -251,17 +253,20 @@ test('Data Validation: Warning asks to continue, Information keeps the value', a
   await newSpreadsheet(page);
   await openData(page);
   for (const [address, style] of [
-    ['A1', 'warning'],
-    ['B1', 'information'],
+    ['A1', 'Warning'],
+    ['B1', 'Information'],
   ] as const) {
     await cell(page, address).click();
     await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
     const form = dialog(page, 'Data Validation');
-    await form.getByRole('combobox', { name: 'Allow', exact: true }).selectOption('textLength');
-    await form.getByRole('combobox', { name: 'Data', exact: true }).selectOption('lessOrEqual');
+    await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'Text length');
+    await selectIn(
+      form.getByRole('combobox', { name: 'Data', exact: true }),
+      'less than or equal to',
+    );
     await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('3');
     await form.getByRole('tab', { name: 'Error Alert' }).click();
-    await form.getByRole('combobox', { name: 'Style' }).selectOption(style);
+    await selectIn(form.getByRole('combobox', { name: 'Style' }), style);
     await form.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(form).toBeHidden();
   }
@@ -286,7 +291,7 @@ test('Data Validation: a list with its in-cell dropdown, its input message, from
   await openData(page);
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
   const form = dialog(page, 'Data Validation');
-  await form.getByRole('combobox', { name: 'Allow', exact: true }).selectOption('list');
+  await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'List');
   await expect(form.getByRole('checkbox', { name: 'In-cell dropdown' })).toBeChecked();
   // The dialog steps aside while the Source is picked on the sheet.
   await form.getByRole('button', { name: 'Select a range for Source' }).click();
@@ -330,9 +335,9 @@ test('Data Validation: a list with its in-cell dropdown, its input message, from
   // Reopened, the dialog shows the rule; Clear All and Apply remove it.
   await cell(page, 'C1').click();
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
-  await expect(form.getByRole('combobox', { name: 'Allow', exact: true })).toHaveValue('list');
+  await expect(form.getByRole('combobox', { name: 'Allow', exact: true })).toHaveText('List');
   await form.getByRole('button', { name: 'Clear All' }).click();
-  await expect(form.getByRole('combobox', { name: 'Allow', exact: true })).toHaveValue('any');
+  await expect(form.getByRole('combobox', { name: 'Allow', exact: true })).toHaveText('Any value');
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show choices' })).toBeHidden();
 });
@@ -342,7 +347,7 @@ test('a copied cell takes its validation to where it is pasted', async ({ page }
   await openData(page);
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
   const form = dialog(page, 'Data Validation');
-  await form.getByRole('combobox', { name: 'Allow', exact: true }).selectOption('list');
+  await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'List');
   await form.getByRole('textbox', { name: 'Source' }).fill('Yes,No');
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(form).toBeHidden();
@@ -521,4 +526,56 @@ test('Group on cells asks rows or columns; Auto Outline groups what a total adds
       .getByRole('group', { name: 'Outline of rows' })
       .getByRole('button', { name: 'Hide Detail rows 1 to 3' }),
   ).toBeVisible();
+});
+
+test('the dialogs’ dropdowns are Excel’s, and work from the keyboard', async ({ page }) => {
+  await newSpreadsheet(page);
+  await openData(page);
+  await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
+  const form = dialog(page, 'Data Validation');
+  const allow = form.getByRole('combobox', { name: 'Allow', exact: true });
+  await expect(allow).toBeFocused();
+  await expect(allow).toHaveText('Any value');
+  await expect(allow).toHaveAttribute('aria-expanded', 'false');
+
+  await page.keyboard.press('ArrowDown');
+  const list = page.getByRole('listbox', { name: 'Allow' });
+  await expect(list).toBeVisible();
+  await expect(list.getByRole('option')).toHaveText([
+    'Any value',
+    'Whole number',
+    'Decimal',
+    'List',
+    'Date',
+    'Time',
+    'Text length',
+    'Custom',
+  ]);
+  await expect(list.getByRole('option', { name: 'Any value' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(allow).toHaveAttribute(
+    'aria-activedescendant',
+    (await list.getByRole('option', { name: 'Decimal' }).getAttribute('id')) ?? '',
+  );
+  await page.screenshot({ path: test.info().outputPath('dropdown.png') });
+  await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(allow).toHaveText('Decimal');
+  await expect(allow).toBeFocused();
+
+  // Escape closes the list, not the dialog.
+  await page.keyboard.press('Space');
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(form).toBeVisible();
+
+  // A letter goes to the option starting with it.
+  await page.keyboard.press('l');
+  await expect(allow).toHaveText('List');
+  await expect(form.getByRole('textbox', { name: 'Source' })).toBeVisible();
 });

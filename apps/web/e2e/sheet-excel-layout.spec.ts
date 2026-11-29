@@ -436,6 +436,31 @@ test.describe('the print view', () => {
     await expect(view.getByLabel('Page 2 of 3')).toContainText('Sheet1');
   });
 
+  test('a header’s formatting codes are drawn: bold, italic, underline, font, size, colour', async ({
+    page,
+  }) => {
+    await newSpreadsheet(page);
+    await typeAt(page, 'A1', 'Item');
+    const view = await openPrintView(page);
+    const header = view.getByRole('textbox', { name: 'Header center' });
+    await header.fill('&"Georgia,Italic"&B&16Report&B &UQ&U&KFF0000 page &P');
+    await header.press('Enter');
+    const sheet = view.getByLabel('Page 1 of 1');
+    await expect(sheet).toContainText('Report Q page 1');
+    // The codes are not shown as text.
+    await expect(sheet).not.toContainText('&');
+    const report = sheet.getByText('Report', { exact: true });
+    await expect(report).toHaveCSS('font-weight', '700');
+    await expect(report).toHaveCSS('font-style', 'italic');
+    await expect(report).toHaveCSS('font-family', /^"?Georgia/);
+    await expect(report).toHaveCSS('font-size', '21.3333px');
+    const q = sheet.getByText('Q', { exact: true });
+    await expect(q).toHaveCSS('font-weight', '400');
+    await expect(q).toHaveCSS('text-decoration-line', 'underline');
+    await expect(sheet.getByText('page 1', { exact: true })).toHaveCSS('color', 'rgb(255, 0, 0)');
+    await page.screenshot({ path: test.info().outputPath('header.png') });
+  });
+
   test('print titles repeat on every page, and pages go down or over first', async ({ page }) => {
     await newSpreadsheet(page);
     await typeAt(page, 'A1', 'Title');

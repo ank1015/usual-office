@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { openDialog, openPane, RibbonDialog, RibbonField, Tiles } from '../controls.tsx';
 import type { MenuEntry } from '../menu.tsx';
+import { Select } from '../Select.tsx';
 
 /** Excel's preset looks for a highlighted cell, and Custom Format. */
 const LOOKS: { name: string; format: FormatPatch }[] = [
@@ -58,7 +59,7 @@ function LookField({ onChange }: { onChange: (format: FormatPatch) => void }) {
   return (
     <>
       <RibbonField label="With">
-        <select
+        <Select
           value={look}
           onChange={(e) => {
             const l = Number(e.currentTarget.value);
@@ -72,7 +73,7 @@ function LookField({ onChange }: { onChange: (format: FormatPatch) => void }) {
             </option>
           ))}
           <option value={LOOKS.length}>Custom Format...</option>
-        </select>
+        </Select>
       </RibbonField>
       {custom ? (
         <div className="ribbon-grid-two">
@@ -253,23 +254,23 @@ function QuickRule({ kind, close }: { kind: Quick; close: () => void }) {
       <p className="ribbon-info">{prompt}</p>
       {kind === 'date' ? (
         <RibbonField label="Date">
-          <select value={period} onChange={(e) => setPeriod(e.currentTarget.value as DatePeriod)}>
+          <Select value={period} onChange={(e) => setPeriod(e.currentTarget.value as DatePeriod)}>
             {PERIODS.map(([p, name]) => (
               <option key={p} value={p}>
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </RibbonField>
       ) : kind === 'duplicate' ? (
         <RibbonField label="Values">
-          <select
+          <Select
             value={unique ? 'unique' : 'duplicate'}
             onChange={(e) => setUnique(e.currentTarget.value === 'unique')}
           >
             <option value="duplicate">Duplicate</option>
             <option value="unique">Unique</option>
-          </select>
+          </Select>
         </RibbonField>
       ) : kind === 'above' || kind === 'below' ? null : (
         <RibbonField label={kind === 'between' ? 'From' : ranked ? 'Rank' : 'Value'}>
@@ -359,7 +360,7 @@ function ThresholdField({
   return (
     <div className="ribbon-grid-two">
       <RibbonField label={`${label} type`}>
-        <select
+        <Select
           value={value.type}
           onChange={(e) =>
             onChange(thresholdOf(e.currentTarget.value as Threshold['type'], typed || '50'))
@@ -370,7 +371,7 @@ function ThresholdField({
               {name}
             </option>
           ))}
-        </select>
+        </Select>
       </RibbonField>
       {value.type === 'min' || value.type === 'max' ? null : (
         <RibbonField label={`${label} value`}>
@@ -513,28 +514,28 @@ function NewRule({ close }: { close: () => void }) {
       }}
     >
       <RibbonField label="Select a Rule Type">
-        <select value={type} onChange={(e) => setType(e.currentTarget.value as RuleType)}>
+        <Select value={type} onChange={(e) => setType(e.currentTarget.value as RuleType)}>
           {RULE_TYPES.map(([t, name]) => (
             <option key={t} value={t}>
               {name}
             </option>
           ))}
-        </select>
+        </Select>
       </RibbonField>
       {type === 'values' ? (
         <>
           <RibbonField label="Format Style">
-            <select value={style} onChange={(e) => setStyle(e.currentTarget.value as Style)}>
+            <Select value={style} onChange={(e) => setStyle(e.currentTarget.value as Style)}>
               <option value="2color">2-Color Scale</option>
               <option value="3color">3-Color Scale</option>
               <option value="dataBar">Data Bar</option>
               <option value="icons">Icon Sets</option>
-            </select>
+            </Select>
           </RibbonField>
           {style === 'icons' ? (
             <>
               <RibbonField label="Icon Style">
-                <select
+                <Select
                   value={iconSet}
                   onChange={(e) => setIconSet(e.currentTarget.value as IconSet)}
                 >
@@ -543,7 +544,7 @@ function NewRule({ close }: { close: () => void }) {
                       {name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </RibbonField>
               <div className="ribbon-checks">
                 <label>
@@ -604,7 +605,7 @@ function NewRule({ close }: { close: () => void }) {
       {type === 'contain' ? (
         <>
           <RibbonField label="Format only cells with">
-            <select
+            <Select
               value={contains}
               onChange={(e) => setContains(e.currentTarget.value as Contains)}
             >
@@ -615,12 +616,12 @@ function NewRule({ close }: { close: () => void }) {
               <option value="noBlanks">No Blanks</option>
               <option value="errors">Errors</option>
               <option value="noErrors">No Errors</option>
-            </select>
+            </Select>
           </RibbonField>
           {contains === 'value' ? (
             <>
               <RibbonField label="Operator">
-                <select
+                <Select
                   value={operator}
                   onChange={(e) => setOperator(e.currentTarget.value as ValidationOperator)}
                 >
@@ -629,7 +630,7 @@ function NewRule({ close }: { close: () => void }) {
                       {name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </RibbonField>
               <RibbonField label={two ? 'From' : 'Value'}>
                 <input value={first} onChange={(e) => setFirst(e.currentTarget.value)} />
@@ -646,7 +647,7 @@ function NewRule({ close }: { close: () => void }) {
             </RibbonField>
           ) : contains === 'date' ? (
             <RibbonField label="Date">
-              <select
+              <Select
                 value={period}
                 onChange={(e) => setPeriod(e.currentTarget.value as DatePeriod)}
               >
@@ -655,7 +656,7 @@ function NewRule({ close }: { close: () => void }) {
                     {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </RibbonField>
           ) : null}
         </>
@@ -663,13 +664,13 @@ function NewRule({ close }: { close: () => void }) {
       {type === 'rank' ? (
         <div className="ribbon-grid-two">
           <RibbonField label="Rank">
-            <select
+            <Select
               value={bottom ? 'bottom' : 'top'}
               onChange={(e) => setBottom(e.currentTarget.value === 'bottom')}
             >
               <option value="top">Top</option>
               <option value="bottom">Bottom</option>
-            </select>
+            </Select>
           </RibbonField>
           <RibbonField label="Count">
             <input value={count} onChange={(e) => setCount(e.currentTarget.value)} />
@@ -686,7 +687,7 @@ function NewRule({ close }: { close: () => void }) {
       ) : null}
       {type === 'average' ? (
         <RibbonField label="Format values that are">
-          <select value={averageKind} onChange={(e) => setAverageKind(e.currentTarget.value)}>
+          <Select value={averageKind} onChange={(e) => setAverageKind(e.currentTarget.value)}>
             <option value="above">above</option>
             <option value="below">below</option>
             <option value="aboveOrEqual">equal or above</option>
@@ -697,18 +698,18 @@ function NewRule({ close }: { close: () => void }) {
             <option value="below2">2 std dev below</option>
             <option value="above3">3 std dev above</option>
             <option value="below3">3 std dev below</option>
-          </select>
+          </Select>
         </RibbonField>
       ) : null}
       {type === 'unique' ? (
         <RibbonField label="Format all">
-          <select
+          <Select
             value={unique ? 'unique' : 'duplicate'}
             onChange={(e) => setUnique(e.currentTarget.value === 'unique')}
           >
             <option value="duplicate">duplicate</option>
             <option value="unique">unique</option>
-          </select>
+          </Select>
         </RibbonField>
       ) : null}
       {type === 'formula' ? (

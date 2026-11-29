@@ -18,6 +18,7 @@ import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
 import { openDialog, RibbonDialog } from '../controls.tsx';
+import { Select } from '../Select.tsx';
 
 export function openTextToColumns(editor: Editor) {
   const range = editor.selection.last;
@@ -237,14 +238,14 @@ function TextToColumnsDialog({ range, close }: { range: Range; close: () => void
             </label>
             <label className="x-field x-inline">
               <span>Text qualifier</span>
-              <select
+              <Select
                 value={qualifier}
                 onChange={(e) => setQualifier(e.currentTarget.value as SplitQualifier)}
               >
                 <option value="doubleQuote">&quot;</option>
                 <option value="singleQuote">&apos;</option>
                 <option value="none">{'{none}'}</option>
-              </select>
+              </Select>
             </label>
           </div>
         </>
@@ -337,7 +338,7 @@ function TextToColumnsDialog({ range, close }: { range: Range; close: () => void
               />
               Date
             </label>
-            <select
+            <Select
               aria-label="Date order"
               value={current.type === 'date' ? current.order : order}
               onChange={(e) => {
@@ -351,7 +352,7 @@ function TextToColumnsDialog({ range, close }: { range: Range; close: () => void
                   {o.toUpperCase()}
                 </option>
               ))}
-            </select>
+            </Select>
           </span>
           <label className="x-check">
             <input

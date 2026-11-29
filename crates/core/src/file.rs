@@ -5,8 +5,10 @@
 //!
 //! - A file of any version this app ever wrote must open in every later version. Each version
 //!   has a fixture in `tests/fixtures/`, and a test opens every one.
-//! - A change to what is written is a new version: [`VERSION`] goes up, the old version's
-//!   reader stays, and a fixture of the new version is added.
+//! - A change to what is written is a new version: [`LATEST`] goes up, the old version's
+//!   reader stays, and a fixture of the new version is added. A workbook is written at
+//!   [`VERSION`] unless it holds what only a later version holds (version 16: a pivot table's
+//!   value filters), so that an app of that version still opens what it could hold.
 //! - A file of a newer version than this app reads is refused, never opened and overwritten.
 //!
 //! A file is read by applying operations to a new workbook, so a file, however it was made,
@@ -24,6 +26,7 @@ mod v12;
 mod v13;
 mod v14;
 mod v15;
+mod v16;
 mod v2;
 mod v3;
 mod v4;
@@ -35,8 +38,11 @@ mod v9;
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
-/// The version of the file this app writes.
+/// The version of the file this app writes, for a workbook holding nothing a later one adds.
 pub const VERSION: u32 = 15;
+/// The latest version this app reads and writes: what a workbook holding a pivot table's value
+/// filters is written at.
+pub const LATEST: u32 = 16;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
 #[derive(Deserialize)]
@@ -79,7 +85,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v15::FileRef::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v16::FileRef::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -114,7 +120,8 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         13 => v13::read(json),
         14 => v14::read(json),
         15 => v15::read(json),
-        v if v > VERSION => Err(Error::NewerFile { version: v }),
+        16 => v16::read(json),
+        v if v > LATEST => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
 }

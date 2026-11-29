@@ -1426,6 +1426,7 @@ fn sales_pivot(
         }],
         filters: vec![],
         sort,
+        value_filters: vec![],
     }
 }
 
@@ -1454,6 +1455,217 @@ fn items(data: &usual_core::PivotData) -> Vec<String> {
             format!("{label} {} {total}{outer}", item.depth)
         })
         .collect()
+}
+
+/// The sales pivot (Sum of Sales) with one value filter on `field`.
+fn value_filtered(
+    rows: Vec<u32>,
+    columns: Vec<u32>,
+    field: u32,
+    condition: usual_core::PivotValueCondition,
+) -> usual_core::PivotTable {
+    usual_core::PivotTable {
+        value_filters: vec![usual_core::PivotValueFilter {
+            field,
+            measure: 0,
+            condition,
+        }],
+        ..sales_pivot(rows, columns, usual_core::PivotShowAs::Normal, None)
+    }
+}
+
+#[test]
+fn value_filters_leave_out_items_and_their_totals() {
+    use usual_core::PivotValueCondition as C;
+
+    let mut workbook = sales();
+    // East 40, West 60, (blank) 5: Greater Than 10 leaves out (blank).
+    let data = pivot_on(
+        &mut workbook,
+        value_filtered(vec![0], vec![], 0, C::Greater { value: 10.0 }),
+    );
+    assert_eq!(items(&data), ["East 0 40", "West 0 60"]);
+    assert_eq!(data.grand_totals, [Some(100.0)]);
+
+    for (condition, kept) in [
+        (C::Equal { value: 40.0 }, vec!["East 0 40"]),
+        (
+            C::NotEqual { value: 40.0 },
+            vec!["West 0 60", "(blank) 0 5"],
+        ),
+        (C::GreaterOrEqual { value: 60.0 }, vec!["West 0 60"]),
+        (C::Less { value: 40.0 }, vec!["(blank) 0 5"]),
+        (
+            C::LessOrEqual { value: 40.0 },
+            vec!["East 0 40", "(blank) 0 5"],
+        ),
+        // Its ends either way round, both kept.
+        (
+            C::Between {
+                from: 60.0,
+                to: 40.0,
+            },
+            vec!["East 0 40", "West 0 60"],
+        ),
+        (
+            C::NotBetween {
+                from: 5.0,
+                to: 40.0,
+            },
+            vec!["West 0 60"],
+        ),
+    ] {
+        let data = pivot_on(&mut workbook, value_filtered(vec![0], vec![], 0, condition));
+        assert_eq!(items(&data), kept, "{condition:?}");
+    }
+}
+
+#[test]
+fn a_value_filter_on_an_inner_field_reads_each_outer_item_on_its_own() {
+    use usual_core::{PivotTopBy, PivotValueCondition as C};
+
+    let mut workbook = sales();
+    // Reps over 15: Ann (10) goes from East, and the (blank) region, Dee's 5, goes entirely.
+    let data = pivot_on(
+        &mut workbook,
+        value_filtered(vec![0, 1], vec![], 1, C::Greater { value: 15.0 }),
+    );
+    assert_eq!(
+        items(&data),
+        [
+            "East 0 30 +",
+            "Bob 1 30",
+            "West 0 60 +",
+            "Ann 1 40",
+            "Cy 1 20"
+        ]
+    );
+    assert_eq!(data.grand_totals, [Some(90.0)]);
+
+    // Top 1 item: each region's largest rep.
+    let top = C::Top {
+        count: 1.0,
+        by: PivotTopBy::Items,
+        bottom: false,
+    };
+    let data = pivot_on(&mut workbook, value_filtered(vec![0, 1], vec![], 1, top));
+    assert_eq!(
+        items(&data),
+        [
+            "East 0 30 +",
+            "Bob 1 30",
+            "West 0 40 +",
+            "Ann 1 40",
+            "(blank) 0 5 +",
+            "Dee 1 5"
+        ]
+    );
+    // Bottom 1 item: the smallest.
+    let bottom = C::Top {
+        count: 1.0,
+        by: PivotTopBy::Items,
+        bottom: true,
+    };
+    let data = pivot_on(&mut workbook, value_filtered(vec![0, 1], vec![], 1, bottom));
+    assert_eq!(data.grand_totals, [Some(35.0)]);
+}
+
+#[test]
+fn top_10_by_percent_and_sum_keeps_items_until_they_reach_it() {
+    use usual_core::{PivotTopBy, PivotValueCondition as C};
+
+    let mut workbook = sales();
+    let top = |count, by, bottom| C::Top { count, by, bottom };
+    // Of 105, half is 52.5: West's 60 reaches it alone.
+    let data = pivot_on(
+        &mut workbook,
+        value_filtered(vec![0], vec![], 0, top(50.0, PivotTopBy::Percent, false)),
+    );
+    assert_eq!(items(&data), ["West 0 60"]);
+    // The smallest up to a sum of 40: 5, then 40.
+    let data = pivot_on(
+        &mut workbook,
+        value_filtered(vec![0], vec![], 0, top(40.0, PivotTopBy::Sum, true)),
+    );
+    assert_eq!(items(&data), ["East 0 40", "(blank) 0 5"]);
+}
+
+#[test]
+fn a_value_filter_on_a_column_field_leaves_out_its_columns() {
+    use usual_core::PivotValueCondition as C;
+
+    let mut workbook = sales();
+    // By year: 2020 is 30, 2021 is 75; under 50 keeps 2020.
+    let data = pivot_on(
+        &mut workbook,
+        value_filtered(vec![0], vec![3], 3, C::Less { value: 50.0 }),
+    );
+    assert_eq!(data.column_labels, [[usual_core::Value::Number(2020.0)]]);
+    assert_eq!(data.grand_totals, [Some(30.0)]);
+    assert_eq!(items(&data), ["East 0 10", "West 0 20"]);
+}
+
+#[test]
+fn value_filters_are_refused_off_their_fields_twice_on_one_or_with_bad_numbers() {
+    use usual_core::{PivotTopBy, PivotValueCondition as C, PivotValueFilter};
+
+    let mut workbook = sales();
+    let filter = |field, measure, condition| PivotValueFilter {
+        field,
+        measure,
+        condition,
+    };
+    let over = C::Greater { value: 1.0 };
+    let top = |count, by| C::Top {
+        count,
+        by,
+        bottom: false,
+    };
+    for value_filters in [
+        // Year is neither a row nor a column field.
+        vec![filter(3, 0, over)],
+        vec![filter(0, 0, over), filter(0, 0, over)],
+        vec![filter(0, 1, over)],
+        vec![filter(0, 0, C::Equal { value: f64::NAN })],
+        vec![filter(0, 0, top(0.0, PivotTopBy::Items))],
+        vec![filter(0, 0, top(150.0, PivotTopBy::Percent))],
+    ] {
+        let pivot = usual_core::PivotTable {
+            value_filters: value_filters.clone(),
+            ..sales_pivot(vec![0], vec![], usual_core::PivotShowAs::Normal, None)
+        };
+        assert!(
+            workbook
+                .apply(Op::SetPivotTable {
+                    sheet: FIRST.into(),
+                    pivot,
+                })
+                .is_err(),
+            "{value_filters:?}"
+        );
+    }
+}
+
+#[test]
+fn a_value_filter_goes_with_its_field_when_the_source_loses_it() {
+    use usual_core::PivotValueCondition as C;
+
+    let mut workbook = sales();
+    pivot_on(
+        &mut workbook,
+        value_filtered(vec![0, 1], vec![], 1, C::Greater { value: 15.0 }),
+    );
+    // Deleting column B (Rep) takes the filter on it away; Region stays.
+    workbook
+        .apply(Op::DeleteColumns {
+            sheet: FIRST.into(),
+            start: 1,
+            end: 1,
+        })
+        .unwrap();
+    let pivot = &workbook.pivot_tables(FIRST).unwrap()[0];
+    assert_eq!(pivot.rows, [0]);
+    assert!(pivot.value_filters.is_empty());
 }
 
 #[test]

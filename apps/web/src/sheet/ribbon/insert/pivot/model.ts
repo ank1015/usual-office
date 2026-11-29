@@ -99,6 +99,20 @@ function without(pivot: PivotTable, area: Area, index: number): PivotTable {
   }
 }
 
+/**
+ * The value filters of `before`, carried to `after`: each follows its value field to its new
+ * place, and goes with its value field or with its field from Rows and Columns.
+ */
+function carryValueFilters(before: PivotTable, after: PivotTable): PivotTable {
+  const kept = (before.valueFilters ?? []).flatMap((filter) => {
+    const measure = after.measures.indexOf(before.measures[filter.measure] as PivotMeasure);
+    const labelled = after.rows.includes(filter.field) || after.columns.includes(filter.field);
+    return measure === -1 || !labelled ? [] : [{ ...filter, measure }];
+  });
+  const { valueFilters: _carried, ...rest } = after;
+  return kept.length === 0 ? rest : { ...rest, valueFilters: kept };
+}
+
 /** Whether a source column is numbers, as Excel guesses a value field's summary. */
 export type FieldKinds = (field: number) => 'number' | 'text';
 
@@ -136,25 +150,28 @@ export function placeField(
   };
   switch (to) {
     case 'filters':
-      return { ...next, filters: insert(next.filters, { field, selected: [] }) };
+      return carryValueFilters(pivot, {
+        ...next,
+        filters: insert(next.filters, { field, selected: [] }),
+      });
     case 'columns':
-      return { ...next, columns: insert(next.columns, field) };
+      return carryValueFilters(pivot, { ...next, columns: insert(next.columns, field) });
     case 'rows':
-      return { ...next, rows: insert(next.rows, field) };
+      return carryValueFilters(pivot, { ...next, rows: insert(next.rows, field) });
     case 'values': {
       const moved = from?.area === 'values' ? pivot.measures[from.index] : undefined;
       const measure: PivotMeasure = moved ?? {
         field,
         aggregate: kinds(field) === 'number' ? 'sum' : 'count',
       };
-      return { ...next, measures: insert(next.measures, measure) };
+      return carryValueFilters(pivot, { ...next, measures: insert(next.measures, measure) });
     }
   }
 }
 
 /** Takes a field out of an area. */
 export function removeField(pivot: PivotTable, area: Area, index: number) {
-  return without(pivot, area, index);
+  return carryValueFilters(pivot, without(pivot, area, index));
 }
 
 /** Takes a field out of every area: unchecking it in the field list. */
@@ -165,7 +182,7 @@ export function removeEverywhere(pivot: PivotTable, field: number): PivotTable {
       if (areaItems(next, area)[i] === field) next = without(next, area, i);
     }
   }
-  return next;
+  return carryValueFilters(pivot, next);
 }
 
 /** Whether a field is in any area. */

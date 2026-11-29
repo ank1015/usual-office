@@ -3,6 +3,8 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/');
@@ -111,6 +113,135 @@ test('Insert has Excel’s controls, in its order', async ({ page }) => {
   await expect(insert(page).getByRole('button', { name: 'Slicer' })).toBeDisabled();
 });
 
+/** A PivotTable of SALES on a new sheet, its Fields pane open. */
+async function newPivot(page: Page, rows: string[][] = SALES) {
+  await newSpreadsheet(page);
+  await typeRows(page, rows);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  await dialog(page, 'Create PivotTable').getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  return {
+    report: page.getByRole('region', { name: 'PivotTable1' }),
+    pane: page.getByRole('complementary', { name: 'PivotTable Fields' }),
+  };
+}
+
+test('a wide PivotTable’s cells sit in the sheet’s columns, widened to fit as one change', async ({
+  page,
+}) => {
+  const long = 'Eastern seaboard and the coastal plains';
+  const { report, pane } = await newPivot(page, [
+    ['Region', 'Rep', 'Sales'],
+    [long, 'Ann', '10'],
+    ['West', 'Bo', '20'],
+  ]);
+  const header = (name: string) =>
+    page.getByRole('grid', { name: 'Sheet' }).getByRole('columnheader', { name, exact: true });
+  const a = await header('A').boundingBox();
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Rep' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await expect(report.getByRole('row').nth(1)).toHaveText(`${long}10`);
+
+  // Column A was widened to the long label; each report column is the sheet's column.
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  for (const [name, letter] of [
+    ['Row Labels', 'A'],
+    ['Sum of Sales', 'B'],
+  ] as const) {
+    const cellBox = await report.getByRole('columnheader', { name }).boundingBox();
+    const column = await header(letter).boundingBox();
+    expect(cellBox?.x).toBeCloseTo(column?.x ?? 0, 0);
+    expect(cellBox?.width).toBeCloseTo(column?.width ?? 0, 0);
+  }
+  const label = report.getByRole('cell', { name: long, exact: true });
+  const text = label.getByText(long, { exact: true });
+  // Its text fits: not cut off.
+  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // Undone, the field and the widening go together.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Sales' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  await undo.click();
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Region' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeCloseTo(a?.width ?? 0, 0);
+});
+
+test('Value Filters leave out a row field’s items by their values, Top 10 too', async ({
+  page,
+}) => {
+  const { report, pane } = await newPivot(page);
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  const rows = report.getByRole('row');
+  await expect(rows).toHaveText([
+    'Row LabelsSum of Sales',
+    'East30',
+    'West5',
+    '(blank)7',
+    'Grand Total42',
+  ]);
+
+  // Row Labels › Value Filters › Greater Than...: West's 5 goes, and from the total.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters')
+    .getByRole('menuitem', { name: 'Greater Than...', exact: true })
+    .click();
+  const filter = dialog(page, 'Value Filter (Region)');
+  await expect(filter.getByRole('combobox', { name: 'Value field' })).toHaveText('Sum of Sales');
+  await expect(filter.getByRole('combobox', { name: 'Comparison' })).toHaveText('is greater than');
+  await filter.getByRole('textbox', { name: 'Value' }).fill('6');
+  await page.screenshot({ path: test.info().outputPath('value-filter.png') });
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', '(blank)7', 'Grand Total37']);
+
+  // Between, from the dialog's own list; its ends either way round.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Greater Than...' }).click();
+  await selectIn(filter.getByRole('combobox', { name: 'Comparison' }), 'is between');
+  await filter.getByRole('textbox', { name: 'From' }).fill('10');
+  await filter.getByRole('textbox', { name: 'To' }).fill('4');
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'West5', '(blank)7', 'Grand Total12']);
+
+  // Top 10: the top item.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Top 10...' }).click();
+  const top = dialog(page, 'Top 10 Filter (Region)');
+  await expect(top.getByRole('spinbutton', { name: 'Number' })).toHaveValue('10');
+  await top.getByRole('spinbutton', { name: 'Number' }).fill('1');
+  await top.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+
+  // Kept on reload; then cleared from the Fields pane's Region menu.
+  await saved(page);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sheet2' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+  await report.getByRole('cell', { name: 'East' }).click();
+  await pane.getByRole('button', { name: 'Region options' }).click();
+  await menu(page, 'Region options').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters (Region)')
+    .getByRole('menuitem', { name: 'Clear Filter From "Region"' })
+    .click();
+  await expect(rows).toHaveCount(5);
+});
+
 test('PivotTable › From Table/Range makes a report on a new sheet, built in the Fields pane', async ({
   page,
 }) => {
@@ -183,7 +314,7 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
     'Average of Sales',
   );
   await settings.getByRole('tab', { name: 'Show Values As' }).click();
-  await settings.getByRole('combobox', { name: 'Show values as' }).selectOption('% of Grand Total');
+  await selectIn(settings.getByRole('combobox', { name: 'Show values as' }), '% of Grand Total');
   await settings.getByRole('button', { name: 'OK' }).click();
   await expect(report.getByRole('columnheader', { name: 'Average of Sales' })).toBeVisible();
   await expect(rows.last()).toHaveText('Grand Total100.00%');

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { selectIn } from './ribbon.ts';
+
 // Excel's reference window, where Home shows all its groups (spec/reference/excel).
 test.use({ viewport: { width: 1512, height: 806 } });
 
@@ -184,7 +186,7 @@ test('find and replace searches a specific range, or every sheet', async ({ page
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
 
-  await dialog.getByRole('combobox', { name: 'Search' }).selectOption('Specific range');
+  await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'Specific range');
   await dialog.getByRole('textbox', { name: 'Range' }).fill('Sheet1!A2:A3');
   await dialog.getByRole('textbox', { name: 'Replace with' }).fill('y');
   await dialog.getByRole('button', { name: 'Replace all' }).click();
@@ -192,7 +194,7 @@ test('find and replace searches a specific range, or every sheet', async ({ page
   await expect(cell(page, 'A1')).toHaveText('x');
   await expect(cell(page, 'A2')).toHaveText('y');
 
-  await dialog.getByRole('combobox', { name: 'Search' }).selectOption('All sheets');
+  await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'All sheets');
   await dialog.getByRole('button', { name: 'Replace all' }).click();
   await expect(dialog.getByText('Replaced 2 instances of x with y')).toBeVisible();
   await page.keyboard.press('Escape');

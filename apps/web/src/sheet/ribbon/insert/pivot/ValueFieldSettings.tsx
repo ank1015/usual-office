@@ -8,7 +8,9 @@ import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../../editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
+import { pivotOps } from './fit.ts';
 import { AGGREGATES, measureName } from './model.ts';
+import { Select } from '../../Select.tsx';
 
 export const SHOW_AS: { value: PivotShowAs; label: string }[] = [
   { value: 'normal', label: 'No Calculation' },
@@ -75,7 +77,7 @@ function ValueFieldSettings({
       ...(caption === '' || caption === automatic ? {} : { name: caption }),
     };
     const measures = pivot.measures.map((m, i) => (i === index ? next : m));
-    if (editor.apply({ type: 'setPivotTable', sheet, pivot: { ...pivot, measures } })) close();
+    if (editor.apply(pivotOps(editor.workbook, sheet, { ...pivot, measures }))) close();
   }
 
   return (
@@ -136,7 +138,7 @@ function ValueFieldSettings({
       ) : (
         <div role="tabpanel" aria-label="Show Values As">
           <RibbonField label="Show values as">
-            <select
+            <Select
               value={showAs}
               onChange={(e) => {
                 const chosen = SHOW_AS.find((o) => o.value === e.target.value);
@@ -148,7 +150,7 @@ function ValueFieldSettings({
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </RibbonField>
         </div>
       )}

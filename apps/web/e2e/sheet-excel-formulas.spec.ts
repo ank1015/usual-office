@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { optionsOf, selectIn } from './ribbon.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
@@ -194,9 +196,7 @@ test('Insert function finds a function by category or search; Next asks for its 
   );
 
   // Its categories: Recently used, All, then each.
-  await category.click();
-  const categories = menu(page, 'Select category');
-  await expect(categories.getByRole('menuitemradio')).toHaveText([
+  expect(await optionsOf(category)).toEqual([
     'Recently used',
     'All',
     'Financial',
@@ -210,7 +210,7 @@ test('Insert function finds a function by category or search; Next asks for its 
     'Engineering',
     'Compatibility',
   ]);
-  await categories.getByRole('menuitemradio', { name: 'Logical' }).click();
+  await selectIn(category, 'Logical');
   await expect(category).toHaveText('Logical');
   await expect(list.getByRole('option').first()).toHaveText('AND');
   await list.getByRole('option', { name: 'IF', exact: true }).click();
@@ -290,8 +290,8 @@ test('Name Manager defines, lists, edits and deletes names', async ({ page }) =>
   await expect(refersTo).toHaveValue('=Sheet1!$A$1');
   await name.fill('TaxRate');
   await form.getByRole('textbox', { name: 'Comment' }).fill('The tax rate');
-  await expect(form.getByRole('combobox', { name: 'Scope' })).toHaveValue('');
-  await expect(form.getByRole('combobox', { name: 'Scope' }).locator('option')).toHaveText([
+  await expect(form.getByRole('combobox', { name: 'Scope' })).toHaveText('Workbook');
+  expect(await optionsOf(form.getByRole('combobox', { name: 'Scope' }))).toEqual([
     'Workbook',
     'Sheet1',
   ]);
@@ -307,6 +307,18 @@ test('Name Manager defines, lists, edits and deletes names', async ({ page }) =>
   await cell(page, 'B2').click();
   await page.keyboard.type('=A2*TaxRate\n');
   await expect(cell(page, 'B2')).toHaveText('20');
+
+  // The formula's suggestions list the name, with its comment, beside the functions.
+  await cell(page, 'C2').click();
+  await page.keyboard.type('=A2*tax');
+  const suggestions = page.getByRole('listbox', { name: 'Suggestions' });
+  const offered = suggestions.getByRole('option', { name: 'TaxRate' });
+  await expect(offered).toContainText('The tax rate');
+  await expect(suggestions).toContainText('Names');
+  await offered.dispatchEvent('pointerdown');
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('=A2*TaxRate');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'C2')).toHaveText('20');
 
   // Refers to's range is picked by selecting cells while it has the keyboard.
   await rate.hover();
@@ -438,4 +450,53 @@ test('the shortcuts open Insert Function and Name Manager', async ({ page }) => 
   await expect(dialog).toBeHidden();
   await page.keyboard.press(`${mod}+F3`);
   await expect(page.getByRole('dialog', { name: 'Name Manager' })).toBeVisible();
+});
+
+test('Function Arguments takes a range picked on the grid into the box with the keyboard', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'A1', ['1', '2', '3']);
+  await typeColumn(page, 'B1', ['10']);
+  await cell(page, 'C1').click();
+  await ribbon(page).getByRole('button', { name: 'Insert Function' }).click();
+  await page
+    .getByRole('dialog', { name: 'Insert function' })
+    .getByRole('button', { name: 'Next' })
+    .click();
+  const args = page.getByRole('dialog', { name: 'Function Arguments' });
+  const first = args.getByRole('textbox', { name: 'Value1' });
+  await first.click();
+
+  // Dragged over A1:A3, the box takes the range, and the keyboard is back in it.
+  const from = await cell(page, 'A1').boundingBox();
+  const to = await cell(page, 'A3').boundingBox();
+  if (from === null || to === null) throw new Error('Not drawn');
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 10, to.y + 10, { steps: 5 });
+  await page.mouse.up();
+  await expect(first).toHaveValue('A1:A3');
+  await expect(first).toBeFocused();
+  await expect(args).toBeVisible();
+  await expect(args.getByText('= {1,2,3}')).toBeVisible();
+
+  // A click on a cell, for the next box.
+  const second = args.getByRole('textbox', { name: 'Value2' });
+  await second.click();
+  await cell(page, 'B1').click();
+  await expect(second).toHaveValue('B1');
+  await expect(first).toHaveValue('A1:A3');
+  await expect(args.getByLabel('Formula result')).toHaveText('16');
+
+  // Once another control has the keyboard, a click on the grid picks for no box.
+  await args.getByRole('link', { name: 'Help on this function' }).focus();
+  await cell(page, 'D5').click();
+  await expect(second).toHaveValue('B1');
+
+  await args.getByRole('button', { name: 'OK' }).click();
+  await expect(args).toBeHidden();
+  await expect(cell(page, 'C1')).toHaveText('16');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('C1');
+  await expect(bar(page)).toHaveValue('=SUM(A1:A3,B1)');
 });

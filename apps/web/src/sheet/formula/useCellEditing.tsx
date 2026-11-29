@@ -112,6 +112,13 @@ export function useCellEditing(
       !(s.origin.sheet === editor.sheet && sameCell(s.origin, active))
     )
       store.set(undefined);
+    // A text area made afresh has its caret at the start: the edit's is where it was.
+    const el = input.current;
+    const kept = store.get();
+    if (el !== null) {
+      const caret = kept === undefined ? el.value.length : Math.min(kept.caret, el.value.length);
+      el.setSelectionRange(caret, caret);
+    }
     const back = store.takeReturn();
     if (back !== undefined) {
       grid.go(back.delta === 0 ? back.at : grid.step(back.at, back.axis, back.delta, false));
@@ -233,7 +240,7 @@ export function useCellEditing(
   }
 
   /** The keys of an edit, before the grid's own. Says whether it took the key. */
-  function onKey(e: KeyboardEvent<HTMLInputElement>): boolean {
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
     const s = store.get();
     if (s === undefined) return false;
     const formula = isFormula(s.text);
@@ -248,9 +255,11 @@ export function useCellEditing(
         setChoice({ name: offered.name, index: (index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
         return true;
       }
-      if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey) {
+      const info = offered.list[index];
+      // A name typed out in full (a defined name, a table) is left as it is: the key goes on.
+      const typedOut = info?.insert === live.text.slice(offered.start, live.caret);
+      if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && !typedOut) {
         e.preventDefault();
-        const info = offered.list[index];
         if (info !== undefined) choose(info);
         return true;
       }
@@ -307,14 +316,14 @@ export function useCellEditing(
     return false;
   }
 
-  function onChange(e: ChangeEvent<HTMLInputElement>) {
+  function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const text = e.currentTarget.value;
     const caret = e.currentTarget.selectionStart ?? text.length;
     if (store.get() === undefined) setEditing(text, 'bar');
     store.update({ text, caret, pointing: undefined });
   }
 
-  function onSelect(e: SyntheticEvent<HTMLInputElement>) {
+  function onSelect(e: SyntheticEvent<HTMLTextAreaElement>) {
     const s = store.get();
     const el = e.currentTarget;
     if (s === undefined || el.value !== s.text) return;
