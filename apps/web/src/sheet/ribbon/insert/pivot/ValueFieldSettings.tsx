@@ -8,6 +8,7 @@ import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../../editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
+import { pivotOps } from './fit.ts';
 import { AGGREGATES, measureName } from './model.ts';
 import { Select } from '../../Select.tsx';
 
@@ -76,7 +77,7 @@ function ValueFieldSettings({
       ...(caption === '' || caption === automatic ? {} : { name: caption }),
     };
     const measures = pivot.measures.map((m, i) => (i === index ? next : m));
-    if (editor.apply({ type: 'setPivotTable', sheet, pivot: { ...pivot, measures } })) close();
+    if (editor.apply(pivotOps(editor.workbook, sheet, { ...pivot, measures }))) close();
   }
 
   return (

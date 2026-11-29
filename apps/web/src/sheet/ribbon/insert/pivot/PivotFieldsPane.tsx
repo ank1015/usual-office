@@ -26,6 +26,7 @@ import {
 } from './model.ts';
 import { openValueFieldSettings } from './ValueFieldSettings.tsx';
 import { readPivot, readPivotData } from './data.ts';
+import { pivotOps } from './fit.ts';
 
 export const PIVOT_PANE = 'pivot-fields';
 
@@ -70,7 +71,7 @@ function PivotFields({ id }: { id: string }) {
       </p>
     );
   const fields = data.data.fields;
-  const update = (next: PivotTable) => editor.apply({ type: 'setPivotTable', sheet, pivot: next });
+  const update = (next: PivotTable) => editor.apply(pivotOps(editor.workbook, sheet, next));
 
   const shown = fields
     .map((name, field) => ({ name, field }))

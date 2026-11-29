@@ -113,6 +113,72 @@ test('Insert has Excel’s controls, in its order', async ({ page }) => {
   await expect(insert(page).getByRole('button', { name: 'Slicer' })).toBeDisabled();
 });
 
+/** A PivotTable of SALES on a new sheet, its Fields pane open. */
+async function newPivot(page: Page, rows: string[][] = SALES) {
+  await newSpreadsheet(page);
+  await typeRows(page, rows);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  await dialog(page, 'Create PivotTable').getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  return {
+    report: page.getByRole('region', { name: 'PivotTable1' }),
+    pane: page.getByRole('complementary', { name: 'PivotTable Fields' }),
+  };
+}
+
+test('a wide PivotTable’s cells sit in the sheet’s columns, widened to fit as one change', async ({
+  page,
+}) => {
+  const long = 'Eastern seaboard and the coastal plains';
+  const { report, pane } = await newPivot(page, [
+    ['Region', 'Rep', 'Sales'],
+    [long, 'Ann', '10'],
+    ['West', 'Bo', '20'],
+  ]);
+  const header = (name: string) =>
+    page.getByRole('grid', { name: 'Sheet' }).getByRole('columnheader', { name, exact: true });
+  const a = await header('A').boundingBox();
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Rep' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await expect(report.getByRole('row').nth(1)).toHaveText(`${long}10`);
+
+  // Column A was widened to the long label; each report column is the sheet's column.
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  for (const [name, letter] of [
+    ['Row Labels', 'A'],
+    ['Sum of Sales', 'B'],
+  ] as const) {
+    const cellBox = await report.getByRole('columnheader', { name }).boundingBox();
+    const column = await header(letter).boundingBox();
+    expect(cellBox?.x).toBeCloseTo(column?.x ?? 0, 0);
+    expect(cellBox?.width).toBeCloseTo(column?.width ?? 0, 0);
+  }
+  const label = report.getByRole('cell', { name: long, exact: true });
+  const text = label.getByText(long, { exact: true });
+  // Its text fits: not cut off.
+  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // Undone, the field and the widening go together.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Sales' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  await undo.click();
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Region' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeCloseTo(a?.width ?? 0, 0);
+});
+
 test('PivotTable › From Table/Range makes a report on a new sheet, built in the Fields pane', async ({
   page,
 }) => {
