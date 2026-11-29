@@ -7,9 +7,6 @@
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on --var WORKBOOKS:memory --infer-origin-from-routes=false",
     "serve:e2e": "e2e/serve.sh"
   },
-  "dependencies": {
-    "@usual-office/core": "workspace:*"
-  },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
     "@modelcontextprotocol/client": "^2.4.0",

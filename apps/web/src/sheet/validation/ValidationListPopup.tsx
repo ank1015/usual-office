@@ -20,7 +20,14 @@ function ChoiceList({ at }: { at: CellRef }) {
   const ref = useRef<HTMLDivElement>(null);
   const [choices] = useState(() => editor.workbook.validationChoices(editor.sheet, at));
   const current = editor.view.cells.find((c) => c.row === at.row && c.col === at.col)?.display;
-  const [focused, setFocused] = useState(() => Math.max(0, choices.indexOf(current ?? '')));
+  const [focused, setFocusedState] = useState(() => Math.max(0, choices.indexOf(current ?? '')));
+  // Keys read the choice from here, not from the last render: an Enter right after an arrow
+  // chooses what the arrow moved to, even before that is drawn.
+  const focusedNow = useRef(focused);
+  const setFocused = (index: number) => {
+    focusedNow.current = index;
+    setFocusedState(index);
+  };
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -77,10 +84,10 @@ function ChoiceList({ at }: { at: CellRef }) {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           const step = e.key === 'ArrowDown' ? 1 : -1;
-          setFocused(Math.max(0, Math.min(choices.length - 1, focused + step)));
+          setFocused(Math.max(0, Math.min(choices.length - 1, focusedNow.current + step)));
         } else if (e.key === 'Enter') {
           e.preventDefault();
-          const choice = choices[focused];
+          const choice = choices[focusedNow.current];
           if (choice !== undefined) choose(choice);
         } else if (e.key === 'Escape' || e.key === 'Tab') {
           e.preventDefault();
