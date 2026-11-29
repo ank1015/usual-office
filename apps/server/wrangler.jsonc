@@ -19,6 +19,10 @@
     "run_worker_first": ["/api/*"],
   },
   "preview_urls": true,
+  // Served at usualoffice.com; the workers.dev address stays, as files made there are in that
+  // address's browser storage. www is sent to usualoffice.com by a redirect rule of the zone.
+  "workers_dev": true,
+  "routes": [{ "pattern": "usualoffice.com", "custom_domain": true }],
   "d1_databases": [
     {
       "binding": "DB",
