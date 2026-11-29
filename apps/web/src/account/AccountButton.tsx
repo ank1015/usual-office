@@ -51,7 +51,7 @@ export function AccountButton({ afterClose }: { afterClose?: (() => void) | unde
           <p className="account-error" role="alert">
             {problem.problem === 'offline'
               ? "You're offline. Connect to the internet to sign out."
-              : messageOf(problem.problem, problem.retryAfter)}
+              : "Signing out isn't available right now. Try again later."}
           </p>
           <div className="account-buttons">
             <button type="button" className="primary" onClick={close}>

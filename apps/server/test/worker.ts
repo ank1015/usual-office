@@ -78,12 +78,14 @@ export async function startServer({
       const headers = new Headers(init.headers);
       if (!headers.has('Origin') && init.method === 'POST') headers.set('Origin', ORIGIN);
       if (!headers.has('CF-Connecting-IP')) headers.set('CF-Connecting-IP', '192.0.2.1');
-      // The harness's fetch is undici's, typed apart from the Workers' own; the same at run time.
       const response = await harness.fetch(`${ORIGIN}${path}`, {
         ...(init as object),
         headers,
       } as Parameters<typeof harness.fetch>[1]);
-      return response as unknown as Response;
+      // Read at once: a body left unread until after the next request can be lost ("Body has
+      // already been read").
+      const bytes = await response.arrayBuffer();
+      return new Response(bytes, { status: response.status, headers: [...response.headers] });
     },
     async reset() {
       if (!database) return;
