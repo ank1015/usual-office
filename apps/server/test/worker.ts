@@ -5,7 +5,7 @@
 
 import { join } from 'node:path';
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
 import { createTestHarness, experimental_readRawConfig, type TestHarness } from 'wrangler';
 
 const root = join(import.meta.dirname, '..');
@@ -18,6 +18,13 @@ export type Server = {
   /** Removes every row, between tests. */
   reset: () => Promise<void>;
   dispose: () => Promise<void>;
+  /**
+   * Opens a WebSocket to the Worker, as a page of the app would (its Origin, `headers` such as
+   * the cookie): the socket, accepted, or the response when it was not upgraded.
+   */
+  connect: (path: string, headers?: HeadersInit) => Promise<WebSocket>;
+  /** Puts a room away as Cloudflare does when nothing happens: its connections stay open. */
+  hibernate: (fileId: string) => Promise<void>;
 };
 
 type Options = {
@@ -30,6 +37,8 @@ type Options = {
 };
 
 const TABLES = [
+  'guests',
+  'invitations',
   'file_access',
   'links',
   'files',
@@ -65,7 +74,7 @@ export async function startServer({
     ],
   });
   await harness.listen();
-  const worker = harness.getWorker<{ DB: D1Database }>();
+  const worker = harness.getWorker<{ DB: D1Database; ROOMS: DurableObjectNamespace }>();
   let db = undefined as unknown as D1Database;
   if (database) {
     await worker.applyD1Migrations('DB');
@@ -92,6 +101,24 @@ export async function startServer({
       await db.batch(TABLES.map((table) => db.prepare(`DELETE FROM ${table}`)));
     },
     dispose: () => harness.close(),
+    async connect(path, init = {}) {
+      const headers = new Headers(init);
+      headers.set('Upgrade', 'websocket');
+      if (!headers.has('Origin')) headers.set('Origin', ORIGIN);
+      const response = (await harness.fetch(`${ORIGIN}${path}`, {
+        headers,
+      } as Parameters<typeof harness.fetch>[1])) as unknown as Response & {
+        // Miniflare's: accepted on this side before it is used.
+        webSocket: (WebSocket & { accept: () => void }) | null;
+      };
+      if (response.webSocket === null) {
+        throw new Error(`Not upgraded: ${response.status} ${await response.text()}`);
+      }
+      response.webSocket.accept();
+      return response.webSocket;
+    },
+    hibernate: (fileId) =>
+      worker.evictDurableObject('ROOMS', { name: fileId, webSockets: 'hibernate' }),
   };
 }
 
