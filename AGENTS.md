@@ -26,8 +26,11 @@ envelope (who, where, when: `apps/web/src/sheet/changes.ts`), and the engine app
 (`Workbook.applyEnvelope`), at the envelope's time, all or none. The engine gives back the
 operations that reverse it, which undo applies as a change of its own, and what it changed.
 The app saves the envelope to IndexedDB, after the file's saved copy, which it renews now and
-then (`toJson`). `boundaries.json` says what each part may depend on, and `pnpm check`
-enforces it.
+then (`toJson`). When a file is open in more than one tab (later: on a server), one tab holds
+the order of its changes and the others send theirs to it: others' changes reach the editor
+through `receive`, which first moves undo, redo and the selection past them
+(`apps/web/src/sync/`, decision 0013). `boundaries.json` says what each part may depend on,
+and `pnpm check` enforces it.
 
 ## Commands
 
