@@ -26,7 +26,7 @@ pub use drawing::{
 };
 pub use pivot::{
     PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,
-    PivotSource, PivotTable, Slicer,
+    PivotSource, PivotTable, PivotTopBy, PivotValueCondition, PivotValueFilter, Slicer,
 };
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -60,6 +60,11 @@ impl InsertObjects {
     /// Whether they hold what only version 15 of the file writes.
     pub(crate) fn is_v15(&self) -> bool {
         !self.components.is_empty()
+    }
+
+    /// Whether they hold what only version 16 of the file writes.
+    pub(crate) fn is_v16(&self) -> bool {
+        self.pivots.iter().any(PivotTable::is_v16)
     }
 }
 

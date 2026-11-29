@@ -21,6 +21,7 @@ import { Apart, ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { readPivotData } from './pivot/data.ts';
 import { display } from '../../clipboard.ts';
 import { pivotOps, reportLayout } from './pivot/fit.ts';
+import { valueFilterEntries } from './pivot/ValueFilters.tsx';
 import { labelText, type ReportCell } from './pivot/layout.ts';
 import { pivotName, sourceOf } from './pivot/model.ts';
 import { openPivotFields, PIVOT_PANE } from './pivot/PivotFieldsPane.tsx';
@@ -137,6 +138,26 @@ export function PivotReport({
       {},
     );
   const data = result.data;
+  // Row Labels' ⌄: the sorts, then each row field's Value Filters.
+  const rowEntries = (): MenuEntry[] => {
+    const filtersOf = (field: number) => () =>
+      valueFilterEntries(pivot, field, data.fields, update);
+    const [only] = pivot.rows;
+    return [
+      ...sortEntries(),
+      { type: 'divider' },
+      ...(pivot.rows.length === 1 && only !== undefined
+        ? [{ label: 'Value Filters', icon: 'filter', submenu: filtersOf(only) }]
+        : [
+            { type: 'heading', label: 'Value Filters' } as const,
+            ...pivot.rows.map((field) => ({
+              label: data.fields[field] ?? '',
+              submenuLabel: `Value Filters (${data.fields[field] ?? ''})`,
+              submenu: filtersOf(field),
+            })),
+          ]),
+    ];
+  };
   const layout = reportLayout(pivot, data);
   const rowHeight = (i: number) => Math.max(20, rows.size(pivot.anchor.row + i) || 20);
 
@@ -182,7 +203,7 @@ export function PivotReport({
       data={data.fields}
       update={update}
       select={select}
-      sortEntries={sortEntries}
+      sortEntries={rowEntries}
     />,
     { width: widths.reduce((a, b) => a + b, 0) },
   );

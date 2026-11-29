@@ -179,6 +179,69 @@ test('a wide PivotTable’s cells sit in the sheet’s columns, widened to fit a
     .toBeCloseTo(a?.width ?? 0, 0);
 });
 
+test('Value Filters leave out a row field’s items by their values, Top 10 too', async ({
+  page,
+}) => {
+  const { report, pane } = await newPivot(page);
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  const rows = report.getByRole('row');
+  await expect(rows).toHaveText([
+    'Row LabelsSum of Sales',
+    'East30',
+    'West5',
+    '(blank)7',
+    'Grand Total42',
+  ]);
+
+  // Row Labels › Value Filters › Greater Than...: West's 5 goes, and from the total.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters')
+    .getByRole('menuitem', { name: 'Greater Than...', exact: true })
+    .click();
+  const filter = dialog(page, 'Value Filter (Region)');
+  await expect(filter.getByRole('combobox', { name: 'Value field' })).toHaveText('Sum of Sales');
+  await expect(filter.getByRole('combobox', { name: 'Comparison' })).toHaveText('is greater than');
+  await filter.getByRole('textbox', { name: 'Value' }).fill('6');
+  await page.screenshot({ path: test.info().outputPath('value-filter.png') });
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', '(blank)7', 'Grand Total37']);
+
+  // Between, from the dialog's own list; its ends either way round.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Greater Than...' }).click();
+  await selectIn(filter.getByRole('combobox', { name: 'Comparison' }), 'is between');
+  await filter.getByRole('textbox', { name: 'From' }).fill('10');
+  await filter.getByRole('textbox', { name: 'To' }).fill('4');
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'West5', '(blank)7', 'Grand Total12']);
+
+  // Top 10: the top item.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Top 10...' }).click();
+  const top = dialog(page, 'Top 10 Filter (Region)');
+  await expect(top.getByRole('spinbutton', { name: 'Number' })).toHaveValue('10');
+  await top.getByRole('spinbutton', { name: 'Number' }).fill('1');
+  await top.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+
+  // Kept on reload; then cleared from the Fields pane's Region menu.
+  await saved(page);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sheet2' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+  await report.getByRole('cell', { name: 'East' }).click();
+  await pane.getByRole('button', { name: 'Region options' }).click();
+  await menu(page, 'Region options').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters (Region)')
+    .getByRole('menuitem', { name: 'Clear Filter From "Region"' })
+    .click();
+  await expect(rows).toHaveCount(5);
+});
+
 test('PivotTable › From Table/Range makes a report on a new sheet, built in the Fields pane', async ({
   page,
 }) => {

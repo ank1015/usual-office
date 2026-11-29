@@ -94,6 +94,115 @@ pub struct PivotFilter {
     pub selected: Vec<Value>,
 }
 
+/// Excel's Top 10 counts items, a percent of the total, or items up to a sum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PivotTopBy {
+    Items,
+    Percent,
+    Sum,
+}
+
+/// What a value filter keeps: the items whose value of its value field passes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PivotValueCondition {
+    Equal {
+        value: f64,
+    },
+    NotEqual {
+        value: f64,
+    },
+    Greater {
+        value: f64,
+    },
+    GreaterOrEqual {
+        value: f64,
+    },
+    Less {
+        value: f64,
+    },
+    LessOrEqual {
+        value: f64,
+    },
+    /// From `from` to `to`, both kept, in either order.
+    Between {
+        from: f64,
+        to: f64,
+    },
+    NotBetween {
+        from: f64,
+        to: f64,
+    },
+    /// Excel's Top 10: the `count` largest items (or smallest, with `bottom`), the largest items
+    /// making up `count` percent of their total, or up to a sum of `count`.
+    Top {
+        count: f64,
+        by: PivotTopBy,
+        bottom: bool,
+    },
+}
+
+/// Excel's Value Filters, on a row or column field: its items (within each item around them)
+/// whose value of a value field fails the condition are left out of the report, its totals too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(deny_unknown_fields)]
+pub struct PivotValueFilter {
+    /// The row or column field it is on.
+    pub field: u32,
+    /// The value field it reads: an index into the measures.
+    pub measure: u32,
+    pub condition: PivotValueCondition,
+}
+
+impl PivotValueCondition {
+    fn numbers(self) -> Vec<f64> {
+        match self {
+            Self::Equal { value }
+            | Self::NotEqual { value }
+            | Self::Greater { value }
+            | Self::GreaterOrEqual { value }
+            | Self::Less { value }
+            | Self::LessOrEqual { value } => vec![value],
+            Self::Between { from, to } | Self::NotBetween { from, to } => vec![from, to],
+            Self::Top { count, .. } => vec![count],
+        }
+    }
+
+    /// Whether a value passes a comparing condition; a missing value passes none but Does Not
+    /// Equal and Not Between, as Excel's.
+    fn passes(self, value: Option<f64>) -> bool {
+        let Some(v) = value else {
+            return matches!(self, Self::NotEqual { .. } | Self::NotBetween { .. });
+        };
+        let within = |from: f64, to: f64| from.min(to) <= v && v <= from.max(to);
+        match self {
+            Self::Equal { value } => same(v, value),
+            Self::NotEqual { value } => !same(v, value),
+            Self::Greater { value } => v > value,
+            Self::GreaterOrEqual { value } => v >= value,
+            Self::Less { value } => v < value,
+            Self::LessOrEqual { value } => v <= value,
+            Self::Between { from, to } => within(from, to),
+            Self::NotBetween { from, to } => !within(from, to),
+            Self::Top { .. } => true,
+        }
+    }
+}
+
+/// Whether two numbers are equal but for the last digit's rounding, as sums of decimals are.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs()).max(1.0)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
@@ -109,9 +218,22 @@ pub struct PivotTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub sort: Option<PivotSort>,
+    /// Since file version 16: at most one for each row or column field.
+    #[serde(
+        rename = "valueFilters",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub value_filters: Vec<PivotValueFilter>,
 }
 
 impl PivotTable {
+    /// Whether it holds what only version 16 of the file writes.
+    pub(crate) fn is_v16(&self) -> bool {
+        !self.value_filters.is_empty()
+    }
+
     /// Whether it holds what only version 13 of the file writes.
     pub(crate) fn is_v13(&self) -> bool {
         self.sort.is_some()
@@ -311,6 +433,7 @@ impl Workbook {
                 "a pivot table is sorted by a value it does not have",
             ));
         }
+        check_value_filters(&pivot)?;
         for slicer in self.sheets.iter().flat_map(|s| &s.objects.insert.slicers) {
             if slicer.pivots.contains(&pivot.id) {
                 let field_fits = source
@@ -621,9 +744,8 @@ impl Workbook {
             .filter(|(_, values)| !values.is_empty())
             .map(|(field, values)| (field, values.iter().map(key).collect::<BTreeSet<_>>()))
             .collect::<Vec<_>>();
-        let mut report = Report::default();
-        for row in source.range.start_row + u32::from(source.header)..=source.range.end_row {
-            let value = |field| {
+        let value_at = |row: u32| {
+            move |field: u32| {
                 self.calculated_value_at(
                     source.sheet,
                     CellRef {
@@ -631,21 +753,151 @@ impl Workbook {
                         col: source.range.start_col + field,
                     },
                 )
-            };
-            if filters
-                .iter()
-                .all(|(field, choices)| choices.contains(&key(&value(*field))))
-            {
-                report.push(pivot, value);
+            }
+        };
+        // The source rows the report filters keep.
+        let kept = (source.range.start_row + u32::from(source.header)..=source.range.end_row)
+            .filter(|&row| {
+                let value = value_at(row);
+                filters
+                    .iter()
+                    .all(|(field, choices)| choices.contains(&key(&value(*field))))
+            })
+            .collect::<Vec<_>>();
+        let build = |rows: &mut dyn Iterator<Item = u32>| {
+            let mut report = Report::default();
+            for row in rows {
+                report.push(pivot, value_at(row));
                 if report.size(pivot.measures.len()) > MAX_CELLS {
                     return Err(Error::Bounds(
                         "a pivot report can have up to 100,000 output values",
                     ));
                 }
             }
+            Ok(report)
+        };
+        let report = build(&mut kept.iter().copied())?;
+        if pivot.value_filters.is_empty() {
+            return Ok(report.finish(pivot, source.fields));
         }
-        Ok(report.finish(pivot, source.fields))
+        // Value filters read the report: the items they leave out go, with their source rows,
+        // and the report is made again without them, its totals too.
+        let out = report.left_out(pivot);
+        let mut shown = kept.iter().copied().filter(|&row| {
+            let value = value_at(row);
+            let row_key = pivot
+                .rows
+                .iter()
+                .map(|&f| key(&value(f)))
+                .collect::<Vec<_>>();
+            let col_key = pivot
+                .columns
+                .iter()
+                .map(|&f| key(&value(f)))
+                .collect::<Vec<_>>();
+            !out.rows.iter().any(|item| row_key.starts_with(item))
+                && !out.columns.iter().any(|item| col_key.starts_with(item))
+        });
+        Ok(build(&mut shown)?.finish(pivot, source.fields))
     }
+}
+
+/// The row and column items value filters leave out: each the keys of its field and those
+/// around it.
+#[derive(Default)]
+struct LeftOut {
+    rows: Vec<GroupKey>,
+    columns: Vec<GroupKey>,
+}
+
+/// The items one value filter leaves out, of `items` (each with its value): grouped by the
+/// items around them, as Excel reads a filter on an inner field within each outer item.
+fn left_out_of(
+    condition: PivotValueCondition,
+    items: Vec<(&GroupKey, Option<f64>)>,
+) -> Vec<GroupKey> {
+    let PivotValueCondition::Top { count, by, bottom } = condition else {
+        return items
+            .into_iter()
+            .filter(|(_, value)| !condition.passes(*value))
+            .map(|(item, _)| item.clone())
+            .collect();
+    };
+    let mut siblings: BTreeMap<&[Key], Vec<(&GroupKey, Option<f64>)>> = BTreeMap::new();
+    for (item, value) in items {
+        siblings
+            .entry(&item[..item.len() - 1])
+            .or_default()
+            .push((item, value));
+    }
+    let mut out = Vec::new();
+    for mut group in siblings.into_values() {
+        // Largest first for Top, smallest for Bottom; an item without a value never kept.
+        group.sort_by(|a, b| match (a.1, b.1) {
+            (Some(x), Some(y)) if bottom => x.total_cmp(&y),
+            (Some(x), Some(y)) => y.total_cmp(&x),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        let total: f64 = group.iter().filter_map(|(_, value)| *value).sum();
+        let target = match by {
+            PivotTopBy::Items => count.ceil(),
+            PivotTopBy::Percent => total * count / 100.0,
+            PivotTopBy::Sum => count,
+        };
+        let mut reached = 0.0;
+        let mut kept = 0.0;
+        for (item, value) in group {
+            let keep = value.is_some()
+                && match by {
+                    PivotTopBy::Items => kept < target,
+                    // Items are kept, in order, until together they reach the target.
+                    PivotTopBy::Percent | PivotTopBy::Sum => reached < target,
+                };
+            if keep {
+                kept += 1.0;
+                reached += value.unwrap_or(0.0);
+            } else {
+                out.push(item.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Each value filter is on a row or column field, one at most for each, reads a value field the
+/// pivot has, and has finite numbers; a Top 10's count is above 0, a percent at most 100.
+fn check_value_filters(pivot: &PivotTable) -> Result<(), Error> {
+    let mut on = BTreeSet::new();
+    for filter in &pivot.value_filters {
+        if !pivot.rows.contains(&filter.field) && !pivot.columns.contains(&filter.field) {
+            return Err(invalid(
+                "a value filter must be on a row or column field of its pivot table",
+            ));
+        }
+        if !on.insert(filter.field) {
+            return Err(invalid("a pivot field can have one value filter"));
+        }
+        if filter.measure as usize >= pivot.measures.len() {
+            return Err(invalid(
+                "a value filter reads a value field its pivot table does not have",
+            ));
+        }
+        let condition = filter.condition;
+        let top = match condition {
+            PivotValueCondition::Top { count, by, .. } => {
+                count > 0.0 && (by != PivotTopBy::Percent || count <= 100.0)
+            }
+            _ => true,
+        };
+        if !top || condition.numbers().iter().any(|n| !n.is_finite()) {
+            return Err(invalid(
+                "a value filter needs finite numbers, and a Top 10 a count above 0 (a percent up to 100)",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn fields_fit(pivot: &PivotTable, field_count: usize) -> bool {
@@ -656,6 +908,7 @@ fn fields_fit(pivot: &PivotTable, field_count: usize) -> bool {
         .chain(pivot.columns.iter().copied())
         .chain(pivot.measures.iter().map(|measure| measure.field))
         .chain(pivot.filters.iter().map(|filter| filter.field))
+        .chain(pivot.value_filters.iter().map(|filter| filter.field))
         .all(|field| (field as usize) < field_count)
 }
 
@@ -755,6 +1008,8 @@ struct Report {
     /// The groups of the first one, two… row fields: the outer items, with their subtotals.
     prefixes: Groups,
     prefix_pairs: Pairs,
+    /// The measures of the first one, two… column fields' items, for value filters on them.
+    column_prefixes: BTreeMap<GroupKey, Vec<Measure>>,
 }
 
 fn group(groups: &mut Groups, fields: &[u32], value: &impl Fn(u32) -> Value) -> GroupKey {
@@ -904,6 +1159,14 @@ impl Report {
             &measured,
         );
         add(&mut self.overall, &measured);
+        if !pivot.value_filters.is_empty() {
+            for len in 1..=col.len() {
+                add(
+                    self.column_prefixes.entry(col[..len].to_vec()).or_default(),
+                    &measured,
+                );
+            }
+        }
         if row.is_empty() {
             return;
         }
@@ -920,6 +1183,34 @@ impl Report {
                 &measured,
             );
         }
+    }
+
+    /// The items the pivot's value filters leave out, by its measures' values as computed.
+    fn left_out(&self, pivot: &PivotTable) -> LeftOut {
+        let mut out = LeftOut::default();
+        for filter in &pivot.value_filters {
+            let measure = filter.measure as usize;
+            let aggregate = pivot.measures[measure].aggregate;
+            let value = |measures: &[Measure]| measures.get(measure)?.result(aggregate);
+            if let Some(at) = pivot.rows.iter().position(|&f| f == filter.field) {
+                let items = self
+                    .prefixes
+                    .iter()
+                    .filter(|(prefix, _)| prefix.len() == at + 1)
+                    .map(|(prefix, (_, measures))| (prefix, value(measures)))
+                    .collect();
+                out.rows.extend(left_out_of(filter.condition, items));
+            } else if let Some(at) = pivot.columns.iter().position(|&f| f == filter.field) {
+                let items = self
+                    .column_prefixes
+                    .iter()
+                    .filter(|(prefix, _)| prefix.len() == at + 1)
+                    .map(|(prefix, measures)| (prefix, value(measures)))
+                    .collect();
+                out.columns.extend(left_out_of(filter.condition, items));
+            }
+        }
+        out
     }
 
     /// The row prefixes in display order: each outer item, then what is inside it.
@@ -1044,6 +1335,8 @@ fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>) {
     let mut kept = 0_u32;
     let mut index = 0_u32;
     let mut sort_measure = None;
+    // Where each measure went, for the value filters reading them.
+    let mut measure_at = Vec::with_capacity(pivot.measures.len());
     pivot.measures.retain_mut(|measure| {
         let at = index;
         index += 1;
@@ -1052,11 +1345,24 @@ fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>) {
             if sorted == Some(at) {
                 sort_measure = Some(kept);
             }
+            measure_at.push(Some(kept));
             kept += 1;
             true
         } else {
+            measure_at.push(None);
             false
         }
+    });
+    // A value filter goes with its field or its measure.
+    pivot.value_filters.retain_mut(|filter| {
+        let field = map(filter.field);
+        let measure = measure_at.get(filter.measure as usize).copied().flatten();
+        let (Some(field), Some(measure)) = (field, measure) else {
+            return false;
+        };
+        filter.field = field;
+        filter.measure = measure;
+        pivot.rows.contains(&field) || pivot.columns.contains(&field)
     });
     if let Some(sort) = pivot.sort
         && sort.measure.is_some()
