@@ -47,6 +47,12 @@ export type ServerLink = {
   role: 'owner' | 'edit' | 'view';
   /** The change of the server's order its saved copy was taken at. */
   seq: number;
+  /**
+   * This browser's changes (`lastSeq`) the server's copy at `seq` already holds: a backup
+   * uploads the saved copy and its changes, so those are not to be sent again; the ones after
+   * are this device's own, still to send. Absent: none.
+   */
+  holds?: number;
 };
 /** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };

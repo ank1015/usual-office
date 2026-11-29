@@ -3,7 +3,7 @@
 // `transportFor`, the room's WebSocket for a file. Signed out or offline, nothing here is used:
 // the app works as it always has.
 
-import { engineVersion, type Envelope, Workbook } from '@usual-office/core';
+import { engineVersion, Workbook } from '@usual-office/core';
 import type { ServerMessage, Transport } from '@usual-office/core/protocol';
 
 import {
@@ -72,29 +72,28 @@ export async function listServerFiles(): Promise<Answer<ServerFile[]>> {
 }
 
 /**
- * Backs a spreadsheet up: its saved copy and the changes after it (or `content`, the workbook as
- * the editor has it now) go to the server, which makes a file of them; this browser's is then
- * marked as that file, at the server's first change (0), which holds them.
+ * Backs a spreadsheet up: its saved copy and the changes after it go to the server, which makes
+ * a file of them; this browser's is then marked as that file, at the server's first change (0),
+ * which holds them (`holds`: changes saved after are still to be sent).
  */
 export async function backUp(
   file: SheetFile,
-  content?: string,
 ): Promise<Answer<{ file: SheetFile; server: ServerFile }>> {
-  let changes: Envelope[] = [];
-  let copy = content;
-  if (copy === undefined) {
-    const opened = await readSheet(file.id);
-    if (opened.file.kind !== 'sheet') return { ok: false, error: 'invalid_file', status: 0 };
-    copy = opened.file.content;
-    changes = opened.changes;
-  }
+  const opened = await readSheet(file.id);
+  if (opened.file.kind !== 'sheet') return { ok: false, error: 'invalid_file', status: 0 };
+  const saved = opened.file;
   const answer = await call<{ file: ServerFile }>('/api/files', {
-    name: file.name,
-    content: copy,
-    changes,
+    name: saved.name,
+    content: saved.content,
+    changes: opened.changes,
   });
   if (!answer.ok) return answer;
-  const server: ServerLink = { id: answer.value.file.id, role: 'owner', seq: 0 };
+  const server: ServerLink = {
+    id: answer.value.file.id,
+    role: 'owner',
+    seq: 0,
+    holds: saved.lastSeq ?? saved.seq ?? 0,
+  };
   return {
     ok: true,
     value: { file: await markServerFile(file.id, server), server: answer.value.file },

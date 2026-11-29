@@ -57,8 +57,8 @@ export function ShareButton({ afterClose }: { afterClose?: () => void }) {
         setOpen({ kind: 'share', server: file.server });
         return;
       }
-      // Backed up as it is now, with what is not saved yet.
-      const backed = await backUp(file, info.current());
+      // Backed up as it is saved: a change not saved yet is one to send after.
+      const backed = await backUp(file);
       if (!backed.ok) setOpen({ kind: 'problem', message: problemOf(backed.error) });
       else if (backed.value.file.server !== undefined) {
         setOpen({ kind: 'share', server: backed.value.file.server });
