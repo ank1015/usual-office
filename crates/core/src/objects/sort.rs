@@ -216,6 +216,17 @@ impl Workbook {
         if first > oriented.end_row {
             return Ok(());
         }
+        // Only the used part sorts: the empty lines after it would stay last anyway.
+        let Some(used) = self.clip_to_used(index, range) else {
+            return Ok(());
+        };
+        let oriented = Range {
+            end_col: oriented.end_col,
+            ..axis.orient(used)
+        };
+        if first > oriented.end_row {
+            return Ok(());
+        }
         let block = Range {
             start_row: first,
             ..oriented
@@ -409,6 +420,9 @@ impl Workbook {
                 "remove duplicates needs key columns inside a worksheet range",
             ));
         }
+        let Some(range) = self.clip_to_used(self.sheet_index(sheet)?, range) else {
+            return Ok(Vec::new());
+        };
         let first = range.start_row + u32::from(has_header);
         if u64::from((range.end_row + 1).saturating_sub(first)) * columns.len() as u64 > 2_000_000 {
             return Err(Error::InvalidData(
@@ -459,6 +473,7 @@ impl Workbook {
         if removed.is_empty() {
             return Ok(());
         }
+        let range = self.clip_to_used(index, range).unwrap_or(range);
         let block = Range {
             start_row: range.start_row + u32::from(has_header),
             ..range
@@ -676,9 +691,21 @@ fn permute_lines<T: Clone + PartialEq>(
     axis: DataAxis,
     to: &dyn Fn(u32) -> Option<u32>,
 ) {
+    // A region on every line of the block, all of which stay, is the same after: a format on
+    // whole columns is not cut into a piece per line.
+    let permutation = (block.start_row..=block.end_row).all(|line| to(line).is_some());
     let mut pieces: Vec<Region<T>> = Vec::new();
+    let mut kept = Vec::new();
     for region in &regions.0 {
         if let Some(inside) = axis.orient(region.range).intersection(block) {
+            if permutation && (inside.start_row, inside.end_row) == (block.start_row, block.end_row)
+            {
+                kept.push(Region {
+                    range: axis.orient(inside),
+                    value: region.value.clone(),
+                });
+                continue;
+            }
             let mut dst_rows: Vec<u32> =
                 (inside.start_row..=inside.end_row).filter_map(to).collect();
             dst_rows.sort_unstable();
@@ -715,6 +742,7 @@ fn permute_lines<T: Clone + PartialEq>(
     }
     regions.set(axis.orient(block), None);
     regions.0.extend(pieces);
+    regions.0.extend(kept);
     regions.0.sort_unstable_by_key(|r| r.range);
 }
 

@@ -1,6 +1,7 @@
 import { Workbook } from '@usual-office/core';
 import { expect, test } from 'vitest';
 
+import { CellFormats } from '../sheetData.ts';
 import {
   cutOf,
   dataRange,
@@ -29,14 +30,14 @@ function cells(rows: string[][], at = { row: 0, col: 0 }): SheetCells {
         workbook.apply({ type: 'setCell', sheet, row: at.row + r, col: at.col + c, input });
     }),
   );
-  const formats = new Map(workbook.formats(sheet).map((f) => [`${f.row}:${f.col}`, f.format]));
+  const formats = new CellFormats(workbook.formatRegions(sheet));
   const layout = workbook.layout(sheet);
   return {
     sheet,
     cells: workbook.cells(sheet),
     rowCount: layout.rowCount,
     columnCount: layout.columnCount,
-    numberFormat: (row, col) => formats.get(`${row}:${col}`)?.numberFormat,
+    numberFormat: (row, col) => formats.at(row, col)?.numberFormat,
   };
 }
 

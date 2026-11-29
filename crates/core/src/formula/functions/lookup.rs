@@ -567,6 +567,10 @@ pub(super) fn column(c: &mut Call) -> Result<Operand> {
 }
 
 fn dimension(c: &Call, rows: bool) -> Result<Operand> {
+    // `ROWS(A:A)` is the sheet's 1,048,576, as in Excel.
+    if let Some(area) = c.written_area(0) {
+        return num(f64::from(if rows { area.rows() } else { area.cols() }));
+    }
     let grid = c.grid(0);
     if let Grid::Value(Value::Error(code)) | Grid::Cell(Value::Error(code)) = grid {
         return Err(code);

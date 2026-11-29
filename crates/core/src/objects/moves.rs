@@ -40,7 +40,13 @@ fn first_moved(shift: Shift) -> u32 {
     }
 }
 
+/// Where a range goes. A range on every row (or column) stays as it is: see
+/// [`Move::spans_axis`].
 pub(crate) fn move_range(change: Move, range: Range) -> Moved {
+    move_cells(change, range, true)
+}
+
+fn move_cells(change: Move, range: Range, keep_whole: bool) -> Moved {
     let r = orient(change, range);
     if r.end_row < first_moved(change.shift) {
         return Moved::Same;
@@ -52,6 +58,9 @@ pub(crate) fn move_range(change: Move, range: Range) -> Moved {
         if r.start_col < start || r.end_col > end {
             return Moved::Split;
         }
+    }
+    if keep_whole && change.spans_axis(r) {
+        return Moved::Same;
     }
     match change.shift.span(r.start_row, r.end_row) {
         None => Moved::Gone,
@@ -109,6 +118,18 @@ impl Objects {
     /// The objects after a structural change of their sheet. Refused (a table torn or pushed
     /// off the grid), nothing is changed: the caller has not changed the sheet yet.
     pub(crate) fn moved(&self, change: Move) -> Result<Self, Error> {
+        // A component pushed past the grid's end would be cut, its cells lost to it: refused,
+        // as Excel refuses to push cells off the sheet.
+        if matches!(change.shift, Shift::Insert { .. })
+            && self.insert.components.iter().any(|component| {
+                matches!(
+                    move_range(change, component.placement.range()),
+                    Moved::To(range) if orient(change, range).end_row >= limit(change)
+                )
+            })
+        {
+            return Err(Error::CellsOffSheet);
+        }
         let mut tables = Vec::with_capacity(self.tables.len());
         for table in &self.tables {
             if let Some(table) = moved_table(change, table)? {
@@ -232,64 +253,18 @@ impl Objects {
             chart.anchor.col = chart.anchor.col.min(bounds.end_col);
         }
     }
-
-    /// Cuts everything to a sheet that shrank to `bounds`.
-    pub(crate) fn clip(&mut self, bounds: Range) {
-        self.links.retain(|&at, _| bounds.has(at));
-        self.notes.retain(|&at, _| bounds.has(at));
-        self.conditional_rules.retain_mut(|rule| {
-            rule.ranges = rule
-                .ranges
-                .iter()
-                .filter_map(|range| range.intersection(bounds))
-                .collect();
-            !rule.ranges.is_empty()
-        });
-        self.comments.retain(|t| {
-            bounds.has(CellRef {
-                row: t.row,
-                col: t.col,
-            })
-        });
-        if let Some(filter) = &mut self.filter {
-            match filter.range.intersection(bounds) {
-                Some(range) => {
-                    filter.range = range;
-                    filter.sort = filter
-                        .sort
-                        .filter(|sort| (range.start_col..=range.end_col).contains(&sort.column));
-                    filter
-                        .criteria
-                        .retain(|c| (range.start_col..=range.end_col).contains(&c.column));
-                }
-                None => self.filter = None,
-            }
-        }
-        self.tables
-            .retain_mut(|table| match table.range.intersection(bounds) {
-                Some(range) => {
-                    table.columns =
-                        table.columns[(range.start_col - table.range.start_col) as usize
-                            ..=(range.end_col - table.range.start_col) as usize]
-                            .to_vec();
-                    table.range = range;
-                    true
-                }
-                None => false,
-            });
-        self.clamp_anchors(bounds);
-    }
 }
 
 fn moved_table(change: Move, table: &Table) -> Result<Option<Table>, Error> {
-    let range = match move_range(change, table.range) {
+    // A table's rows are its cells': one on every row has no room for more.
+    let range = match move_cells(change, table.range, false) {
         Moved::Same => return Ok(Some(table.clone())),
         Moved::Split => return Err(Error::InvalidTable("the change would split a table")),
         Moved::Gone => return Ok(None),
         Moved::To(range) => range,
     };
     if orient(change, range).end_row >= limit(change) {
-        return Err(Error::Bounds("the change would push a table off the sheet"));
+        return Err(Error::CellsOffSheet);
     }
     let mut moved = table.clone();
     moved.range = range;

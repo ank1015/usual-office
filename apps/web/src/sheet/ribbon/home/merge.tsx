@@ -10,20 +10,26 @@ import type { MenuEntry } from '../menu.tsx';
 
 type How = MergeHow | 'center';
 
-/** The merged cells merging the range would make. */
-function merged(range: Range, how: MergeHow): Range[] {
+/**
+ * The merged cells merging the range would make: how many, and whether a merge is one of them.
+ * Counted, not listed: merging whole columns across makes one per row, a million.
+ */
+function merged(range: Range, how: MergeHow) {
+  const rows = range.endRow - range.startRow + 1;
+  const cols = range.endCol - range.startCol + 1;
   if (how === 'all')
-    return range.startRow === range.endRow && range.startCol === range.endCol ? [] : [range];
-  const out: Range[] = [];
-  if (how === 'horizontally' && range.startCol < range.endCol) {
-    for (let row = range.startRow; row <= range.endRow; row++)
-      out.push({ ...range, startRow: row, endRow: row });
-  }
-  if (how === 'vertically' && range.startRow < range.endRow) {
-    for (let col = range.startCol; col <= range.endCol; col++)
-      out.push({ ...range, startCol: col, endCol: col });
-  }
-  return out;
+    return { count: rows === 1 && cols === 1 ? 0 : 1, has: (m: Range) => sameRange(m, range) };
+  if (how === 'horizontally')
+    return {
+      count: cols > 1 ? rows : 0,
+      has: (m: Range) =>
+        m.startRow === m.endRow && m.startCol === range.startCol && m.endCol === range.endCol,
+    };
+  return {
+    count: rows > 1 ? cols : 0,
+    has: (m: Range) =>
+      m.startCol === m.endCol && m.startRow === range.startRow && m.endRow === range.endRow,
+  };
 }
 
 /** What each choice would do to the selection: those that change it are enabled. */
@@ -33,11 +39,12 @@ function choices(editor: Editor) {
   const can = (how: MergeHow) => {
     if (range === undefined) return false;
     const made = merged(range, how);
-    if (made.length === 0) return false;
+    if (made.count === 0) return false;
     const now = view.merges.filter(
       (m) => contains(range, m.startRow, m.startCol) && contains(range, m.endRow, m.endCol),
     );
-    return !(made.length === now.length && made.every((m, i) => sameRange(m, now[i] ?? m)));
+    // Merges do not overlap: as many as it would make, each one of them, are all of them.
+    return !(made.count === now.length && now.every(made.has));
   };
   return {
     range,

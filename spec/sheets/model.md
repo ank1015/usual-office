@@ -11,9 +11,9 @@ Stored data: file format
 Everything here is through `@usual-office/core`: operations are `Workbook.apply(op)`, as today,
 and refused ones change nothing and throw a `CoreError`. A **range** is
 `{ startRow, startCol, endRow, endCol }`, from 0, both ends included, start not after end, inside
-the engine's limits of 1,048,576 rows and 16,384 columns (`out_of_bounds` otherwise); it may go
-past the sheet's size (SHEETS-MODEL-004 says what that does). The same holds for every `start` and `end` below: rows or
-columns from 0, both included, `start` not after `end`. Colours everywhere (text, fill, borders,
+the sheet's 1,048,576 rows and 16,384 columns (SHEETS-MODEL-004; `out_of_bounds` otherwise). The
+same holds for every `start` and `end` below: rows or columns from 0, both included, `start` not
+after `end`. Colours everywhere (text, fill, borders,
 tabs) are `#rrggbb`, taken in either case and read back in lowercase; any other colour is
 refused with `invalid_format`.
 
@@ -87,25 +87,35 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 - `{ type: 'hideColumns' | 'showColumns' | 'hideRows' | 'showRows', sheet, start, end }` hide and
   show them.
 - `{ type: 'freeze', sheet, rows, columns }` freezes the first `rows` rows and `columns` columns
-  (0 for none; at most 100 of each, and at most the sheet's rows or columns: more is refused
-  with `out_of_bounds`).
-- A sheet has a size: how many rows and columns it has, 1000 and 26 when it is made, as in Google
-  Sheets. `{ type: 'setSheetSize', sheet, rows, columns }` sets it (from 1 to the engine's limits:
-  1,048,576 rows and 16,384 columns; others `out_of_bounds`).
-- An operation that sets something past the size grows the size just enough to take it in: an
-  input that is not empty, a format attribute that is not `null`, a border that is not `null`, a
-  merge, a column's width or a row's height, hiding rows or columns. An operation that would only
-  clear something there (an empty input, `clearFormat`, a `null` attribute or border, `unmerge`,
-  showing rows or columns) is done where the sheet is, changes nothing past it, and leaves the
-  size as it is.
-- Making the size smaller removes what is past it: inputs, formats, row and column sizes, hidden
-  rows and columns. A merge partly past it is cut to the part left, and removed when the part
-  left is one cell. A border line is kept when it is on an edge of a cell that is left: shrunk to
-  10 rows, the line between rows 10 and 11 is kept, as the bottom edge of row 10, and the line
-  below row 11 is removed. Frozen rows and columns become at most the new size.
-- `workbook.layout(sheet)` is `{ rowCount, columnCount, columns, rows, frozenRows, frozenColumns }`: `columns` lists
-  `{ col, width?, hidden? }` for each column with a width set or hidden, `rows` the same for rows
-  (`{ row, height?, hidden? }`), each in order; what is not set is left out.
+  (0 for none; at most 100 of each: more is refused with `out_of_bounds`).
+- Every sheet has Excel's size: 1,048,576 rows and 16,384 columns (A to XFD), when it is made and
+  always. Nothing grows or shrinks it. What is set on the last row or column is kept like
+  anything else (an input at XFD1048576; a border on the sheet's bottom edge, the line at row
+  1,048,576); a row, column or range past them is refused with `out_of_bounds`.
+- `{ type: 'setSheetSize', sheet, rows, columns }` is kept so that what was made when a sheet had
+  a size of its own still applies: it checks its numbers (1 to 1,048,576 rows and 1 to 16,384
+  columns, others `out_of_bounds`) and changes nothing.
+- Inserting rows, columns or cells (`insertRows`, `insertColumns`, `insertCells`) pushes what is
+  after them toward the end, and as many last rows or columns go, with what is set on them
+  (formats, borders, sizes, hiding). When a cell with an input, a merge or a table would be
+  pushed past the last row or column, the insert is refused with `cells_off_sheet`, whose message
+  is Excel's: "To prevent possible loss of data, nonblank cells can't be shifted off of the
+  worksheet. Select another cell to insert new cells or delete all data from the end of your
+  worksheet." So with an input at A1048576, inserting a row anywhere is refused; with A1048576
+  empty, the row goes in, the last row goes, and the sheet still has 1,048,576 rows.
+- Deleting rows, columns or cells (`deleteRows`, `deleteColumns`, `deleteCells`) removes what is in
+  them and pulls what is after them toward the start, and as many empty rows or columns come in
+  at the end: the size stays. Every row (or column) can be deleted; the sheet is then empty, at
+  the same size.
+- A format, rule or other range on every row (or every column) stays on every row (or column)
+  when rows (or columns) are inserted or deleted, as a whole column's format does in Excel.
+- `workbook.layout(sheet)` is `{ rowCount, columnCount, columns, rows, frozenRows, frozenColumns }`:
+  `rowCount` and `columnCount` are 1,048,576 and 16,384; `columns` lists
+  `{ col, end?, width?, hidden? }` for the columns with a width set or hidden, each entry a run
+  from `col` to `end` (`col` alone without `end`) of neighbours set alike, and `rows` the same for rows
+  (`{ row, end?, height?, hidden? }`), in order; what is not set is left out. So hiding rows 5
+  and 6 gives `{ row: 5, end: 6, hidden: true }`, and a width on every column one entry,
+  `{ col: 0, end: 16383, width }`.
 
 ### SHEETS-MODEL-005: Sheets
 
@@ -132,4 +142,6 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 A workbook's file keeps all of it, and a file comes back the same. This is a new version of the
 file (`crates/core/src/file.rs`'s rules): every earlier version still opens, with no formats,
-borders, merges, sizes or colours, and every sheet shown.
+borders, merges, sizes or colours, and every sheet shown. Files are now written as version 14
+(version 15, later, adds sheet components), which keeps runs of rows and columns; files of every earlier version open with each sheet at
+Excel's size, whatever size they kept, and keep all their inputs.

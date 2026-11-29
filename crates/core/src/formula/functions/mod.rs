@@ -296,10 +296,17 @@ impl Call<'_, '_> {
         match &self.args[i] {
             Operand::Value(value) => Grid::Value(value.clone()),
             Operand::Cell(value) => Grid::Cell(value.clone()),
-            // A whole row or column stops at the sheet's end, as in Sheets (`ROWS(A:A)` is the
-            // grid's row count).
+            // A whole row or column stops where the sheet's contents do.
             Operand::Range(area) | Operand::Ref(area) => Grid::Range(self.book.limit(*area)),
             Operand::Array(array) => Grid::Array(array.clone()),
+        }
+    }
+
+    /// The range an argument refers to, as written: a whole column has all the sheet's rows.
+    pub(super) fn written_area(&self, i: usize) -> Option<Area> {
+        match &self.args[i] {
+            Operand::Range(area) | Operand::Ref(area) => Some(*area),
+            _ => None,
         }
     }
 

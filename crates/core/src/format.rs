@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::Error;
+use crate::{Error, Range};
 
 /// The three ways an operation can address an optional property.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -20,10 +20,6 @@ pub enum Change<T> {
 impl<T> Change<T> {
     pub(crate) fn is_keep(&self) -> bool {
         matches!(self, Self::Keep)
-    }
-
-    pub(crate) fn is_set(&self) -> bool {
-        matches!(self, Self::Set(_))
     }
 
     fn apply_to(&self, value: &mut Option<T>)
@@ -136,6 +132,14 @@ impl CellFormat {
 pub struct FormattedCell {
     pub row: u32,
     pub col: u32,
+    pub format: CellFormat,
+}
+
+/// A rectangle of cells with the same format attributes. A sheet's regions do not overlap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct FormatRegion {
+    pub range: Range,
     pub format: CellFormat,
 }
 

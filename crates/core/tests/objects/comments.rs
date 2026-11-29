@@ -185,7 +185,7 @@ fn comments_that_are_not_valid_are_refused() {
             },
             "invalid_comment",
         ),
-        (add(1000, 0, "n", "x", 1.0), "out_of_bounds"),
+        (add(usual_core::MAX_ROWS, 0, "n", "x", 1.0), "out_of_bounds"),
         (add(usual_core::MAX_ROWS, 0, "n", "x", 1.0), "out_of_bounds"),
         (
             Op::AddComment {

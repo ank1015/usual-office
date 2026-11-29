@@ -3,7 +3,6 @@
 // "Customize Status Bar", which chooses the ones shown (Numerical Count, Minimum, Maximum too).
 
 import {
-  type CellFormat,
   type CellView,
   formatNumber as engineFormatNumber,
   type NumberFormat,
@@ -11,9 +10,10 @@ import {
 } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 
-import { cellKey, useEditor } from '../editor.tsx';
+import { useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
+import type { CellFormats } from '../sheetData.ts';
 
 export type Statistic = 'average' | 'count' | 'countNumbers' | 'min' | 'max' | 'sum';
 
@@ -45,11 +45,14 @@ type Totals = {
   format: NumberFormat | undefined;
 };
 
-/** What the selection holds; each cell counted once, however many ranges cover it. */
+/**
+ * What the selection holds; each cell counted once, however many ranges cover it. Read from the
+ * sheet's cells, not the selection's: a whole column selected is a million cells.
+ */
 export function summarize(
   cells: CellView[],
   ranges: Range[],
-  formats: ReadonlyMap<string, CellFormat> = new Map(),
+  formats?: Pick<CellFormats, 'at'>,
 ): Totals {
   const totals: Totals = {
     count: 0,
@@ -63,7 +66,7 @@ export function summarize(
     if (value.type === 'empty' || !ranges.some((range) => contains(range, row, col))) continue;
     totals.count++;
     if (value.type !== 'number') continue;
-    if (totals.numbers === 0) totals.format = formats.get(cellKey(row, col))?.numberFormat;
+    if (totals.numbers === 0) totals.format = formats?.at(row, col)?.numberFormat;
     totals.numbers++;
     totals.sum += value.value;
     totals.min = Math.min(totals.min, value.value);

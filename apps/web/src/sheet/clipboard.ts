@@ -9,8 +9,11 @@
 import {
   type Border,
   type BorderPatch,
+  type BorderRegion,
   type CellFormat,
+  type CellRef,
   type ClipboardValidation,
+  type FormatRegion,
   type Op,
   type Range,
   translateFormula,
@@ -23,14 +26,22 @@ import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { sheetFilter } from './filter/sheetFilter.ts';
 import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
+import {
+  CellBorders,
+  CellFormats,
+  clipWholeToUsed,
+  columnAt,
+  intersect,
+  SHEET_COLUMNS,
+  SHEET_ROWS,
+  setLinesOp,
+} from './sheetData.ts';
 
 /** What paste puts: everything, or one of Paste special's choices. */
 export type PasteMode = 'all' | 'values' | 'format' | 'transposed' | 'widths' | 'noBorders';
 
 /** And, inside: `typed`, cells from another app put as typed, the cells' formats left alone. */
 type Mode = PasteMode | 'typed';
-
-type Edge = { row: number; col: number; border: Border };
 
 /** Cells copied, relative to the copied range's top-left cell. */
 export type Copied = {
@@ -40,20 +51,25 @@ export type Copied = {
   origin: object;
   sheet: string;
   range: Range;
-  /** The rows of the range copied, when a filter hides some of it: those it hides are left
-   * out, as in Sheets. A copied row's index is its place in this list. */
-  sourceRows?: number[];
+  /** The rows of the range a filter hid when it was copied: those are left out, as in Sheets,
+   * and the rows after them close up. In row order. */
+  hiddenRows?: number[];
   rows: number;
   cols: number;
+  /** How many of the rows and columns are put on the system clipboard, as text and HTML: whole
+   * columns (rows) only as far as the sheet's used end, as Excel copies them. */
+  shown: { rows: number; cols: number };
   cells: { row: number; col: number; input: string; value: Value }[];
-  formats: { row: number; col: number; format: CellFormat }[];
+  /** The formats, as the engine's rectangles of one format each. */
+  formats: FormatRegion[];
   /** The cells' links: pasted with the cells, as in Sheets. */
   links?: { row: number; col: number; url: string }[];
   /** The data validation rules in the range, as the engine copies them: a paste of everything
    * puts them on the cells pasted, in place of the rules there, as Excel does. */
   validations?: ClipboardValidation[];
-  /** Lines above (`horizontal`) and left of (`vertical`) a cell, rows and columns + 1 included. */
-  borders: { horizontal: Edge[]; vertical: Edge[] };
+  /** Rectangles of lines above (`horizontal`) and left of (`vertical`) cells, the lines under
+   * the last row (`rows`) and right of the last column (`cols`) included. */
+  borders: { horizontal: BorderRegion[]; vertical: BorderRegion[] };
   widths: number[];
   /** Tab-separated, as on the clipboard. */
   text: string;
@@ -248,30 +264,29 @@ function formatCss(f: CellFormat | undefined): string[] {
   return css;
 }
 
-const edgeMap = (edges: Edge[]) => new Map(edges.map((e) => [`${e.row}:${e.col}`, e.border]));
-
 const line = (side: string, b: Border | undefined) =>
   b === undefined ? [] : [`border-${side}:${CSS_BORDER[b.style]} ${b.color}`];
 
 /** The copy as an HTML table, with each cell's format, for other apps. */
 function toHtml(c: Copied): string {
   const cells = new Map(c.cells.map((cell) => [`${cell.row}:${cell.col}`, cell]));
-  const formats = new Map(c.formats.map((f) => [`${f.row}:${f.col}`, f.format]));
-  const above = edgeMap(c.borders.horizontal);
-  const left = edgeMap(c.borders.vertical);
-  const cols = c.widths.map((w) => `<col width="${w}">`).join('');
+  const formats = new CellFormats(c.formats);
+  const borders = new CellBorders(c.borders);
+  const cols = c.widths
+    .slice(0, c.shown.cols)
+    .map((w) => `<col width="${w}">`)
+    .join('');
   let rows = '';
-  for (let r = 0; r < c.rows; r++) {
+  for (let r = 0; r < c.shown.rows; r++) {
     rows += '<tr>';
-    for (let col = 0; col < c.cols; col++) {
-      const key = `${r}:${col}`;
-      const value = cells.get(key)?.value;
+    for (let col = 0; col < c.shown.cols; col++) {
+      const value = cells.get(`${r}:${col}`)?.value;
       const style = [
-        ...formatCss(formats.get(key)),
-        ...line('top', above.get(key)),
-        ...line('bottom', above.get(`${r + 1}:${col}`)),
-        ...line('left', left.get(key)),
-        ...line('right', left.get(`${r}:${col + 1}`)),
+        ...formatCss(formats.at(r, col)),
+        ...line('top', borders.above(r, col)),
+        ...line('bottom', borders.above(r + 1, col)),
+        ...line('left', borders.before(r, col)),
+        ...line('right', borders.before(r, col + 1)),
       ].join(';');
       const text = value === undefined ? '' : escapeHtml(display(value)).replaceAll('\n', '<br>');
       rows += style === '' ? `<td>${text}</td>` : `<td style="${escapeHtml(style)}">${text}</td>`;
@@ -331,52 +346,113 @@ export function fromHtml(html: string): string[][] | undefined {
 const inside = (range: Range, row: number, col: number) =>
   row >= range.startRow && row <= range.endRow && col >= range.startCol && col <= range.endCol;
 
+/** A run of the copied rows: the sheet's rows `from` to `to`, at row `at` of the copy. */
+type Run = { from: number; to: number; at: number };
+
+/** The runs of rows a copy of `range` holds: all of them, or those between the rows hidden. */
+function runsOf(range: Range, hiddenRows: readonly number[] | undefined): Run[] {
+  const runs: Run[] = [];
+  let from = range.startRow;
+  let at = 0;
+  for (const hidden of [...(hiddenRows ?? []), range.endRow + 1]) {
+    if (hidden > from) {
+      runs.push({ from, to: hidden - 1, at });
+      at += hidden - from;
+    }
+    from = hidden + 1;
+  }
+  return runs;
+}
+
+/** Where a row of the sheet is in the copy, if it was copied. */
+function copyRowOf(runs: readonly Run[], row: number): number | undefined {
+  const run = runs.find((r) => r.from <= row && row <= r.to);
+  return run === undefined ? undefined : run.at + row - run.from;
+}
+
+/** The row of the sheet a row of the copy was copied from. */
+function sheetRowOf(c: Copied, row: number): number {
+  const run = runsOf(c.range, c.hiddenRows).find((r) => r.at <= row && row <= r.at + r.to - r.from);
+  return run === undefined ? c.range.startRow + row : run.from + row - run.at;
+}
+
+/** Rectangles of the sheet's, each value kept, moved into the copy: rows hidden cut out. */
+function moved<T extends { range: Range }>(regions: T[], runs: readonly Run[], startCol: number) {
+  return runs.flatMap(({ from, to, at }) =>
+    regions.flatMap((region) => {
+      const part = intersect(region.range, { ...region.range, startRow: from, endRow: to });
+      if (part === undefined) return [];
+      const range = {
+        startRow: part.startRow - from + at,
+        endRow: part.endRow - from + at,
+        startCol: part.startCol - startCol,
+        endCol: part.endCol - startCol,
+      };
+      return [{ ...region, range }];
+    }),
+  );
+}
+
 let counter = 0;
 
-/** A copy of a range of the editor's open sheet. */
+/**
+ * A copy of a range of the editor's open sheet. Formats and borders are copied as rectangles,
+ * and cells as the sheet lists them, so a copy of whole columns (or the whole sheet) is as large
+ * as what is in them; the text put on the clipboard is cut at the sheet's used end.
+ */
 export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
   const { workbook, sheet, view } = editor;
   // The rows a filter hides are not copied (nor cut), as in Sheets: the others close up.
-  const hidden = sheetFilter(editor).filtered.filter(
-    (r) => r >= range.startRow && r <= range.endRow,
-  );
-  const sourceRows =
-    hidden.length === 0
-      ? undefined
-      : Array.from(
-          { length: range.endRow - range.startRow + 1 },
-          (_, i) => range.startRow + i,
-        ).filter((r) => !hidden.includes(r));
-  const rowIndex = new Map(sourceRows?.map((r, i) => [r, i]));
-  const rows = sourceRows?.length ?? range.endRow - range.startRow + 1;
+  const hidden = sheetFilter(editor)
+    .filtered.filter((r) => r >= range.startRow && r <= range.endRow)
+    .toSorted((a, b) => a - b);
+  const hiddenRows = hidden.length === 0 ? undefined : hidden;
+  const runs = runsOf(range, hiddenRows);
+  const rows = range.endRow - range.startRow + 1 - hidden.length;
   const cols = range.endCol - range.startCol + 1;
-  /** Where a row of the sheet is in the copy (the line under the last row is `rows`). */
-  const rowOf = (row: number) =>
-    sourceRows === undefined
-      ? row - range.startRow
-      : row === range.endRow + 1
-        ? rows
-        : rowIndex.get(row);
-  const copied = <T extends { row: number; col: number }>(items: T[], area: Range) =>
+  const copied = <T extends { row: number; col: number }>(items: T[]) =>
     items.flatMap((item) => {
-      const row = inside(area, item.row, item.col) ? rowOf(item.row) : undefined;
+      const row = inside(range, item.row, item.col) ? copyRowOf(runs, item.row) : undefined;
       return row === undefined ? [] : [{ ...item, row, col: item.col - range.startCol }];
     });
-  const cells = copied(view.cells, range);
-  const formats = copied(workbook.formats(sheet), range);
-  const links = copied(workbook.links(sheet), range);
+  const cells = copied(view.cells);
+  const formats = moved(view.formats.within(range), runs, range.startCol);
+  const links = copied(workbook.links(sheet));
   const validations = workbook.copyRange(sheet, range).validations ?? [];
-  const lines = { ...range, endRow: range.endRow + 1, endCol: range.endCol + 1 };
-  const horizontal = copied(view.borders.horizontal, { ...lines, endCol: range.endCol });
-  const vertical = copied(view.borders.vertical, { ...lines, endRow: range.endRow });
-  const widths = Array.from({ length: cols }, (_, i) => {
-    const col = view.layout.columns.find((c) => c.col === range.startCol + i);
-    return col?.width ?? DEFAULT_COLUMN_WIDTH;
-  });
-  const grid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
+  // The lines above each row copied, and the one under the range's last row: the copy's last.
+  const lineRuns = runs.map((run) => (run.to === range.endRow ? { ...run, to: run.to + 1 } : run));
+  if (hiddenRows?.at(-1) === range.endRow) {
+    lineRuns.push({ from: range.endRow + 1, to: range.endRow + 1, at: rows });
+  }
+  const horizontal = moved(
+    view.borders.within({ ...range, endRow: range.endRow + 1 }, false),
+    lineRuns,
+    range.startCol,
+  );
+  const vertical = moved(
+    view.borders.within({ ...range, endCol: range.endCol + 1 }, true),
+    runs,
+    range.startCol,
+  );
+  const widths = Array.from(
+    { length: cols },
+    (_, i) => columnAt(view.layout, range.startCol + i)?.width ?? DEFAULT_COLUMN_WIDTH,
+  );
+  // The text: whole columns (rows) only to the used end, as Excel puts them on the clipboard.
+  const used = clipWholeToUsed(range, view.used);
+  const shown =
+    used === undefined
+      ? { rows: 0, cols: 0 }
+      : {
+          rows: used.endRow - range.startRow + 1 - hidden.filter((r) => r <= used.endRow).length,
+          cols: used.endCol - range.startCol + 1,
+        };
+  const grid = Array.from({ length: shown.rows }, () =>
+    Array.from({ length: shown.cols }, () => ''),
+  );
   for (const cell of cells) {
     const row = grid[cell.row];
-    if (row !== undefined) row[cell.col] = display(cell.value);
+    if (row !== undefined && cell.col < shown.cols) row[cell.col] = display(cell.value);
   }
   counter += 1;
   return {
@@ -384,9 +460,10 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     origin: editor.cellInput,
     sheet,
     range,
-    ...(sourceRows === undefined ? {} : { sourceRows }),
+    ...(hiddenRows === undefined ? {} : { hiddenRows }),
     rows,
     cols,
+    shown,
     cells,
     formats,
     links,
@@ -429,10 +506,22 @@ function cellRange(row: number, col: number): Range {
   return { startRow: row, startCol: col, endRow: row, endCol: col };
 }
 
-/** Where a paste goes in one selected range: the copy repeated when the range is a multiple. */
-function tiling(target: Range, rows: number, cols: number) {
-  const height = target.endRow - target.startRow + 1;
-  const width = target.endCol - target.startCol + 1;
+/**
+ * Where a paste goes in one selected range: the copy repeated when the range is a multiple. In
+ * whole columns (rows) selected, a smaller copy is repeated only as far as the sheet's used end:
+ * each copy is written cell by cell, and past the used end there would be a million.
+ */
+function tiling(target: Range, rows: number, cols: number, used: CellRef | undefined) {
+  let height = target.endRow - target.startRow + 1;
+  let width = target.endCol - target.startCol + 1;
+  if (target.endRow >= SHEET_ROWS - 1 && rows < height) {
+    const reach = (used?.row ?? target.startRow) - target.startRow + 1;
+    height = Math.max(1, Math.ceil(reach / rows)) * rows;
+  }
+  if (target.endCol >= SHEET_COLUMNS - 1 && cols < width) {
+    const reach = (used?.col ?? target.startCol) - target.startCol + 1;
+    width = Math.max(1, Math.ceil(reach / cols)) * cols;
+  }
   const down = height % rows === 0 ? height / rows : 1;
   const across = width % cols === 0 ? width / cols : 1;
   return {
@@ -477,7 +566,7 @@ function tileOps(
       } else if (cell.input.startsWith('=') && !move && mode !== 'typed') {
         input = translateInput(
           cell.input,
-          to.row - (c.sourceRows?.[cell.row] ?? c.range.startRow + cell.row),
+          to.row - sheetRowOf(c, cell.row),
           to.col - (c.range.startCol + cell.col),
         );
       } else {
@@ -492,36 +581,39 @@ function tileOps(
       ops.push({ type: 'setLink', sheet, row: to.row, col: to.col, url: link.url });
     }
   }
+  /** A rectangle of the copy where it goes: transposed, its rows become columns. */
+  const placed = (r: Range): Range =>
+    transposed
+      ? {
+          startRow: top + r.startCol,
+          endRow: top + r.endCol,
+          startCol: left + r.startRow,
+          endCol: left + r.endRow,
+        }
+      : {
+          startRow: top + r.startRow,
+          endRow: top + r.endRow,
+          startCol: left + r.startCol,
+          endCol: left + r.endCol,
+        };
   if (mode !== 'values' && mode !== 'typed') {
-    for (const { row, col, format } of c.formats) {
-      const to = place(row, col);
-      ops.push({ type: 'setFormat', sheet, range: cellRange(to.row, to.col), format });
+    for (const { range, format } of c.formats) {
+      ops.push({ type: 'setFormat', sheet, range: placed(range), format });
     }
   }
   if (mode === 'all' || mode === 'format' || mode === 'transposed') {
-    const height = transposed ? c.cols : c.rows;
-    const width = transposed ? c.rows : c.cols;
     // A line above a cell is, transposed, a line left of it.
     const lines = [
-      ...c.borders.horizontal.map((e) => ({ ...e, above: !transposed })),
-      ...c.borders.vertical.map((e) => ({ ...e, above: transposed })),
+      ...c.borders.horizontal.map((region) => ({ ...region, vertical: transposed })),
+      ...c.borders.vertical.map((region) => ({ ...region, vertical: !transposed })),
     ];
-    for (const e of lines) {
-      const to = place(e.row, e.col);
-      const r = to.row - top;
-      const col = to.col - left;
-      let range: Range;
-      let borders: BorderPatch;
-      if (e.above) {
-        const last = r === height;
-        range = cellRange(last ? to.row - 1 : to.row, to.col);
-        borders = last ? { bottom: e.border } : { top: e.border };
-      } else {
-        const last = col === width;
-        range = cellRange(to.row, last ? to.col - 1 : to.col);
-        borders = last ? { right: e.border } : { left: e.border };
-      }
-      ops.push({ type: 'setBorders', sheet, range, borders });
+    for (const { range, border, vertical } of lines) {
+      const to = placed(range);
+      ops.push(
+        vertical
+          ? setLinesOp(sheet, true, [to.startCol, to.endCol], [to.startRow, to.endRow], border)
+          : setLinesOp(sheet, false, [to.startRow, to.endRow], [to.startCol, to.endCol], border),
+      );
     }
   }
   return ops;
@@ -529,14 +621,11 @@ function tileOps(
 
 /** The ranges of the sheet copied: the range, less the rows a filter hid. */
 function copiedRanges(c: Copied): Range[] {
-  if (c.sourceRows === undefined) return [c.range];
-  const ranges: Range[] = [];
-  for (const row of c.sourceRows) {
-    const last = ranges.at(-1);
-    if (last?.endRow === row - 1) last.endRow = row;
-    else ranges.push({ ...c.range, startRow: row, endRow: row });
-  }
-  return ranges;
+  return runsOf(c.range, c.hiddenRows).map(({ from, to }) => ({
+    ...c.range,
+    startRow: from,
+    endRow: to,
+  }));
 }
 
 /** Ops to paste a copy into every selected range, and the area each one filled. */
@@ -562,19 +651,24 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
   let needCols = editor.view.layout.columnCount;
   const body: Op[] = [];
   for (const target of editor.ranges) {
-    const { down, across, area } = tiling(target, rows, cols);
+    const { down, across, area } = tiling(target, rows, cols, editor.view.used);
     areas.push(area);
     needRows = Math.max(needRows, area.endRow + 1);
     needCols = Math.max(needCols, area.endCol + 1);
     if (mode === 'widths') {
+      // Columns side by side of one width are set together: a whole row copied is 16,384.
       for (let i = 0; i < across * cols; i++) {
-        const col = area.startCol + i;
         const width = c.widths[i % cols] ?? DEFAULT_COLUMN_WIDTH;
-        body.push({ type: 'setColumnWidth', sheet, start: col, end: col, width });
+        const last = body.at(-1);
+        if (last?.type === 'setColumnWidth' && last.width === width && i > 0) last.end += 1;
+        else {
+          const col = area.startCol + i;
+          body.push({ type: 'setColumnWidth', sheet, start: col, end: col, width });
+        }
       }
       continue;
     }
-    const rules = mode === 'all' && c.sourceRows === undefined;
+    const rules = mode === 'all' && c.hiddenRows === undefined;
     if (rules) body.push({ type: 'setDataValidation', sheet, range: area });
     if (mode !== 'format') body.push({ type: 'clearCells', sheet, ranges: [area] });
     if (mode !== 'values' && mode !== 'typed') {
@@ -624,6 +718,7 @@ function pasteText(editor: Editor, grid: string[][]) {
     ...emptyCopy(editor),
     rows,
     cols,
+    shown: { rows, cols },
     cells,
     range: { startRow: 0, startCol: 0, endRow: rows - 1, endCol: cols - 1 },
   };
@@ -638,6 +733,7 @@ function emptyCopy(editor: Editor): Copied {
     range: cellRange(0, 0),
     rows: 1,
     cols: 1,
+    shown: { rows: 1, cols: 1 },
     cells: [],
     formats: [],
     borders: { horizontal: [], vertical: [] },

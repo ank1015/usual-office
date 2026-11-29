@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::border::LineEdit;
 use crate::data::ValidationRegions;
-use crate::layout::{Axis, DEFAULT_COLS, DEFAULT_ROWS, MAX_FROZEN};
+use crate::layout::{Axis, MAX_FROZEN};
 use crate::objects::Objects;
 use crate::range::Regions;
 use crate::{
@@ -44,11 +44,11 @@ impl Sheet {
             horizontal: Regions::default(),
             vertical: Regions::default(),
             merges: Vec::new(),
-            rows: Axis::new(DEFAULT_ROWS),
+            rows: Axis::new(MAX_ROWS),
             page_layout: PageLayout::default(),
             outlines: Vec::new(),
             validation: ValidationRegions::default(),
-            columns: Axis::new(DEFAULT_COLS),
+            columns: Axis::new(MAX_COLS),
             objects: Objects::default(),
         }
     }
@@ -65,7 +65,6 @@ impl Sheet {
             self.cells.remove(&at);
             self.objects.links.remove(&at);
         } else {
-            self.grow_to(at.row, at.col);
             self.cells.insert(at, input);
         }
         Ok(())
@@ -92,9 +91,6 @@ impl Sheet {
             return Ok(());
         }
         let fill = patch.patched(&CellFormat::default());
-        if fill.is_some() {
-            self.grow_to(range.end_row, range.end_col);
-        }
         if let Some(inside) = range.intersection(self.bounds()) {
             self.formats
                 .patch_merged(inside, |format| patch.patched(format), fill);
@@ -115,11 +111,7 @@ impl Sheet {
     ) -> Result<(), Error> {
         range.check()?;
         patch.normalize()?;
-        for edit in patch.horizontal(range).chain(patch.vertical(range)) {
-            if edit.change.is_set() {
-                self.grow_to(edit.last_row, edit.last_col);
-            }
-        }
+
         // Clip line coordinates, not cell coordinates: a line on the outer edge is shared
         // with the cell just outside the sheet and can be cleared from either side.
         let horizontal = self.horizontal_bounds();
@@ -166,7 +158,6 @@ impl Sheet {
             _ => return Ok(()),
         }
         self.merges.sort_unstable();
-        self.grow_to(range.end_row, range.end_col);
         self.cells.retain(|&at, _| {
             !range.has(at)
                 || match how {
@@ -195,35 +186,13 @@ impl Sheet {
         Ok(())
     }
 
-    pub(crate) fn resize(&mut self, rows: u32, columns: u32) -> Result<(), Error> {
+    /// A size an earlier file gave the sheet. Every sheet now has Excel's size, which holds
+    /// whatever a smaller one did, so it is only checked.
+    pub(crate) fn resize(rows: u32, columns: u32) -> Result<(), Error> {
         if !(1..=MAX_ROWS).contains(&rows) || !(1..=MAX_COLS).contains(&columns) {
             return Err(Error::Bounds(
                 "sheet size must be positive and within the engine limits",
             ));
-        }
-        let shrink = rows < self.rows.count || columns < self.columns.count;
-        self.rows.resize(rows);
-        self.columns.resize(columns);
-        if shrink {
-            let bounds = self.bounds();
-            self.page_layout.clip(bounds);
-            self.clip_outline();
-            self.validation.clip(bounds);
-            self.cells.retain(|&at, _| bounds.has(at));
-            self.objects.clip(bounds);
-            self.formats.clip(bounds);
-            self.horizontal.clip(self.horizontal_bounds());
-            self.vertical.clip(self.vertical_bounds());
-            self.merges.retain_mut(|merge| {
-                if let Some(inside) = merge.intersection(bounds)
-                    && !inside.is_single_cell()
-                {
-                    *merge = inside;
-                    true
-                } else {
-                    false
-                }
-            });
         }
         Ok(())
     }
@@ -244,11 +213,6 @@ impl Sheet {
             end_col: self.columns.count,
             ..self.bounds()
         }
-    }
-
-    fn grow_to(&mut self, row: u32, col: u32) {
-        self.rows.grow(row + 1);
-        self.columns.grow(col + 1);
     }
 
     pub(crate) fn formats(&self) -> Vec<FormattedCell> {

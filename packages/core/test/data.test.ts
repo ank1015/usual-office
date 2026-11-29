@@ -6,6 +6,13 @@ const sheet = 'sheet-1';
 function area(startRow: number, startCol: number, endRow: number, endCol: number): Range {
   return { startRow, startCol, endRow, endCol };
 }
+/** The hidden rows, one by one: the layout lists a run of rows alike as `{ row, end }`. */
+function hiddenRows(book: Workbook): number[] {
+  return book
+    .layout(sheet)
+    .rows.filter(({ hidden }) => hidden)
+    .flatMap(({ row, end = row }) => Array.from({ length: end - row + 1 }, (_, i) => row + i));
+}
 function write(book: Workbook, row: number, col: number, input: string) {
   book.apply({ type: 'setCell', sheet, row, col, input });
 }
@@ -115,12 +122,7 @@ test('opening an outer group preserves its collapsed child when rows move', () =
   }
   book.apply({ type: 'insertRows', sheet, at: 0, count: 2 });
   book.apply({ type: 'setOutlineCollapsed', sheet, id: 'outer', collapsed: false });
-  expect(
-    book
-      .layout(sheet)
-      .rows.filter(({ hidden }) => hidden)
-      .map(({ row }) => row),
-  ).toEqual([5, 6, 7]);
+  expect(hiddenRows(book)).toEqual([5, 6, 7]);
 });
 
 test('split options reach the engine: fixed widths, a destination and a skipped column', () => {

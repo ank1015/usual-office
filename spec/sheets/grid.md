@@ -1,44 +1,50 @@
 # Sheets: the grid
 
-The grid of a sheet as Google Sheets has it: as many rows and columns as the sheet has, drawn
-only where they are in view, ranges selected with the mouse and the keyboard, moving as Sheets
+The grid of a sheet as Excel has it: Excel's 1,048,576 rows and 16,384 columns, drawn only where
+they are in view, ranges selected with the mouse and the keyboard, moving as Sheets
 moves, and the name box. The mock is `spec/mocks/sheet-editor.html`, frame 1 (a range selected).
-A sheet's size and its rows' and columns' sizes are the workbook's (`spec/sheets/model.md`,
-SHEETS-MODEL-004).
+Every sheet has Excel's size; its rows' and columns' sizes are the workbook's
+(`spec/sheets/model.md`, SHEETS-MODEL-004).
 
 Not asked for here: showing formats, merges, hidden rows and columns, or frozen ones (each comes
 with the change that makes it); resizing, inserting or deleting rows and columns; the selection's
 summary; copying and pasting; the fill handle; names of other sheets in the name box.
 
-Stored data: none (the sheet's size is the workbook's, saved as any change is).
+Stored data: none.
 
 Shortcuts are written with Ctrl; on a Mac, ⌘ does what Ctrl does.
 
 ### SHEETS-GRID-001: Rows and columns
 
 The grid (`role="grid"`, named "Sheet") has a header (`role="columnheader"`) above each column,
-named by its letters (`A`, …, `Z`, `AA`, …), and a header (`role="rowheader"`) before each row,
+named by its letters (`A`, …, `Z`, `AA`, …, `XFD`), and a header (`role="rowheader"`) before each row,
 named by its number from 1. Each cell is a `gridcell` named by its address (`A1`). In the top-left
 corner, above the row headers and before the column headers, is a button named "Select all".
 
-A new sheet has 1000 rows and 26 columns (A to Z): the grid has as many as the sheet's size says.
+Every sheet has 1,048,576 rows and 16,384 columns (A to XFD), as Excel's: the grid has them all.
 Each column is as wide, and each row as tall, as the sheet's layout says: a new sheet's columns are
 64 pixels wide and its rows 20 pixels tall, as Excel's.
 
 The grid element is what scrolls, in both directions; the headers stay where they are as it does
 (the column headers at its top, the row headers at its left). Only the cells in view, and at most 10 rows
-and 10 columns around them, are in the page, whatever the sheet's size: with the default sizes
-(64 × 20 pixels), that is never more than 2,500 cells in a window up to 1920 × 1080. A sheet of
-100,000 rows scrolls as one of 1000 does.
+and 10 columns around them, are in the page, wherever the view is: with the default sizes
+(64 × 20 pixels), that is never more than 2,500 cells in a window up to 1920 × 1080. Row 1,048,576
+and column XFD are drawn as row 1 and column A are.
 
-### SHEETS-GRID-002: Adding rows
+### SHEETS-GRID-002: Scrolling as Excel's grid scrolls
 
-After the last row, inside the grid's scrolled area, are a button named "Add" and a text box named
-"Rows to add", holding `1000`. "Add" adds that many rows at the sheet's end (the workbook's
-`setSheetSize`), and the grid then has them. The text box takes a whole number from 1 to 100,000;
-while it holds anything else, "Add" is disabled (`aria-disabled="true"`) and does nothing. The
-engine's limit is 1,048,576 rows: "Add" adds as many as are asked for up to it (at 1,048,575 rows,
-adding 1000 adds 1), and once the sheet has that many, "Add" is disabled whatever the box holds.
+There is nothing after the last row: no button or box to add rows (a sheet has all it can have).
+As in Excel, the grid scrolls over the part of the sheet in use (the last row and column holding
+something, the active cell, the frozen rows and columns) and a view's worth more; scrolling on past
+that end goes on, the scrolled area growing as it does, to row 1,048,576 and column XFD. The grid
+never makes the page taller or wider than the browser can lay out, however far it is scrolled.
+
+The browser's scroll bars are not shown. In their place are Excel's: thin bars over the right edge
+of the cells (`role="scrollbar"`, named "Vertical scroll bar") and over their bottom edge
+("Horizontal scroll bar"), each with a thumb as long as the view is of the scrolled area and where
+the view is in it. They show while the grid scrolls (and stay while the pointer is on them),
+and are hidden otherwise, when they take no clicks: the cells under them do. Dragging a thumb scrolls the grid as far; clicking a bar off its thumb
+scrolls by a view that way.
 
 ### SHEETS-GRID-003: The selection
 
@@ -49,7 +55,13 @@ active.
 
 The name box (SHEETS-CHROME-005) holds the last range of the selection: its address alone when it
 is one cell (`B5`), otherwise its top-left and bottom-right cells (`B5:C8`; a whole column is
-`B1:B1000`, for a sheet of 1000 rows).
+`B1:B1048576`, a whole row `A3:XFD3`).
+
+The selection is drawn with a 2-pixel border in Excel's green round its last range, and the headers
+of its rows and columns are highlighted: light green, green text, and a green line on their inner
+edge (the column header's bottom, the row header's right). Where the range is on the sheet's first
+row or first column, against the headers, that green line is its edge there: the cells draw no
+line of their own beside it, so that there is one line between the header and the cells, not two.
 
 ### SHEETS-GRID-004: Selecting with the mouse
 
@@ -86,7 +98,7 @@ When the cell is not being edited:
   meets the active cell's column (for Up and Down) or row (for Left and Right).
 - The selection always holds the active cell: when a moved edge ends on the other side of the
   active cell's row (or column), the other edge becomes the active cell's row (or column). So
-  with B3 active in A1:Z1000 (after Ctrl+A), Ctrl+Shift+Up on an empty sheet gives A1:Z3.
+  with B3 active in A1:XFD1048576 (after Ctrl+A), Ctrl+Shift+Up on an empty sheet gives A1:XFD3.
 - Home moves to column A of the active cell's row; Ctrl+Home to A1; Ctrl+End to the cell in the
   last row holding something and the last column holding something (A1 when nothing does).
 - Page Down and Page Up: let N be the number of rows wholly in view before the key. The active
@@ -111,9 +123,8 @@ brought into view instead.
 
 The name box can now be typed into. Enter selects the cell or range typed (`C5`, `c5`, `B2:D4`,
 `D4:B2`, which is the same range, `B:B` for the whole column, `3:3` for the whole row), makes its
-top-left cell active, scrolls it into view, and gives the keyboard back to the cells. An address
-beyond the current grid grows the required axes in one undoable step, up to row 1,048,576 and
-column XFD. A whole row or column expands only the axis it names. Invalid input (such as
-`ZZZ0`, `hello`, or a coordinate past those limits) keeps the existing selection and gives the
-keyboard back to the cells. Escape
+top-left cell active, scrolls it into view, and gives the keyboard back to the cells: any address
+of the sheet, up to `XFD1048576`, the grid scrolling there. Invalid input (such as `ZZZ0`, `hello`,
+or a coordinate past the sheet's last row or column, `XFE1` or `A1048577`) keeps the existing
+selection and gives the keyboard back to the cells. Escape
 leaves the name box as it was and gives the keyboard back to the cells.

@@ -4,14 +4,13 @@
 // and is shown.
 
 import {
-  type BorderLines,
-  type CellFormat,
   type CellRef,
   type CellView,
   type Op,
   type Range,
   type SheetInfo,
   type SheetLayout,
+  CoreError,
   Workbook,
 } from '@usual-office/core';
 import {
@@ -26,6 +25,7 @@ import {
 
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
+import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
 import { growTables } from './table/tableActions.ts';
 
 /** How many changes can be undone. */
@@ -33,17 +33,20 @@ const HISTORY = 100;
 /** How often the engine's clock is moved on. */
 const TICK_MS = 60_000;
 
-type Refusal = { operation: Op['type']; message: string };
+/** An operation the engine refused: its error's code (`CoreError`) and message. */
+type Refusal = { operation: Op['type']; message: string; code?: string };
 type Snapshot = { json: string; sheet: string };
 
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
   layout: SheetLayout;
   cells: CellView[];
-  /** A cell's set format attributes, by `row:col`; cells with none are left out. */
-  formats: Map<string, CellFormat>;
-  borders: BorderLines;
+  /** The cells' set format attributes, by cell or as the engine's rectangles. */
+  formats: CellFormats;
+  borders: CellBorders;
   merges: Range[];
+  /** The last row and column with anything in them, as Excel's used range; none when empty. */
+  used: CellRef | undefined;
 };
 
 export type Editor = {
@@ -67,6 +70,12 @@ export type Editor = {
   apply: (ops: Op | Op[]) => boolean;
   undo: () => void;
   redo: () => void;
+  /**
+   * Makes a whole workbook file the workbook (an earlier version of it), as one change: saved,
+   * and undone as one, as undo itself replaces the workbook. The engine has no operation that
+   * replaces a workbook; this is the one other way it changes, and only by its own file.
+   */
+  restore: (json: string) => void;
   canUndo: boolean;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
@@ -106,12 +115,16 @@ export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
 /** `version` is only for memoizing: the same workbook reads differently after a change. */
 function readView(workbook: Workbook, sheet: string, _version: number): SheetView {
+  const cells = workbook.cells(sheet);
+  const regions = workbook.formatRegions(sheet);
+  const merges = workbook.merges(sheet);
   return {
     layout: workbook.layout(sheet),
-    cells: workbook.cells(sheet),
-    formats: new Map(workbook.formats(sheet).map((f) => [cellKey(f.row, f.col), f.format])),
-    borders: workbook.borders(sheet),
-    merges: workbook.merges(sheet),
+    cells,
+    formats: new CellFormats(regions),
+    borders: new CellBorders(workbook.borderRegions(sheet)),
+    merges,
+    used: usedEnd(cells, regions, merges),
   };
 }
 
@@ -229,6 +242,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
       setError({
         operation: op?.type ?? 'setCell',
         message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CoreError ? { code: e.code } : {}),
       });
       return false;
     }
@@ -264,6 +278,16 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     focusGrid();
   }
 
+  function restore(json: string) {
+    const next = Workbook.fromJson(json);
+    const back = { json: (snapshot.current ??= book.toJson()), sheet };
+    setHistory(({ undos }) => ({ undos: [...undos, back].slice(-HISTORY), redos: [] }));
+    setBook(next);
+    setError(undefined);
+    changed(next, [], sheet);
+    focusGrid();
+  }
+
   return {
     workbook: book,
     sheet,
@@ -276,6 +300,7 @@ export function useEditorState(initial: Workbook, onChange: (json: string) => vo
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    restore,
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
     openSheet,

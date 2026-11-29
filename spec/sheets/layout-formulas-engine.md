@@ -25,7 +25,7 @@ editor's existing print defaults.
 An operation sets or adds a print area, or clears all areas. Overlapping areas form a union.
 A break starts a page before a row or column. Breaks can be added, removed, or reset, and move
 with structural edits. Each axis keeps up to 1,026 manual breaks. Fit scaling suspends
-manual breaks along the fitted axes. Areas follow structural edits and clip on shrink. A print plan chooses
+manual breaks along the fitted axes. Areas follow structural edits; an insert that pushes an area past the sheet's last row or column cuts it there, or removes it when none of it is left. A print plan chooses
 the active sheet, the whole workbook, or a selection. For either sheet scope it uses the
 saved areas, with an option to ignore them. A selection prints its own range. With no area a
 sheet uses its printable content. Hidden sheets are skipped for workbook printing; hidden

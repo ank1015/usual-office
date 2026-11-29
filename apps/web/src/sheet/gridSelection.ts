@@ -1,6 +1,6 @@
 import { type CellRef, type CellView, CoreError, fromA1, type Range } from '@usual-office/core';
 
-import { lowerBound } from './gridGeometry.ts';
+import { type GridAxis, lowerBound } from './gridGeometry.ts';
 
 export type Selection = { active: CellRef; prior: Range[]; last: Range };
 export type SelectionKind = 'cell' | 'row' | 'col';
@@ -202,4 +202,13 @@ export function indexCells(cells: CellView[]) {
     jump,
     nextInputColumn,
   };
+}
+
+/**
+ * Whether a cell is on the sheet's first shown row or column, against the headers: there the
+ * selected header's green line is the selection's edge, and the cell draws none of its own, as
+ * in Excel (two lines, the header's and the cell's, would be drawn one beside the other).
+ */
+export function sheetEdges(rows: GridAxis, cols: GridAxis, row: number, col: number) {
+  return `${row === rows.shown(0, 1) ? ' sheet-top' : ''}${col === cols.shown(0, 1) ? ' sheet-left' : ''}`;
 }

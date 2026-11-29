@@ -18,7 +18,7 @@ import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter } from '../../filter/sheetFilter.ts';
 import { effectiveCellFormat } from '../CellDecorations.tsx';
 import { Icon, openDialog, RibbonDialog } from '../controls.tsx';
-import { currentRegion, guessHeaders, lineName } from './region.ts';
+import { currentRegion, guessHeaders, lineName, usedPart } from './region.ts';
 
 /** Sort Ascending / Sort Descending: by the active cell's column, as Excel's. */
 export function quickSort(editor: Editor, ascending: boolean) {
@@ -144,9 +144,8 @@ function appearances(editor: Editor, range: Range, axis: DataAxis, index: number
   const conditional = new Map(conditions.map((c) => [cellKey(c.row, c.col), c]));
   for (let row = strip.startRow; row <= strip.endRow; row++) {
     for (let col = strip.startCol; col <= strip.endCol; col++) {
-      const key = cellKey(row, col);
-      const condition = conditional.get(key);
-      const format = effectiveCellFormat(editor.view.formats.get(key), condition);
+      const condition = conditional.get(cellKey(row, col));
+      const format = effectiveCellFormat(editor.view.formats.at(row, col), condition);
       if (on === 'cellColor') colors.add(format?.fillColor ?? undefined);
       if (on === 'fontColor') colors.add(format?.textColor ?? undefined);
       if (on === 'icon' && condition?.icon)
@@ -159,7 +158,9 @@ function appearances(editor: Editor, range: Range, axis: DataAxis, index: number
 const ICON_NAMES = ['first', 'second', 'third', 'fourth', 'fifth'];
 
 export function openCustomSort(editor: Editor, range = currentRegion(editor)) {
-  openDialog((close) => <CustomSortDialog range={range} close={close} />);
+  // A filter's range may be whole columns: the dialog lists the lines of their used part.
+  const used = usedPart(editor, range);
+  openDialog((close) => <CustomSortDialog range={used} close={close} />);
 }
 
 export function CustomSortDialog({ range, close }: { range: Range; close: () => void }) {

@@ -109,10 +109,11 @@ function singleCellRange(row: number, col: number) {
   return { startRow: row, endRow: row, startCol: col, endCol: col };
 }
 
-test('clearing outer borders from the adjacent cells does not grow the sheet', () => {
+test('clearing outer borders from the adjacent cells removes them, and the sheet keeps its size', () => {
   using workbook = Workbook.create();
   const sheet = 'sheet-1';
   const border = { style: 'solid', color: '#000000' } as const;
+  // Every sheet has Excel's size: asking for one cell leaves it so.
   workbook.apply({ type: 'setSheetSize', sheet, rows: 1, columns: 1 });
   workbook.apply({
     type: 'setBorders',
@@ -133,7 +134,7 @@ test('clearing outer borders from the adjacent cells does not grow the sheet', (
     borders: { left: null },
   });
   expect(workbook.borders(sheet)).toEqual({ horizontal: [], vertical: [] });
-  expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1, columnCount: 1 });
+  expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1_048_576, columnCount: 16_384 });
 });
 
 test('formulas in a v1 file are evaluated, and recalculate on edit and v2 reopen', () => {

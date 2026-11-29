@@ -1,5 +1,4 @@
 import {
-  type BorderLines,
   type CellFormat,
   type CellView,
   type DrawingContent,
@@ -8,7 +7,7 @@ import {
   toA1,
   type Value,
 } from '@usual-office/core';
-import { type CSSProperties, useMemo, useState } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
 import { CellFill } from './CellFill.tsx';
@@ -26,7 +25,6 @@ import { isFormula } from './formula/tokens.ts';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
-  ADD_ROWS_HEIGHT,
   COLUMN_HEADER,
   frozenArea,
   type GridAxis,
@@ -34,7 +32,14 @@ import {
   ROW_HEADER,
 } from './gridGeometry.ts';
 import { GridMerges, type GridPlacement } from './GridMerges.tsx';
-import { contains, type Dimension, mergeAt, mergesIn, type Selection } from './gridSelection.ts';
+import {
+  contains,
+  type Dimension,
+  mergeAt,
+  mergesIn,
+  type Selection,
+  sheetEdges,
+} from './gridSelection.ts';
 import { useTableLook } from './table/TableCells.tsx';
 import { TableTabs } from './table/TableTabs.tsx';
 import { useGridResize } from './useGridResize.ts';
@@ -46,6 +51,7 @@ import {
   useConditionalWindow,
 } from './ribbon/CellDecorations.tsx';
 import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
+import type { CellBorders } from './sheetData.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
 function readPictures(workbook: Workbook, sheet: string, _version: number) {
@@ -61,9 +67,6 @@ function readPictures(workbook: Workbook, sheet: string, _version: number) {
 function readNotes(workbook: Workbook, sheet: string, _version: number) {
   return new Map(workbook.notes(sheet).map((note) => [cellKey(note.row, note.col), note.text]));
 }
-
-const MAX_ROWS = 1_048_576;
-const MAX_ROWS_TO_ADD = 100_000;
 
 /** A row drawn in a pane: `top` is where it is in that pane. */
 export type PaneRow = { index: number; offset: number; size: number; top: number };
@@ -87,11 +90,10 @@ type Props = {
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   merges: Range[];
-  borders: BorderLines;
+  borders: CellBorders;
   frozenRows: number;
   frozenColumns: number;
   onSelectAll: () => void;
-  onAppendRows: (rows: number) => void;
   /** Sets a row's height or a column's width, from dragging its header's edge. */
   onResize: (axis: Dimension, index: number, size: number) => void;
   /** Fits a row or column to its contents, from double-clicking its header's edge. */
@@ -127,7 +129,7 @@ function selectionStyle(ranges: Range[], row: number, col: number, rows: GridAxi
   }
   return {
     selected,
-    edges: `${top ? ' edge-top' : ''}${bottom ? ' edge-bottom' : ''}${left ? ' edge-left' : ''}${right ? ' edge-right' : ''}`,
+    edges: `${top ? ' edge-top' : ''}${bottom ? ' edge-bottom' : ''}${left ? ' edge-left' : ''}${right ? ' edge-right' : ''}${sheetEdges(rows, cols, row, col)}`,
   };
 }
 
@@ -152,14 +154,12 @@ export function GridWindow({
   frozenRows,
   frozenColumns,
   onSelectAll,
-  onAppendRows,
   onResize,
   onFit,
   onShow,
   onFreeze,
   fill,
 }: Props) {
-  const [addCount, setAddCount] = useState('1000');
   const { workbook, sheet, version } = useEditor();
   const pictures = useMemo(
     () => readPictures(workbook, sheet, version),
@@ -208,11 +208,6 @@ export function GridWindow({
       left: ROW_HEADER + item.offset + x.native - x.logical,
       label: columnLabel(item.index),
     }));
-
-  const addTop = COLUMN_HEADER + rows.total + y.native - y.logical;
-  const count = /^\d+$/.test(addCount) ? Number(addCount) : 0;
-  const addRows =
-    count >= 1 && count <= MAX_ROWS_TO_ADD ? Math.min(count, MAX_ROWS - rows.count) : 0;
 
   const pane = {
     rows,
@@ -352,30 +347,6 @@ export function GridWindow({
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
-      {addTop <= y.native + y.size + ADD_ROWS_HEIGHT ? (
-        <div className="grid-end" style={{ top: addTop, height: ADD_ROWS_HEIGHT }}>
-          <form
-            className="append-rows"
-            style={{ paddingInlineStart: ROW_HEADER }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (addRows === 0) return;
-              onAppendRows(rows.count + addRows);
-            }}
-          >
-            <button type="submit" aria-disabled={addRows === 0} disabled={addRows === 0}>
-              Add
-            </button>
-            <input
-              aria-label="Rows to add"
-              inputMode="numeric"
-              value={addCount}
-              onChange={(e) => setAddCount(e.currentTarget.value)}
-            />
-            <span>more rows at the bottom</span>
-          </form>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -402,7 +373,7 @@ type PaneProps = {
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   merges: Range[];
-  borders: BorderLines;
+  borders: CellBorders;
   fill: FillHandle;
 };
 

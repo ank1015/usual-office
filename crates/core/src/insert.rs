@@ -57,8 +57,8 @@ impl InsertObjects {
             || self.slicers.iter().any(|slicer| slicer.table.is_some())
     }
 
-    /// Whether they hold what only version 14 of the file writes.
-    pub(crate) fn is_v14(&self) -> bool {
+    /// Whether they hold what only version 15 of the file writes.
+    pub(crate) fn is_v15(&self) -> bool {
         !self.components.is_empty()
     }
 }

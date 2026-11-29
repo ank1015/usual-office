@@ -215,7 +215,7 @@ fn a_merge_across_rows_or_partly_in_the_range_is_refused_and_so_are_bad_keys() {
             "invalid_filter",
         ),
         (
-            sort(range(0, 0, 1000, 0), &[(0, true)], false),
+            sort(range(0, 0, usual_core::MAX_ROWS, 0), &[(0, true)], false),
             "out_of_bounds",
         ),
         (

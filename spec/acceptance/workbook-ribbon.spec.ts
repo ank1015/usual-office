@@ -61,8 +61,8 @@ test('[SHEETS-RIBBON-001] the Name box opens a distant cell in the virtual grid'
   await name.press('Enter');
   await expect(name).toHaveValue('XFD1048576');
   await expect(page.getByRole('gridcell', { name: 'XFD1048576', exact: true })).toBeInViewport();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(name).toHaveValue('A1');
+  // Going there changes nothing in the workbook: there is nothing to undo.
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });
 
 test('[SHEETS-RIBBON-003] an inserted checkbox toggles in the grid and is undoable', async ({

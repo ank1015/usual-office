@@ -25,6 +25,8 @@ pub enum Error {
     Bounds(&'static str),
     /// The cell is past the sheet's last row or column.
     OutOfBounds { row: u32, col: u32 },
+    /// Inserting would push cells that hold something past the sheet's last row or column.
+    CellsOffSheet,
     /// Not an address such as `B3`.
     InvalidAddress(String),
     /// A cell's input is longer than a cell holds.
@@ -82,6 +84,7 @@ impl Error {
             Self::InvalidFormat(_) => "invalid_format",
             Self::InvalidMerge => "invalid_merge",
             Self::Bounds(_) | Self::OutOfBounds { .. } => "out_of_bounds",
+            Self::CellsOffSheet => "cells_off_sheet",
             Self::InvalidAddress(_) => "invalid_address",
             Self::InputTooLong { .. } => "input_too_long",
             Self::InvalidFile(_) => "invalid_file",
@@ -137,6 +140,12 @@ impl fmt::Display for Error {
             Self::InvalidMerge => {
                 f.write_str("the operation would change only part of a merged cell")
             }
+            // Excel's own words.
+            Self::CellsOffSheet => f.write_str(
+                "To prevent possible loss of data, nonblank cells can't be shifted off of the \
+                 worksheet. Select another cell to insert new cells or delete all data from the \
+                 end of your worksheet.",
+            ),
             Self::OutOfBounds { row, col } => write!(
                 f,
                 "row {row}, column {col} is outside the engine limits of {} rows and {} columns",

@@ -435,7 +435,9 @@ impl Workbook {
         if let Some(filter) = &self.sheets[index].objects.filter {
             let first = filter.range.start_row + 1;
             let today = self.formulas.now().floor();
-            hidden.extend((first..=filter.range.end_row).filter(|&row| {
+            // A filter on whole columns filters the used rows.
+            let last = self.clip_whole(index, filter.range).end_row;
+            hidden.extend((first..=last).filter(|&row| {
                 !filter
                     .criteria
                     .iter()

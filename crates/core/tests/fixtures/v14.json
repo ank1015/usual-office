@@ -8,18 +8,24 @@
       "color": null,
       "hidden": false,
       "layout": {
-        "rowCount": 1000,
-        "columnCount": 26,
-        "columns": [],
-        "rows": [],
+        "rowCount": 1048576,
+        "columnCount": 16384,
+        "columns": [
+          { "col": 2, "end": 4, "hidden": true },
+          { "col": 6, "width": 120 }
+        ],
+        "rows": [
+          { "row": 0, "end": 2, "height": 24 },
+          { "row": 3, "height": 40 },
+          { "row": 4, "end": 1048575, "height": 24 }
+        ],
         "frozenRows": 0,
         "frozenColumns": 0
       },
       "cells": [
-        { "row": 0, "col": 0, "input": "Revenue" },
-        { "row": 0, "col": 1, "input": "420" },
-        { "row": 1, "col": 0, "input": "Cost" },
-        { "row": 1, "col": 1, "input": "180" }
+        { "row": 0, "col": 0, "input": "Item" },
+        { "row": 1, "col": 0, "input": "Tea" },
+        { "row": 1048575, "col": 16383, "input": "last" }
       ],
       "formats": [],
       "horizontal": [],
@@ -29,36 +35,7 @@
       "comments": [],
       "filter": null,
       "tables": [],
-      "charts": [],
-      "insert": {
-        "components": [
-          {
-            "id": "kpi-1",
-            "title": "Revenue KPI",
-            "placement": {
-              "type": "inRange",
-              "range": { "startRow": 0, "startCol": 3, "endRow": 5, "endCol": 6 }
-            },
-            "html": "<div id=\"kpi\">Loading…</div><script>usual.onChange(async()=>{const rows=await usual.getBinding('metrics');document.getElementById('kpi').textContent=rows[0][1].display;});</script>",
-            "bindings": [
-              {
-                "name": "metrics",
-                "source": {
-                  "sheet": "sheet-1",
-                  "range": { "startRow": 0, "startCol": 0, "endRow": 1, "endCol": 1 }
-                }
-              }
-            ],
-            "fallback": {
-              "altText": "Revenue KPI summary card",
-              "image": {
-                "format": "png",
-                "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-              }
-            }
-          }
-        ]
-      }
+      "charts": []
     }
   ]
 }

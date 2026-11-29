@@ -224,7 +224,7 @@ fn tables_that_are_not_valid_are_refused() {
             "invalid_table",
         ),
         (
-            add("t2", range(5, 0, 1000, 0), "Other", true),
+            add("t2", range(5, 0, usual_core::MAX_ROWS, 0), "Other", true),
             "out_of_bounds",
         ),
         (add("t2", range(6, 0, 5, 0), "Other", true), "out_of_bounds"),
@@ -464,14 +464,6 @@ fn a_table_pushed_past_the_grid_is_refused() {
     let mut workbook = Workbook::new();
     apply(
         &mut workbook,
-        Op::SetSheetSize {
-            sheet: SHEET.into(),
-            rows: usual_core::MAX_ROWS,
-            columns: 26,
-        },
-    );
-    apply(
-        &mut workbook,
         add("t", range(last - 1, 0, last, 1), "End", true),
     );
     refused(
@@ -481,7 +473,7 @@ fn a_table_pushed_past_the_grid_is_refused() {
             range: range(0, 0, 0, 1),
             shift: InsertShift::Down,
         },
-        "out_of_bounds",
+        "cells_off_sheet",
     );
 }
 

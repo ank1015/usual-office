@@ -8,7 +8,6 @@ import {
   type ClearMode,
   type HomeNumberFormat,
   homeNumberFormat,
-  type Op,
   type Range,
 } from '@usual-office/core';
 import { useState } from 'react';
@@ -17,13 +16,13 @@ import { copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
 import { addressOf } from '../../formula/tokens.ts';
-import { fitSize, resizeOps } from '../../gridFit.ts';
+import { fitOps } from '../../gridFit.ts';
+import { columnAt, rowAt } from '../../sheetData.ts';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../../gridGeometry.ts';
 import { parseSelection } from '../../gridSelection.ts';
 import { clearedLinks } from '../../links/links.ts';
 import { deleteLines, insertLines } from '../../menu/rowColumnItems.ts';
 import { openPanel } from '../../panels.ts';
-import { cellKey } from '../../editor.tsx';
 import { sheetTables } from '../../table/tableActions.ts';
 import { insertOps, tableAt } from '../../table/tableModel.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
@@ -561,8 +560,8 @@ function SizeDialog({ axis, close }: { axis: 'row' | 'col'; close: () => void })
   const { layout } = editor.view;
   const current =
     axis === 'row'
-      ? (layout.rows.find((r) => r.row === start)?.height ?? DEFAULT_ROW_HEIGHT)
-      : (layout.columns.find((c) => c.col === start)?.width ?? DEFAULT_COLUMN_WIDTH);
+      ? (rowAt(layout, start)?.height ?? DEFAULT_ROW_HEIGHT)
+      : (columnAt(layout, start)?.width ?? DEFAULT_COLUMN_WIDTH);
   const [text, setText] = useState(String(current));
   const size = Number(text);
   const valid = Number.isInteger(size) && size >= 2 && size <= 2000;
@@ -601,17 +600,14 @@ function SizeDialog({ axis, close }: { axis: 'row' | 'col'; close: () => void })
 function autoFit(editor: Editor, axis: 'row' | 'col') {
   const { last } = editor.selection;
   const { cells, formats, merges, layout } = editor.view;
-  const widths = new Map(layout.columns.map((c) => [c.col, c.width]));
   const content = {
     cells,
-    formatAt: (row: number, col: number) => formats.get(cellKey(row, col)),
+    formatAt: (row: number, col: number) => formats.at(row, col),
     merges,
-    columnWidth: (col: number) => widths.get(col) ?? DEFAULT_COLUMN_WIDTH,
+    columnWidth: (col: number) => columnAt(layout, col)?.width ?? DEFAULT_COLUMN_WIDTH,
   };
   const [start, end] = axis === 'row' ? [last.startRow, last.endRow] : [last.startCol, last.endCol];
-  const ops: Op[] = [];
-  for (let i = start; i <= end; i++)
-    ops.push(...resizeOps(editor.sheet, axis, [[i, i]], fitSize(axis, i, content)));
+  const ops = fitOps(editor.sheet, axis, [[start, end]], content);
   editor.apply(ops);
   editor.focusGrid();
 }
@@ -659,14 +655,14 @@ export function formatEntries(editor: Editor): MenuEntry[] {
   const visible = editor.sheets.filter((s) => !s.hidden);
   const showAll = (axis: 'row' | 'col') => {
     const lines = axis === 'row' ? layout.rows : layout.columns;
+    // The hidden runs that touch the selection, or are next to it, are shown with it.
+    const [low, high] =
+      axis === 'row' ? [last.startRow - 1, last.endRow + 1] : [last.startCol - 1, last.endCol + 1];
     const hidden = lines
       .filter((l) => l.hidden)
-      .map((l) => ('row' in l ? l.row : l.col))
-      .filter((i) =>
-        axis === 'row'
-          ? i >= last.startRow - 1 && i <= last.endRow + 1
-          : i >= last.startCol - 1 && i <= last.endCol + 1,
-      );
+      .map((l) => ('row' in l ? [l.row, l.end ?? l.row] : [l.col, l.end ?? l.col]))
+      .filter(([first = 0, end = 0]) => first <= high && end >= low)
+      .flat();
     const [start, end] =
       axis === 'row' ? [last.startRow, last.endRow] : [last.startCol, last.endCol];
     const from = Math.min(start, ...hidden);

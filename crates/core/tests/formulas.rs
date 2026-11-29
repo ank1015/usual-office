@@ -1,6 +1,6 @@
 //! Engine cases for reference indexing and evaluation, beyond the acceptance tests.
 
-use usual_core::{CellRef, FormulaError, MergeHow, Op, Range, Value, Workbook};
+use usual_core::{CellRef, FormulaError, MAX_ROWS, MergeHow, Op, Range, Value, Workbook};
 
 const FIRST: &str = "sheet-1";
 
@@ -247,7 +247,7 @@ fn copying_and_moving_sheets_rebind_formulas_without_changing_inputs() {
 }
 
 #[test]
-fn merging_and_shrinking_recalculate_formulas_that_read_removed_cells() {
+fn merging_and_deleting_recalculate_formulas_that_read_removed_cells() {
     let mut workbook = Workbook::new();
     add(&mut workbook, "totals", "Totals");
     set(&mut workbook, FIRST, "A1", "1");
@@ -273,12 +273,15 @@ fn merging_and_shrinking_recalculate_formulas_that_read_removed_cells() {
     assert_eq!(value(&workbook, "totals", "A1"), Value::Number(0.0));
     assert_eq!(value(&workbook, "totals", "A2"), Value::Number(4.0));
     workbook
-        .apply(Op::SetSheetSize {
+        .apply(Op::DeleteRows {
             sheet: FIRST.into(),
-            rows: 1,
-            columns: 1,
+            start: 1,
+            end: MAX_ROWS - 1,
         })
         .unwrap();
-    assert_eq!(value(&workbook, "totals", "A2"), Value::Number(0.0));
+    assert_eq!(
+        value(&workbook, "totals", "A2"),
+        Value::Error(FormulaError::Reference)
+    );
     assert_eq!(workbook.cells(FIRST).unwrap().len(), 1);
 }

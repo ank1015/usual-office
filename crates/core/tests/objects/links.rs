@@ -143,16 +143,16 @@ fn merging_drops_the_links_of_the_cells_it_covers() {
 }
 
 #[test]
-fn a_sheet_that_shrinks_drops_the_links_past_its_end() {
+fn deleted_rows_take_their_links() {
     let mut workbook = Workbook::new();
     apply(&mut workbook, link(0, 0, Some("example.com/a"), None));
     apply(&mut workbook, link(10, 0, Some("example.com/b"), None));
     apply(
         &mut workbook,
-        Op::SetSheetSize {
+        Op::DeleteRows {
             sheet: SHEET.into(),
-            rows: 5,
-            columns: 5,
+            start: 5,
+            end: usual_core::MAX_ROWS - 1,
         },
     );
     assert_eq!(links(&workbook), [(0, 0, "example.com/a".into())]);
@@ -184,7 +184,10 @@ fn links_that_could_not_be_opened_safely_or_are_misplaced_are_refused() {
             "out_of_bounds",
         ),
         // Without text, a link does not grow the sheet as typing does.
-        (link(5000, 0, Some("example.com"), None), "out_of_bounds"),
+        (
+            link(usual_core::MAX_ROWS, 0, Some("example.com"), None),
+            "out_of_bounds",
+        ),
         (
             Op::SetLink {
                 sheet: "nope".into(),

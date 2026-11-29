@@ -61,6 +61,23 @@ pub struct BorderEdge {
     pub border: Border,
 }
 
+/// The same line on the top (or left) edge of each cell of a rectangle: a horizontal one's
+/// `endRow` may be the sheet's row count, the line under its last row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct BorderRegion {
+    pub range: Range,
+    pub border: Border,
+}
+
+/// Marked horizontal and vertical lines, as rectangles that do not overlap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct BorderRegions {
+    pub horizontal: Vec<BorderRegion>,
+    pub vertical: Vec<BorderRegion>,
+}
+
 /// Marked horizontal and vertical edges, each ordered by row then column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

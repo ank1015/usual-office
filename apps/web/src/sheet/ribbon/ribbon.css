@@ -171,8 +171,7 @@
     .grid-cell > .grid-editor,
     .grid-cell > .grid-standalone-checkbox,
     .grid-cell > .sheet-object-picture,
-    .chart-frame,
-    .grid-end form
+    .chart-frame
   ) {
   scale: -1 1;
 }

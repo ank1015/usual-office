@@ -23,6 +23,7 @@ import init, {
 } from '../wasm/usual_wasm.js';
 import type {
   BorderLines,
+  BorderRegions,
   CellFormat,
   CellLink,
   CellNote,
@@ -38,6 +39,7 @@ import type {
   CommentThread,
   Filter,
   FormattedCell,
+  FormatRegion,
   FunctionInfo,
   HomeNumberFormat,
   NumberFormat,
@@ -79,6 +81,8 @@ export type {
   BorderEdge,
   BorderLines,
   BorderPatch,
+  BorderRegion,
+  BorderRegions,
   BorderPreset,
   BorderStyle,
   CellFormat,
@@ -125,6 +129,7 @@ export type {
   FilterCriteria,
   FormattedCell,
   FormatPatch,
+  FormatRegion,
   FunctionCategory,
   FunctionInfo,
   Gridlines,
@@ -360,6 +365,16 @@ export class Workbook implements Disposable {
   /** The marked border lines, horizontal and vertical. */
   borders(sheet: string): BorderLines {
     return call(() => this.#inner.borders(sheet));
+  }
+
+  /** The formatted cells as rectangles of one format each: a whole column formatted is one. */
+  formatRegions(sheet: string): FormatRegion[] {
+    return call(() => this.#inner.formatRegions(sheet));
+  }
+
+  /** The marked border lines as rectangles of one line each, horizontal and vertical. */
+  borderRegions(sheet: string): BorderRegions {
+    return call(() => this.#inner.borderRegions(sheet));
   }
 
   /** The merged ranges, in top-left cell order. */

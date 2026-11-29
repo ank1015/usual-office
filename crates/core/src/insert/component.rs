@@ -331,14 +331,6 @@ impl Workbook {
         self.edit_component_bindings(id, |_| None);
     }
 
-    /// Clips every component binding targeting `id` to its new sheet bounds.
-    pub(crate) fn clip_component_bindings(&mut self, id: &str) {
-        let Ok(bounds) = self.sheet(id).map(crate::sheet::Sheet::bounds) else {
-            return;
-        };
-        self.edit_component_bindings(id, |range| range.intersection(bounds));
-    }
-
     fn edit_component_bindings(&mut self, id: &str, edit: impl Fn(Range) -> Option<Range>) {
         for sheet in &mut self.sheets {
             for component in &mut sheet.objects.insert.components {

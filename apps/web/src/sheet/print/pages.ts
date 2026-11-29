@@ -1,18 +1,18 @@
 // What is printed, cut into pages: the cells to print, at what scale, which rows and columns
 // fall on each page. Sizes are CSS pixels (96 to the inch), as the grid's.
 
-import type {
-  BorderLines,
-  CellFormat,
-  CellView,
-  Component,
-  Range,
-  SheetLayout,
-  Workbook,
-} from '@usual-office/core';
+import type { CellView, Component, Range, SheetLayout, Workbook } from '@usual-office/core';
 
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../gridGeometry.ts';
 import { contains } from '../gridSelection.ts';
+import {
+  CellBorders,
+  CellFormats,
+  columnAt,
+  rowAt,
+  SHEET_COLUMNS,
+  SHEET_ROWS,
+} from '../sheetData.ts';
 
 export type PrintSettings = {
   what: 'sheet' | 'workbook' | 'selection';
@@ -55,8 +55,8 @@ export type SheetData = {
   name: string;
   layout: SheetLayout;
   cells: Map<string, CellView>;
-  formats: Map<string, CellFormat>;
-  borders: BorderLines;
+  formats: CellFormats;
+  borders: CellBorders;
   merges: Range[];
   components: Component[];
   /** The rows the sheet's filter hides: not printed, as the rows hidden by hand. */
@@ -78,8 +78,8 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
     name,
     layout: workbook.layout(id),
     cells: new Map(workbook.cells(id).map((c) => [placeKey(c.row, c.col), c])),
-    formats: new Map(workbook.formats(id).map((f) => [placeKey(f.row, f.col), f.format])),
-    borders: workbook.borders(id),
+    formats: new CellFormats(workbook.formatRegions(id)),
+    borders: new CellBorders(workbook.borderRegions(id)),
     merges: workbook.merges(id),
     components: workbook.components(id),
     filtered: new Set(workbook.filteredRows(id)),
@@ -87,14 +87,18 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
 }
 
 export function rowHeight(layout: SheetLayout, row: number) {
-  return layout.rows.find((r) => r.row === row)?.height ?? DEFAULT_ROW_HEIGHT;
+  return rowAt(layout, row)?.height ?? DEFAULT_ROW_HEIGHT;
 }
 
 export function columnWidth(layout: SheetLayout, col: number) {
-  return layout.columns.find((c) => c.col === col)?.width ?? DEFAULT_COLUMN_WIDTH;
+  return columnAt(layout, col)?.width ?? DEFAULT_COLUMN_WIDTH;
 }
 
-/** From A1 to the last cell with something to print: an input, a fill, a border or a merge. */
+/**
+ * From A1 to the last cell with something to print: an input, a fill, a border or a merge. A
+ * fill or border on whole columns (rows) is on all of them, so it does not take the used range
+ * to the sheet's last row (column), as in Excel.
+ */
 export function usedRange(sheet: SheetData): Range | undefined {
   let endRow = -1;
   let endCol = -1;
@@ -102,18 +106,25 @@ export function usedRange(sheet: SheetData): Range | undefined {
     endRow = Math.max(endRow, row);
     endCol = Math.max(endCol, col);
   };
+  /** A rectangle's last cell; `lines` says its last row (column) is a line under (right of) it. */
+  const takeEnd = (range: Range, lines?: 'rows' | 'cols') => {
+    const wholeColumns = range.endRow >= SHEET_ROWS - 1;
+    const wholeRows = range.endCol >= SHEET_COLUMNS - 1;
+    if (wholeColumns && wholeRows) return;
+    const lastRow = lines === 'rows' ? Math.max(0, range.endRow - 1) : range.endRow;
+    const lastCol = lines === 'cols' ? Math.max(0, range.endCol - 1) : range.endCol;
+    take(wholeColumns ? 0 : lastRow, wholeRows ? 0 : lastCol);
+  };
   for (const cell of sheet.cells.values()) {
     // A spilled value has no input, but prints.
     if (cell.input !== '' || cell.value.type !== 'empty') take(cell.row, cell.col);
   }
-  for (const [key, format] of sheet.formats) {
-    if (format.fillColor === undefined) continue;
-    const [row = 0, col = 0] = key.split(':').map(Number);
-    take(row, col);
+  for (const { range, format } of sheet.formats.regions) {
+    if (format.fillColor !== undefined) takeEnd(range);
   }
   // An edge is a cell's top (or left): the line under the last row is that row's.
-  for (const e of sheet.borders.horizontal) take(Math.max(0, e.row - 1), e.col);
-  for (const e of sheet.borders.vertical) take(e.row, Math.max(0, e.col - 1));
+  for (const { range } of sheet.borders.horizontal) takeEnd(range, 'rows');
+  for (const { range } of sheet.borders.vertical) takeEnd(range, 'cols');
   for (const m of sheet.merges) take(m.endRow, m.endCol);
   for (const comp of sheet.components) {
     take(comp.placement.range.endRow, comp.placement.range.endCol);
@@ -162,18 +173,30 @@ export function contentSize(settings: PrintSettings) {
   };
 }
 
-/** The pages of a sheet's range: down, then over, as Sheets orders them. */
-export function paginate(sheet: SheetData, area: Range, settings: PrintSettings): Page[] {
+/**
+ * The pages of a sheet's range: down, then over, as Sheets orders them. An area of whole columns
+ * (rows) is printed only as far as the used range goes.
+ */
+export function paginate(sheet: SheetData, printArea: Range, settings: PrintSettings): Page[] {
   const { layout } = sheet;
-  const hiddenRows = new Set([
-    ...layout.rows.filter((r) => r.hidden).map((r) => r.row),
-    ...sheet.filtered,
-  ]);
-  const hiddenCols = new Set(layout.columns.filter((c) => c.hidden).map((c) => c.col));
+  const used = usedRange(sheet);
+  const area = {
+    ...printArea,
+    endRow:
+      printArea.endRow >= SHEET_ROWS - 1
+        ? Math.min(printArea.endRow, used?.endRow ?? -1)
+        : printArea.endRow,
+    endCol:
+      printArea.endCol >= SHEET_COLUMNS - 1
+        ? Math.min(printArea.endCol, used?.endCol ?? -1)
+        : printArea.endCol,
+  };
   const rows: number[] = [];
-  for (let r = area.startRow; r <= area.endRow; r++) if (!hiddenRows.has(r)) rows.push(r);
+  for (let r = area.startRow; r <= area.endRow; r++)
+    if (rowAt(layout, r)?.hidden !== true && !sheet.filtered.has(r)) rows.push(r);
   const cols: number[] = [];
-  for (let c = area.startCol; c <= area.endCol; c++) if (!hiddenCols.has(c)) cols.push(c);
+  for (let c = area.startCol; c <= area.endCol; c++)
+    if (columnAt(layout, c)?.hidden !== true) cols.push(c);
   if (rows.length === 0 || cols.length === 0) return [];
 
   const height = (r: number) => rowHeight(layout, r);

@@ -13,6 +13,17 @@ import { cellLook } from '../cellStyle.ts';
 import { dataUrlForImage } from '../component/bridge.ts';
 import { columnWidth, mergeAt, type Page, placeKey, rowHeight } from './pages.ts';
 
+/** The runs of consecutive numbers in a list: a page's rows, frozen rows repeated first. */
+function runsOf(items: readonly number[]): [number, number][] {
+  const runs: [number, number][] = [];
+  for (const item of items.toSorted((a, b) => a - b)) {
+    const last = runs.at(-1);
+    if (last !== undefined && item <= last[1] + 1) last[1] = Math.max(last[1], item);
+    else runs.push([item, item]);
+  }
+  return runs;
+}
+
 const STROKES: Record<Border['style'], { width: number; style: string }> = {
   solid: { width: 1, style: 'solid' },
   solidMedium: { width: 2, style: 'solid' },
@@ -109,7 +120,7 @@ export function PrintPage({
       const left = x.at.get(col);
       if (left === undefined) continue;
       const cell = cells.get(placeKey(row, col));
-      const look = cellLook(formats.get(placeKey(row, col)), cell?.value);
+      const look = cellLook(formats.at(row, col), cell?.value);
       // Text runs on into the empty cells to its right, as in the grid.
       let overflow: number | undefined;
       if (cell?.value.type === 'text' && look.wrap === 'overflow' && look.align === 'left') {
@@ -155,7 +166,7 @@ export function PrintPage({
     const bottom = (y.at.get(last.row)?.start ?? 0) + rowHeight(layout, last.row);
     const right = (x.at.get(last.col)?.start ?? 0) + columnWidth(layout, last.col);
     const cell = cells.get(placeKey(m.startRow, m.startCol));
-    const look = cellLook(formats.get(placeKey(m.startRow, m.startCol)), cell?.value);
+    const look = cellLook(formats.at(m.startRow, m.startCol), cell?.value);
     drawn.push(
       <div
         key={`merge ${m.startRow}:${m.startCol}`}
@@ -189,13 +200,29 @@ export function PrintPage({
     if (before !== undefined) return before.start + before.size;
     return axis.at.get(index)?.start;
   };
-  for (const { row, col, border } of borders.horizontal) {
+  // The lines are read for each run of the page's rows side by side, over its columns: an area
+  // as large as the page, whatever the lines' rectangles span (a whole column's, a million rows).
+  const firstCol = Math.min(...page.cols);
+  const lastCol = Math.max(...page.cols);
+  const areas = runsOf(rows).map(([startRow, endRow]) => ({
+    startRow,
+    endRow,
+    startCol: firstCol,
+    endCol: lastCol,
+  }));
+  const horizontal = areas.flatMap((area) =>
+    borders.horizontalIn({ ...area, endRow: area.endRow + 1 }),
+  );
+  const vertical = areas.flatMap((area) =>
+    borders.verticalIn({ ...area, endCol: area.endCol + 1 }),
+  );
+  for (const { row, col, border } of horizontal) {
     const left = x.at.get(col);
     const top = edgeAt(y, row);
     if (left === undefined || top === undefined) continue;
     line(`h ${row}:${col}`, border, { left: left.start, top, width: left.size }, true);
   }
-  for (const { row, col, border } of borders.vertical) {
+  for (const { row, col, border } of vertical) {
     const top = y.at.get(row);
     const here = x.at.get(col);
     const left = plan.rightToLeft

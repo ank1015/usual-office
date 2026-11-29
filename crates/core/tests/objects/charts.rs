@@ -439,7 +439,10 @@ fn charts_that_are_not_valid_are_refused() {
         (add("c2", long), "invalid_chart"),
         (sized(0, 100, anchor(0, 0)), "invalid_chart"),
         (sized(100, 10_001, anchor(0, 0)), "invalid_chart"),
-        (sized(100, 100, anchor(1000, 0)), "out_of_bounds"),
+        (
+            sized(100, 100, anchor(usual_core::MAX_ROWS, 0)),
+            "out_of_bounds",
+        ),
         (
             sized(
                 100,
@@ -463,7 +466,7 @@ fn charts_that_are_not_valid_are_refused() {
         (
             Op::MoveChart {
                 chart: "c1".into(),
-                anchor: anchor(0, 26),
+                anchor: anchor(0, usual_core::MAX_COLS),
                 width: 10,
                 height: 10,
             },
@@ -541,17 +544,17 @@ fn a_chart_moves_with_its_cell_and_its_data_with_the_cells_it_reads() {
     let chart = &workbook.charts(SHEET).unwrap()[0];
     assert_eq!(chart.spec.series.len(), 1);
     assert_eq!(chart.anchor, anchor(3, 4));
-    // Deleting the last rows keeps it on the sheet.
+    // Deleting every row after the first moves it to the first new row that comes in.
     apply(
         &mut workbook,
         Op::DeleteRows {
             sheet: SHEET.into(),
             start: 1,
-            end: 1001,
+            end: usual_core::MAX_ROWS - 1,
         },
     );
     let chart = &workbook.charts(SHEET).unwrap()[0];
-    assert_eq!(chart.anchor.row, 0);
+    assert_eq!(chart.anchor.row, 1);
     assert_eq!(chart.spec.labels, None);
     assert!(chart.spec.series.is_empty());
 }

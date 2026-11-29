@@ -449,7 +449,13 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
             file.version
         )));
     }
-    if file.version < 14 && file.sheets.iter().any(|sheet| sheet.insert.is_v14()) {
+    if file.version < 14 && file.sheets.iter().any(|sheet| v2::has_runs(&sheet.layout)) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold runs of rows or columns",
+            file.version
+        )));
+    }
+    if file.version < 15 && file.sheets.iter().any(|sheet| sheet.insert.is_v15()) {
         return Err(invalid(format!(
             "a version {} file cannot hold components",
             file.version
