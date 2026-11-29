@@ -1035,7 +1035,7 @@ impl Report {
     }
 }
 
-fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>) {
+pub(crate) fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>) {
     for axis in [&mut pivot.rows, &mut pivot.columns] {
         *axis = axis.iter().filter_map(|&field| map(field)).collect();
     }
@@ -1200,7 +1200,7 @@ impl Workbook {
     }
 }
 
-fn field_map(
+pub(crate) fn field_map(
     old: Range,
     now: Range,
     change: crate::structure::Move,

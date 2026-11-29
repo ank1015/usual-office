@@ -23,6 +23,7 @@ mod page_layout;
 pub mod range;
 mod sheet;
 mod structure;
+mod transform;
 pub mod workbook;
 
 pub use border::{

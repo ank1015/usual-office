@@ -11,11 +11,11 @@ pub use text::{
     DataWrite, DateOrder, SplitColumnFormat, SplitDelimiter, SplitOptions, SplitQualifier,
     SplitTextPreview,
 };
-pub(crate) use validation::ValidationRegions;
 pub use validation::{
     DataValidation, ValidationAlert, ValidationAlertStyle, ValidationBound, ValidationComparison,
     ValidationCriteria, ValidationList, ValidationMessage, ValidationOperator, ValidationResult,
 };
+pub(crate) use validation::{ValidationRegions, moving_parts};
 
 use serde::{Deserialize, Serialize};
 
