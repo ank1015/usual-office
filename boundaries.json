@@ -28,8 +28,16 @@
       ]
     },
     "@usual-office/server": {
-      "workspace": [],
-      "external": ["wrangler", "@cloudflare/workers-types"]
+      "workspace": ["@usual-office/core"],
+      "external": [
+        "wrangler",
+        "@cloudflare/workers-types",
+        "@cloudflare/workers-oauth-provider",
+        "@modelcontextprotocol/server",
+        "@modelcontextprotocol/client",
+        "@cfworker/json-schema",
+        "zod"
+      ]
     }
   }
 }

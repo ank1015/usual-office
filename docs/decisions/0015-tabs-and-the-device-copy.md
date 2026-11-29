@@ -1,4 +1,4 @@
-# 0013: Tabs share a file through the one that holds the order; how a device keeps its copy
+# 0015: Tabs share a file through the one that holds the order; how a device keeps its copy
 
 This settles what the collaboration plan's phase 2 left open (see
 [0009](0009-collaboration.md), [0011](0011-moving-a-change-past-another.md) and

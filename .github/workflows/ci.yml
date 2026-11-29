@@ -5,9 +5,9 @@ name: CI
 # (apps/server: one Worker) go to Cloudflare: a preview for a pull request, at an address of its
 # own that is posted on it, and production for main. Without Cloudflare's secrets
 # (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), nothing is deployed and the check still
-# runs. The server's database and email come from the repository's variables (D1_DATABASE_ID,
-# D1_PREVIEW_DATABASE_ID, EMAIL_FROM: docs/server.md); without them it is deployed without its
-# API, and the app works as before.
+# runs. The server's database, email and agents' OAuth come from the repository's variables
+# (D1_DATABASE_ID, D1_PREVIEW_DATABASE_ID, EMAIL_FROM, OAUTH_KV_ID, OAUTH_PREVIEW_KV_ID:
+# docs/server.md); without them it is deployed without its API, and the app works as before.
 
 on:
   pull_request:
@@ -93,6 +93,7 @@ jobs:
         env:
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          OAUTH_KV_ID: ${{ vars.OAUTH_KV_ID }}
         run: |
           node deploy-config.ts
           if [ -n "$D1_DATABASE_ID" ]; then
@@ -109,6 +110,7 @@ jobs:
           D1_DATABASE_ID: ${{ vars.D1_PREVIEW_DATABASE_ID }}
           D1_DATABASE_NAME: usual-office-preview
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          OAUTH_KV_ID: ${{ vars.OAUTH_PREVIEW_KV_ID }}
         run: |
           node deploy-config.ts
           if [ -n "$D1_DATABASE_ID" ]; then

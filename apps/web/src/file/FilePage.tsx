@@ -32,18 +32,19 @@ export function FilePage({ id }: { id: string }) {
       if (found === undefined) throw new Error('There is no such file.');
       const { file, changes } = found;
       if (file.kind === 'upload') return setOpened({ file });
-      workbook = opening(file.content, changes);
       const copySeq = file.seq ?? 0;
       const last = file.lastSeq ?? copySeq;
       const holds = tabs === undefined || tabs.state.role === 'order';
       if (file.server !== undefined) {
         // On a server: the tab that holds the file's lock keeps its copy.
-        sync = new ServerSession(
-          { ...file, server: file.server },
-          opening(file.content, changes),
-          holds,
-        );
-      } else if (tabs !== undefined) {
+        const session = new ServerSession({ ...file, server: file.server }, changes, holds);
+        workbook = session.view;
+        sync = session;
+        setOpened({ file, workbook, replayed: 0, sync });
+        return;
+      }
+      workbook = opening(file.content, changes);
+      if (tabs !== undefined) {
         tabs.opened(
           holds
             ? {

@@ -29,7 +29,7 @@ The app saves the envelope to IndexedDB, after the file's saved copy, which it r
 then (`toJson`). When a file is open in more than one tab (later: on a server), one tab holds
 the order of its changes and the others send theirs to it: others' changes reach the editor
 through `receive`, which first moves undo, redo and the selection past them
-(`apps/web/src/sync/`, decision 0013). `boundaries.json` says what each part may depend on,
+(`apps/web/src/sync/`, decision 0015). `boundaries.json` says what each part may depend on,
 and `pnpm check` enforces it.
 
 ## Commands

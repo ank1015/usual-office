@@ -8,13 +8,11 @@
 // when), and the changes it then holds go. The envelopes are the users' data too: an operation,
 // once shipped, must still be read.
 //
-// A spreadsheet that is on a server (since version 6: `server`) is kept as its device's copy:
-// the saved copy and the changes after it are those the server's order placed, numbered as it
-// numbers them, and `pending` the device's own changes it has not placed yet. Only its sync
-// client (`sync/device.ts`) writes them (`saveSynced`).
+// A spreadsheet also on a server (`server`) is kept the same way, its changes numbered as this
+// browser numbers them: those up to `server.holds` are the server's order's, and those after,
+// this device's own not placed yet. Its sync client (`sync/stored.ts`) keeps it (`saveSynced`).
 
 import type { Envelope } from '@usual-office/core';
-import type { Placed } from '@usual-office/core/protocol';
 
 type Metadata = {
   id: string;
@@ -40,12 +38,31 @@ export type SheetFile = Metadata & {
   /** The number of the last change kept, in the copy or after it. Absent: `seq`. */
   lastSeq?: number;
   /**
-   * On a server (since version 6): the server's ID for the file. Then `seq` and `lastSeq` are
-   * the numbers of the server's order. Absent: in this browser only.
+   * Set when the file is also on the server (backed up, shared with this account, or opened by
+   * a link): which file it is there. Optional, so that no database version is needed: records
+   * without it are files only in this browser, and an older app ignores it.
    */
-  server?: { file: string };
-  /** On a server: this device's changes the server has not placed yet, in order. */
-  pending?: Envelope[];
+  server?: ServerLink;
+};
+
+/** A spreadsheet's file on the server (apps/server), and what this device may do with it. */
+export type ServerLink = {
+  id: string;
+  role: 'owner' | 'edit' | 'view';
+  /** The change of the server's order its saved copy was taken at. */
+  seq: number;
+  /**
+   * This browser's changes (`lastSeq`) the server's copy at `seq` already holds: a backup
+   * uploads the saved copy and its changes, so those are not to be sent again; the ones after
+   * are this device's own, still to send. Absent: none.
+   */
+  holds?: number;
+  /**
+   * Of the changes up to `holds`, how many the order placed after `seq` (as the sync client
+   * keeps them: `saveSynced`), rather than being held by the server's copy at `seq`. The device's
+   * confirmed copy is then at `seq` + `placed`. Absent: 0.
+   */
+  placed?: number;
 };
 /** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };
@@ -71,7 +88,7 @@ export type ChangeRecord = { fileId: string; seq: number; envelope: Envelope };
 export type OpenedFile = { file: FileRecord; changes: Envelope[] };
 
 const DB_NAME = 'usual-office';
-const DB_VERSION = 6;
+const DB_VERSION = 5;
 const FILES = 'files';
 const OPEN_SEQUENCE = 'openSequence';
 const VERSIONS = 'versions';
@@ -114,9 +131,6 @@ function upgrade(db: IDBDatabase, from: number): void {
   if (from < 4) db.createObjectStore(VERSIONS, { keyPath: 'id' }).createIndex(BY_FILE, BY_FILE);
   // V5 keeps a spreadsheet's changes after its saved copy: a file of v4 is a copy with none.
   if (from < 5) db.createObjectStore(CHANGES, { keyPath: ['fileId', 'seq'] });
-  // V6 lets a spreadsheet be on a server (`server`, `pending`): every file of v5 is in this
-  // browser only, as it was. Nothing is rewritten; the version keeps an app of v5, which would
-  // add its own changes to a server's order, from opening the database again.
 }
 
 /** A file's changes after `seq`, as a key range of the changes store. */
@@ -258,14 +272,15 @@ export async function saveChanges(
 
 /**
  * Keeps what a spreadsheet on a server has, as its device has it, in one transaction: the
- * changes the order `placed` after those kept, and the device's `pending` ones (which replace
- * those kept). With `copy`, the saved copy is renewed: the workbook at `copy.seq`, the changes
- * up to it then not kept apart.
+ * changes the order `placed` after those kept (they go after the server's changes kept, before
+ * the device's own), and the device's `pending` changes, which replace those kept. With `copy`,
+ * the saved copy is renewed: the workbook at the order's `copy.seq`, holding every change of the
+ * order's kept, which then go.
  */
 export async function saveSynced(
   id: string,
   update: {
-    placed: readonly Placed[];
+    placed: readonly Envelope[];
     pending: readonly Envelope[];
     copy?: { content: string; seq: number };
   },
@@ -273,26 +288,32 @@ export async function saveSynced(
   const result = await changeFile(
     id,
     (current, tx) => {
-      if (current.kind !== 'sheet' || current.server === undefined) return 'not synced' as const;
+      const link = current.kind === 'sheet' ? current.server : undefined;
+      if (current.kind !== 'sheet' || link === undefined) return 'not synced' as const;
       const store = tx.objectStore(CHANGES);
-      let last = current.lastSeq ?? current.seq ?? 0;
-      for (const placed of update.placed) {
-        if (placed.seq <= last) continue;
-        store.put({
-          fileId: id,
-          seq: placed.seq,
-          envelope: placed.envelope,
-        } satisfies ChangeRecord);
-        last = placed.seq;
+      let order = Math.max(link.holds ?? 0, current.seq ?? 0);
+      // The pending changes are written again, after what the order placed.
+      store.delete(IDBKeyRange.bound([id, order], [id, Infinity], true));
+      for (const envelope of update.placed) {
+        order += 1;
+        store.put({ fileId: id, seq: order, envelope } satisfies ChangeRecord);
       }
+      let placed = (link.placed ?? 0) + update.placed.length;
+      let seq = link.seq;
       if (update.copy !== undefined) {
         current.content = update.copy.content;
-        current.seq = update.copy.seq;
-        last = Math.max(last, update.copy.seq);
-        store.delete(IDBKeyRange.bound([id, -Infinity], [id, update.copy.seq]));
+        current.seq = order;
+        store.delete(IDBKeyRange.bound([id, -Infinity], [id, order]));
+        seq = update.copy.seq;
+        placed = 0;
+      }
+      let last = order;
+      for (const envelope of update.pending) {
+        last += 1;
+        store.put({ fileId: id, seq: last, envelope } satisfies ChangeRecord);
       }
       current.lastSeq = last;
-      current.pending = update.pending.slice();
+      current.server = { ...link, seq, holds: order, placed };
       current.lastOpenedAt ??= current.updatedAt;
       current.updatedAt = Date.now();
       tx.objectStore(FILES).put(current);
@@ -356,6 +377,71 @@ export async function openFile(id: string): Promise<OpenedFile | undefined> {
   return opened === undefined ? undefined : { file: opened, changes };
 }
 
+/** Marks a spreadsheet as being on the server, as `server`. */
+export async function markServerFile(id: string, server: ServerLink): Promise<SheetFile> {
+  const marked = await changeFile(id, (current, tx) => {
+    if (current.kind !== 'sheet') return undefined;
+    current.server = server;
+    tx.objectStore(FILES).put(current);
+    return current;
+  });
+  return found(marked);
+}
+
+/**
+ * Keeps a file of the server's on this device: a new spreadsheet, or the one already marked as
+ * it, whose copy is then replaced (unless it has changes after its copy, which only a sync can
+ * bring to the server: it is then kept as it is). Gives the spreadsheet kept.
+ */
+export async function keepServerCopy(
+  server: ServerLink,
+  name: string,
+  content: string,
+): Promise<SheetFile> {
+  const kept = await run(
+    'readwrite',
+    (tx) => {
+      let result: SheetFile | undefined;
+      const files = tx.objectStore(FILES);
+      const request: IDBRequest<FileRecord[]> = files.getAll();
+      request.addEventListener('success', () => {
+        const known = request.result.find(
+          (file): file is SheetFile => file.kind === 'sheet' && file.server?.id === server.id,
+        );
+        const now = Date.now();
+        if (known === undefined) {
+          result = {
+            id: crypto.randomUUID(),
+            kind: 'sheet',
+            name,
+            content,
+            createdAt: now,
+            updatedAt: now,
+            server,
+          };
+          writeOpened(tx, result, true);
+          return;
+        }
+        result = known;
+        if ((known.lastSeq ?? known.seq ?? 0) === (known.seq ?? 0)) {
+          known.content = content;
+          known.name = name;
+          known.server = server;
+          known.updatedAt = now;
+        } else {
+          // Changes after its copy (the device's, or the order's its sync client kept): kept
+          // as they are, and what they are; its role may still have changed.
+          known.server = { ...(known.server ?? server), role: server.role };
+        }
+        writeOpened(tx, known, false);
+      });
+      return () => result;
+    },
+    RECENT_STORES,
+  );
+  return found(kept);
+}
+
 export async function createSpreadsheet(content: string): Promise<SheetFile> {
   const now = Date.now();
   const file: SheetFile = {
@@ -383,6 +469,8 @@ export async function copyFile(id: string): Promise<FileRecord> {
           createdAt: now,
           updatedAt: now,
         };
+        // A copy is this browser's only, not the server's file.
+        if (copy.kind === 'sheet') delete copy.server;
         writeOpened(tx, copy, true);
         // A spreadsheet's changes after its copy are the copy's too.
         if (source.kind === 'sheet') {

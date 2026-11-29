@@ -1,6 +1,7 @@
 // The app on Cloudflare: one Worker. Cloudflare serves the built app (../web/dist) as static
 // files; every address that is not a file is index.html, which routes by its hash. Only /api
-// runs this Worker's code (src/index.ts), with accounts in D1 (migrations/).
+// runs this Worker's code (src/index.ts), with accounts in D1 (migrations/) and each file on the
+// server in a Durable Object of its own, its room (src/rooms).
 //
 // This file is for local runs and tests: its database is local (.wrangler/), and it has no
 // email. A deploy uses the config scripts/deploy-config.ts makes from it, with the database
@@ -12,11 +13,22 @@
   "name": "usual-office",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
+  // An agent's client may name itself by a metadata document at an https address, which the
+  // OAuth provider fetches: only from the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    // The API, and what agents use: MCP and its OAuth (src/oauth/route.ts).
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/mcp/*",
+      "/authorize",
+      "/oauth/*",
+      "/.well-known/oauth-*",
+    ],
   },
   "preview_urls": true,
   // Served at usualoffice.com; the workers.dev address stays, as files made there are in that
@@ -31,4 +43,14 @@
       "migrations_dir": "migrations",
     },
   ],
+  // The OAuth provider's clients, grants and tokens (decision 0014). A deploy binds it only when
+  // it is set up (OAUTH_KV_ID); without it, agents use agent links only.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local" }],
+  // A file's room, which orders its changes and keeps them, in its own SQLite storage. A class
+  // is added, renamed or removed only by a new migration here, after the others, never by
+  // editing one: wrangler deploy applies them.
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "WorkbookRoom" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkbookRoom"] }],
 }

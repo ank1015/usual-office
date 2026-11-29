@@ -159,7 +159,13 @@ export class TabSession implements Sync {
     this.#channel.addEventListener('message', (event: MessageEvent<Wire>) =>
       this.#heard(event.data),
     );
-    this.#state = { role: leads ? 'order' : 'device', saving: false, failed: false, update: false };
+    this.#state = {
+      role: leads ? 'order' : 'device',
+      saving: false,
+      failed: false,
+      update: false,
+      readOnly: false,
+    };
   }
 
   /**

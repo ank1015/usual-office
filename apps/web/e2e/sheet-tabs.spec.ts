@@ -187,7 +187,7 @@ test('a spreadsheet on a server keeps its changes not sent yet, offline', async 
   await newSpreadsheet(page);
   await saved(page);
   const fileId = new URL(page.url()).hash.split('/').pop() ?? '';
-  // Made a copy of a server's file, as signing in will (database version 6).
+  // Marked as a server's file, as backing it up does; under `vite preview` there is no server.
   await page.evaluate(async (id) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('usual-office');
@@ -199,7 +199,7 @@ test('a spreadsheet on a server keeps its changes not sent yet, offline', async 
       const files = tx.objectStore('files');
       const read = files.get(id);
       read.addEventListener('success', () => {
-        files.put({ ...read.result, server: { file: 'on-the-server' } });
+        files.put({ ...read.result, server: { id: 'on-the-server', role: 'owner', seq: 0 } });
       });
       tx.addEventListener('complete', () => resolve());
       tx.addEventListener('error', () => reject(tx.error));
@@ -214,19 +214,19 @@ test('a spreadsheet on a server keeps its changes not sent yet, offline', async 
   await page.reload();
   await expect(cell(page, 'A1')).toHaveText('not sent');
 
-  // Kept as the device's pending change: the order has placed nothing.
+  // Kept as the device's own change after the order's (none): it is still to be sent.
   const stored = await page.evaluate(async (id) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('usual-office');
       request.addEventListener('success', () => resolve(request.result));
       request.addEventListener('error', () => reject(request.error));
     });
-    const file = await new Promise<{ pending?: unknown[]; lastSeq?: number }>((resolve) => {
+    const file = await new Promise<{ lastSeq?: number; server: { holds?: number } }>((resolve) => {
       const read = db.transaction('files').objectStore('files').get(id);
       read.addEventListener('success', () => resolve(read.result));
     });
     db.close();
-    return { pending: file.pending?.length, lastSeq: file.lastSeq ?? 0 };
+    return { lastSeq: file.lastSeq, holds: file.server.holds };
   }, fileId);
-  expect(stored).toEqual({ pending: 1, lastSeq: 0 });
+  expect(stored).toEqual({ lastSeq: 1, holds: 0 });
 });

@@ -18,6 +18,7 @@
 //   shows why.
 // - A change from a newer engine than this one is not applied, nor is anything after it: the
 //   app must be updated (`update` too). Nor after `denied`.
+// - `joined` says whether it may change the workbook: with `view`, nothing is sent.
 //
 // When `view` and the confirmed copy cannot be kept so (an undo refused, a change the server
 // placed refused here, a change missed), the device asks the server for its whole file again.
@@ -61,6 +62,8 @@ export type Stopped = 'update' | 'signed_out' | 'no_access' | 'view_only';
 export type DeviceStatus = {
   /** Connected, and caught up with the server. */
   connected: boolean;
+  /** What the server said it may do (`joined`); `undefined` until it said. */
+  role: 'edit' | 'view' | undefined;
   /** How many of its changes are not placed yet. */
   pending: number;
   stopped: Stopped | undefined;
@@ -106,7 +109,8 @@ export class DeviceCopy {
   /** The copy is not what the server has: the next `hello` asks for its whole file. */
   #lost = false;
   #stopped: Stopped | undefined;
-  #status: DeviceStatus = { connected: false, pending: 0, stopped: undefined };
+  #role: 'edit' | 'view' | undefined;
+  #status: DeviceStatus = { connected: false, role: undefined, pending: 0, stopped: undefined };
   #listeners = new Set<() => void>();
 
   /**
@@ -211,6 +215,11 @@ export class DeviceCopy {
     this.#emit();
   }
 
+  /** The server's order does not have this copy (it is ahead of it): the next `hello` asks for its file. */
+  lose(): void {
+    this.#resync();
+  }
+
   /** Frees the confirmed copy (`view` is its owner's). */
   dispose(): void {
     this.disconnect();
@@ -221,6 +230,10 @@ export class DeviceCopy {
   receive(message: ServerMessage): void {
     if (this.#stopped !== undefined) return;
     switch (message.type) {
+      case 'joined':
+        this.#role = message.role;
+        this.#send();
+        break;
       case 'welcome': {
         if (message.snapshot !== undefined) {
           this.#lost = false;
@@ -244,6 +257,15 @@ export class DeviceCopy {
       case 'ack': {
         const first = this.#pending[0];
         if (first?.envelope.id !== message.id || this.#inFlight !== message.id) return;
+        if (message.seq <= this.#seq) {
+          // Placed before, its answer lost: the server's file this copy was given holds it.
+          this.#inFlight = undefined;
+          this.#unanswered = undefined;
+          this.#remove(undefined);
+          this.#keeper?.keep(this, [], false);
+          this.#send();
+          break;
+        }
         if (message.seq !== this.#seq + 1) return this.#resync();
         this.#confirm({ seq: message.seq, envelope: first.envelope });
         break;
@@ -263,7 +285,8 @@ export class DeviceCopy {
         this.#inFlight = undefined;
         this.#unanswered = undefined;
         if (this.#pending[0]?.envelope.id === message.id) {
-          this.#refused(new CoreError(message.code, message.message));
+          this.#remove(new CoreError(message.code, message.message));
+          this.#keeper?.keep(this, [], false);
         }
         this.#send();
         break;
@@ -410,11 +433,14 @@ export class DeviceCopy {
     return changed;
   }
 
-  /** The server refused the first pending change: `view` without it. */
-  #refused(cause: CoreError): void {
+  /**
+   * The first pending change taken off `view`: refused by the server (`cause`), or already in
+   * the confirmed copy.
+   */
+  #remove(cause: CoreError | undefined): void {
     const [first, ...rest] = this.#pending;
     if (first === undefined) return;
-    const refusals: [Envelope, CoreError][] = [[first.envelope, cause]];
+    const refusals: [Envelope, CoreError][] = cause === undefined ? [] : [[first.envelope, cause]];
     this.#shown.receive([], () => {
       const changed = this.#back();
       this.#pending = [];
@@ -430,7 +456,6 @@ export class DeviceCopy {
       }
       return changed;
     });
-    this.#keeper?.keep(this, [], false);
     for (const [envelope, error] of refusals) this.#shown.refused(envelope, error);
   }
 
@@ -497,6 +522,7 @@ export class DeviceCopy {
   /** Sends the first pending change, when nothing is in flight and the copy is caught up. */
   #send(): void {
     if (!this.#open || !this.#welcomed || this.#stopped !== undefined) return;
+    if (this.#role === 'view') return;
     if (this.#inFlight !== undefined || this.#seq < this.#waitFor) return;
     const first = this.#pending[0];
     if (first === undefined) return;
@@ -508,12 +534,14 @@ export class DeviceCopy {
   #emit(): void {
     const status: DeviceStatus = {
       connected: this.#open && this.#welcomed,
+      role: this.#role,
       pending: this.#pending.length,
       stopped: this.#stopped,
     };
     const old = this.#status;
     if (
       old.connected === status.connected &&
+      old.role === status.role &&
       old.pending === status.pending &&
       old.stopped === status.stopped
     ) {

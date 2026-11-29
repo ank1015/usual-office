@@ -214,7 +214,7 @@ export function SheetEditor({
     store();
   }
 
-  const editor = useEditorState(workbook, {
+  const changing = useEditorState(workbook, {
     onChange: (change) => {
       if (sync?.state.role === 'device') {
         sync.made(change.envelope, change.applied.reverse);
@@ -225,6 +225,25 @@ export function SheetEditor({
     },
     // A device keeps no versions: the tab holding the order does.
     wantsBefore: () => sync?.state.role !== 'device' && versions.due(),
+  });
+  // Shared to view: nothing changes it but others' changes, as a version is shown (Version
+  // History's `ReadOnly`).
+  const readOnly = shared?.readOnly === true;
+  const editor: Editor = readOnly
+    ? {
+        ...changing,
+        apply: () => false,
+        undo: () => undefined,
+        redo: () => undefined,
+        restore: () => undefined,
+        canUndo: false,
+        canRedo: false,
+      }
+    : changing;
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const input = shell.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
+    if (input) input.readOnly = readOnly;
   });
   const live = useRef(editor);
   useLayoutEffect(() => {
@@ -327,7 +346,12 @@ export function SheetEditor({
             </button>
           </div>
         )}
-        <div className="editor" data-gridlines={gridlines ? undefined : 'hidden'} inert={update}>
+        <div
+          ref={shell}
+          className="editor"
+          data-gridlines={gridlines ? undefined : 'hidden'}
+          inert={update}
+        >
           <header className="sheet-header x-top-bar">
             <a
               className="x-waffle"
@@ -369,7 +393,7 @@ export function SheetEditor({
             <SearchBox />
             <AccountButton afterClose={editor.focusGrid} />
           </header>
-          <div className="x-ribbon-slot" inert={viewing !== undefined}>
+          <div className="x-ribbon-slot" inert={viewing !== undefined || readOnly}>
             <WorkbookRibbon />
           </div>
           <WorkbookOrVersion

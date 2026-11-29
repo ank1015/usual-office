@@ -2,8 +2,11 @@ import { Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AccountButton } from '../account/AccountButton.tsx';
+import { useAccount } from '../account/account.ts';
 import { downloadFile, importFile } from '../file/transfer.ts';
 import { navigate } from '../route.ts';
+import { askedToBackUp, BackupDialog } from '../share/BackupDialog.tsx';
+import { ServerFileList } from '../share/ServerFileList.tsx';
 import {
   addFiles,
   copyFile,
@@ -14,8 +17,10 @@ import {
   keepStorage,
   lastOpened,
   listFiles,
+  type SheetFile,
   updateFile,
 } from '../storage.ts';
+import { listServerFiles, type ServerFile } from '../sync/serverFiles.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type Sort, type View } from './FileList.tsx';
 import { kindOf } from './files.ts';
@@ -116,6 +121,12 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
 
+  const account = useAccount();
+  // Listed for an account: another's, or none signed in, shows none.
+  const [listedOnServer, setServerFiles] = useState<{ account: string; files: ServerFile[] }>();
+  // The account asked once on this device; dismissed, not again this page either.
+  const [backupDone, setBackupDone] = useState<string>();
+
   const picker = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('');
   const add = useCallback((added: FileRecord[]) => {
@@ -141,6 +152,27 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       live = false;
     };
   }, [add, report]);
+
+  // Signed in, the account's files on the server are listed too, as they are now.
+  useEffect(() => {
+    if (account === undefined) return;
+    let live = true;
+    void listServerFiles().then((answer) => {
+      if (live && answer.ok) setServerFiles({ account: account.id, files: answer.value });
+    });
+    return () => {
+      live = false;
+    };
+  }, [account]);
+
+  const toBackUp =
+    account === undefined || backupDone === account.id || askedToBackUp(account.id)
+      ? []
+      : (files ?? []).filter((file): file is SheetFile => file.kind === 'sheet' && !file.server);
+  const here = new Set(files?.map((file) => (file.kind === 'sheet' ? file.server?.id : undefined)));
+  const serverFiles =
+    account !== undefined && listedOnServer?.account === account.id ? listedOnServer.files : [];
+  const elsewhere = serverFiles.filter(({ id }) => !here.has(id));
 
   const upload = useCallback(
     (chosen: File[]) => {
@@ -338,7 +370,21 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             }}
           />
         )}
+        <ServerFileList files={elsewhere} report={report} />
       </main>
+      {account !== undefined && toBackUp.length > 0 && (
+        <BackupDialog
+          accountId={account.id}
+          files={toBackUp}
+          backedUp={(file) => {
+            setFiles((now) => now?.map((entry) => (entry.id === file.id ? file : entry)));
+            void listServerFiles().then((answer) => {
+              if (answer.ok) setServerFiles({ account: account.id, files: answer.value });
+            });
+          }}
+          close={() => setBackupDone(account.id)}
+        />
+      )}
       {toDelete !== undefined && (
         <DeleteDialog
           file={toDelete}

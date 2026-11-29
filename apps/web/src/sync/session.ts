@@ -18,6 +18,8 @@ export type SyncState = {
   failed: boolean;
   /** A newer version of the app changed the workbook: this one must reload to update. */
   update: boolean;
+  /** It may only be looked at: shared with this person to view. */
+  readOnly: boolean;
 };
 
 /** What a session needs of the editor. */

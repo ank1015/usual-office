@@ -1,50 +1,69 @@
-// A spreadsheet that is on a server (`SheetFile.server`): this browser is a device of its order
-// (`device.ts`), kept in IndexedDB (`saveSynced`) so that it opens, and can be changed, offline,
-// and what it changed is sent when it is back. The connection is the server's transport, when
-// the app has one (`setServerTransport`); without it the device works offline.
+// A spreadsheet that is also on a server (`SheetFile.server`): this browser is a device of its
+// room's order (`device.ts`), over the room's WebSocket (`transportFor`), and keeps its copy in
+// IndexedDB (`saveSynced`), so that it opens, and can be changed, offline, and what it changed
+// is sent once it is back. Until connected, its changes stay on this device.
+//
+// As stored, its changes up to `server.holds` are the order's: held by the server's copy at
+// `server.seq` (a backup's), or placed after it (`server.placed` of them, kept by this client).
+// The confirmed copy is the saved copy with those, at `server.seq + server.placed`. The changes
+// after are this device's own, not placed yet.
 
 import type { Envelope, Op, Workbook } from '@usual-office/core';
 import type { Placed, Transport } from '@usual-office/core/protocol';
 
-import { saveSynced, type SheetFile } from '../storage.ts';
+import { opening } from '../file/opening.ts';
+import { saveSynced, type ServerLink, type SheetFile } from '../storage.ts';
 import { DeviceCopy, type Keeper } from './device.ts';
+import { transportFor } from './serverFiles.ts';
 import type { Sync, SyncPort, SyncState } from './session.ts';
 
-/** How many placed changes are kept after the saved copy before it is renewed. */
+/** How many of the order's changes are kept after the saved copy before it is renewed. */
 const RENEW_PLACED = 500;
+/** The room's close code when the device's copy is ahead of its order. */
+const OUT_OF_SYNC = 4009;
 
-type ServerTransport = (file: { id: string; server: { file: string } }) => Transport | undefined;
-
-let makeTransport: ServerTransport | undefined;
-
-/** How the app connects to the server for a file: the server's WebSocket transport. */
-export function setServerTransport(make: ServerTransport | undefined): void {
-  makeTransport = make;
-}
+export type ServerSheet = SheetFile & { server: ServerLink };
 
 export class ServerSession implements Sync, Keeper {
-  readonly #file: SheetFile & { server: { file: string } };
+  /** The workbook the editor shows: the confirmed copy, with the pending changes on it. */
+  readonly view: Workbook;
+  readonly #file: ServerSheet;
   #confirmed: Workbook | undefined;
+  #seq: number;
+  #pending: Envelope[];
   #keeps: boolean;
   #device: DeviceCopy | undefined;
   #transport: Transport | undefined;
-  #state: SyncState = { role: 'device', saving: false, failed: false, update: false };
+  #state: SyncState;
   #listeners = new Set<() => void>();
   #saves = Promise.resolve();
   #saving = 0;
   /** Placed changes not saved yet: a failed save's are saved with the next. */
-  #unsaved: Placed[] = [];
+  #unsaved: Envelope[] = [];
   #sinceCopy: number;
 
   /**
-   * `confirmed` is the workbook the file's saved copy and placed changes make. `keeps`: this
-   * tab keeps the file's copy (the one that holds the file's lock); others only edit.
+   * `changes` are those after the file's saved copy, as stored. `keeps`: this tab keeps the
+   * file's copy (it holds the file's lock); others' changes are kept once the order has them.
    */
-  constructor(file: SheetFile & { server: { file: string } }, confirmed: Workbook, keeps: boolean) {
+  constructor(file: ServerSheet, changes: readonly Envelope[], keeps: boolean) {
     this.#file = file;
-    this.#confirmed = confirmed;
+    const copy = file.seq ?? 0;
+    const order = Math.max(file.server.holds ?? 0, copy);
+    const held = changes.slice(0, order - copy);
+    this.#pending = changes.slice(order - copy);
+    this.#confirmed = opening(file.content, held);
+    this.view = opening(file.content, held);
+    this.#seq = file.server.seq + (file.server.placed ?? 0);
+    this.#sinceCopy = held.length;
     this.#keeps = keeps;
-    this.#sinceCopy = (file.lastSeq ?? file.seq ?? 0) - (file.seq ?? 0);
+    this.#state = {
+      role: 'device',
+      saving: false,
+      failed: false,
+      update: false,
+      readOnly: file.server.role === 'view',
+    };
   }
 
   get state(): SyncState {
@@ -58,25 +77,36 @@ export class ServerSession implements Sync, Keeper {
 
   attach(port: SyncPort): () => void {
     const confirmed = this.#confirmed;
-    if (confirmed !== undefined) {
-      this.#confirmed = undefined;
-      const device = new DeviceCopy({
-        file: this.#file.server.file,
-        confirmed,
-        seq: this.#file.lastSeq ?? this.#file.seq ?? 0,
-        view: port.view,
-        pending: this.#file.pending ?? [],
-        shown: port.shown,
-        ...(this.#keeps ? { keeper: this } : {}),
+    if (confirmed === undefined) return () => undefined;
+    this.#confirmed = undefined;
+    const device = new DeviceCopy({
+      file: this.#file.server.id,
+      confirmed,
+      seq: this.#seq,
+      view: port.view,
+      pending: this.#pending,
+      shown: port.shown,
+      ...(this.#keeps ? { keeper: this } : {}),
+    });
+    this.#device = device;
+    device.subscribe(() => {
+      const { role, stopped } = device.status;
+      this.#set({
+        update: stopped === 'update',
+        readOnly:
+          role === undefined
+            ? this.#file.server.role === 'view'
+            : role === 'view' || stopped === 'view_only',
       });
-      this.#device = device;
-      device.subscribe(() => this.#set({ update: device.status.stopped === 'update' }));
-      const transport = makeTransport?.({ id: this.#file.id, server: this.#file.server });
-      if (transport !== undefined) {
-        this.#transport = transport;
-        device.connect(transport);
-      }
-    }
+    });
+    const transport = transportFor(this.#file.server.id, {
+      // The room has not this copy: its whole file is asked for.
+      closed: (code) => {
+        if (code === OUT_OF_SYNC) device.lose();
+      },
+    });
+    this.#transport = transport;
+    device.connect(transport);
     return () => undefined;
   }
 
@@ -85,7 +115,7 @@ export class ServerSession implements Sync, Keeper {
   }
 
   placedHere(): void {
-    // The server holds the order.
+    // The room holds the order.
   }
 
   saved(): void {
@@ -93,7 +123,7 @@ export class ServerSession implements Sync, Keeper {
   }
 
   keep(device: DeviceCopy, placed: Placed[], whole: boolean): void {
-    this.#unsaved.push(...placed);
+    this.#unsaved.push(...placed.map((p) => p.envelope));
     this.#sinceCopy += placed.length;
     const renew = whole || this.#sinceCopy >= RENEW_PLACED;
     const copy = renew ? { content: device.confirmedFile(), seq: device.seq } : undefined;
@@ -105,7 +135,8 @@ export class ServerSession implements Sync, Keeper {
       const writing = this.#unsaved.slice();
       try {
         await saveSynced(this.#file.id, {
-          placed: writing,
+          // A copy holds them all.
+          placed: copy === undefined ? writing : [],
           pending,
           ...(copy === undefined ? {} : { copy }),
         });
@@ -121,10 +152,10 @@ export class ServerSession implements Sync, Keeper {
   }
 
   async leave(): Promise<void> {
+    this.#transport?.close();
     await this.#saves;
     this.#device?.dispose();
     this.#device = undefined;
-    this.#transport?.close();
     this.#confirmed?.free();
   }
 
@@ -133,7 +164,8 @@ export class ServerSession implements Sync, Keeper {
     if (
       state.saving === this.#state.saving &&
       state.failed === this.#state.failed &&
-      state.update === this.#state.update
+      state.update === this.#state.update &&
+      state.readOnly === this.#state.readOnly
     ) {
       return;
     }

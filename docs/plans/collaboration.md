@@ -57,7 +57,7 @@ How the open points were settled: [0012](../decisions/0012-changes-and-reverses.
 ## Phase 2: changes from many copies at once (engine and editor, still no server) — done
 
 What makes changes made at the same time on different copies end the same everywhere. How the
-open points were settled: [0013](../decisions/0013-tabs-and-the-device-copy.md).
+open points were settled: [0015](../decisions/0015-tabs-and-the-device-copy.md).
 
 - [x] **Moving a change past another.** One engine function moves an operation past a
       structural one: rows, columns or cells inserted, deleted or moved; a sheet removed, moved
@@ -92,49 +92,79 @@ open points were settled: [0013](../decisions/0013-tabs-and-the-device-copy.md).
 
 ## Phase 3: the server, accounts, backup and live editing
 
-- **The server.** A Cloudflare Worker, with one Durable Object per workbook: it runs the same
-  engine, puts envelopes in order, refuses what the engine refuses, keeps the list of changes
-  and a copy now and then in its SQLite storage, and sends changes to the devices connected
-  over WebSockets. Version History comes from the list.
-- **Accounts.** Sign in with an email and a one-time code (sent through Cloudflare). Accounts,
-  files, who may open what, and links are in D1. Signed out, the app is unchanged. Built first:
-  the Worker with its API, the D1 tables, signing in and out, and the account in the top bar
-  ([0010](../decisions/0010-server.md); what to set up on Cloudflare: [docs/server.md](../server.md)).
-- **Backup.** On signing in, files in the browser go to the account (each device asks once
-  which). From then on each is a copy of the server's, kept offline as now; changes made
-  offline are sent when the device is back.
-- **Sharing.** The Share dialog: invite by email (an account), or a link that views or edits,
-  opened without an account under a typed name. The owner can stop either.
-- **Live.** Others' cursors and selections, by name and color; comments credited to accounts
-  or names; who changed a cell, in its history.
-- **Limits.** Size of a file and of a change, changes per second, storage per account.
-- **Checked by:** browser tests with two browsers and the real Worker running locally
-  (`wrangler dev`): live edits, an offline device catching up, a link without an account, a
-  signed-out app with no network.
+How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md).
+
+- [x] **The server.** A Cloudflare Worker, with one Durable Object per workbook (`WorkbookRoom`,
+      `apps/server/src/rooms`): it runs the same engine (the wasm, in the Worker), puts envelopes
+      in order (`protocol.ts`: placed only on the head, else `stale`), refuses what the engine
+      refuses, keeps the list of changes and a copy every 200 changes or 1 MB in its SQLite
+      storage, and sends changes to the devices connected over WebSockets (hibernating). It
+      credits each change to who is connected, and says so (`joined`). Version History comes
+      from its copies (`GET /api/files/:id/versions`); restoring one stays an operation.
+- [x] **Accounts.** Sign in with an email and a one-time code (sent through Cloudflare). Accounts,
+      files, who may open what, and links are in D1. Signed out, the app is unchanged. Built
+      first: the Worker with its API, the D1 tables, signing in and out, and the account in the
+      top bar ([0010](../decisions/0010-server.md); what to set up on Cloudflare:
+      [docs/server.md](../server.md)).
+- [ ] **Backup.** On signing in, files in the browser go to the account (each device asks once
+      which). From then on each is a copy of the server's, kept offline as now; changes made
+      offline are sent when the device is back. Built: the question and the upload (the saved
+      copy and its changes become the room's first copy), files marked as the server's, the
+      account's files listed and opened on another device, and a WebSocket `Transport` that
+      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`). Left:
+      the editor's sync client sending and receiving through it (phase 2's), a viewer's editor
+      read-only.
+- [x] **Sharing.** The Share dialog (the tab row's Share, as Excel has it): invite by email (an
+      account, or an address that has none yet), view or edit, remove; a link that views or
+      edits, off until the owner turns it on, opened without an account under a typed name (a
+      guest). The owner can stop either, and the room closes the connections it was for.
+- [ ] **Live.** Others' cursors and selections, by name and color; comments credited to accounts
+      or names; who changed a cell, in its history.
+- [x] **Limits.** Size of a file (10 MB) and of a change (1 MB), changes per second per
+      connection, files per account (1000). Storage per account: still open.
+- [ ] **Checked by:** browser tests with two browsers and the real Worker running locally
+      (`wrangler dev`): live edits, an offline device catching up, a link without an account, a
+      signed-out app with no network. Built: the rooms' tests in workerd (order, stale, refused,
+      view only, update, waking from hibernation, limits), the files, sharing and links routes',
+      and a browser test of backing up, opening on another browser and opening a link without
+      an account. Left: live edits and catching up, with the sync client.
 
 ## Phase 4: agents, through MCP
 
-- **The MCP endpoint**, on the same Worker (MCP's streamable HTTP). Its tools:
+Built first ([0014](../decisions/0014-agents-signing-in.md)): signing agents in, agent links,
+and the endpoint with its tools, on workbooks kept in memory until the rooms of Phase 3 take an
+agent's changes (`apps/server/src/mcp/room.ts` says what they need: `snapshot()` and
+`applyAsAgent(envelope)`).
+
+- [x] **The MCP endpoint**, on the same Worker (MCP's streamable HTTP, the official SDK,
+      stateless): `/mcp`. Built: `list_files`, `create_file`, `list_sheets`, `read_range`,
+      `sheet_summary`, `find`, `set_values`, `insert_rows`, `delete_rows`, `apply_operations`
+      (checked against the operation schema), `operation_schema` (`docs/server.md`). Its tools:
   - files and sheets: list, open, create;
   - read: a range by address (values, formulas, formats), a sheet's summary, find;
   - change: apply operations (described by the schema of phase 1), and set a block of values
     from rows, as a shortcut;
   - see: a range, a chart or a sheet as an image (Cloudflare's Browser Rendering running the
-    app's own drawing).
-- **Signing an agent in.** The agent acts for a person and has no account. Either the person
-  adds the endpoint to Claude (Claude's connectors, or `claude mcp add` in Claude Code), signs
-  in with their code and allows it (OAuth, with Cloudflare's OAuth provider for Workers); it
-  then reaches what the person can. Or the owner makes an agent link for one file in the Share
-  dialog (view or edit), which works in any MCP client.
+    app's own drawing). Not built yet.
+- [x] **Signing an agent in.** The agent acts for a person and has no account. Either the person
+      adds the endpoint to Claude (Claude's connectors, or `claude mcp add` in Claude Code), signs
+      in with their code and allows it (OAuth, with Cloudflare's OAuth provider for Workers); it
+      then reaches what the person can. Or the owner makes an agent link for one file in the Share
+      dialog (view or edit), which works in any MCP client. Built: OAuth 2.1 with Cloudflare's
+      provider, the app's sign-in and a consent page, Connected agents with Revoke in the account
+      menu; agent links by API (`/api/agent-links`), for the Share dialog to use.
 - **An agent as a collaborator.** It joins the workbook like a device: its changes go through
   the same order, are credited to it and the person ("Claude, for Sam"), and are seen live
-  with its own cursor. The person can undo them, or stop its access.
+  with its own cursor. The person can undo them, or stop its access. Built: each change one
+  envelope credited to the agent for its person, with its own device and count; stopping it.
+  Still to come: through the room's order (live, undoable by others), and its cursor.
 - **Checked by:** tests that drive the endpoint as an MCP client: an agent and a person editing
-  at once end the same; an agent without access is refused; refused changes say why.
+  at once end the same; an agent without access is refused; refused changes say why. Built:
+  the Worker's tests of OAuth, agent links and every tool (`apps/server/test`), and a browser
+  test on `wrangler dev` driving `/mcp` with the SDK's client through sign-in, consent, work and
+  Revoke (`apps/server/e2e/mcp.spec.ts`). Still to come: an agent and a person at once.
 
 ## Open questions
 
-- Is a link that edits without an account allowed for every file, or only when the owner turns
-  it on? (Planned: off until turned on.)
 - Should an agent link be able to create files, or only open the one it was made for?
 - How much storage an account has, and what happens when it is full.
