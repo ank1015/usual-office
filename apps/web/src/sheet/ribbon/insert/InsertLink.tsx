@@ -1,23 +1,51 @@
-// Insert › Link: Excel's Insert Link dialog on the active cell. "Text to display" (the cell's
-// text), then where it goes: an Address (a web page, a file, an email), or, with "Place in
-// this document", a cell reference on a sheet of this workbook.
+// Insert › Link, and Ctrl+K: Excel's Insert Link dialog on the active cell ("Edit Link" when it
+// has one). "Text to display" (the cell's text), then where it goes: an Address (a web page, a
+// file, an email), or, with "Place in this document", a cell reference on a sheet of this
+// workbook. With several cells selected, each filled one is linked, keeping its text.
 
 import type { Op } from '@usual-office/core';
 import { useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
-import { parseSelection } from '../../gridSelection.ts';
-import { isFormula } from '../../formula/tokens.ts';
-import { linkLabel, placeOf, placeUrl } from '../../links/linkUrl.ts';
-import { linksOf } from '../../links/links.ts';
+import { closeParentheses, isFormula } from '../../formula/tokens.ts';
+import { contains, parseSelection, type Selection } from '../../gridSelection.ts';
+import { linkLabel, placeOf, placeUrl, withTypedLink } from '../../links/linkUrl.ts';
+import { isOneCell, linksOf } from '../../links/links.ts';
+import type { Shortcut } from '../../shortcuts.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
 
+export const linkShortcuts: Shortcut[] = [
+  { keys: 'mod+k', run: (editor) => openInsertLink(editor), whileEditing: true },
+];
+
+/**
+ * Opens the dialog on the active cell. An edit under way is put in first, as leaving the cell
+ * would.
+ */
 export function openInsertLink(editor: Editor) {
+  const session = editor.edit.get();
+  // The editor's view is of before the edit went in: what was typed is the cell's input.
+  let typed: string | undefined;
+  if (session !== undefined) {
+    editor.edit.set(undefined);
+    typed = closeParentheses(session.text);
+    if (typed !== session.initial) {
+      editor.apply(withTypedLink({ type: 'setCell', ...session.origin, input: typed }));
+    }
+  }
   const { row, col } = editor.selection.active;
-  const input = editor.view.cells.find((c) => c.row === row && c.col === col)?.input ?? '';
+  const input = typed ?? editor.view.cells.find((c) => c.row === row && c.col === col)?.input ?? '';
   const url = linksOf(editor).get(cellKey(row, col));
+  const one = isOneCell(editor.selection, editor.view.merges);
+  const selection = editor.selection;
   openDialog((close) => (
-    <InsertLink close={close} at={{ sheet: editor.sheet, row, col }} input={input} url={url} />
+    <InsertLink
+      close={close}
+      at={{ sheet: editor.sheet, row, col }}
+      input={input}
+      url={url}
+      several={one ? undefined : selection}
+    />
   ));
 }
 
@@ -26,16 +54,21 @@ function InsertLink({
   at,
   input,
   url,
+  several,
 }: {
   close: () => void;
   at: { sheet: string; row: number; col: number };
   input: string;
   url: string | undefined;
+  /** The selection, when it is more than one cell: each filled cell is linked. */
+  several: Selection | undefined;
 }) {
   const editor = useEditor();
   const place = url === undefined ? undefined : placeOf(url);
   const formula = isFormula(input);
-  const [text, setText] = useState(formula ? '' : input);
+  // A formula keeps its own text; so do several cells.
+  const fixedText = formula || several !== undefined;
+  const [text, setText] = useState(fixedText ? '' : input);
   const [inDocument, setInDocument] = useState(place !== undefined);
   const [address, setAddress] = useState(place === undefined ? (url ?? '') : '');
   const [sheet, setSheet] = useState(place?.sheet ?? editor.sheet);
@@ -51,15 +84,26 @@ function InsertLink({
 
   function submit() {
     if (link === undefined) return;
-    const shown =
-      text.trim() === '' ? linkLabel(editor.workbook, editor.sheets, at.sheet, link) : text;
-    const op: Op = {
-      type: 'setLink',
-      ...at,
-      url: link,
-      ...(formula || shown === input ? {} : { text: shown }),
-    };
-    if (editor.apply(op)) {
+    const label = linkLabel(editor.workbook, editor.sheets, at.sheet, link);
+    const ops: Op[] = [];
+    if (several === undefined) {
+      const shown = text.trim() === '' ? (formula ? input : label) : text;
+      ops.push({
+        type: 'setLink',
+        ...at,
+        url: link,
+        ...(formula || shown === input ? {} : { text: shown }),
+      });
+    } else {
+      const ranges = [...several.prior, several.last];
+      const filled = editor.view.cells.filter(
+        (c) => c.input !== '' && ranges.some((r) => contains(r, c.row, c.col)),
+      );
+      if (filled.length === 0) ops.push({ type: 'setLink', ...at, url: link, text: label });
+      for (const c of filled)
+        ops.push({ type: 'setLink', sheet: at.sheet, row: c.row, col: c.col, url: link });
+    }
+    if (editor.apply(ops)) {
       close();
       editor.focusGrid();
     }
@@ -67,7 +111,7 @@ function InsertLink({
 
   return (
     <RibbonDialog
-      title="Insert Link"
+      title={url === undefined ? 'Insert Link' : 'Edit Link'}
       close={close}
       action="OK"
       submit={submit}
@@ -77,8 +121,8 @@ function InsertLink({
       <RibbonField label="Text to display">
         <input
           value={text}
-          disabled={formula}
-          placeholder={formula ? '<<Selection in Document>>' : ''}
+          disabled={fixedText}
+          placeholder={fixedText ? '<<Selection in Document>>' : ''}
           onChange={(e) => setText(e.target.value)}
         />
       </RibbonField>

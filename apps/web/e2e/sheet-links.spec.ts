@@ -40,7 +40,7 @@ async function open(page: Page, ops: (sheet: string) => Op[] = () => []) {
 const cell = (page: Page, address: string) =>
   page.getByRole('gridcell', { name: address, exact: true });
 const text = (page: Page, address: string) => cell(page, address).locator('span');
-const box = (page: Page, name = 'Insert link') => page.getByRole('dialog', { name });
+const box = (page: Page, name = 'Insert Link') => page.getByRole('dialog', { name });
 const chip = (page: Page) => page.getByRole('group', { name: 'Link' });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box' });
 
@@ -70,20 +70,20 @@ const twoSheets = (sheet: string): Op[] => [
   { type: 'addSheet', id: 'sheet-2', name: 'Totals' },
 ];
 
-test('Insert link’s keys insert a link on a cell: shown as a link, undone, kept', async ({
+test('Ctrl+K opens the Insert Link dialog on a cell: shown as a link, undone, kept', async ({
   page,
 }) => {
   await open(page, twoSheets);
   await cell(page, 'A1').click();
   await insertLink(page);
 
-  await expect(box(page)).toBeVisible();
-  await expect(box(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Docs');
-  // The keyboard is in the box's link field.
-  await page.keyboard.type('example.com');
-  await box(page).getByRole('button', { name: 'Apply' }).click();
+  const dialog = box(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Text to display' })).toHaveValue('Docs');
+  await dialog.getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await dialog.getByRole('button', { name: 'OK' }).click();
 
-  await expect(box(page)).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
   await expect(cell(page, 'A1')).toHaveText('Docs');
   await shownAsLink(page, 'A1');
   await expect(chip(page).getByRole('link', { name: 'example.com' })).toHaveAttribute(
@@ -103,13 +103,15 @@ test('Insert link’s keys insert a link on a cell: shown as a link, undone, kep
   await expect(chip(page).getByRole('link', { name: 'example.com' })).toBeVisible();
 });
 
-test('Ctrl+K and the grid menu open the box; its text is the cell text', async ({ page }) => {
+test('Ctrl+K and the grid menu open the dialog; its text is the cell text', async ({ page }) => {
   await open(page, twoSheets);
   await cell(page, 'B2').click();
   await page.keyboard.press('ControlOrMeta+K');
   await expect(box(page)).toBeVisible();
-  await box(page).getByRole('textbox', { name: 'Text' }).fill('Home page');
-  await box(page).getByRole('combobox', { name: 'Link' }).fill('https://example.com/home');
+  // The old Sheets-style box is gone: this is the dialog Insert › Link opens.
+  await expect(page.getByRole('combobox', { name: 'Link' })).toHaveCount(0);
+  await box(page).getByRole('textbox', { name: 'Text to display' }).fill('Home page');
+  await box(page).getByRole('textbox', { name: 'Address' }).fill('https://example.com/home');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'B2')).toHaveText('Home page');
   await shownAsLink(page, 'B2');
@@ -118,7 +120,7 @@ test('Ctrl+K and the grid menu open the box; its text is the cell text', async (
   await cell(page, 'C3').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Insert link' }).click();
   await expect(box(page)).toBeVisible();
-  await page.keyboard.type('www.example.org');
+  await box(page).getByRole('textbox', { name: 'Address' }).fill('www.example.org');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'C3')).toHaveText('www.example.org');
   await shownAsLink(page, 'C3');
@@ -126,7 +128,7 @@ test('Ctrl+K and the grid menu open the box; its text is the cell text', async (
   // Escape closes it, changing nothing.
   await cell(page, 'D4').click();
   await page.keyboard.press('ControlOrMeta+K');
-  await page.keyboard.type('example.com');
+  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
   await page.keyboard.press('Escape');
   await expect(box(page)).toHaveCount(0);
   await expect(cell(page, 'D4')).toHaveText('');
@@ -135,61 +137,64 @@ test('Ctrl+K and the grid menu open the box; its text is the cell text', async (
   await expect(nameBox(page)).toHaveValue('D5');
 });
 
-test('a link to a sheet of the spreadsheet goes there', async ({ page }) => {
+test('Ctrl+K while typing in a cell puts the text in, then links it', async ({ page }) => {
+  await open(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('Docs');
+  await page.keyboard.press('ControlOrMeta+K');
+  await expect(box(page).getByRole('textbox', { name: 'Text to display' })).toHaveValue('Docs');
+  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText('Docs');
+  await shownAsLink(page, 'A1');
+});
+
+test('several cells selected: each filled one is linked, keeping its text', async ({ page }) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'One' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: 'Two' },
+  ]);
+  await cell(page, 'A1').click();
+  await cell(page, 'A3').click({ modifiers: ['Shift'] });
+  await page.keyboard.press('ControlOrMeta+K');
+  await expect(box(page).getByRole('textbox', { name: 'Text to display' })).toBeDisabled();
+  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText('One');
+  await expect(cell(page, 'A2')).toHaveText('Two');
+  await shownAsLink(page, 'A1');
+  await shownAsLink(page, 'A2');
+  await expect(cell(page, 'A3')).toHaveText('');
+});
+
+test('a link to a place in the spreadsheet goes there', async ({ page }) => {
   await open(page, twoSheets);
   await cell(page, 'B2').click();
   await page.keyboard.press('ControlOrMeta+K');
-  const list = box(page).getByRole('listbox');
-  await expect(list).toContainText('Sheets in this spreadsheet');
-  await list.getByRole('option', { name: 'Totals' }).click();
-  await box(page).getByRole('button', { name: 'Apply' }).click();
+  await box(page).getByRole('tab', { name: 'Place in this document' }).click();
+  await box(page).getByRole('textbox', { name: 'Type the cell reference' }).fill('C3:D5');
+  await box(page)
+    .getByRole('listbox', { name: 'Sheets' })
+    .getByRole('option', { name: 'Totals' })
+    .click();
+  await box(page).getByRole('button', { name: 'OK' }).click();
 
-  await expect(cell(page, 'B2')).toHaveText('Totals');
+  await expect(cell(page, 'B2')).toHaveText('Totals!C3:D5');
   await shownAsLink(page, 'B2');
-  await chip(page).getByRole('button', { name: 'Totals' }).click();
+  await chip(page).getByRole('button', { name: 'Totals!C3:D5' }).click();
   await expect(page.getByRole('tab', { name: 'Totals' })).toHaveAttribute('aria-selected', 'true');
+  await expect(nameBox(page)).toHaveValue('C3:D5');
+
+  // Ctrl/⌘+click follows it too.
+  await page.getByRole('tab', { name: 'Sheet1' }).click();
   await expect(nameBox(page)).toHaveValue('A1');
+  await cell(page, 'B2').click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.getByRole('tab', { name: 'Totals' })).toHaveAttribute('aria-selected', 'true');
+  await expect(nameBox(page)).toHaveValue('C3:D5');
 
   await reload(page);
   await page.getByRole('tab', { name: 'Sheet1' }).click();
   await shownAsLink(page, 'B2');
-});
-
-test('a link to a range picked on the grid selects that range', async ({ page }) => {
-  await open(page, twoSheets);
-  await cell(page, 'A1').click();
-  await page.keyboard.press('ControlOrMeta+K');
-  await box(page).getByRole('option', { name: 'Select a range of cells to link' }).click();
-
-  const picker = box(page, 'Select a range of cells to link');
-  await expect(picker).toBeVisible();
-  await cell(page, 'C3').click();
-  await cell(page, 'D5').click({ modifiers: ['Shift'] });
-  await expect(picker.getByRole('textbox', { name: 'Range' })).toHaveValue('Sheet1!C3:D5');
-  await picker.getByRole('button', { name: 'OK' }).click();
-
-  await expect(box(page)).toContainText('Sheet1!C3:D5');
-  await expect(nameBox(page)).toHaveValue('A1');
-  await box(page).getByRole('button', { name: 'Apply' }).click();
-  await shownAsLink(page, 'A1');
-  await expect(cell(page, 'A1')).toHaveText('Docs');
-
-  await chip(page).getByRole('button', { name: 'Sheet1!C3:D5' }).click();
-  await expect(nameBox(page)).toHaveValue('C3:D5');
-
-  // Typed in the picker, on another sheet.
-  await cell(page, 'F1').click();
-  await page.keyboard.press('ControlOrMeta+K');
-  await box(page).getByRole('option', { name: 'Select a range of cells to link' }).click();
-  await picker.getByRole('textbox', { name: 'Range' }).fill('Totals!B2');
-  await page.keyboard.press('Enter');
-  await box(page).getByRole('button', { name: 'Apply' }).click();
-  await expect(cell(page, 'F1')).toHaveText('Totals!B2');
-
-  // Ctrl/⌘+click follows it too.
-  await cell(page, 'F1').click({ modifiers: ['ControlOrMeta'] });
-  await expect(page.getByRole('tab', { name: 'Totals' })).toHaveAttribute('aria-selected', 'true');
-  await expect(nameBox(page)).toHaveValue('B2');
 });
 
 test('the chip opens, copies, edits and removes the link', async ({ page }) => {
@@ -224,10 +229,10 @@ test('the chip opens, copies, edits and removes the link', async ({ page }) => {
     .toBe('https://example.com/a');
 
   await chip(page).getByRole('button', { name: 'Edit link' }).click();
-  const edit = box(page, 'Edit link');
-  await expect(edit.getByRole('combobox', { name: 'Link' })).toHaveValue('https://example.com/a');
-  await edit.getByRole('combobox', { name: 'Link' }).fill('https://example.com/b');
-  await edit.getByRole('button', { name: 'Apply' }).click();
+  const edit = box(page, 'Edit Link');
+  await expect(edit.getByRole('textbox', { name: 'Address' })).toHaveValue('https://example.com/a');
+  await edit.getByRole('textbox', { name: 'Address' }).fill('https://example.com/b');
+  await edit.getByRole('button', { name: 'OK' }).click();
   await expect(chip(page).getByRole('link', { name: 'https://example.com/b' })).toBeVisible();
 
   await chip(page).getByRole('button', { name: 'Remove link' }).click();

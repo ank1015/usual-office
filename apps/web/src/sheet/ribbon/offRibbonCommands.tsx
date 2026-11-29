@@ -8,11 +8,11 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
 import { insertComment } from '../comments/threads.ts';
 import { type Editor, useEditor } from '../editor.tsx';
-import { openLinkBox } from '../links/links.ts';
 import { setViewOptions, useViewOptions } from '../viewOptions.ts';
 import { type Command, registerCommand } from './commands.ts';
 import { useFileMenu } from './FileMenu.tsx';
 import { openDialog } from './hosts.tsx';
+import { openInsertLink } from './insert/InsertLink.tsx';
 import type { MenuEntry } from './menu.tsx';
 
 /** The engine freezes at most 100 rows and 100 columns. */
@@ -141,7 +141,7 @@ export function useOffRibbonCommands() {
       label: 'Link',
       icon: 'file:link',
       shortcut: 'mod+k',
-      run: () => openLinkBox(editor),
+      run: () => openInsertLink(editor),
       offRibbon: true,
     },
   ];
