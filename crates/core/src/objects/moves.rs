@@ -118,6 +118,18 @@ impl Objects {
     /// The objects after a structural change of their sheet. Refused (a table torn or pushed
     /// off the grid), nothing is changed: the caller has not changed the sheet yet.
     pub(crate) fn moved(&self, change: Move) -> Result<Self, Error> {
+        // A component pushed past the grid's end would be cut, its cells lost to it: refused,
+        // as Excel refuses to push cells off the sheet.
+        if matches!(change.shift, Shift::Insert { .. })
+            && self.insert.components.iter().any(|component| {
+                matches!(
+                    move_range(change, component.placement.range()),
+                    Moved::To(range) if orient(change, range).end_row >= limit(change)
+                )
+            })
+        {
+            return Err(Error::CellsOffSheet);
+        }
         let mut tables = Vec::with_capacity(self.tables.len());
         for table in &self.tables {
             if let Some(table) = moved_table(change, table)? {

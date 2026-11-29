@@ -341,6 +341,16 @@ impl Workbook {
         to_js(&self.inner.drawings(sheet).map_err(error)?)
     }
 
+    /// The sheet's HTML/JS components.
+    ///
+    /// # Errors
+    ///
+    /// When the sheet does not exist.
+    #[wasm_bindgen(unchecked_return_type = "Component[]")]
+    pub fn components(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.components(sheet).map_err(error)?)
+    }
+
     /// The sheet's pivot table definitions.
     ///
     /// # Errors

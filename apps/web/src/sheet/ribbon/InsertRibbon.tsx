@@ -4,6 +4,7 @@
 // Text Box.
 
 import { insertComment } from '../comments/threads.ts';
+import { insertComponent } from '../component/ComponentPane.tsx';
 import { useEditor } from '../editor.tsx';
 import { Button, Gallery, Group, MenuButton, RibbonTab } from './controls.tsx';
 import { openCreateTable } from './insert/CreateTable.tsx';
@@ -147,6 +148,13 @@ export function InsertRibbon() {
           icon="insert:text-box"
           text
           onClick={() => startDrawing({ kind: 'textBox' })}
+        />
+        <Button
+          label="Component"
+          icon="insert:component"
+          text
+          keywords={['html', 'widget', 'iframe', 'custom', 'svg']}
+          onClick={() => insertComponent(editor)}
         />
       </Group>
     </RibbonTab>

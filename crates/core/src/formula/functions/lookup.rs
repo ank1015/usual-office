@@ -7,6 +7,7 @@ use std::rc::Rc;
 use crate::cell::column_name;
 use crate::{CellRef, FormulaError as Code, MAX_COLS, MAX_ROWS, Value};
 
+use super::super::engine::IndexedLookup;
 use super::super::eval::{Array, Operand, Result, count};
 use super::super::{Area, Expr, Formula, name_char};
 use super::criteria::{has_wildcards, wildcard_match};
@@ -28,16 +29,18 @@ enum Mode {
     Descending,
 }
 
-fn equal(key: &Value, value: &Value, wildcards: bool) -> bool {
+fn equal_prepared(key: &Value, key_lower: Option<&str>, value: &Value, wildcards: bool) -> bool {
     match (key, value) {
         (Value::Number(a), Value::Number(b)) => a.partial_cmp(b) == Some(Ordering::Equal),
         (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::Text(a), Value::Text(b)) => {
-            let (a, b) = (a.to_lowercase(), b.to_lowercase());
-            if wildcards && has_wildcards(&a) {
-                wildcard_match(&a, &b)
+        (Value::Text(_), Value::Text(b)) => {
+            let a = key_lower.expect("lowercase key prepared for text");
+            if wildcards && has_wildcards(a) {
+                wildcard_match(a, &b.to_lowercase())
+            } else if a.is_ascii() && b.is_ascii() {
+                a.eq_ignore_ascii_case(b)
             } else {
-                a == b
+                a == b.to_lowercase()
             }
         }
         _ => false,
@@ -45,6 +48,19 @@ fn equal(key: &Value, value: &Value, wildcards: bool) -> bool {
 }
 
 /// How a value compares with the key, when they are of one kind.
+fn order_prepared(value: &Value, key: &Value, key_lower: Option<&str>) -> Option<Ordering> {
+    match (value, key) {
+        (Value::Number(a), Value::Number(b)) => a.partial_cmp(b),
+        (Value::Bool(a), Value::Bool(b)) => Some(a.cmp(b)),
+        (Value::Text(a), Value::Text(_)) => {
+            let b = key_lower.expect("lowercase key prepared for text");
+            Some(a.to_lowercase().as_str().cmp(b))
+        }
+        _ => None,
+    }
+}
+
+/// How two values compare, when they are of one kind.
 fn order(value: &Value, key: &Value) -> Option<Ordering> {
     match (value, key) {
         (Value::Number(a), Value::Number(b)) => a.partial_cmp(b),
@@ -56,35 +72,51 @@ fn order(value: &Value, key: &Value) -> Option<Ordering> {
 
 /// The index of the key in values, searched first to last or, `reverse`, last to first.
 fn search(values: &[Value], key: &Value, mode: Mode, reverse: bool) -> Option<usize> {
-    let indices: Box<dyn Iterator<Item = usize>> = if reverse {
-        Box::new((0..values.len()).rev())
-    } else {
-        Box::new(0..values.len())
+    let key_lower = match key {
+        Value::Text(s) => Some(s.to_lowercase()),
+        _ => None,
     };
+    let kl = key_lower.as_deref();
     match mode {
         Mode::Exact { wildcards } => {
-            let mut indices = indices;
-            indices.find(|&i| equal(key, &values[i], wildcards))
+            if reverse {
+                (0..values.len())
+                    .rev()
+                    .find(|&i| equal_prepared(key, kl, &values[i], wildcards))
+            } else {
+                (0..values.len()).find(|&i| equal_prepared(key, kl, &values[i], wildcards))
+            }
         }
         Mode::Below | Mode::Above => {
+            let wanted = if mode == Mode::Below {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
             let mut best: Option<usize> = None;
-            for i in indices {
+            let mut step = |i: usize| -> Option<usize> {
                 let value = &values[i];
-                if equal(key, value, false) {
+                if equal_prepared(key, kl, value, false) {
                     return Some(i);
                 }
-                let Some(ord) = order(value, key) else {
-                    continue;
-                };
-                let wanted = if mode == Mode::Below {
-                    Ordering::Less
-                } else {
-                    Ordering::Greater
-                };
-                if ord == wanted
+                if order_prepared(value, key, kl) == Some(wanted)
                     && best.is_none_or(|b| order(value, &values[b]) == Some(wanted.reverse()))
                 {
                     best = Some(i);
+                }
+                None
+            };
+            if reverse {
+                for i in (0..values.len()).rev() {
+                    if let Some(hit) = step(i) {
+                        return Some(hit);
+                    }
+                }
+            } else {
+                for i in 0..values.len() {
+                    if let Some(hit) = step(i) {
+                        return Some(hit);
+                    }
                 }
             }
             best
@@ -97,7 +129,7 @@ fn search(values: &[Value], key: &Value, mode: Mode, reverse: bool) -> Option<us
             };
             let mut last = None;
             for (i, value) in values.iter().enumerate() {
-                match order(value, key) {
+                match order_prepared(value, key, kl) {
                     Some(ord) if ord == stop => break,
                     Some(_) => last = Some(i),
                     None => {}
@@ -106,6 +138,23 @@ fn search(values: &[Value], key: &Value, mode: Mode, reverse: bool) -> Option<us
             last
         }
     }
+}
+
+/// Fast-path O(1) exact lookup over a ready 1D range, falling back to `search` otherwise.
+fn try_indexed_exact(
+    c: &Call,
+    slice: Area,
+    key: &Value,
+    mode: Mode,
+    reverse: bool,
+) -> IndexedLookup {
+    let Mode::Exact { wildcards } = mode else {
+        return IndexedLookup::Unindexed;
+    };
+    if wildcards && matches!(key, Value::Text(s) if has_wildcards(s)) {
+        return IndexedLookup::Unindexed;
+    }
+    c.book.lookup_exact_1d(slice, key, reverse)
 }
 
 /// One column of a grid, as values.
@@ -182,17 +231,46 @@ fn table_lookup(c: &Call, vertical: bool) -> Result<Operand> {
     if index >= size {
         return Err(Code::Reference);
     }
-    let keys = if vertical {
-        column_of(c, &grid, 0)?
-    } else {
-        row_of(c, &grid, 0)?
-    };
     let mode = if sorted {
         Mode::Ascending
     } else {
         Mode::Exact { wildcards: true }
     };
-    let at = search(&keys, &key, mode, false).ok_or(Code::NotAvailable)?;
+    let fast = if let Grid::Range(area) = &grid {
+        let slice = if vertical {
+            Area {
+                last: CellRef {
+                    row: area.last.row,
+                    col: area.first.col,
+                },
+                ..*area
+            }
+        } else {
+            Area {
+                last: CellRef {
+                    row: area.first.row,
+                    col: area.last.col,
+                },
+                ..*area
+            }
+        };
+        try_indexed_exact(c, slice, &key, mode, false)
+    } else {
+        IndexedLookup::Unindexed
+    };
+    let at = match fast {
+        IndexedLookup::Hit(pos) => Some(pos),
+        IndexedLookup::Miss => None,
+        IndexedLookup::Unindexed => {
+            let keys = if vertical {
+                column_of(c, &grid, 0)?
+            } else {
+                row_of(c, &grid, 0)?
+            };
+            search(&keys, &key, mode, false)
+        }
+    }
+    .ok_or(Code::NotAvailable)?;
     found(if vertical {
         grid.get(c.book, at, index)
     } else {
@@ -291,7 +369,10 @@ pub(super) fn index(c: &mut Call) -> Result<Operand> {
 /// `MATCH`'s and `XMATCH`'s search type as a mode.
 pub(super) fn match_(c: &mut Call) -> Result<Operand> {
     let key = c.value(0);
-    let values = vector(c, &c.grid(1))?.ok_or(Code::NotAvailable)?;
+    let grid = c.grid(1);
+    if grid.cols() != 1 && grid.rows() != 1 {
+        return Err(Code::NotAvailable);
+    }
     let kind = c.num_or(2, 1.0)?;
     let mode = if kind == 0.0 {
         Mode::Exact { wildcards: true }
@@ -300,7 +381,19 @@ pub(super) fn match_(c: &mut Call) -> Result<Operand> {
     } else {
         Mode::Descending
     };
-    let at = search(&values, &key, mode, false).ok_or(Code::NotAvailable)?;
+    let fast = match &grid {
+        Grid::Range(area) => try_indexed_exact(c, *area, &key, mode, false),
+        _ => IndexedLookup::Unindexed,
+    };
+    let at = match fast {
+        IndexedLookup::Hit(pos) => Some(pos),
+        IndexedLookup::Miss => None,
+        IndexedLookup::Unindexed => {
+            let values = vector(c, &grid)?.ok_or(Code::NotAvailable)?;
+            search(&values, &key, mode, false)
+        }
+    }
+    .ok_or(Code::NotAvailable)?;
     num(count(at + 1))
 }
 
@@ -327,7 +420,9 @@ pub(super) fn xlookup(c: &mut Call) -> Result<Operand> {
     let key = c.value(0);
     let lookup = c.grid(1);
     let results = c.grid(2);
-    let keys = vector(c, &lookup)?.ok_or(Code::Value)?;
+    if lookup.cols() != 1 && lookup.rows() != 1 {
+        return Err(Code::Value);
+    }
     let mode = x_mode(c, 4)?;
     let reverse = x_reverse(c, 5)?;
     let vertical = lookup.cols() == 1 && lookup.rows() > 1 || lookup.size() == 1;
@@ -339,7 +434,19 @@ pub(super) fn xlookup(c: &mut Call) -> Result<Operand> {
     if length != lookup.size() {
         return Err(Code::Value);
     }
-    let Some(at) = search(&keys, &key, mode, reverse) else {
+    let fast = match &lookup {
+        Grid::Range(area) => try_indexed_exact(c, *area, &key, mode, reverse),
+        _ => IndexedLookup::Unindexed,
+    };
+    let hit = match fast {
+        IndexedLookup::Hit(pos) => Some(pos),
+        IndexedLookup::Miss => None,
+        IndexedLookup::Unindexed => {
+            let keys = vector(c, &lookup)?.ok_or(Code::Value)?;
+            search(&keys, &key, mode, reverse)
+        }
+    };
+    let Some(at) = hit else {
         // A missing value left out (`XLOOKUP(k, a, b, , 1)`) is none.
         if c.has(3) && !matches!(c.args[3], Operand::Value(Value::Empty)) {
             return Ok(c.args[3].clone());
@@ -399,10 +506,25 @@ pub(super) fn xlookup(c: &mut Call) -> Result<Operand> {
 
 pub(super) fn xmatch(c: &mut Call) -> Result<Operand> {
     let key = c.value(0);
-    let values = vector(c, &c.grid(1))?.ok_or(Code::Value)?;
+    let grid = c.grid(1);
+    if grid.cols() != 1 && grid.rows() != 1 {
+        return Err(Code::Value);
+    }
     let mode = x_mode(c, 2)?;
     let reverse = x_reverse(c, 3)?;
-    let at = search(&values, &key, mode, reverse).ok_or(Code::NotAvailable)?;
+    let fast = match &grid {
+        Grid::Range(area) => try_indexed_exact(c, *area, &key, mode, reverse),
+        _ => IndexedLookup::Unindexed,
+    };
+    let at = match fast {
+        IndexedLookup::Hit(pos) => Some(pos),
+        IndexedLookup::Miss => None,
+        IndexedLookup::Unindexed => {
+            let values = vector(c, &grid)?.ok_or(Code::Value)?;
+            search(&values, &key, mode, reverse)
+        }
+    }
+    .ok_or(Code::NotAvailable)?;
     num(count(at + 1))
 }
 

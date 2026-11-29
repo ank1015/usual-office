@@ -111,7 +111,7 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
-    fn accepts(self, data: &[u8]) -> bool {
+    pub(super) fn accepts(self, data: &[u8]) -> bool {
         let starts = |header: &[u8]| data.len() > header.len() && data.starts_with(header);
         match self {
             Self::Png => starts(b"\x89PNG\r\n\x1a\n"),
@@ -631,21 +631,21 @@ pub(super) fn drawn_cell(drawing: &Drawing) -> Option<CellRef> {
 }
 
 /// Bytes as standard base64 with padding, read back from it or from a list of numbers.
-mod base64 {
+pub(super) mod base64 {
     use serde::de::{self, SeqAccess, Visitor};
     use serde::{Deserializer, Serializer};
 
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     #[allow(clippy::ptr_arg)]
-    pub(super) fn serialize<S: Serializer>(
+    pub(in crate::insert) fn serialize<S: Serializer>(
         bytes: &Vec<u8>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&encode(bytes))
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(in crate::insert) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<u8>, D::Error> {
         deserializer.deserialize_any(BytesVisitor)

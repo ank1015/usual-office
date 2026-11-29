@@ -1,7 +1,7 @@
 // What is printed, cut into pages: the cells to print, at what scale, which rows and columns
 // fall on each page. Sizes are CSS pixels (96 to the inch), as the grid's.
 
-import type { CellView, Range, SheetLayout, Workbook } from '@usual-office/core';
+import type { CellView, Component, Range, SheetLayout, Workbook } from '@usual-office/core';
 
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../gridGeometry.ts';
 import { contains } from '../gridSelection.ts';
@@ -58,6 +58,7 @@ export type SheetData = {
   formats: CellFormats;
   borders: CellBorders;
   merges: Range[];
+  components: Component[];
   /** The rows the sheet's filter hides: not printed, as the rows hidden by hand. */
   filtered: Set<number>;
 };
@@ -80,6 +81,7 @@ export function readSheet(workbook: Workbook, id: string, name: string): SheetDa
     formats: new CellFormats(workbook.formatRegions(id)),
     borders: new CellBorders(workbook.borderRegions(id)),
     merges: workbook.merges(id),
+    components: workbook.components(id),
     filtered: new Set(workbook.filteredRows(id)),
   };
 }
@@ -124,6 +126,9 @@ export function usedRange(sheet: SheetData): Range | undefined {
   for (const { range } of sheet.borders.horizontal) takeEnd(range, 'rows');
   for (const { range } of sheet.borders.vertical) takeEnd(range, 'cols');
   for (const m of sheet.merges) take(m.endRow, m.endCol);
+  for (const comp of sheet.components) {
+    take(comp.placement.range.endRow, comp.placement.range.endCol);
+  }
   if (endRow < 0) return;
   const { rowCount, columnCount } = sheet.layout;
   return {

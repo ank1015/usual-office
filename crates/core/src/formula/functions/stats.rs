@@ -32,16 +32,16 @@ fn collect(c: &Call, grid: &Grid, take: Take, out: &mut Vec<f64>) -> Result<()> 
         }
         return Ok(());
     }
-    for value in grid.values(c.book) {
+    grid.visit_values(c.book, |value| {
         match value {
-            Value::Number(n) => out.push(n),
-            Value::Error(code) => return Err(code),
-            Value::Bool(b) if take == Take::Everything => out.push(f64::from(b)),
+            Value::Number(n) => out.push(*n),
+            Value::Error(code) => return Err(*code),
+            Value::Bool(b) if take == Take::Everything => out.push(f64::from(*b)),
             Value::Text(_) if take == Take::Everything => out.push(0.0),
             _ => {}
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The numbers of one range argument.
@@ -90,10 +90,12 @@ pub(super) fn averageifs(c: &mut Call) -> Result<Operand> {
 pub(super) fn count(c: &mut Call) -> Result<Operand> {
     let mut n = 0;
     for grid in c.grids(0) {
-        n += grid
-            .values(c.book)
-            .filter(|v| matches!(v, Value::Number(_)))
-            .count();
+        let _ = grid.visit_values(c.book, |v| {
+            if matches!(v, Value::Number(_)) {
+                n += 1;
+            }
+            Ok::<(), ()>(())
+        });
     }
     num(counted(n))
 }
@@ -101,17 +103,23 @@ pub(super) fn count(c: &mut Call) -> Result<Operand> {
 pub(super) fn counta(c: &mut Call) -> Result<Operand> {
     let mut n = 0;
     for grid in c.grids(0) {
-        n += grid.values(c.book).count();
+        let _ = grid.visit_values(c.book, |_| {
+            n += 1;
+            Ok::<(), ()>(())
+        });
     }
     num(counted(n))
 }
 
 pub(super) fn countblank(c: &mut Call) -> Result<Operand> {
     let grid = c.grid(0);
-    let filled = grid
-        .values(c.book)
-        .filter(|v| !matches!(v, Value::Text(t) if t.is_empty()))
-        .count();
+    let mut filled = 0;
+    let _ = grid.visit_values(c.book, |v| {
+        if !matches!(v, Value::Text(t) if t.is_empty()) {
+            filled += 1;
+        }
+        Ok::<(), ()>(())
+    });
     // A whole column reads only its used rows; the rest of its million are blank too.
     if let Some(area) = c.written_area(0) {
         return num(f64::from(area.rows()) * f64::from(area.cols()) - counted(filled));
@@ -120,7 +128,15 @@ pub(super) fn countblank(c: &mut Call) -> Result<Operand> {
 }
 
 pub(super) fn countif(c: &mut Call) -> Result<Operand> {
-    let pairs = [(c.grid(0), Criterion::new(&c.value(1)))];
+    let range = c.grid(0);
+    let criterion = Criterion::new(&c.value(1));
+    if let Grid::Range(area) = &range
+        && let Some((key, negated)) = criterion.exact_key()
+        && let Some(n) = c.book.count_exact(*area, &key, negated)
+    {
+        return num(counted(n));
+    }
+    let pairs = [(range, criterion)];
     num(counted(matching(c.book, &pairs, None)?.count))
 }
 

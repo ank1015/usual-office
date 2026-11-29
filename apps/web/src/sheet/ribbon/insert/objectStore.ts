@@ -16,9 +16,17 @@ type State = {
   editing: { id: string; typed: string } | undefined;
   /** The selected PivotTable's ID. */
   pivot: string | undefined;
+  /** The selected HTML/JS Component's ID. */
+  component: string | undefined;
 };
 
-let state: State = { draw: undefined, drawing: undefined, editing: undefined, pivot: undefined };
+let state: State = {
+  draw: undefined,
+  drawing: undefined,
+  editing: undefined,
+  pivot: undefined,
+  component: undefined,
+};
 const listeners = new Set<() => void>();
 
 function set(next: Partial<State>) {
@@ -39,7 +47,13 @@ export function objects() {
 
 /** Waits for a drag on the grid to draw a shape or text box; Escape cancels. */
 export function startDrawing(request: DrawRequest) {
-  set({ draw: request, drawing: undefined, editing: undefined, pivot: undefined });
+  set({
+    draw: request,
+    drawing: undefined,
+    editing: undefined,
+    pivot: undefined,
+    component: undefined,
+  });
 }
 
 export function stopDrawing() {
@@ -48,12 +62,16 @@ export function stopDrawing() {
 
 export function selectDrawing(id: string | undefined) {
   if (state.drawing === id && state.editing?.id !== id) return;
-  set({ drawing: id, editing: undefined, ...(id === undefined ? {} : { pivot: undefined }) });
+  set({
+    drawing: id,
+    editing: undefined,
+    ...(id === undefined ? {} : { pivot: undefined, component: undefined }),
+  });
 }
 
 /** Starts typing in a drawing's text, with `typed` as its first keys (or its text as it is). */
 export function editDrawingText(id: string, typed = '') {
-  set({ drawing: id, editing: { id, typed } });
+  set({ drawing: id, editing: { id, typed }, component: undefined });
 }
 
 export function stopEditingText() {
@@ -62,11 +80,27 @@ export function stopEditingText() {
 
 export function selectPivot(id: string | undefined) {
   if (state.pivot === id) return;
-  set({ pivot: id, ...(id === undefined ? {} : { drawing: undefined, editing: undefined }) });
+  set({
+    pivot: id,
+    ...(id === undefined ? {} : { drawing: undefined, editing: undefined, component: undefined }),
+  });
+}
+
+export function selectComponent(id: string | undefined) {
+  if (state.component === id) return;
+  set({
+    component: id,
+    ...(id === undefined ? {} : { drawing: undefined, editing: undefined, pivot: undefined }),
+  });
 }
 
 /** Leaves every object: a click on the cells does. */
 export function leaveObjects() {
-  if (state.drawing !== undefined || state.pivot !== undefined || state.editing !== undefined)
-    set({ drawing: undefined, editing: undefined, pivot: undefined });
+  if (
+    state.drawing !== undefined ||
+    state.pivot !== undefined ||
+    state.editing !== undefined ||
+    state.component !== undefined
+  )
+    set({ drawing: undefined, editing: undefined, pivot: undefined, component: undefined });
 }

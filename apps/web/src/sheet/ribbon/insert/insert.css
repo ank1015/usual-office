@@ -301,10 +301,12 @@
 
 /* ─── Objects over the cells ───────────────────────────────────────────────────────────── */
 
+/* Over the scrolling cells (z-index 0), under the row headers (3), frozen rows (5), and
+   column headers (6), so scrolled objects clip cleanly behind the axes. */
 .sheet-object-layer {
   position: absolute;
   inset: 0;
-  z-index: 6;
+  z-index: 2;
   pointer-events: none;
 }
 

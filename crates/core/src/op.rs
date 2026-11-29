@@ -4,9 +4,9 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     Border, BorderPatch, BorderPreset, CalculationMode, CellRef, CellStyle, ChartAnchor, ChartSpec,
-    ClearMode, ClipboardRange, ColumnType, ConditionalRule, DefinedName, Drawing, Error,
-    FilterCriteria, FormatPatch, HeaderFooter, LineSpan, PageSetup, PasteMode, PivotTable, Range,
-    Slicer, SortKey, TableStyle,
+    ClearMode, ClipboardRange, ColumnType, Component, ComponentFallback, ComponentPlacement,
+    ConditionalRule, DefinedName, Drawing, Error, FilterCriteria, FormatPatch, HeaderFooter,
+    LineSpan, PageSetup, PasteMode, PivotTable, Range, Slicer, SortKey, TableStyle,
 };
 
 /// The shape of the merges to make in a range.
@@ -218,6 +218,23 @@ pub enum Op {
     SetSlicer { sheet: String, slicer: Slicer },
     /// Removes a slicer and its filtering effect.
     RemoveSlicer { sheet: String, id: String },
+    /// Adds or updates a range-bound HTML/JS component on the sheet.
+    SetComponent { sheet: String, component: Component },
+    /// Moves or resizes a component to a new cell range, keeping its code and bindings.
+    MoveComponent {
+        sheet: String,
+        id: String,
+        placement: ComponentPlacement,
+    },
+    /// Sets or clears a component's print/export/hibernation fallback without rewriting its HTML.
+    SetComponentFallback {
+        sheet: String,
+        id: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "ComponentFallback | null"))]
+        fallback: Option<ComponentFallback>,
+    },
+    /// Removes a component from the sheet.
+    RemoveComponent { sheet: String, id: String },
     /// Saves page setup for a worksheet.
     SetPageSetup { sheet: String, setup: PageSetup },
     /// Changes the direction in which a sheet is read and printed.

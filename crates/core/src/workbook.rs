@@ -353,9 +353,11 @@ impl Workbook {
         input: String,
     ) -> Result<(), Error> {
         let at = CellRef::new(row, col)?;
-        let len = input.chars().count();
-        if len > MAX_INPUT_LEN {
-            return Err(Error::InputTooLong { len });
+        if input.len() > MAX_INPUT_LEN {
+            let len = input.chars().count();
+            if len > MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
         }
         let sheet = self.sheet_index(id)?;
         // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
@@ -365,9 +367,11 @@ impl Workbook {
             current.and_then(|f| f.number_format.as_ref()),
             self.formulas.this_year(),
         );
-        let len = input.chars().count();
-        if len > MAX_INPUT_LEN {
-            return Err(Error::InputTooLong { len });
+        if input.len() > MAX_INPUT_LEN {
+            let len = input.chars().count();
+            if len > MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
         }
         let headers = self.header_names_at(sheet, at);
         self.sheets[sheet].set_cell(at, input)?;
@@ -461,6 +465,7 @@ impl Workbook {
         );
         self.refresh_pivot_sources();
         self.forget_chart_ranges(id);
+        self.forget_component_bindings(id);
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
@@ -643,7 +648,7 @@ impl Workbook {
                     kind: NumberFormatKind::Automatic,
                     ..
                 }),
-            ) => self.formulas.inherited_format(&self.sheets, place),
+            ) if input.starts_with('=') => self.formulas.inherited_format(&self.sheets, place),
             _ => None,
         };
         let shown = numfmt::display(&value, inherited.as_ref().or(number_format));

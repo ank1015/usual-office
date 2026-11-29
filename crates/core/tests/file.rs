@@ -802,9 +802,14 @@ fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
             .input,
         "last"
     );
+    // A version 14 file holds no components; saved, it is the same file at the current version.
+    assert!(workbook.components("sheet-1").unwrap().is_empty());
     let saved = file::to_json(&workbook);
+    let mut current = serde_json::from_str::<serde_json::Value>(&saved).unwrap();
+    assert_eq!(current["version"], VERSION);
+    current["version"] = 14.into();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        current,
         serde_json::from_str::<serde_json::Value>(fixture).unwrap()
     );
 
@@ -817,7 +822,59 @@ fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
 }
 
 #[test]
-fn a_version_13_file_opens_and_is_saved_as_version_14_at_excel_s_size() {
+fn the_v15_fixture_keeps_components_bindings_and_fallback_on_a_sheet_of_excel_s_size() {
+    use usual_core::{ComponentPlacement, ImageFormat, Range};
+
+    let fixture = include_str!("fixtures/v15.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let components = workbook.components("sheet-1").unwrap();
+    assert_eq!(components.len(), 1);
+    let component = &components[0];
+    assert_eq!(component.id, "kpi-1");
+    assert_eq!(component.title, "Revenue KPI");
+    assert_eq!(
+        component.placement,
+        ComponentPlacement::InRange {
+            range: Range {
+                start_row: 0,
+                start_col: 3,
+                end_row: 5,
+                end_col: 6,
+            }
+        }
+    );
+    assert_eq!(component.bindings.len(), 1);
+    assert_eq!(component.bindings[0].name, "metrics");
+    let fallback = component.fallback.as_ref().unwrap();
+    assert_eq!(fallback.alt_text, "Revenue KPI summary card");
+    let image = fallback.image.as_ref().unwrap();
+    assert_eq!(image.format, ImageFormat::Png);
+    assert!(!image.bytes.is_empty());
+
+    let layout = workbook.layout("sheet-1").unwrap();
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (usual_core::MAX_ROWS, usual_core::MAX_COLS)
+    );
+    assert_eq!((layout.rows[0].row, layout.rows[0].end), (0, Some(5)));
+
+    let saved = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(14);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}
+
+#[test]
+fn a_version_13_file_opens_and_is_saved_at_the_current_version_at_excel_s_size() {
     let fixture = include_str!("fixtures/v13.json");
     let workbook = file::from_json(fixture).unwrap();
     let layout = workbook.layout("sheet-1").unwrap();
@@ -828,7 +885,7 @@ fn a_version_13_file_opens_and_is_saved_as_version_14_at_excel_s_size() {
     let saved = file::to_json(&workbook);
     let mut current: serde_json::Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(current["version"], VERSION);
-    // The same file, at Excel's size: version 14 adds nothing else to what 13 wrote.
+    // The same file, at Excel's size: later versions add nothing else to what 13 wrote.
     current["version"] = 13.into();
     let mut expected = at_excel_size(fixture);
     // A turn is a float, written as 45.0 where the fixture has 45.

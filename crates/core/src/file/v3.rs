@@ -2,7 +2,9 @@
 //! tables and charts. A sheet is otherwise written as in version 2. Version 4 keeps this shape,
 //! with more of a chart's look (see `v4.rs`).
 
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
 use super::{CellV1 as Cell, FORMAT, VERSION, empty_workbook, invalid};
@@ -11,32 +13,184 @@ use crate::objects::Table;
 use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
-    Border, CalculationMode, CellFormat, CellLink, CellNote, Chart, CommentThread, ConditionalRule,
-    DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup, PageLayout,
-    PrintTitles, Range, SheetLayout, Workbook,
+    Border, CalculationMode, CellFormat, CellLink, CellNote, CellRef, Chart, CommentThread,
+    ConditionalRule, DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup,
+    PageLayout, PrintTitles, Range, SheetLayout, Workbook,
 };
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct FileV3 {
-    format: String,
+#[derive(Serialize)]
+struct CellRefSer<'a> {
+    row: u32,
+    col: u32,
+    input: &'a str,
+}
+
+#[derive(Serialize)]
+struct LinkRefSer<'a> {
+    row: u32,
+    col: u32,
+    url: &'a str,
+}
+
+#[derive(Serialize)]
+struct NoteRefSer<'a> {
+    row: u32,
+    col: u32,
+    text: &'a str,
+}
+
+struct CellsRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl Serialize for CellsRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, input)| CellRefSer {
+            row: at.row,
+            col: at.col,
+            input,
+        }))
+    }
+}
+
+struct LinksRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl Serialize for LinksRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, url)| LinkRefSer {
+            row: at.row,
+            col: at.col,
+            url,
+        }))
+    }
+}
+
+struct NotesRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl NotesRef<'_> {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Serialize for NotesRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, text)| NoteRefSer {
+            row: at.row,
+            col: at.col,
+            text,
+        }))
+    }
+}
+
+/// Zero-clone borrowing serializer view of a workbook file.
+#[derive(Serialize)]
+pub(super) struct FileRef<'a> {
+    format: &'static str,
     version: u32,
-    sheets: Vec<SheetV3>,
-    #[serde(
-        default,
-        rename = "definedNames",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    sheets: Vec<SheetRef<'a>>,
+    #[serde(rename = "definedNames", skip_serializing_if = "Vec::is_empty")]
     defined_names: Vec<DefinedName>,
-    #[serde(
-        default,
-        rename = "calculationMode",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
     calculation_mode: Option<CalculationMode>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
+struct SheetRef<'a> {
+    id: &'a str,
+    name: &'a str,
+    color: &'a Option<String>,
+    hidden: bool,
+    layout: SheetLayout,
+    cells: CellsRef<'a>,
+    formats: &'a [Region<CellFormat>],
+    horizontal: &'a [Region<Border>],
+    vertical: &'a [Region<Border>],
+    merges: &'a [Range],
+    links: LinksRef<'a>,
+    comments: &'a [CommentThread],
+    #[serde(skip_serializing_if = "NotesRef::is_empty")]
+    notes: NotesRef<'a>,
+    #[serde(
+        rename = "conditionalRules",
+        skip_serializing_if = "<[ConditionalRule]>::is_empty"
+    )]
+    conditional_rules: &'a [ConditionalRule],
+    filter: &'a Option<Filter>,
+    tables: &'a [Table],
+    charts: &'a [Chart],
+    #[serde(skip_serializing_if = "InsertObjects::is_empty")]
+    insert: &'a InsertObjects,
+    #[serde(rename = "pageLayout", skip_serializing_if = "Option::is_none")]
+    page_layout: Option<&'a PageLayout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<SheetDataRef<'a>>,
+}
+
+#[derive(Serialize)]
+struct SheetDataRef<'a> {
+    outlines: &'a [OutlineGroup],
+    validation: &'a [Region<DataValidation>],
+}
+
+impl<'a> From<&'a Workbook> for FileRef<'a> {
+    fn from(workbook: &'a Workbook) -> Self {
+        Self {
+            format: FORMAT,
+            version: VERSION,
+            sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
+            defined_names: workbook.defined_names(),
+            calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
+                .then(|| workbook.calculation_mode()),
+        }
+    }
+}
+
+impl<'a> From<&'a Sheet> for SheetRef<'a> {
+    fn from(sheet: &'a Sheet) -> Self {
+        let objects = &sheet.objects;
+        Self {
+            id: &sheet.id,
+            name: &sheet.name,
+            color: &sheet.color,
+            hidden: sheet.hidden,
+            layout: sheet.manual_layout(),
+            cells: CellsRef(&sheet.cells),
+            formats: &sheet.formats.0,
+            horizontal: &sheet.horizontal.0,
+            vertical: &sheet.vertical.0,
+            merges: &sheet.merges,
+            links: LinksRef(&objects.links),
+            comments: &objects.comments,
+            notes: NotesRef(&objects.notes),
+            conditional_rules: &objects.conditional_rules,
+            filter: &objects.filter,
+            tables: &objects.tables,
+            charts: &objects.charts,
+            insert: &objects.insert,
+            page_layout: (sheet.page_layout != PageLayout::default()).then_some(&sheet.page_layout),
+            data: (!sheet.outlines.is_empty() || !sheet.validation.0.is_empty()).then_some(
+                SheetDataRef {
+                    outlines: &sheet.outlines,
+                    validation: &sheet.validation.0,
+                },
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileV3 {
+    #[serde(rename = "format")]
+    _format: String,
+    version: u32,
+    sheets: Vec<SheetV3>,
+    #[serde(default, rename = "definedNames")]
+    defined_names: Vec<DefinedName>,
+    #[serde(default, rename = "calculationMode")]
+    calculation_mode: Option<CalculationMode>,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SheetV3 {
     id: String,
@@ -53,29 +207,24 @@ struct SheetV3 {
     links: Vec<CellLink>,
     /// In the order they were added.
     comments: Vec<CommentThread>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     notes: Vec<CellNote>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "conditionalRules")]
+    #[serde(default, rename = "conditionalRules")]
     conditional_rules: Vec<ConditionalRule>,
     filter: Option<Filter>,
     /// In the order they were added.
     tables: Vec<Table>,
     /// Bottom to top.
     charts: Vec<Chart>,
-    #[serde(default, skip_serializing_if = "InsertObjects::is_empty")]
+    #[serde(default)]
     insert: InsertObjects,
-    #[serde(
-        default,
-        rename = "pageLayout",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, rename = "pageLayout")]
     page_layout: Option<PageLayout>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     data: Option<SheetDataV9>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SheetDataV9 {
     outlines: Vec<OutlineGroup>,
@@ -92,70 +241,6 @@ struct ObjectsV3 {
     tables: Vec<Table>,
     charts: Vec<Chart>,
     insert: InsertObjects,
-}
-
-impl From<&Workbook> for FileV3 {
-    fn from(workbook: &Workbook) -> Self {
-        Self {
-            format: FORMAT.into(),
-            version: VERSION,
-            sheets: workbook.sheets.iter().map(SheetV3::from).collect(),
-            defined_names: workbook.defined_names(),
-            calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
-                .then(|| workbook.calculation_mode()),
-        }
-    }
-}
-
-impl From<&Sheet> for SheetV3 {
-    fn from(sheet: &Sheet) -> Self {
-        let base = SheetV2::from(sheet);
-        let objects = &sheet.objects;
-        Self {
-            id: base.id,
-            name: base.name,
-            color: base.color,
-            hidden: base.hidden,
-            layout: base.layout,
-            cells: base.cells,
-            formats: base.formats,
-            horizontal: base.horizontal,
-            vertical: base.vertical,
-            merges: base.merges,
-            links: objects
-                .links
-                .iter()
-                .map(|(at, url)| CellLink {
-                    row: at.row,
-                    col: at.col,
-                    url: url.clone(),
-                })
-                .collect(),
-            comments: objects.comments.clone(),
-            notes: objects
-                .notes
-                .iter()
-                .map(|(at, text)| CellNote {
-                    row: at.row,
-                    col: at.col,
-                    text: text.clone(),
-                })
-                .collect(),
-            conditional_rules: objects.conditional_rules.clone(),
-            filter: objects.filter.clone(),
-            tables: objects.tables.clone(),
-            charts: objects.charts.clone(),
-            insert: objects.insert.clone(),
-            page_layout: (sheet.page_layout != PageLayout::default())
-                .then(|| sheet.page_layout.clone()),
-            data: (!sheet.outlines.is_empty() || !sheet.validation.0.is_empty()).then(|| {
-                SheetDataV9 {
-                    outlines: sheet.outlines.clone(),
-                    validation: sheet.validation.0.clone(),
-                }
-            }),
-        }
-    }
 }
 
 impl SheetV3 {
@@ -231,7 +316,7 @@ impl SheetV3 {
     }
 }
 
-pub(super) fn read(json: serde_json::Value) -> Result<Workbook, Error> {
+pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     read_sheets(json, Charts::V3)
 }
 
@@ -245,10 +330,11 @@ pub(super) enum Charts {
 }
 
 /// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
-pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Workbook, Error> {
-    let file: FileV3 = serde_json::from_value(json).map_err(invalid)?;
+pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error> {
+    let file: FileV3 = serde_json::from_str(json).map_err(invalid)?;
     refuse_what_later_versions_add(&file)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    workbook.formulas.set_defer_recalc(true);
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
     let mut data = Vec::new();
@@ -313,6 +399,8 @@ pub(super) fn read_sheets(json: serde_json::Value, charts: Charts) -> Result<Wor
             .apply(Op::SetDefinedName { definition })
             .map_err(invalid)?;
     }
+    workbook.formulas.set_defer_recalc(false);
+    workbook.formulas.rebuild(&workbook.sheets);
     if let Some(mode) = file.calculation_mode {
         workbook
             .apply(Op::SetCalculationMode { mode })
@@ -364,6 +452,12 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
     if file.version < 14 && file.sheets.iter().any(|sheet| v2::has_runs(&sheet.layout)) {
         return Err(invalid(format!(
             "a version {} file cannot hold runs of rows or columns",
+            file.version
+        )));
+    }
+    if file.version < 15 && file.sheets.iter().any(|sheet| sheet.insert.is_v15()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold components",
             file.version
         )));
     }
@@ -424,6 +518,7 @@ fn read_insert(
     let mut drawings = std::collections::BTreeSet::new();
     let mut pivots = std::collections::BTreeSet::new();
     let mut slicers = std::collections::BTreeSet::new();
+    let mut components = std::collections::BTreeSet::new();
     for (sheet, insert) in objects {
         for drawing in insert.drawings {
             if !drawings.insert(drawing.id.clone()) {
@@ -444,6 +539,17 @@ fn read_insert(
                 .apply(Op::SetPivotTable {
                     sheet: sheet.clone(),
                     pivot,
+                })
+                .map_err(invalid)?;
+        }
+        for component in insert.components {
+            if !components.insert(component.id.clone()) {
+                return Err(invalid("duplicate component ID"));
+            }
+            workbook
+                .apply(Op::SetComponent {
+                    sheet: sheet.clone(),
+                    component,
                 })
                 .map_err(invalid)?;
         }

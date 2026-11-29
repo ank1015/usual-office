@@ -76,6 +76,62 @@ test('pictures are kept offline, follow their row and are taken out by Clear Con
   expect(shapeCatalog().map(({ group }) => group)).toContain('Flowchart');
 });
 
+test('components round-trip through wasm, move, update fallback, and refuse invalid input', () => {
+  using book = Workbook.create();
+  write(book, [
+    ['Metric', 'Value'],
+    ['Sales', '120'],
+  ]);
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  book.apply({
+    type: 'setComponent',
+    sheet,
+    component: {
+      id: 'comp-1',
+      title: 'Sales Card',
+      placement: { type: 'inRange', range: range(0, 3, 4, 6) },
+      html: '<div id="out"></div>',
+      bindings: [{ name: 'metrics', source: { sheet, range: range(0, 0, 1, 1) } }],
+      fallback: { altText: 'Sales summary', image: { format: 'png', bytes: png } },
+    },
+  });
+  expect(book.components(sheet)).toHaveLength(1);
+  book.apply({
+    type: 'moveComponent',
+    sheet,
+    id: 'comp-1',
+    placement: { type: 'inRange', range: range(1, 3, 5, 7) },
+  });
+  book.apply({
+    type: 'setComponentFallback',
+    sheet,
+    id: 'comp-1',
+    fallback: { altText: 'Updated summary' },
+  });
+  using reopened = Workbook.fromJson(book.toJson());
+  const [comp] = reopened.components(sheet);
+  expect(comp?.title).toBe('Sales Card');
+  expect(comp?.placement).toEqual({ type: 'inRange', range: range(1, 3, 5, 7) });
+  expect(comp?.fallback).toEqual({ altText: 'Updated summary' });
+
+  expect(() => {
+    reopened.apply({
+      type: 'setComponent',
+      sheet,
+      component: {
+        id: 'bad',
+        title: '   ',
+        placement: { type: 'inRange', range: range(0, 0, 1, 1) },
+        html: '',
+      },
+    });
+  }).toThrow(CoreError);
+
+  reopened.apply({ type: 'removeComponent', sheet, id: 'comp-1' });
+  expect(reopened.components(sheet)).toEqual([]);
+});
+
 test('pivot fields follow structural edits across sheets and the file keeps its slicer', () => {
   using book = Workbook.create();
   write(book, [

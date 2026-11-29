@@ -142,6 +142,6 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 A workbook's file keeps all of it, and a file comes back the same. This is a new version of the
 file (`crates/core/src/file.rs`'s rules): every earlier version still opens, with no formats,
-borders, merges, sizes or colours, and every sheet shown. Files are now written as version 14,
-which keeps runs of rows and columns; files of every earlier version open with each sheet at
+borders, merges, sizes or colours, and every sheet shown. Files are now written as version 14
+(version 15, later, adds sheet components), which keeps runs of rows and columns; files of every earlier version open with each sheet at
 Excel's size, whatever size they kept, and keep all their inputs.

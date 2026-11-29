@@ -7,7 +7,6 @@
 
 use std::ops::Range;
 
-use crate::cell::column_name;
 use crate::structure::Move;
 use crate::{MAX_COLS, MAX_ROWS};
 
@@ -40,20 +39,37 @@ impl Endpoint {
         }
     }
 
-    fn write(self) -> String {
-        let mut text = String::new();
+    fn write_into(self, out: &mut String) {
+        use std::fmt::Write;
         if let Some(col) = self.col {
             if col.fixed {
-                text.push('$');
+                out.push('$');
             }
-            text.push_str(&column_name(col.index));
+            let mut n = col.index + 1;
+            let mut buf = [0u8; 4];
+            let mut len = 0;
+            while n > 0 {
+                let rem = ((n - 1) % 26) as u8;
+                buf[len] = b'A' + rem;
+                len += 1;
+                n = (n - 1) / 26;
+            }
+            for &b in buf[..len].iter().rev() {
+                out.push(char::from(b));
+            }
         }
         if let Some(row) = self.row {
             if row.fixed {
-                text.push('$');
+                out.push('$');
             }
-            text.push_str(&(row.index + 1).to_string());
+            let _ = write!(out, "{}", row.index + 1);
         }
+    }
+
+    #[cfg(test)]
+    fn write(self) -> String {
+        let mut text = String::new();
+        self.write_into(&mut text);
         text
     }
 }
@@ -301,11 +317,11 @@ fn rewrite(
             Rewrite::Move(moved) if moved == reference => {}
             Rewrite::Move(moved) => {
                 output.push_str(&input[start..found.first.0.start]);
-                output.push_str(&moved.first.write());
+                moved.first.write_into(&mut output);
                 start = found.first.0.end;
                 if let (Some((span, _)), Some(end)) = (last, moved.last) {
                     output.push_str(&input[start..span.start]);
-                    output.push_str(&end.write());
+                    end.write_into(&mut output);
                     start = span.end;
                 }
             }

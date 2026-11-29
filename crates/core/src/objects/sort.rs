@@ -685,7 +685,7 @@ impl Sheet {
     }
 }
 
-fn permute_lines<T: Clone>(
+fn permute_lines<T: Clone + PartialEq>(
     regions: &mut Regions<T>,
     block: Range,
     axis: DataAxis,
@@ -694,7 +694,7 @@ fn permute_lines<T: Clone>(
     // A region on every line of the block, all of which stay, is the same after: a format on
     // whole columns is not cut into a piece per line.
     let permutation = (block.start_row..=block.end_row).all(|line| to(line).is_some());
-    let mut pieces = Vec::new();
+    let mut pieces: Vec<Region<T>> = Vec::new();
     let mut kept = Vec::new();
     for region in &regions.0 {
         if let Some(inside) = axis.orient(region.range).intersection(block) {
@@ -706,17 +706,37 @@ fn permute_lines<T: Clone>(
                 });
                 continue;
             }
-            for line in inside.start_row..=inside.end_row {
-                if let Some(line) = to(line) {
-                    pieces.push(Region {
-                        range: axis.orient(Range {
-                            start_row: line,
-                            end_row: line,
-                            ..inside
-                        }),
-                        value: region.value.clone(),
-                    });
+            let mut dst_rows: Vec<u32> =
+                (inside.start_row..=inside.end_row).filter_map(to).collect();
+            dst_rows.sort_unstable();
+            // Coalesce contiguous destination rows so uniform column formats stay as one region.
+            let mut iter = dst_rows.into_iter();
+            if let Some(mut run_start) = iter.next() {
+                let mut run_end = run_start;
+                for row in iter {
+                    if row == run_end + 1 {
+                        run_end = row;
+                    } else {
+                        pieces.push(Region {
+                            range: axis.orient(Range {
+                                start_row: run_start,
+                                end_row: run_end,
+                                ..inside
+                            }),
+                            value: region.value.clone(),
+                        });
+                        run_start = row;
+                        run_end = row;
+                    }
                 }
+                pieces.push(Region {
+                    range: axis.orient(Range {
+                        start_row: run_start,
+                        end_row: run_end,
+                        ..inside
+                    }),
+                    value: region.value.clone(),
+                });
             }
         }
     }

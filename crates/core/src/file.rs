@@ -12,6 +12,8 @@
 //! A file is read by applying operations to a new workbook, so a file, however it was made,
 //! cannot hold a workbook that operations could not.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Op, Workbook};
@@ -21,6 +23,7 @@ mod v11;
 mod v12;
 mod v13;
 mod v14;
+mod v15;
 mod v2;
 mod v3;
 mod v4;
@@ -33,7 +36,16 @@ mod v9;
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
 /// The version of the file this app writes.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
+
+/// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
+#[derive(Deserialize)]
+struct FileHeader<'a> {
+    #[serde(default, borrow)]
+    format: Option<Cow<'a, str>>,
+    #[serde(default)]
+    version: Option<u64>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +79,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v14::FileV14::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v15::FileRef::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -77,40 +89,40 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
 pub fn from_json(json: &str) -> Result<Workbook, Error> {
-    let header: serde_json::Value =
+    let header: FileHeader<'_> =
         serde_json::from_str(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
-    if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
+    if header.format.as_deref() != Some(FORMAT) {
         return Err(Error::InvalidFile(format!("its format is not {FORMAT:?}")));
     }
     let version = header
-        .get("version")
-        .and_then(serde_json::Value::as_u64)
+        .version
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| Error::InvalidFile("it has no version".into()))?;
     match version {
-        1 => read_v1(header),
-        2 => v2::read(header),
-        3 => v5::without_relative_dates(v3::read(header)?, 3),
-        4 => v5::without_relative_dates(v4::read(header)?, 4),
-        5 => v5::read(header),
-        6 => v6::read(header),
-        7 => v7::read(header),
-        8 => v8::read(header),
-        9 => v9::read(header),
-        10 => v10::read(header),
-        11 => v11::read(header),
-        12 => v12::read(header),
-        13 => v13::read(header),
-        14 => v14::read(header),
+        1 => read_v1(json),
+        2 => v2::read(json),
+        3 => v5::without_relative_dates(v3::read(json)?, 3),
+        4 => v5::without_relative_dates(v4::read(json)?, 4),
+        5 => v5::read(json),
+        6 => v6::read(json),
+        7 => v7::read(json),
+        8 => v8::read(json),
+        9 => v9::read(json),
+        10 => v10::read(json),
+        11 => v11::read(json),
+        12 => v12::read(json),
+        13 => v13::read(json),
+        14 => v14::read(json),
+        15 => v15::read(json),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
 }
 
-fn read_v1(json: serde_json::Value) -> Result<Workbook, Error> {
-    let file: FileV1 =
-        serde_json::from_value(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
+fn read_v1(json: &str) -> Result<Workbook, Error> {
+    let file: FileV1 = serde_json::from_str(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    workbook.formulas.set_defer_recalc(true);
     for sheet in file.sheets {
         workbook
             .apply(Op::AddSheet {
@@ -120,6 +132,8 @@ fn read_v1(json: serde_json::Value) -> Result<Workbook, Error> {
             .map_err(invalid)?;
         read_cells(&mut workbook, &sheet.id, sheet.cells)?;
     }
+    workbook.formulas.set_defer_recalc(false);
+    workbook.formulas.rebuild(&workbook.sheets);
     Ok(workbook)
 }
 

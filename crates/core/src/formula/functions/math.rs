@@ -10,7 +10,24 @@ use super::stats::{Take, numbers, total};
 use super::{Call, Grid, num, val};
 
 pub(super) fn sum(c: &mut Call) -> Result<Operand> {
-    num(total(&numbers(c, 0, Take::Numbers)?))
+    let mut acc = 0.0_f64;
+    for grid in c.grids(0) {
+        if let Grid::Value(value) = grid {
+            if !matches!(value, Value::Empty) {
+                acc += super::super::eval::number(&value)?;
+            }
+            continue;
+        }
+        grid.visit_values(c.book, |value| {
+            match value {
+                Value::Number(n) => acc += *n,
+                Value::Error(code) => return Err(*code),
+                _ => {}
+            }
+            Ok(())
+        })?;
+    }
+    num(acc)
 }
 
 /// A range made the shape of another from its top left, as `SUMIF`'s sum range is.
@@ -67,7 +84,14 @@ pub(super) fn sumif(c: &mut Call) -> Result<Operand> {
     } else {
         range.clone()
     };
-    let pairs = [(range, Criterion::new(&c.value(1)))];
+    let criterion = Criterion::new(&c.value(1));
+    if let (Grid::Range(crit_area), Grid::Range(val_area)) = (&range, &values)
+        && let Some((key, false)) = criterion.exact_key()
+        && let Some(sum) = c.book.sum_exact(*crit_area, *val_area, &key)
+    {
+        return num(sum?);
+    }
+    let pairs = [(range, criterion)];
     num(total(&matched_numbers(c, &pairs, &values)?))
 }
 

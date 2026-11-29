@@ -26,12 +26,29 @@ fn format(kind: NumberFormatKind, pattern: Option<&str>) -> NumberFormat {
 /// typed without a year is in `this_year`.
 pub fn read(input: &str, this_year: i32) -> Option<Typed> {
     let input = input.trim();
-    if input.is_empty() {
+    if input.is_empty() || is_plain_number(input) {
         return None;
     }
     number(input)
         .or_else(|| fraction(input))
         .or_else(|| moment(input, this_year))
+}
+
+/// Fast check for plain integers and decimals (`42`, `-1.5`): they never produce a typed format.
+fn is_plain_number(input: &str) -> bool {
+    let bytes = input.as_bytes();
+    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let mut digits = false;
+    let mut dot = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'0'..=b'9' => digits = true,
+            b'.' if !dot => dot = true,
+            _ => return false,
+        }
+        i += 1;
+    }
+    digits
 }
 
 /// A whole number and a fraction, `1 1/4` or `0 3/8`, as Sheets reads it: the number, in a
