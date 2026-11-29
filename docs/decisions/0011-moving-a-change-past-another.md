@@ -26,6 +26,24 @@ operation is moved past one placed before it in the order.
   its new name. Past a removed sheet, a cell's formula keeps its name (it reads `#REF!`, and a
   sheet of that name added later again), as the engine keeps it; a name's or a rule's becomes
   `#REF!`, as the engine makes it.
+- **Undo and versions** (the `restore` and `replaceWorkbook` of
+  [0012](0012-changes-and-reverses.md)). A restore names parts of sheets exactly as they were
+  (rectangles to take out, all of a sheet's merges, its rows' runs, objects whole), so it is
+  not moved place by place: past a change that moves or takes away places, it and the change
+  are applied to copies of the workbook in both orders, and the moved restore is what differs,
+  found as a reverse is. It then ends the workbook as applying it first would; what it puts
+  back that the change took away (a deleted row's cells, a removed sheet's parts) is dropped
+  with it, and a restore left with nothing is dropped. A sheet the change removed is not
+  dropped again. When the change would be refused after it (it puts back a merge the change
+  cuts), it is left as it is, for the engine. Past anything else it is applied as it is, as
+  any operation is: past a format set at the same time on the rectangles it takes out, it no
+  longer fits and is refused (what undo does then is phase 2's to settle). A restore past a
+  replaced workbook is dropped: what it put back was of the workbook that was. A replaced
+  workbook names no place and is moved past anything unchanged; past it, an operation on a
+  sheet the file does not have is dropped (its sheets are read without the rest of it), and
+  one on an object it does not have is left for the engine to refuse. Past a restore, an
+  operation on a sheet it drops, or on an object it leaves out of what it puts back, is
+  dropped; formulas are kept as written, as the engine keeps them.
 - **Objects** keep their place as the engine keeps them: a chart, a drawing over cells, a pivot
   table and a slicer move with their cell, and to the next when it is deleted; they are not
   dropped for their place. A table removed leaves its cells: deleting its rows or columns is
@@ -53,7 +71,8 @@ operation is moved past one placed before it in the order.
 **What it means.** Where a moved operation does not end the workbook as making it first would,
 it is by design, and the tests list it (`differs_by_design` in `crates/core/tests/transform`):
 
-- a copy of a sheet (Duplicate, Paste Sheet) is of the sheet as it is when made;
+- a copy of a sheet (Duplicate, Paste Sheet) is of the sheet as it is when made, and a
+  workbook replaced replaces what was done before it too;
 - sorts, Remove Duplicates, Flash Fill, Text to Columns and Auto Outline read the cells: moving
   the cells first changes what they read;
 - a merge keeps its top-left input: deleted first, the next one is kept, not none;

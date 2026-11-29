@@ -332,7 +332,7 @@ impl Workbook {
 
     /// A copy of the workbook's sheets and names that works nothing out: to try an operation
     /// on, to see what it leaves.
-    fn shadow(&self) -> Workbook {
+    pub(crate) fn shadow(&self) -> Workbook {
         Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
@@ -501,7 +501,7 @@ impl Workbook {
     }
 }
 
-fn reverse_of(restore: Restore) -> Vec<Op> {
+pub(crate) fn reverse_of(restore: Restore) -> Vec<Op> {
     if restore == Restore::default() {
         Vec::new()
     } else {

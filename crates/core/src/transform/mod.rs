@@ -11,15 +11,18 @@
 //!
 //! What moves places is an earlier operation that changes where things are: rows, columns or
 //! cells inserted or deleted (with a table's rows and columns, and copied cells inserted), a
-//! sheet removed or renamed, an object removed. Any other earlier operation changes no place,
-//! and the later one is applied as it is: where both change the same thing, the later in the
-//! order wins.
+//! sheet removed or renamed, an object removed, and what a restore (an undo) or a replaced
+//! workbook takes away. Any other earlier operation changes no place, and the later one is
+//! applied as it is: where both change the same thing, the later in the order wins.
 //!
 //! Each operation says what it names once, in [`names::visit`]; how each kind of place follows
-//! a change is written once, in [`Mover`]. So every operation is moved past every change.
+//! a change is written once, in [`Mover`]. So every operation is moved past every change. A
+//! restore, which names parts of sheets exactly as they were, is moved by applying it and the
+//! change to copies (`restore.rs`).
 
 mod names;
 mod paste;
+mod restore;
 
 use crate::data::moving_parts;
 use crate::formula::{moved_input, removed_sheet, renamed_qualifiers};
@@ -30,8 +33,8 @@ use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
     CellRef, ChartAnchor, ClipboardRange, ClipboardValidation, CommentThread, DataAxis, DataRange,
-    DataValidation, InsertShift, MAX_COLS, MAX_ROWS, Op, PivotSource, PivotTable, Range, Slicer,
-    ValidationCriteria, ValidationList, Workbook,
+    DataValidation, InsertShift, MAX_COLS, MAX_ROWS, Op, PivotSource, PivotTable, Range, Restore,
+    Slicer, ValidationCriteria, ValidationList, Workbook,
 };
 
 use names::{Gone, Kept, Kind, On, Paste, Places, visit};
@@ -50,6 +53,10 @@ impl Workbook {
     /// own pending ones. Only ties depend on it: of two insertions at the same place, the
     /// later in the order goes after (below, right of) the earlier.
     pub fn transform_ordered(&self, op: &Op, past: &Op, past_first: bool) -> Vec<Op> {
+        // What a restore puts back was of the workbook that is replaced.
+        if let (Op::Restore(_), Op::ReplaceWorkbook { .. }) = (op, past) {
+            return Vec::new();
+        }
         if let Op::RemoveTable { table } = past
             && let Some(cells) = self.without_table(op, table)
         {
@@ -61,6 +68,7 @@ impl Workbook {
         }
         let mut mover = Mover {
             book: self,
+            past,
             effect,
             past_first,
             pieces: Vec::new(),
@@ -148,6 +156,16 @@ enum Effect {
         kind: Kind,
         sheet: Option<String>,
         id: String,
+    },
+    /// Sheets and objects taken away whole by a restore (an undo: sheets it drops, objects
+    /// left out of what it puts back), or sheets a replaced workbook does not have. Nothing
+    /// else moves: formulas are left as they are, as the engine leaves them. `count` is the
+    /// number of sheets after.
+    Gone {
+        sheets: Vec<String>,
+        /// Each with its kind and the sheet it is on.
+        objects: Vec<(Kind, String, String)>,
+        count: usize,
     },
 }
 
@@ -245,6 +263,8 @@ impl Effect {
                 },
                 _ => Self::Nothing,
             },
+            Op::Restore(restore) => Self::restored(book, restore),
+            Op::ReplaceWorkbook { file } => Self::replaced(book, file),
             _ => Self::Nothing,
         }
     }
@@ -367,12 +387,22 @@ const fn limit(change: Move) -> u32 {
 /// workbook both were made on.
 struct Mover<'w> {
     book: &'w Workbook,
+    past: &'w Op,
     effect: Effect,
     past_first: bool,
     pieces: Vec<Piece>,
 }
 
 impl Mover<'_> {
+    /// Whether the change takes the sheet `id` away.
+    fn removes(&self, id: &str) -> bool {
+        match &self.effect {
+            Effect::RemoveSheet { sheet, .. } => sheet == id,
+            Effect::Gone { sheets, .. } => sheets.iter().any(|s| s == id),
+            _ => false,
+        }
+    }
+
     /// Whether a place is on the sheet `id`.
     fn is_on(&self, on: On, id: &str) -> bool {
         match on {
@@ -485,7 +515,10 @@ impl Mover<'_> {
             Effect::RenameSheet { old, new } => {
                 renamed_qualifiers(text, &self.book.sheets, old, new)
             }
-            Effect::Nothing | Effect::RemoveSheet { .. } | Effect::Removed { .. } => None,
+            Effect::Nothing
+            | Effect::RemoveSheet { .. }
+            | Effect::Removed { .. }
+            | Effect::Gone { .. } => None,
         }
     }
 
@@ -509,8 +542,7 @@ impl Mover<'_> {
                         None => true,
                     }
                 }
-                Effect::RemoveSheet { sheet, .. } => &source.sheet == sheet,
-                _ => false,
+                _ => self.removes(&source.sheet),
             };
             if gone {
                 rule.criteria = ValidationCriteria::List {
@@ -626,17 +658,15 @@ impl Mover<'_> {
                 .find(|pivot| &pivot.id == id)
                 .map_or(PivotSource::Missing, |pivot| pivot.source.clone())
         };
-        if let Effect::RemoveSheet { sheet, .. } = &self.effect {
-            let on = match &source {
-                PivotSource::Range { sheet, .. } => Some(sheet.as_str()),
-                PivotSource::Table { table } => {
-                    find_table(self.book, table).map(|(s, _)| s.id.as_str())
-                }
-                PivotSource::Missing => None,
-            };
-            if on == Some(sheet.as_str()) {
-                return None;
+        let on = match &source {
+            PivotSource::Range { sheet, .. } => Some(sheet.as_str()),
+            PivotSource::Table { table } => {
+                find_table(self.book, table).map(|(s, _)| s.id.as_str())
             }
+            PivotSource::Missing => None,
+        };
+        if on.is_some_and(|on| self.removes(on)) {
+            return None;
         }
         match self.source_ranges(&source) {
             Some((change, old, now)) => field_map(old, now, change)(slicer.field),
@@ -647,29 +677,42 @@ impl Mover<'_> {
 
 impl Places for Mover<'_> {
     fn sheet(&mut self, sheet: &str) -> Kept {
-        match &self.effect {
-            Effect::RemoveSheet { sheet: removed, .. } if removed == sheet => Err(Gone),
-            _ => Ok(()),
+        if self.removes(sheet) {
+            return Err(Gone);
         }
+        Ok(())
     }
 
     fn home(&mut self, sheet: &mut String) {
-        if let Effect::RemoveSheet {
-            sheet: removed,
-            fallback,
-            ..
-        } = &self.effect
-            && removed == sheet
-        {
-            sheet.clone_from(fallback);
+        match &self.effect {
+            Effect::RemoveSheet {
+                sheet: removed,
+                fallback,
+                ..
+            } if removed == sheet => sheet.clone_from(fallback),
+            // As the engine does for a sheet removed: the first shown sheet that stays.
+            Effect::Gone { sheets, .. } if sheets.contains(sheet) => {
+                if let Some(next) = self
+                    .book
+                    .sheets
+                    .iter()
+                    .find(|s| !s.hidden && !sheets.contains(&s.id))
+                {
+                    sheet.clone_from(&next.id);
+                }
+            }
+            _ => {}
         }
     }
 
     fn position(&mut self, to: &mut u32) {
-        if let Effect::RemoveSheet { count, .. } = self.effect {
-            let last = u32::try_from(count.saturating_sub(2)).unwrap_or(u32::MAX);
-            *to = (*to).min(last);
-        }
+        let after = match self.effect {
+            Effect::RemoveSheet { count, .. } => count.saturating_sub(1),
+            Effect::Gone { count, .. } => count,
+            _ => return,
+        };
+        let last = u32::try_from(after.saturating_sub(1)).unwrap_or(u32::MAX);
+        *to = (*to).min(last);
     }
 
     fn object(&mut self, kind: Kind, sheet: Option<&str>, id: &str) -> Kept {
@@ -687,6 +730,32 @@ impl Places for Mover<'_> {
                 let thread = kind == Kind::Comment
                     && find_thread(self.book, id).is_some_and(|(_, thread)| thread.id == *gone);
                 if same_sheet && (gone == id || thread) {
+                    return Err(Gone);
+                }
+            }
+            Effect::Gone {
+                sheets, objects, ..
+            } => {
+                // A message of a thread taken away goes with it.
+                let thread = if kind == Kind::Comment {
+                    find_thread(self.book, id).map(|(_, thread)| thread.id.as_str())
+                } else {
+                    None
+                };
+                let named = objects.iter().any(|(k, on, gone)| {
+                    *k == kind
+                        && (gone == id || thread == Some(gone.as_str()))
+                        && sheet.is_none_or(|sheet| sheet == on)
+                });
+                let on_gone = if kind == Kind::DefinedName {
+                    self.book.formulas.names.values().any(|name| {
+                        name.id == id && name.scope.as_ref().is_some_and(|s| sheets.contains(s))
+                    })
+                } else {
+                    self.object_sheet(kind, sheet, id)
+                        .is_some_and(|on| sheets.contains(&on.id))
+                };
+                if named || on_gone {
                     return Err(Gone);
                 }
             }
@@ -959,12 +1028,13 @@ impl Places for Mover<'_> {
     }
 
     fn data(&mut self, data: &mut DataRange) -> Kept {
-        match &self.effect {
-            Effect::Move { sheet, change, .. } if &data.sheet == sheet => {
-                data.range = moved_or_gone(*change, data.range).ok_or(Gone)?;
-            }
-            Effect::RemoveSheet { sheet, .. } if &data.sheet == sheet => return Err(Gone),
-            _ => {}
+        if self.removes(&data.sheet) {
+            return Err(Gone);
+        }
+        if let Effect::Move { sheet, change, .. } = &self.effect
+            && &data.sheet == sheet
+        {
+            data.range = moved_or_gone(*change, data.range).ok_or(Gone)?;
         }
         Ok(())
     }
@@ -1020,7 +1090,7 @@ impl Places for Mover<'_> {
         self.paste_validations(sheet, at, source, rules)
     }
 
-    fn pivot(&mut self, sheet: &str, pivot: &mut PivotTable) {
+    fn pivot(&mut self, sheet: &str, pivot: &mut PivotTable) -> Kept {
         if let Some(change) = self.change(On::Sheet(sheet)) {
             let mut anchor = ChartAnchor {
                 row: pivot.anchor.row,
@@ -1037,28 +1107,47 @@ impl Places for Mover<'_> {
         if let Some((change, old, now)) = self.source_ranges(&pivot.source) {
             reindex(pivot, &field_map(old, now, change));
         }
-        match &mut pivot.source {
-            PivotSource::Range { sheet, range } => match &self.effect {
-                Effect::Move {
-                    sheet: moved,
-                    change,
-                    ..
-                } if sheet == moved => match moved_or_gone(*change, *range) {
+        if let PivotSource::Range { sheet, range } = &mut pivot.source {
+            // As the engine does: a sheet removed disconnects the pivots it was the source of.
+            // One a restore takes away leaves them as they are, and none can be set on it.
+            if let Effect::Gone { sheets, .. } = &self.effect
+                && sheets.contains(sheet)
+            {
+                return Err(Gone);
+            }
+            if matches!(&self.effect, Effect::RemoveSheet { sheet: removed, .. } if removed == sheet)
+            {
+                pivot.source = PivotSource::Missing;
+            } else if let Effect::Move {
+                sheet: moved,
+                change,
+                ..
+            } = &self.effect
+                && sheet == moved
+            {
+                match moved_or_gone(*change, *range) {
                     Some(next) => *range = next,
                     None => pivot.source = PivotSource::Missing,
-                },
-                Effect::RemoveSheet { sheet: removed, .. } if sheet == removed => {
-                    pivot.source = PivotSource::Missing;
                 }
-                _ => {}
-            },
-            PivotSource::Table { .. } | PivotSource::Missing => {}
+            }
         }
+        Ok(())
     }
 
     fn slicer(&mut self, sheet: &str, slicer: &mut Slicer) -> Kept {
         self.anchor(On::Sheet(sheet), &mut slicer.anchor);
         slicer.field = self.slicer_field(slicer).ok_or(Gone)?;
+        Ok(())
+    }
+
+    fn restore(&mut self, restore: &mut Restore) -> Kept {
+        // `None` leaves it as it is: the engine takes it after the change, or refuses it.
+        if let Some(moved) = self.moved_restore(restore) {
+            if moved == Restore::default() {
+                return Err(Gone);
+            }
+            *restore = moved;
+        }
         Ok(())
     }
 }
@@ -1158,8 +1247,13 @@ impl Places for Replace {
     ) -> Kept {
         Ok(())
     }
-    fn pivot(&mut self, _: &str, _: &mut PivotTable) {}
+    fn pivot(&mut self, _: &str, _: &mut PivotTable) -> Kept {
+        Ok(())
+    }
     fn slicer(&mut self, _: &str, _: &mut Slicer) -> Kept {
+        Ok(())
+    }
+    fn restore(&mut self, _: &mut Restore) -> Kept {
         Ok(())
     }
 }

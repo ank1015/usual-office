@@ -64,6 +64,9 @@ What makes changes made at the same time on different copies end the same everyw
   change whose target is gone (a row someone deleted) is dropped. Built:
   `Workbook::transform(op, past)` (`transform` in `packages/core`), with its rules (ties, what
   shrinks and what is split) in [0011](../decisions/0011-moving-a-change-past-another.md).
+  An undo's `restore` is moved too, so it ends the workbook as it would have had it come
+  first; one past a replaced workbook (a version restored) is dropped, and operations on a
+  sheet a restore or a version takes away are dropped.
 - **A device's copy.** The confirmed workbook (changes the order has placed) and the pending
   ones on top: received changes go on the confirmed copy, pending ones are moved past them and
   applied again. Undo moves its reverse past others' changes the same way.

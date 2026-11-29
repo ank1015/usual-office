@@ -119,6 +119,21 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
     }
 }
 
+/// The IDs of the sheets a file holds, without making its workbook: every version lists its
+/// sheets, each with its ID. `None` when it is not such a file.
+pub(crate) fn sheet_ids(json: &str) -> Option<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Sheets {
+        sheets: Vec<Id>,
+    }
+    #[derive(Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let file: Sheets = serde_json::from_str(json).ok()?;
+    Some(file.sheets.into_iter().map(|sheet| sheet.id).collect())
+}
+
 fn read_v1(json: &str) -> Result<Workbook, Error> {
     let file: FileV1 = serde_json::from_str(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
