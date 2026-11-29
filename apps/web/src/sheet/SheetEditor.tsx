@@ -1,6 +1,7 @@
 import { type Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { AccountButton } from '../account/AccountButton.tsx';
 import { hrefOf } from '../route.ts';
 import { type SheetFile, updateFile } from '../storage.ts';
 import { BottomBar } from './bottom/BottomBar.tsx';
@@ -167,6 +168,7 @@ export function SheetEditor({ file, workbook }: { file: SheetFile; workbook: Wor
               {message}
             </span>
             <SearchBox />
+            <AccountButton afterClose={editor.focusGrid} />
           </header>
           <div className="x-ribbon-slot" inert={viewing !== undefined}>
             <WorkbookRibbon />

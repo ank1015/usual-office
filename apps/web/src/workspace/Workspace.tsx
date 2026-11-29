@@ -1,6 +1,7 @@
 import { Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { AccountButton } from '../account/AccountButton.tsx';
 import { downloadFile, importFile } from '../file/transfer.ts';
 import { navigate } from '../route.ts';
 import {
@@ -225,6 +226,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             onChange={(e) => setQuery(e.currentTarget.value)}
           />
         </label>
+        <AccountButton />
       </header>
 
       <section className="workspace-new" aria-label="New">
