@@ -56,6 +56,12 @@ jobs:
           name: app
           path: apps/web/dist/
           retention-days: 7
+      # The server runs the same engine: its wasm build goes to the deploy with the app.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: engine
+          path: packages/core/wasm/
+          retention-days: 7
 
   deploy:
     name: Deploy
@@ -79,13 +85,18 @@ jobs:
           node-version-file: .nvmrc
       - uses: pnpm/action-setup@v6
         if: env.CLOUDFLARE_API_TOKEN != ''
-      - run: pnpm install --frozen-lockfile --filter @usual-office/server
+      - run: pnpm install --frozen-lockfile --filter "@usual-office/server..."
         if: env.CLOUDFLARE_API_TOKEN != ''
       - uses: actions/download-artifact@v6
         if: env.CLOUDFLARE_API_TOKEN != ''
         with:
           name: app
           path: apps/web/dist/
+      - uses: actions/download-artifact@v6
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        with:
+          name: engine
+          path: packages/core/wasm/
       # The database's migrations first, then the code that uses them.
       - name: Production
         if: env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'push'
