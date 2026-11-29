@@ -1,0 +1,67 @@
+// How a device and the server that orders a workbook's changes talk (decision 0009,
+// docs/plans/collaboration.md): the messages, and the transport they go over. The server keeps
+// one order of changes per workbook, numbered from 1 (`seq`); a device keeps the workbook as the
+// order has placed it (its confirmed copy, at some `seq`) and its own changes not yet placed.
+//
+// - A device sends one change at a time (`submit`), with the `seq` its confirmed copy is at.
+// - The server places it only if that is the last placed (`base` = its head): it applies it,
+//   numbers it, answers `ack` to its device and sends `change` to every other device. A change
+//   based on an older copy is answered `stale`; the device has had (or is about to have) the
+//   changes it missed as `change`s, moves its pending changes past them, and sends again.
+// - A change the engine refuses is answered `refused`, and is dropped by its device.
+// - The server refuses changes from an engine older than it accepts (`update`): the device
+//   updates the app before it sends again. A device does not apply a change from a newer engine
+//   than its own: it updates first.
+//
+// Messages are JSON. This file is the only definition of them: the server (apps/server) and the
+// devices (the app) both use it.
+
+import type { Envelope } from '../wasm/usual_wasm.js';
+
+/** A change as the order has placed it. */
+export type Placed = { seq: number; envelope: Envelope };
+
+/** From a device to the server. */
+export type ClientMessage =
+  /**
+   * The first message on a connection: which workbook, the `seq` of the device's confirmed copy
+   * (0 for none), and its engine's version.
+   */
+  | { type: 'hello'; file: string; seq: number; engine: string }
+  /** A change made on top of the confirmed copy at `base`. */
+  | { type: 'submit'; envelope: Envelope; base: number };
+
+/** From the server to a device. */
+export type ServerMessage =
+  /**
+   * The answer to `hello`: the changes placed after the device's `seq`, or, when there are too
+   * many or the device has no copy, the workbook's file at `seq` and the changes after it.
+   */
+  | {
+      type: 'welcome';
+      head: number;
+      snapshot?: { seq: number; file: string } | undefined;
+      changes: Placed[];
+    }
+  /** The device's own change, placed at `seq`. */
+  | { type: 'ack'; id: string; seq: number }
+  /** Another device's change, placed at `seq`. */
+  | { type: 'change'; placed: Placed }
+  /** The device's change was based on an older copy than the server's `head`: move it and resend. */
+  | { type: 'stale'; id: string; head: number }
+  /** The engine refused the device's change: it is dropped. */
+  | { type: 'refused'; id: string; code: string; message: string }
+  /** The device's engine is older than the server accepts: update the app. */
+  | { type: 'update'; engine: string }
+  /** The device may not do what it asked (signed out, no access, view only). */
+  | { type: 'denied'; reason: 'signed_out' | 'no_access' | 'view_only' };
+
+/** How messages go between a device and the server: a WebSocket, or a stand-in in tests. */
+export interface Transport {
+  send(message: ClientMessage): void;
+  /** Calls `listener` with each message from the server; returns how to stop. */
+  onMessage(listener: (message: ServerMessage) => void): () => void;
+  /** Calls `listener` when the connection opens or closes; returns how to stop. */
+  onStatus(listener: (status: 'open' | 'closed') => void): () => void;
+  close(): void;
+}
