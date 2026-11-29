@@ -4,7 +4,7 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { optionsOf } from './ribbon.ts';
+import { optionsOf, selectIn } from './ribbon.ts';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 
@@ -196,9 +196,7 @@ test('Insert function finds a function by category or search; Next asks for its 
   );
 
   // Its categories: Recently used, All, then each.
-  await category.click();
-  const categories = menu(page, 'Select category');
-  await expect(categories.getByRole('menuitemradio')).toHaveText([
+  expect(await optionsOf(category)).toEqual([
     'Recently used',
     'All',
     'Financial',
@@ -212,7 +210,7 @@ test('Insert function finds a function by category or search; Next asks for its 
     'Engineering',
     'Compatibility',
   ]);
-  await categories.getByRole('menuitemradio', { name: 'Logical' }).click();
+  await selectIn(category, 'Logical');
   await expect(category).toHaveText('Logical');
   await expect(list.getByRole('option').first()).toHaveText('AND');
   await list.getByRole('option', { name: 'IF', exact: true }).click();

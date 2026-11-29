@@ -12,7 +12,7 @@ import { insertFunction } from '../../formula/FunctionsMenu.tsx';
 import { openPanel } from '../../panels.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../menu.tsx';
+import { Select } from '../Select.tsx';
 import {
   allFunctions,
   argumentsOf,
@@ -56,8 +56,6 @@ export function InsertFunctionDialog({ close }: { close: () => void }) {
   const [query, setQuery] = useState('');
   const [choice, setChoice] = useState<Choice>('recent');
   const [selected, setSelected] = useState<string>();
-  const categories = useDropdown();
-  const categoryButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const searching = query.trim() !== '';
   const shown = useMemo(
@@ -145,37 +143,22 @@ export function InsertFunctionDialog({ close }: { close: () => void }) {
       </div>
       <div className="x-function-category">
         <span id="x-function-category-label">Select category</span>
-        <button
-          ref={categoryButton}
-          type="button"
-          role="combobox"
-          className="x-dialog-select"
+        <Select
           aria-labelledby="x-function-category-label"
-          aria-haspopup="menu"
-          aria-expanded={categories.open}
-          onClick={(e) => categories.toggle(e.currentTarget)}
+          value={searching ? 'recommended' : choice}
+          onChange={(e) => {
+            setChoice(e.currentTarget.value as Choice);
+            setQuery('');
+            setSelected(undefined);
+          }}
         >
-          <span>{searching ? 'Recommended' : choiceName(choice)}</span>
-          <Icon icon="chevron-down" size={16} />
-        </button>
-        <Dropdown state={categories} label="Select category" className="x-dialog-select-menu">
-          {() => (
-            <MenuEntries
-              entries={(['recent', 'all', ...DIALOG_CATEGORIES.map((c) => c.id)] as Choice[]).map(
-                (c) => ({
-                  label: choiceName(c),
-                  checked: !searching && c === choice,
-                  run: () => {
-                    setChoice(c);
-                    setQuery('');
-                    setSelected(undefined);
-                    requestAnimationFrame(() => categoryButton.current?.focus());
-                  },
-                }),
-              )}
-            />
-          )}
-        </Dropdown>
+          {searching ? <option value="recommended">Recommended</option> : null}
+          {(['recent', 'all', ...DIALOG_CATEGORIES.map((c) => c.id)] as Choice[]).map((c) => (
+            <option key={c} value={c}>
+              {choiceName(c)}
+            </option>
+          ))}
+        </Select>
       </div>
       <div
         ref={list}
