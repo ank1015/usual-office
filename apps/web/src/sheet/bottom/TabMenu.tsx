@@ -98,7 +98,12 @@ export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
     if (e.target !== e.currentTarget && colors.current?.contains(e.target as Node)) return;
     const items = focusable(e.currentTarget);
     const i = items.findIndex((item) => item === document.activeElement);
-    if (e.key === 'Escape' || e.key === 'Tab') {
+    if (e.key === 'Escape' && colorsOpen) {
+      // The colours, opened by hovering their item, close alone.
+      e.preventDefault();
+      setColorsOpen(false);
+      colorItem.current?.focus();
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
       e.preventDefault();
       choose(() => undefined);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -122,6 +127,8 @@ export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
       aria-label={`Sheet ${sheet.name}`}
       popover="auto"
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') onClosed();
       }}
       onKeyDown={onKeyDown}
@@ -167,6 +174,8 @@ export function TabMenu({ target, onClosed, onRename, onDelete }: Props) {
           aria-label="Change color"
           popover="auto"
           onToggle={(e) => {
+            // React passes a nested popover's toggle up to this one's handler.
+            if (e.target !== e.currentTarget) return;
             if (e.newState === 'closed') setColorsOpen(false);
           }}
           onKeyDown={(e) => {

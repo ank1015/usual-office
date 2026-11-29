@@ -315,7 +315,11 @@ test.describe('the File menu', () => {
     await expect(values.nth(1)).toHaveText('This device');
     await expect(values.nth(2)).toHaveText(/^\d+(\.\d)? (bytes|KB)$/);
     await expect(values.nth(3)).toHaveText('1');
+    // Escape closes Info, then the File menu.
     await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'File', exact: true })).toBeHidden();
 
     await openFile(page, 'Options', 'Regional Format Settings…');
     const dialog = page.getByRole('dialog', { name: 'Regional Format Settings' });

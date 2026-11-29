@@ -433,6 +433,8 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
       popover="auto"
       style={{ left: at.x, top: at.y }}
       onToggle={(e) => {
+        // React passes a nested popover's toggle up to this one's handler.
+        if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           closeFilterPopup();
           if (!document.activeElement || document.activeElement === document.body) {
