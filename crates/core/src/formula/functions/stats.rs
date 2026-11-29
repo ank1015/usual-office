@@ -112,6 +112,10 @@ pub(super) fn countblank(c: &mut Call) -> Result<Operand> {
         .values(c.book)
         .filter(|v| !matches!(v, Value::Text(t) if t.is_empty()))
         .count();
+    // A whole column reads only its used rows; the rest of its million are blank too.
+    if let Some(area) = c.written_area(0) {
+        return num(f64::from(area.rows()) * f64::from(area.cols()) - counted(filled));
+    }
     num(counted(grid.size() - filled))
 }
 

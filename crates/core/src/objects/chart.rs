@@ -853,10 +853,11 @@ impl Workbook {
             return Vec::new();
         };
         let layout = &self.sheets[sheet];
-        // Cells past the sheet's end are empty: they are not read one by one.
+        // Cells past the sheet's end are empty, and whole columns read only their used rows.
         let Some(r) = data.range.intersection(layout.bounds()) else {
             return Vec::new();
         };
+        let r = self.clip_whole(sheet, r);
         let filtered = if include_hidden {
             Vec::new()
         } else {

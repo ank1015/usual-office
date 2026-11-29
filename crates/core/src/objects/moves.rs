@@ -40,7 +40,13 @@ fn first_moved(shift: Shift) -> u32 {
     }
 }
 
+/// Where a range goes. A range on every row (or column) stays as it is: see
+/// [`Move::spans_axis`].
 pub(crate) fn move_range(change: Move, range: Range) -> Moved {
+    move_cells(change, range, true)
+}
+
+fn move_cells(change: Move, range: Range, keep_whole: bool) -> Moved {
     let r = orient(change, range);
     if r.end_row < first_moved(change.shift) {
         return Moved::Same;
@@ -52,6 +58,9 @@ pub(crate) fn move_range(change: Move, range: Range) -> Moved {
         if r.start_col < start || r.end_col > end {
             return Moved::Split;
         }
+    }
+    if keep_whole && change.spans_axis(r) {
+        return Moved::Same;
     }
     match change.shift.span(r.start_row, r.end_row) {
         None => Moved::Gone,
@@ -235,7 +244,8 @@ impl Objects {
 }
 
 fn moved_table(change: Move, table: &Table) -> Result<Option<Table>, Error> {
-    let range = match move_range(change, table.range) {
+    // A table's rows are its cells': one on every row has no room for more.
+    let range = match move_cells(change, table.range, false) {
         Moved::Same => return Ok(Some(table.clone())),
         Moved::Split => return Err(Error::InvalidTable("the change would split a table")),
         Moved::Gone => return Ok(None),

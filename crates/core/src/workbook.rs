@@ -775,6 +775,69 @@ impl Workbook {
             .ok_or_else(|| Error::UnknownSheet(id.to_owned()))
     }
 
+    /// The last row and the last column of a sheet with anything in them: an input, a
+    /// spilled value, a merge, or a format of some cells. A format on whole rows or columns
+    /// does not count (it is on all of them), as in Excel's used range. `None` when empty.
+    pub(crate) fn used_end(&self, index: usize) -> Option<CellRef> {
+        let sheet = &self.sheets[index];
+        let mut end: Option<CellRef> = None;
+        let mut include = |row: u32, col: u32| {
+            let at = end.get_or_insert(CellRef { row, col });
+            at.row = at.row.max(row);
+            at.col = at.col.max(col);
+        };
+        if let Some((at, _)) = sheet.cells.last_key_value() {
+            include(at.row, 0);
+        }
+        if let Some(col) = sheet.cells.keys().map(|at| at.col).max() {
+            include(0, col);
+        }
+        if let Some((row, col)) = self.formulas.spill_end(index) {
+            include(row, col);
+        }
+        for merge in &sheet.merges {
+            include(merge.end_row, merge.end_col);
+        }
+        for region in &sheet.formats.0 {
+            let range = region.range;
+            if range.end_row < MAX_ROWS - 1 {
+                include(range.end_row, 0);
+            }
+            if range.end_col < MAX_COLS - 1 {
+                include(0, range.end_col);
+            }
+        }
+        end
+    }
+
+    /// The part of a range up to the sheet's used end (its start is kept, so a header row
+    /// stays the first): `A:A` is A1 to the last used row. `None` when it holds nothing.
+    pub(crate) fn clip_to_used(&self, index: usize, range: Range) -> Option<Range> {
+        let end = self.used_end(index)?;
+        let clipped = Range {
+            end_row: range.end_row.min(end.row),
+            end_col: range.end_col.min(end.col),
+            ..range
+        };
+        (clipped.start_row <= clipped.end_row && clipped.start_col <= clipped.end_col)
+            .then_some(clipped)
+    }
+
+    /// A range without the part of its whole rows or columns past the used end: `A:A` reads
+    /// to the last used row, as formulas read it, while `A1:A10` stays as it is. At least its
+    /// first row and column are kept.
+    pub(crate) fn clip_whole(&self, index: usize, range: Range) -> Range {
+        let end = self.used_end(index).unwrap_or(CellRef { row: 0, col: 0 });
+        let mut clipped = range;
+        if range.end_row == MAX_ROWS - 1 {
+            clipped.end_row = end.row.max(range.start_row);
+        }
+        if range.end_col == MAX_COLS - 1 {
+            clipped.end_col = end.col.max(range.start_col);
+        }
+        clipped
+    }
+
     pub(crate) fn sheet_index(&self, id: &str) -> Result<usize, Error> {
         self.sheets
             .iter()

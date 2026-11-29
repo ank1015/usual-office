@@ -92,6 +92,12 @@ impl Move {
         if self.columns { MAX_COLS } else { MAX_ROWS }
     }
 
+    /// Whether a range (oriented) covers every row: whole columns stay whole, as a column's
+    /// format or rule does in Excel, whatever rows come in or go.
+    pub(crate) fn spans_axis(self, oriented: Range) -> bool {
+        oriented.start_row == 0 && oriented.end_row >= self.limit() - 1
+    }
+
     fn in_band(self, lo: u32, hi: u32) -> bool {
         self.band
             .is_none_or(|(start, end)| start <= lo && hi <= end)
@@ -195,6 +201,13 @@ impl Move {
                 }));
             }
             if let Some(inner) = inside
+                && self.spans_axis(inner)
+            {
+                moved.push(Region {
+                    range: self.orient(inner),
+                    value: region.value,
+                });
+            } else if let Some(inner) = inside
                 && let Some((start_row, end_row)) = self.shift.span(inner.start_row, inner.end_row)
             {
                 moved.push(Region {

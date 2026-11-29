@@ -242,6 +242,13 @@ impl Workbook {
         source.check()?;
         let index = self.sheet_index(sheet)?;
         let data = &self.sheets[index];
+        // Whole columns read as far as the sheet is used.
+        let source = Range {
+            end_row: self.used_end(index).map_or(source.start_row, |end| {
+                end.row.clamp(source.start_row, source.end_row)
+            }),
+            ..source
+        };
         let width = source.end_col - source.start_col + 1;
         let height = source.end_row - source.start_row + 1;
         if !data.bounds().contains(source)

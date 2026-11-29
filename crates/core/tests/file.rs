@@ -815,3 +815,29 @@ fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
         Err(Error::InvalidFile(_))
     ));
 }
+
+#[test]
+fn a_version_13_file_opens_and_is_saved_as_version_14_at_excel_s_size() {
+    let fixture = include_str!("fixtures/v13.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let layout = workbook.layout("sheet-1").unwrap();
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (usual_core::MAX_ROWS, usual_core::MAX_COLS)
+    );
+    let saved = file::to_json(&workbook);
+    let mut current: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(current["version"], VERSION);
+    // The same file, at Excel's size: version 14 adds nothing else to what 13 wrote.
+    current["version"] = 13.into();
+    let mut expected = at_excel_size(fixture);
+    // A turn is a float, written as 45.0 where the fixture has 45.
+    expected["sheets"][0]["insert"]["drawings"][0]["rotation"] = 45.0.into();
+    assert_eq!(current, expected);
+    let reopened = file::from_json(&saved).unwrap();
+    assert_eq!(reopened, workbook);
+    assert_eq!(
+        reopened.pivot_data("sheet-1", "p1").unwrap(),
+        workbook.pivot_data("sheet-1", "p1").unwrap()
+    );
+}

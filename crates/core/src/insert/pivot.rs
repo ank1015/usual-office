@@ -240,6 +240,8 @@ impl Workbook {
         if !self.sheets[sheet].bounds().contains(range) {
             return Err(Error::Bounds("the pivot source must be on its sheet"));
         }
+        // Whole columns are read as far as the sheet is used.
+        let range = self.clip_whole(sheet, range);
         let fields = fields.unwrap_or_else(|| {
             (range.start_col..=range.end_col)
                 .map(|col| {
