@@ -2,6 +2,8 @@ export const ROW_HEADER = 42;
 export const COLUMN_HEADER = 20;
 export const DEFAULT_ROW_HEIGHT = 20;
 export const DEFAULT_COLUMN_WIDTH = 64;
+/** How thick the grid's scroll bars are, over the cells' right and bottom edges. */
+export const SCROLL_BAR = 10;
 
 // Keep the native scroll extent below browser layout limits. Larger sheets still use their
 // real cell sizes in the rendered window; only their scrollbar travel is compressed.

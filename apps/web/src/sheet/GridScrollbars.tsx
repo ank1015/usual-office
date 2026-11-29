@@ -1,16 +1,16 @@
 // The grid's scroll bars, as Excel for the web draws them: thin thumbs over the cells' right and
-// bottom edges, shown while the grid scrolls or the pointer is on it, hidden otherwise. The
+// bottom edges, shown while the grid scrolls and while the pointer is on them, hidden otherwise. The
 // browser's own scroll bars are hidden: the grid still scrolls natively (wheel, touch, keys).
 
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 
-import { COLUMN_HEADER, ROW_HEADER } from './gridGeometry.ts';
+import { COLUMN_HEADER, ROW_HEADER, SCROLL_BAR } from './gridGeometry.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
 /** The shortest a thumb gets, in pixels, so that it can still be taken. */
 const MIN_THUMB = 24;
 /** Room left at the end of each bar for the other one. */
-const CORNER = 10;
+const CORNER = SCROLL_BAR;
 /** How long the bars stay after the grid stopped scrolling, in milliseconds. */
 const LINGER_MS = 1000;
 
@@ -32,6 +32,7 @@ export function GridScrollbars({ viewport }: { viewport: Viewport }) {
   const { x, y } = view;
   const [moving, setMoving] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [over, setOver] = useState(false);
   const drag = useRef<{ vertical: boolean; from: number; start: number; per: number }>(undefined);
 
   // Shown for a while after each scroll of the grid.
@@ -106,9 +107,14 @@ export function GridScrollbars({ viewport }: { viewport: Viewport }) {
     else viewport.scrollTo(now.x.logical + step, now.y.logical);
   }
 
-  const shown = moving || dragging;
+  const shown = moving || dragging || over;
   return (
-    <div className="grid-scrollbars" data-shown={shown || undefined}>
+    <div
+      className="grid-scrollbars"
+      data-shown={shown || undefined}
+      onPointerOver={() => setOver(true)}
+      onPointerLeave={() => setOver(false)}
+    >
       {y.logicalMax > 0 ? (
         <div
           className="grid-scrollbar grid-scrollbar-vertical"

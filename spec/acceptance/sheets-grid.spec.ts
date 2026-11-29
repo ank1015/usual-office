@@ -66,9 +66,6 @@ const columnHeader = (page: Page, name: string) =>
   page.getByRole('columnheader', { name, exact: true });
 const rowHeader = (page: Page, name: string) => page.getByRole('rowheader', { name, exact: true });
 const selectedCells = (page: Page) => grid(page).getByRole('gridcell', { selected: true });
-const addButton = (page: Page) => grid(page).getByRole('button', { name: 'Add', exact: true });
-const rowsToAdd = (page: Page) =>
-  grid(page).getByRole('textbox', { name: 'Rows to add', exact: true });
 const saveStatus = (page: Page) => page.getByRole('status');
 
 async function box(locator: Locator) {
@@ -124,11 +121,22 @@ async function scrollGrid(
   to: 'bottom' | 'right' | number | { top: number; left: number },
 ) {
   await expect(grid(page)).toBeVisible();
-  await grid(page).evaluate((element, where) => {
+  await grid(page).evaluate(async (element, where) => {
     if (where === 'bottom') element.scrollTop = element.scrollHeight;
     else if (where === 'right') element.scrollLeft = element.scrollWidth;
-    else if (typeof where === 'number') element.scrollTop = where;
-    else element.scrollTo(where);
+    else {
+      const target = typeof where === 'number' ? { top: where } : where;
+      // The scrolled area grows as the view goes past its end (SHEETS-GRID-002): scroll on,
+      // a frame at a time, until the view is there.
+      for (let i = 0; i < 500; i++) {
+        element.scrollTo(target);
+        const there =
+          element.scrollTop === target.top &&
+          (!('left' in target) || element.scrollLeft === target.left);
+        if (there) break;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }
+    }
   }, to);
 }
 
@@ -200,24 +208,21 @@ async function atMost2500Cells(page: Page, visibleAddress: string) {
   );
 }
 
-async function endAtRow(page: Page, row: number) {
-  await expect(async () => {
-    await scrollGrid(page, 'bottom');
-    await expect(rowHeader(page, String(row))).toBeInViewport({ ratio: 1, timeout: 500 });
-  }).toPass({ timeout: 5000 });
-  await expect(rowHeader(page, String(row + 1))).toHaveCount(0);
+const LAST_ROW = 1048576;
+
+/** Goes down column A to the sheet's last row with Ctrl+Down: it is drawn, and none after it. */
+async function endAtLastRow(page: Page) {
+  await page.keyboard.press('ControlOrMeta+Home');
+  await expect(nameBox(page)).toHaveValue('A1');
+  await page.keyboard.press('ControlOrMeta+ArrowDown');
+  await expect(nameBox(page)).toHaveValue(`A${LAST_ROW}`);
+  await expect(rowHeader(page, String(LAST_ROW))).toBeInViewport({ ratio: 1 });
+  await expect(rowHeader(page, String(LAST_ROW + 1))).toHaveCount(0);
 }
 
-async function submitAppendRows(page: Page, rows: number) {
-  await scrollGrid(page, 'bottom');
-  await expect(rowsToAdd(page)).toBeEditable();
-  await rowsToAdd(page).fill(String(rows));
-  await addButton(page).click();
-}
-
-async function appendRows(page: Page, rows: number, resultingLastRow: number) {
-  await submitAppendRows(page, rows);
-  await endAtRow(page, resultingLastRow);
+/** The vertical scroll extent the grid lays out, in pixels. */
+async function scrollHeight(page: Page) {
+  return grid(page).evaluate((element) => element.scrollHeight);
 }
 
 async function saved(page: Page) {
@@ -248,7 +253,7 @@ async function goTo(page: Page, address: string) {
 }
 
 test.describe('[SHEETS-GRID-001] rows and columns', () => {
-  test('a new sheet has rows 1 to 1000 and columns A to Z, with Select all', async ({ page }) => {
+  test('a sheet has rows 1 to 1048576 and columns A to XFD, with Select all', async ({ page }) => {
     await newSpreadsheet(page);
     const a = await box(columnHeader(page, 'A'));
     const row1 = await box(rowHeader(page, '1'));
@@ -256,13 +261,17 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     expect(corner.x + corner.width).toBeLessThanOrEqual(a.x + 1);
     expect(corner.y + corner.height).toBeLessThanOrEqual(row1.y + 1);
 
-    await scrollGrid(page, 'right');
-    await expect(columnHeader(page, 'Z')).toBeInViewport({ ratio: 1 });
-    await expect(cell(page, 'Z1')).toBeInViewport({ ratio: 1 });
-    await expect(columnHeader(page, 'AA')).toHaveCount(0);
+    // To the last column, XFD, by Ctrl+Right on an empty row.
+    await page.keyboard.press('ControlOrMeta+ArrowRight');
+    await expect(nameBox(page)).toHaveValue('XFD1');
+    await expect(columnHeader(page, 'XFD')).toBeInViewport({ ratio: 1 });
+    await expect(cell(page, 'XFD1')).toBeInViewport({ ratio: 1 });
+    await expect(columnHeader(page, 'XFE')).toHaveCount(0);
 
-    await endAtRow(page, 1000);
-    await expect(cell(page, 'Z1000')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('ControlOrMeta+ArrowDown');
+    await expect(nameBox(page)).toHaveValue(`XFD${LAST_ROW}`);
+    await expect(cell(page, `XFD${LAST_ROW}`)).toBeInViewport({ ratio: 1 });
+    await expect(rowHeader(page, String(LAST_ROW + 1))).toHaveCount(0);
   });
 
   test('columns are 64 pixels wide and rows 20 tall, as Excel’s', async ({ page }) => {
@@ -272,7 +281,7 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     expect(b2.height).toBeCloseTo(20, 1);
   });
 
-  test('the grid uses the saved sheet size and non-default row and column sizes', async ({
+  test('a file of a smaller sheet opens at Excel’s size, with its row and column sizes', async ({
     page,
   }) => {
     // A version 2 workbook with a 12 × 28 sheet, column B 160px wide and row 2 40px tall.
@@ -287,12 +296,10 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     const b2 = await box(cell(page, 'B2'));
     expect(b2.width).toBeCloseTo(160, 1);
     expect(b2.height).toBeCloseTo(40, 1);
-    await scrollGrid(page, 'right');
-    // Columns 27 and 28 are AA and AB respectively.
-    await expect(columnHeader(page, 'AA')).toBeInViewport({ ratio: 1 });
-    await expect(cell(page, 'AB12')).toBeInViewport({ ratio: 1 });
-    await expect(columnHeader(page, 'AC')).toHaveCount(0);
-    await expect(rowHeader(page, '13')).toHaveCount(0);
+    // Past what the file said: row 13, column AC, and on to the sheet's end.
+    await goTo(page, 'AC13');
+    await expect(cell(page, 'AC13')).toBeInViewport({ ratio: 1 });
+    await endAtLastRow(page);
   });
 
   test('the headers stay at the grid edges as it scrolls', async ({ page }) => {
@@ -305,15 +312,15 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
     await expect(rowHeader(page, '1')).not.toBeInViewport();
     await expect(columnHeader(page, 'A')).toBeInViewport({ ratio: 1 });
     expect(Math.abs((await box(columnHeader(page, 'A'))).y - a.y)).toBeLessThanOrEqual(1);
-    await scrollGrid(page, 'right');
-    await expect(cell(page, 'Z21')).toBeInViewport({ ratio: 1 });
+    await scrollGrid(page, { top: 19 * 20, left: 30 * 64 });
+    await expect(cell(page, 'AF21')).toBeInViewport({ ratio: 1 });
     await expect(rowHeader(page, '21')).toBeInViewport({ ratio: 1 });
     expect(Math.abs((await box(rowHeader(page, '21'))).x - row1.x)).toBeLessThanOrEqual(1);
-    // The last row of a new sheet must be reachable as well as the near rows.
-    await endAtRow(page, 1000);
+    // The last row of a sheet must be reachable as well as the near rows.
+    await endAtLastRow(page);
   });
 
-  test('at most 2,500 default-sized cells in a 1920 × 1080 window, even with 100,000 rows', async ({
+  test('at most 2,500 default-sized cells in a 1920 × 1080 window, wherever the view is', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -329,11 +336,10 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
       grid(page).getByRole('gridcell', { name: 'A1', exact: true, includeHidden: true }),
     ).toHaveCount(0);
 
-    // 1000 + 99,000 rows.
-    await appendRows(page, 99000, 100000);
-    await atMost2500Cells(page, 'A100000');
-    await scrollGrid(page, 49999 * 20);
-    await atMost2500Cells(page, 'A50001');
+    await goTo(page, 'A1000000');
+    await atMost2500Cells(page, 'A1000000');
+    await goTo(page, `XFD${LAST_ROW}`);
+    await atMost2500Cells(page, `XFD${LAST_ROW}`);
   });
 
   test('the grid renders only the view and up to ten extra rows and columns around it', async ({
@@ -376,147 +382,153 @@ test.describe('[SHEETS-GRID-001] rows and columns', () => {
         columns: Array.from({ length: 50 }, (_, col) => ({ col, width: 2 })),
       },
     );
-    // AX is column 50, the lower right corner of the small sheet.
+    // AX is column 50, the lower right corner of the small cells; every one of them is drawn.
     await expect(cell(page, 'AX50')).toBeInViewport({ ratio: 1 });
-    await expect(grid(page).getByRole('gridcell')).toHaveCount(2500);
+    await expect(
+      grid(page).getByRole('gridcell', { name: /^([A-Z]|A[A-X])([1-9]|[1-4]\d|50)$/ }),
+    ).toHaveCount(2500);
   });
 });
 
-test('[SHEETS-GRID-002] Add is after the last row, adds valid counts, and ignores invalid ones', async ({
-  page,
-}) => {
-  await newSpreadsheet(page);
-  const rows = rowsToAdd(page);
-  const add = addButton(page);
-  await scrollGrid(page, 'bottom');
-  await expect(rows).toHaveValue('1000');
-  await expect(add).toBeEnabled();
-  await endAtRow(page, 1000);
-  const last = await box(rowHeader(page, '1000'));
-  const bottom = last.y + last.height;
-  expect((await box(rows)).y).toBeGreaterThanOrEqual(bottom - 1);
-  expect((await box(add)).y).toBeGreaterThanOrEqual(bottom - 1);
+test.describe('[SHEETS-GRID-002] scrolling as Excel’s grid scrolls', () => {
+  test('there is nothing after the last row to add rows with', async ({ page }) => {
+    await newSpreadsheet(page);
+    await endAtLastRow(page);
+    await expect(grid(page).getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+    await expect(grid(page).getByRole('textbox', { name: 'Rows to add' })).toHaveCount(0);
+  });
 
-  for (const wrong of ['0', '-1', '100001', '2.5', 'abc', '']) {
-    await rows.fill(wrong);
-    await expect(add, wrong).toHaveAttribute('aria-disabled', 'true');
-    // Playwright clicks an aria-disabled control only when forced.
-    await add.click({ force: true });
-    await endAtRow(page, 1000);
-  }
-
-  // Both endpoints of the accepted count range work when the totals are within engine bounds:
-  // 1000 + 1 = 1001, then 1001 + 100,000 = 101001.
-  await appendRows(page, 1, 1001);
-  await appendRows(page, 100000, 101001);
-});
-
-for (const count of [1, 1000]) {
-  test(`[SHEETS-GRID-002] Add ${count} from one row below the limit stops at row 1048576`, async ({
+  test('the grid scrolls over the used part and a view more, and on as it goes past', async ({
     page,
   }) => {
-    await openLayout(page, { rowCount: 1048575, columnCount: 26 });
+    await newSpreadsheet(page);
+    const empty = await scrollHeight(page);
+    // Not the million rows at once: an empty sheet scrolls over about two views.
+    expect(empty).toBeLessThan(20 * 200);
+    // Scrolled to its end, it goes on further, and on again.
     await scrollGrid(page, 'bottom');
-    await expect(rowsToAdd(page)).toHaveValue('1000');
-    await expect(addButton(page)).toBeEnabled();
-    await endAtRow(page, 1048575);
+    await expect.poll(() => scrollHeight(page)).toBeGreaterThan(empty);
+    const grown = await scrollHeight(page);
+    await scrollGrid(page, 'bottom');
+    await expect.poll(() => scrollHeight(page)).toBeGreaterThan(grown);
 
-    // Adding 1 reaches the limit exactly; asking for 1000 is cut to that same one row.
-    await appendRows(page, count, 1048576);
-    await expect(addButton(page)).toBeDisabled();
-    await addButton(page).click({ force: true });
-    await endAtRow(page, 1048576);
+    // Something far down makes the scrolled part reach it.
+    await goTo(page, 'A5000');
+    await typeDown(page, ['far']);
+    await page.keyboard.press('ControlOrMeta+Home');
+    await expect.poll(() => scrollHeight(page)).toBeGreaterThan(5000 * 20);
+    // At the sheet's end, the page is still one the browser can lay out.
+    await goTo(page, `A${LAST_ROW}`);
+    await expect(cell(page, `A${LAST_ROW}`)).toBeInViewport({ ratio: 1 });
+    expect(await scrollHeight(page)).toBeLessThanOrEqual(16_000_000);
   });
-}
 
-test('[SHEETS-GRID-002] added rows open in another tab after a day and on reload', async ({
-  page,
-  context,
-}) => {
-  await page.clock.install({ time: new Date('2026-11-28T23:55:00Z') });
-  await newSpreadsheet(page);
-  await saved(page);
-  const reader = await context.newPage();
-  await reader.goto(page.url());
-  await expect(cell(reader, 'A1')).toBeInViewport({ ratio: 1 });
+  test('Excel’s scroll bars: shown over the cells, a thumb to drag, a track to page', async ({
+    page,
+  }) => {
+    await newSpreadsheet(page);
+    await goTo(page, 'A3000');
+    await typeDown(page, ['far']);
+    await page.keyboard.press('ControlOrMeta+Home');
+    await expect(cell(page, 'A1')).toBeInViewport({ ratio: 1 });
+    // The browser's own scroll bars take no room.
+    const sizes = await grid(page).evaluate((element) => ({
+      inner: element.clientWidth,
+      outer: element.getBoundingClientRect().width - element.clientLeft * 2,
+    }));
+    expect(sizes.inner).toBe(sizes.outer);
 
-  await page.clock.fastForward(24 * 60 * 60_000);
-  // 1000 + 5 = 1005. Reopen in the other tab; this does not require live synchronization.
-  await appendRows(page, 5, 1005);
-  await saved(page);
-  await reader.reload();
-  await endAtRow(reader, 1005);
-  await page.reload();
-  await endAtRow(page, 1005);
-});
+    // Hidden until the grid scrolls, then shown over the cells' right edge.
+    const bar = page.getByRole('scrollbar', { name: 'Vertical scroll bar' });
+    await expect(bar).toHaveCSS('opacity', '0');
+    await grid(page).hover();
+    await page.mouse.wheel(0, 100);
+    await expect(bar).toHaveCSS('opacity', '1');
+    const track = await box(bar);
+    const gridBox = await box(grid(page));
+    // Over the cells' right edge.
+    expect(track.x + track.width).toBeLessThanOrEqual(gridBox.x + gridBox.width + 0.5);
+    expect(track.x).toBeGreaterThan(gridBox.x + gridBox.width - 20);
 
-test('[SHEETS-GRID-002] a failed save leaves the last saved size openable', async ({
-  page,
-  context,
-}) => {
-  await newSpreadsheet(page);
-  await saved(page);
-  // Save 1000 + 5 rows, then fail the save of another seven.
-  await appendRows(page, 5, 1005);
-  await saved(page);
-  await failNextSave(page);
-  await submitAppendRows(page, 7);
-  await expect(saveStatus(page)).toHaveText('Not saved');
+    // Dragging the thumb halfway down scrolls about halfway through the used part.
+    const thumb = bar.locator('div').first();
+    const from = await center(thumb);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y + track.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => verticalOffset(page)).toBeGreaterThan(1000 * 20);
 
-  const reader = await context.newPage();
-  await reader.goto(page.url());
-  await endAtRow(reader, 1005);
-});
+    // A click on the track above the thumb scrolls up by a view.
+    const before = await verticalOffset(page);
+    await page.mouse.click(track.x + track.width / 2, track.y + 4);
+    await expect.poll(() => verticalOffset(page)).toBeLessThan(before);
+    await expect(page.getByRole('scrollbar', { name: 'Horizontal scroll bar' })).toBeVisible();
+  });
 
-test('[SHEETS-GRID-002] rows can be appended to a spreadsheet kept by an earlier version', async ({
-  page,
-}) => {
-  // Seed the browser before the app runs with the original IndexedDB record and workbook shapes.
-  await page.goto('/manifest.webmanifest');
-  await page.evaluate(async () => {
-    const content = JSON.stringify({
-      format: 'usual-office/workbook',
-      version: 1,
-      sheets: [
-        { id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'Legacy data' }] },
-      ],
-    });
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('usual-office', 1);
-      request.addEventListener('upgradeneeded', () =>
-        request.result.createObjectStore('files', { keyPath: 'id' }),
-      );
-      request.addEventListener('success', () => resolve(request.result));
-      request.addEventListener('error', () => reject(request.error));
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('files', 'readwrite');
-        tx.addEventListener('complete', () => resolve());
-        tx.addEventListener('abort', () => reject(tx.error));
-        tx.objectStore('files').put({
-          id: 'from-before',
-          kind: 'sheet',
-          name: 'From before',
-          createdAt: 1,
-          updatedAt: 2,
-          content,
-        });
+  test('a value at the sheet’s last cell is saved and opens again', async ({ page }) => {
+    await newSpreadsheet(page);
+    await goTo(page, `XFD${LAST_ROW}`);
+    await typeDown(page, ['the end']);
+    await saved(page);
+    await page.reload();
+    await goTo(page, `XFD${LAST_ROW}`);
+    await expect(cell(page, `XFD${LAST_ROW}`)).toHaveText('the end');
+    // Ctrl+End goes to the last cell holding something.
+    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.press('ControlOrMeta+End');
+    await expect(nameBox(page)).toHaveValue(`XFD${LAST_ROW}`);
+  });
+
+  test('a spreadsheet kept by an earlier version opens at Excel’s size', async ({ page }) => {
+    // Seed the browser before the app runs with the original IndexedDB record and workbook shapes.
+    await page.goto('/manifest.webmanifest');
+    await page.evaluate(async () => {
+      const content = JSON.stringify({
+        format: 'usual-office/workbook',
+        version: 1,
+        sheets: [
+          { id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'Legacy data' }] },
+        ],
       });
-    } finally {
-      db.close();
-    }
-  });
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('usual-office', 1);
+        request.addEventListener('upgradeneeded', () =>
+          request.result.createObjectStore('files', { keyPath: 'id' }),
+        );
+        request.addEventListener('success', () => resolve(request.result));
+        request.addEventListener('error', () => reject(request.error));
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('files', 'readwrite');
+          tx.addEventListener('complete', () => resolve());
+          tx.addEventListener('abort', () => reject(tx.error));
+          tx.objectStore('files').put({
+            id: 'from-before',
+            kind: 'sheet',
+            name: 'From before',
+            createdAt: 1,
+            updatedAt: 2,
+            content,
+          });
+        });
+      } finally {
+        db.close();
+      }
+    });
 
-  await page.goto('/');
-  await page.getByRole('link', { name: 'From before', exact: true }).click();
-  await expect(cell(page, 'A1')).toHaveText('Legacy data');
-  // The v1 workbook takes the default 1000 rows; append 1 without losing its cell.
-  await appendRows(page, 1, 1001);
-  await saved(page);
-  await page.reload();
-  await expect(cell(page, 'A1')).toHaveText('Legacy data');
-  await endAtRow(page, 1001);
+    await page.goto('/');
+    await page.getByRole('link', { name: 'From before', exact: true }).click();
+    await expect(cell(page, 'A1')).toHaveText('Legacy data');
+    await goTo(page, `B${LAST_ROW}`);
+    await typeDown(page, ['new']);
+    await saved(page);
+    await page.reload();
+    await expect(cell(page, 'A1')).toHaveText('Legacy data');
+    await goTo(page, `B${LAST_ROW}`);
+    await expect(cell(page, `B${LAST_ROW}`)).toHaveText('new');
+  });
 });
 
 test('[SHEETS-GRID-003] selection and active input are exposed, starting at A1', async ({
@@ -539,6 +551,55 @@ test('[SHEETS-GRID-003] selection and active input are exposed, starting at A1',
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'D1')).toHaveAttribute('aria-selected', 'false');
   await expect(cellInput(page)).toHaveValue('=1+1');
+});
+
+/** The width of the selection's line on each side of a cell, as drawn. */
+async function selectionEdges(page: Page, address: string) {
+  return cell(page, address).evaluate((element) => {
+    const style = getComputedStyle(element, '::after');
+    return {
+      top: parseFloat(style.borderTopWidth),
+      right: parseFloat(style.borderRightWidth),
+      bottom: parseFloat(style.borderBottomWidth),
+      left: parseFloat(style.borderLeftWidth),
+    };
+  });
+}
+
+/** The line a selected header draws on its inner edge (an inset shadow), in pixels. */
+async function headerLine(locator: Locator) {
+  return locator.evaluate((element) => {
+    // As computed: `rgb(…) 0px -2px 0px 0px inset`. The offset is the line's width.
+    const [x = 0, y = 0] = [...getComputedStyle(element).boxShadow.matchAll(/(-?[\d.]+)px/g)].map(
+      (match) => Math.abs(Number(match[1])),
+    );
+    return Math.max(x, y);
+  });
+}
+
+test('[SHEETS-GRID-003] against the headers, the header’s line is the selection’s edge', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  // A1: the selected headers draw their line; the cell none beside them, only right and below.
+  await expect(columnHeader(page, 'A')).toHaveAttribute('data-on', 'true');
+  expect(await headerLine(columnHeader(page, 'A'))).toBe(2);
+  expect(await headerLine(rowHeader(page, '1'))).toBe(2);
+  expect(await selectionEdges(page, 'A1')).toEqual({ top: 0, right: 2, bottom: 2, left: 0 });
+
+  // Away from the headers, the cell draws all four.
+  await select(page, 'C3');
+  expect(await selectionEdges(page, 'C3')).toEqual({ top: 2, right: 2, bottom: 2, left: 2 });
+
+  // A range from row 1 and column A, a whole column, a whole row: the same.
+  await drag(page, cell(page, 'A1'), cell(page, 'B2'));
+  expect(await selectionEdges(page, 'A1')).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  expect(await selectionEdges(page, 'B1')).toMatchObject({ top: 0, right: 2 });
+  expect(await selectionEdges(page, 'A2')).toMatchObject({ left: 0, bottom: 2 });
+  await columnHeader(page, 'B').click();
+  expect(await selectionEdges(page, 'B1')).toEqual({ top: 0, right: 2, bottom: 0, left: 2 });
+  await rowHeader(page, '3').click();
+  expect(await selectionEdges(page, 'A3')).toEqual({ top: 2, right: 0, bottom: 2, left: 0 });
 });
 
 test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
@@ -574,32 +635,32 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
     await typeDown(page, ['start of row 3']);
 
     await columnHeader(page, 'C').click();
-    await expect(nameBox(page)).toHaveValue('C1:C1000');
+    await expect(nameBox(page)).toHaveValue('C1:C1048576');
     await expect(cell(page, 'C2')).toHaveAttribute('aria-selected', 'true');
     await expect(cell(page, 'B2')).toHaveAttribute('aria-selected', 'false');
     await expect(cellInput(page)).toHaveValue('top of C');
 
     await rowHeader(page, '3').click();
-    await expect(nameBox(page)).toHaveValue('A3:Z3');
+    await expect(nameBox(page)).toHaveValue('A3:XFD3');
     await expect(cell(page, 'D3')).toHaveAttribute('aria-selected', 'true');
     await expect(cell(page, 'D4')).toHaveAttribute('aria-selected', 'false');
     await expect(cellInput(page)).toHaveValue('start of row 3');
 
     await drag(page, columnHeader(page, 'B'), columnHeader(page, 'D'));
-    await expect(nameBox(page)).toHaveValue('B1:D1000');
+    await expect(nameBox(page)).toHaveValue('B1:D1048576');
     await drag(page, rowHeader(page, '4'), rowHeader(page, '2'));
-    await expect(nameBox(page)).toHaveValue('A2:Z4');
+    await expect(nameBox(page)).toHaveValue('A2:XFD4');
 
     await select(page, 'B3');
     await columnHeader(page, 'D').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('B1:D1000');
+    await expect(nameBox(page)).toHaveValue('B1:D1048576');
 
     await select(page, 'A2');
     await rowHeader(page, '4').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('A2:Z4');
+    await expect(nameBox(page)).toHaveValue('A2:XFD4');
 
     await grid(page).getByRole('button', { name: 'Select all', exact: true }).click();
-    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
     await expect(cell(page, 'H10')).toHaveAttribute('aria-selected', 'true');
     await expect(grid(page).getByRole('gridcell', { selected: false })).toHaveCount(0);
     await expect(cellInput(page)).toHaveValue('origin');
@@ -683,14 +744,14 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await typeDown(page, ['active']);
     await select(page, 'B3');
     await page.keyboard.press('ControlOrMeta+a');
-    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
 
     // B3 is on neither horizontal edge, nor either vertical edge.
-    // So Up moves the bottom from 1000 to 999, and Left moves the right from Z to Y.
+    // So Up moves the bottom from 1048576 to 1048575, and Left moves the right from XFD to XFC.
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(nameBox(page)).toHaveValue('A1:Z999');
+    await expect(nameBox(page)).toHaveValue('A1:XFD1048575');
     await page.keyboard.press('Shift+ArrowLeft');
-    await expect(nameBox(page)).toHaveValue('A1:Y999');
+    await expect(nameBox(page)).toHaveValue('A1:XFC1048575');
     await expect(cellInput(page)).toHaveValue('active');
   });
 
@@ -710,8 +771,8 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
   });
 
   for (const { key, active, resized, excluded } of [
-    { key: 'ArrowUp', active: 'B3', resized: 'A1:Z3', excluded: 'B4' },
-    { key: 'ArrowLeft', active: 'C3', resized: 'A1:C1000', excluded: 'D3' },
+    { key: 'ArrowUp', active: 'B3', resized: 'A1:XFD3', excluded: 'B4' },
+    { key: 'ArrowLeft', active: 'C3', resized: 'A1:C1048576', excluded: 'D3' },
   ]) {
     test(`Ctrl+Shift+${key} re-anchors the opposite edge when it jumps past the active cell`, async ({
       page,
@@ -719,10 +780,10 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
       await newSpreadsheet(page);
       await select(page, active);
       await page.keyboard.press('ControlOrMeta+a');
-      await expect(nameBox(page)).toHaveValue('A1:Z1000');
+      await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
 
-      // On the empty sheet Ctrl+Shift+Up moves row 1000 to row 1, so the other edge becomes
-      // active row 3. Ctrl+Shift+Left moves Z to A, so the other edge becomes active column C.
+      // On the empty sheet Ctrl+Shift+Up moves row 1048576 to row 1, so the other edge becomes
+      // active row 3. Ctrl+Shift+Left moves XFD to A, so the other edge becomes active column C.
       await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
       await expect(nameBox(page)).toHaveValue(resized);
       await expect(cell(page, active)).toHaveAttribute('aria-selected', 'true');
@@ -746,11 +807,11 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
       // A9 is empty: to A10.
       ['ControlOrMeta+ArrowDown', 'A10'],
       // Nothing below: to the sheet's edge.
-      ['ControlOrMeta+ArrowDown', 'A1000'],
-      // Up from A1000, empty, to the first that holds something: A10.
+      ['ControlOrMeta+ArrowDown', 'A1048576'],
+      // Up from A1048576, empty, to the first that holds something: A10.
       ['ControlOrMeta+ArrowUp', 'A10'],
-      // Nothing to the right of A10: to column Z.
-      ['ControlOrMeta+ArrowRight', 'Z10'],
+      // Nothing to the right of A10: to column XFD.
+      ['ControlOrMeta+ArrowRight', 'XFD10'],
       ['ControlOrMeta+ArrowLeft', 'A10'],
     ];
     for (const [key, to] of steps) {
@@ -811,14 +872,14 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await page.keyboard.press('PageUp');
     await expect(nameBox(page)).toHaveValue('A1');
 
-    await endAtRow(page, 1000);
-    // A1000 is whole at the bottom; the first of N consecutive whole rows is 1001 − N.
-    const firstAtBottom = 1001 - (await wholeRowsInView(page, 1000));
-    await expect(cell(page, 'A998')).toBeInViewport({ ratio: 1 });
-    await select(page, 'A998');
+    await endAtLastRow(page);
+    // The last row is whole at the bottom; the first of N consecutive whole rows is 1048577 − N.
+    const firstAtBottom = LAST_ROW + 1 - (await wholeRowsInView(page, LAST_ROW));
+    await expect(cell(page, `A${LAST_ROW - 2}`)).toBeInViewport({ ratio: 1 });
+    await select(page, `A${LAST_ROW - 2}`);
     await page.keyboard.press('PageDown');
-    await expect(nameBox(page)).toHaveValue('A1000');
-    await expect(cell(page, 'A1000')).toBeInViewport({ ratio: 1 });
+    await expect(nameBox(page)).toHaveValue(`A${LAST_ROW}`);
+    await expect(cell(page, `A${LAST_ROW}`)).toBeInViewport({ ratio: 1 });
     await expectFirstWholeRow(page, firstAtBottom);
   });
 
@@ -839,25 +900,30 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await expectFirstWholeRow(page, 1 + n);
   });
 
-  test('Page Down to an oversized last row reveals its top instead of scrolling to the bottom', async ({
+  test('Page Down to an oversized row reveals its top instead of scrolling to its bottom', async ({
     page,
   }) => {
+    // How many default rows are wholly in view: Page Down from A50 goes that many down.
+    await newSpreadsheet(page);
+    await scrollGrid(page, 40 * 20);
+    await expect(cell(page, 'A50')).toBeInViewport({ ratio: 1 });
+    const n = await wholeRowsInView(page, 50);
+    const target = 50 + n;
+    // The same, with that row 2,000px tall: it cannot fit in the view.
     await openLayout(
       page,
-      { rowCount: 60, columnCount: 26 },
-      { rows: [{ row: 59, height: 2000 }] },
+      { rowCount: 1000, columnCount: 26 },
+      { rows: [{ row: target - 1, height: 2000 }] },
     );
-    // Scroll past 40 default rows. From A50, ten rows are enough to reach A60; rows 50–59 alone
-    // fit wholly in the view. The final 2,000px row cannot fit.
     await scrollGrid(page, 40 * 20);
     await expect(cell(page, 'A50')).toBeInViewport({ ratio: 1 });
     await select(page, 'A50');
-    expect(await wholeRowsInView(page, 50)).toBeGreaterThanOrEqual(10);
+    expect(await wholeRowsInView(page, 50)).toBe(n);
     await page.keyboard.press('PageDown');
-    await expect(nameBox(page)).toHaveValue('A60');
+    await expect(nameBox(page)).toHaveValue(`A${target}`);
     await expect(async () => {
-      const view = await bodyBounds(page, '60', 'A');
-      const active = await box(cell(page, 'A60'));
+      const view = await bodyBounds(page, String(target), 'A');
+      const active = await box(cell(page, `A${target}`));
       expect(active.height).toBeGreaterThan(view.bottom - view.top);
       expect(active.y).toBeGreaterThanOrEqual(view.top - 0.05);
       expect(active.y).toBeLessThan(view.bottom);
@@ -871,20 +937,20 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await select(page, 'B3');
 
     await page.keyboard.press('ControlOrMeta+a');
-    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
     await expect(cell(page, 'J20')).toHaveAttribute('aria-selected', 'true');
     await expect(cellInput(page)).toHaveValue('b3');
 
     await drag(page, cell(page, 'B3'), cell(page, 'D4'));
     await page.keyboard.press('Shift+Space');
     // The last range B3:D4 spans rows 3 and 4.
-    await expect(nameBox(page)).toHaveValue('A3:Z4');
+    await expect(nameBox(page)).toHaveValue('A3:XFD4');
     await expect(cellInput(page)).toHaveValue('b3');
 
     await drag(page, cell(page, 'B3'), cell(page, 'D4'));
     await page.keyboard.press('ControlOrMeta+Space');
     // The same range spans columns B through D.
-    await expect(nameBox(page)).toHaveValue('B1:D1000');
+    await expect(nameBox(page)).toHaveValue('B1:D1048576');
     await expect(cellInput(page)).toHaveValue('b3');
     // Neither started editing: B3 still holds what it did.
     await expect(cell(page, 'B3')).toHaveText('b3');
@@ -1012,13 +1078,17 @@ test.describe('[SHEETS-GRID-006] the name box', () => {
     await expect(cellInput(page)).toHaveValue('b2');
 
     await goTo(page, 'B:B');
-    await expect(nameBox(page)).toHaveValue('B1:B1000');
+    await expect(nameBox(page)).toHaveValue('B1:B1048576');
     await goTo(page, '3:3');
-    await expect(nameBox(page)).toHaveValue('A3:Z3');
+    await expect(nameBox(page)).toHaveValue('A3:XFD3');
 
     await goTo(page, 'H900');
     await expect(nameBox(page)).toHaveValue('H900');
     await expect(cell(page, 'H900')).toBeInViewport({ ratio: 1 });
+    // Anywhere on the sheet, to its last cell.
+    await goTo(page, 'xfd1048576');
+    await expect(nameBox(page)).toHaveValue('XFD1048576');
+    await expect(cell(page, 'XFD1048576')).toBeInViewport({ ratio: 1 });
   });
 
   test('what is not a cell or range selects nothing; Escape leaves it as it was', async ({

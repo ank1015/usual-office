@@ -121,7 +121,8 @@ test('clicking a partially visible cell reveals it without scrolling during a ra
   await page.mouse.click(start.x, start.y);
   await expect(name).toHaveValue('T1');
   await expect(m1).toBeInViewport({ ratio: 1 });
-  expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(m1Box.x + m1Box.width - right);
+  // Scrolled as little as shows it clear of the scroll bar over the cells' right edge.
+  expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(m1Box.x + m1Box.width - right + 10);
 });
 
 test('a spreadsheet is still there after a reload', async ({ page }) => {

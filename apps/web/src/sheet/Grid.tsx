@@ -28,6 +28,7 @@ import {
   GridAxis,
   type HiddenRun,
   ROW_HEADER,
+  SCROLL_BAR,
 } from './gridGeometry.ts';
 import { fitOps, resizeOps, resizeTargets } from './gridFit.ts';
 import {
@@ -219,7 +220,8 @@ export function Grid() {
         : cols.reveal(
             at.col,
             x.logical + frozen.fullWidth,
-            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth),
+            // Not under the scroll bar over the cells' edge.
+            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth - SCROLL_BAR),
           ) - frozen.fullWidth;
     const start = top ?? y.logical;
     const down =
@@ -228,7 +230,7 @@ export function Grid() {
         : rows.reveal(
             at.row,
             start + frozen.fullHeight,
-            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight),
+            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight - SCROLL_BAR),
           ) - frozen.fullHeight;
     viewport.scrollTo(left, down);
   }
