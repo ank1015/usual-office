@@ -78,6 +78,7 @@ A sheet can group rows and columns with a stable caller-supplied group ID, then 
 collapse, or expand a group. Up to eight nested levels are supported. Two groups on the same
 axis must be disjoint or nested. Setting an outline level expands shallower groups and
 collapses groups at that level or deeper. Level nine opens all groups. Nested collapsed groups and manually hidden lines
-remain hidden when their parent opens. Axis inserts and deletes move the groups, and
-shrinking the sheet clips or removes them. The outline and manual visibility are kept
+remain hidden when their parent opens. Axis inserts and deletes move the groups; an insert
+that pushes a group past the sheet's last row or column cuts it there, or removes it when none of
+it is left. The outline and manual visibility are kept
 independently in the workbook file.
