@@ -391,21 +391,21 @@ test('typed in the cell, the caret shows in the cell where it is; typed in the b
   const text = cell(page, 'A1').locator('.grid-editor > span').first();
   await expect(caret).toBeVisible();
   // At the end of the text, then where the arrows put it.
-  const end = async () => (await text.boundingBox())!;
-  expect(
-    Math.abs((await caret.boundingBox())!.x - ((await end()).x + (await end()).width)),
-  ).toBeLessThan(1.5);
+  const left = async () => (await caret.boundingBox())?.x ?? Number.NaN;
+  const box = await text.boundingBox();
+  expect(Math.abs((await left()) - ((box?.x ?? 0) + (box?.width ?? 0)))).toBeLessThan(1.5);
   await page.keyboard.press('Enter');
   await cell(page, 'A1').click();
   await page.keyboard.press('F2');
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
   const at5 = await text.evaluate((span) => {
     const range = document.createRange();
-    range.setStart(span.firstChild!, 5);
-    range.setEnd(span.firstChild!, 5);
+    const node = span.firstChild ?? span;
+    range.setStart(node, 5);
+    range.setEnd(node, 5);
     return range.getBoundingClientRect().left;
   });
-  expect(Math.abs((await caret.boundingBox())!.x - at5)).toBeLessThan(1.5);
+  expect(Math.abs((await left()) - at5)).toBeLessThan(1.5);
   await page.keyboard.press('Escape');
 
   // In the formula bar the caret is the bar's own: the cell shows the text without one.
