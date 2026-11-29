@@ -75,6 +75,30 @@ impl Workbook {
         Ok(())
     }
 
+    /// `op` as it must be applied after `past`, both made on this workbook at the same time:
+    /// none when what it acts on is gone, more than one when that was split. `pastFirst`
+    /// (true when left out) says `past` is placed first in the order; false, ties go the other
+    /// way.
+    ///
+    /// # Errors
+    ///
+    /// When either is not an operation.
+    #[wasm_bindgen(unchecked_return_type = "Op[]")]
+    pub fn transform(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Op")] op: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Op")] past: JsValue,
+        #[wasm_bindgen(js_name = pastFirst)] past_first: Option<bool>,
+    ) -> Result<JsValue, JsValue> {
+        let op: Op = serde_wasm_bindgen::from_value(op)?;
+        let past: Op = serde_wasm_bindgen::from_value(past)?;
+        Ok(to_js(&self.inner.transform_ordered(
+            &op,
+            &past,
+            past_first.unwrap_or(true),
+        ))?)
+    }
+
     /// Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
     /// the formulas that use them.
     ///

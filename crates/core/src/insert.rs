@@ -20,6 +20,7 @@ pub use component::{
     Component, ComponentBinding, ComponentFallback, ComponentImage, ComponentPlacement,
     MAX_COMPONENT_BINDINGS, MAX_COMPONENT_HTML_BYTES, MAX_COMPONENT_LIBS, MAX_COMPONENT_TITLE_LEN,
 };
+pub(crate) use drawing::shift_anchor;
 pub use drawing::{
     Drawing, DrawingContent, DrawingPlacement, DrawingStyle, ImageFormat, ShapePreset,
     shape_catalog,
@@ -28,6 +29,7 @@ pub use pivot::{
     PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,
     PivotSource, PivotTable, Slicer,
 };
+pub(crate) use pivot::{field_map, reindex};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

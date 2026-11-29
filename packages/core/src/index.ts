@@ -320,6 +320,17 @@ export class Workbook implements Disposable {
   }
 
   /**
+   * `op` as it must be applied after `past`, both made on this workbook at the same time (on
+   * two copies of it): a row inserted above moves an edit down, an edit to a deleted row is
+   * dropped (none comes back), a range torn by the change comes back in pieces. `pastFirst`
+   * says `past` is placed before `op` in the order; with false, of two insertions at one place
+   * `op`'s stays first.
+   */
+  transform(op: Op, past: Op, pastFirst = true): Op[] {
+    return call(() => this.#inner.transform(op, past, pastFirst));
+  }
+
+  /**
    * Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
    * the formulas that use them. `apply` sets it to the time now by itself.
    */

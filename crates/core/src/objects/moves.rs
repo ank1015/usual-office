@@ -46,7 +46,7 @@ pub(crate) fn move_range(change: Move, range: Range) -> Moved {
     move_cells(change, range, true)
 }
 
-fn move_cells(change: Move, range: Range, keep_whole: bool) -> Moved {
+pub(crate) fn move_cells(change: Move, range: Range, keep_whole: bool) -> Moved {
     let r = orient(change, range);
     if r.end_row < first_moved(change.shift) {
         return Moved::Same;

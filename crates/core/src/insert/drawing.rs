@@ -508,7 +508,7 @@ pub(super) fn check_anchor(
     Ok(())
 }
 
-pub(super) fn shift_anchor(anchor: &mut ChartAnchor, change: Move) {
+pub(crate) fn shift_anchor(anchor: &mut ChartAnchor, change: Move) {
     let at = CellRef {
         row: anchor.row,
         col: anchor.col,

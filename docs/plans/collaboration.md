@@ -42,7 +42,9 @@ What makes changes made at the same time on different copies end the same everyw
 - **Moving a change past another.** One engine function moves an operation past a structural
   one: rows, columns or cells inserted, deleted or moved; a sheet removed, moved or duplicated;
   tables resized. Every operation names what it touches, so one function covers all 120. A
-  change whose target is gone (a row someone deleted) is dropped.
+  change whose target is gone (a row someone deleted) is dropped. Built:
+  `Workbook::transform(op, past)` (`transform` in `packages/core`), with its rules (ties, what
+  shrinks and what is split) in [0011](../decisions/0011-moving-a-change-past-another.md).
 - **A device's copy.** The confirmed workbook (changes the order has placed) and the pending
   ones on top: received changes go on the confirmed copy, pending ones are moved past them and
   applied again. Undo moves its reverse past others' changes the same way.

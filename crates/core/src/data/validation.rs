@@ -340,7 +340,7 @@ impl DataValidation {
         }
     }
 
-    fn rewrite(&mut self, edit: impl Fn(&str) -> Option<String>) -> Result<(), Error> {
+    pub(crate) fn rewrite(&mut self, edit: impl Fn(&str) -> Option<String>) -> Result<(), Error> {
         let change = |formula: &mut String| {
             if let Some(text) = edit(formula) {
                 check_formula(&text)?;
@@ -841,7 +841,7 @@ impl crate::sheet::Sheet {
     }
 }
 
-fn moving_parts(range: Range, change: Move) -> Vec<(Range, Range)> {
+pub(crate) fn moving_parts(range: Range, change: Move) -> Vec<(Range, Range)> {
     let axis = if change.columns {
         super::DataAxis::Columns
     } else {
