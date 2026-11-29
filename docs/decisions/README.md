@@ -14,6 +14,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0007 | [Deployed to Cloudflare, with a preview per pull request](0007-deploy.md)                             |
 | 0008 | [No person reviews a pull request](0008-no-person-reviews.md)                                         |
 | 0009 | [Working together: an ordering server, optional accounts, agents for a person](0009-collaboration.md) |
+| 0010 | [One Worker for the app and its API, accounts in D1, signing in with an emailed code](0010-server.md) |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
