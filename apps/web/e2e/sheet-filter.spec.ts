@@ -645,3 +645,46 @@ test('Ctrl+Shift+L puts a filter on and takes it off, as Excel; it does not alig
       .first(),
   ).toContainText(/(Ctrl\+Shift\+L|Shift\+⌘\+L)/);
 });
+
+test('a date column’s values are grouped by year, month and day, with tri-state boxes', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [['Due'], ['11/28/2026'], ['11/20/2026'], ['10/22/2026'], ['3/5/2025']]);
+  await cell(page, 'A2').click();
+  await toggleFilter(page);
+  await filterButton(page, 'A').click();
+  const values = filterMenu(page, 'A').getByRole('group', { name: 'Values' });
+  // Years first, folded.
+  await expect(values.getByRole('checkbox')).toHaveCount(3);
+  await expect(values.getByRole('checkbox', { name: '2025' })).toBeChecked();
+  await expect(values.getByRole('checkbox', { name: '2026' })).toBeChecked();
+  const year = values.getByRole('button', { name: '2026' });
+  await expect(year).toHaveAttribute('aria-expanded', 'false');
+  await year.click();
+  await expect(year).toHaveAttribute('aria-expanded', 'true');
+  await expect(values.getByRole('checkbox', { name: 'October' })).toBeVisible();
+  await values.getByRole('button', { name: 'November' }).click();
+  await expect(values.getByRole('checkbox', { name: '20', exact: true })).toBeVisible();
+  await expect(values.getByRole('checkbox', { name: '28', exact: true })).toBeVisible();
+
+  // Clearing a day leaves its month and year mixed.
+  await values.getByRole('checkbox', { name: '20', exact: true }).uncheck();
+  const indeterminate = (name: string) =>
+    values
+      .getByRole('checkbox', { name, exact: true })
+      .evaluate((el) => (el as HTMLInputElement).indeterminate);
+  expect(await indeterminate('November')).toBe(true);
+  expect(await indeterminate('2026')).toBe(true);
+  expect(await indeterminate('2025')).toBe(false);
+  // Clearing a year clears all its dates.
+  await values.getByRole('checkbox', { name: '2025' }).uncheck();
+  await page.screenshot({ path: test.info().outputPath('dates.png') });
+  await filterMenu(page, 'A').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/28/2026', '10/22/2026']);
+
+  // Opened again: the boxes are as left.
+  await filterButton(page, 'A').click();
+  await expect(values.getByRole('checkbox', { name: '2025' })).not.toBeChecked();
+  expect(await indeterminate('2026')).toBe(true);
+});
