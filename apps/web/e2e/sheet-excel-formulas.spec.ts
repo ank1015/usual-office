@@ -308,6 +308,18 @@ test('Name Manager defines, lists, edits and deletes names', async ({ page }) =>
   await page.keyboard.type('=A2*TaxRate\n');
   await expect(cell(page, 'B2')).toHaveText('20');
 
+  // The formula's suggestions list the name, with its comment, beside the functions.
+  await cell(page, 'C2').click();
+  await page.keyboard.type('=A2*tax');
+  const suggestions = page.getByRole('listbox', { name: 'Suggestions' });
+  const offered = suggestions.getByRole('option', { name: 'TaxRate' });
+  await expect(offered).toContainText('The tax rate');
+  await expect(suggestions).toContainText('Names');
+  await offered.dispatchEvent('pointerdown');
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('=A2*TaxRate');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'C2')).toHaveText('20');
+
   // Refers to's range is picked by selecting cells while it has the keyboard.
   await rate.hover();
   await rate.getByRole('button', { name: 'Edit TaxRate' }).click();

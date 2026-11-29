@@ -1,5 +1,5 @@
-// What is suggested under a formula as it is typed: functions and tables whose names start with
-// the name being typed, or, inside a table reference's brackets (`Sales[`), the table's columns.
+// What is suggested under a formula as it is typed: functions, defined names and tables whose
+// names start with the name being typed, as Excel's list has them, or, inside a table reference's brackets (`Sales[`), the table's columns.
 
 import { type Suggestion, suggestionsFor } from './catalog.ts';
 import { columnAtCaret, escapeColumn, type RefContext, tableNamed } from './tableRefs.ts';
@@ -33,6 +33,16 @@ export function suggestionsAt(
       group: 'Functions',
       insert: `${f.name}(`,
     })),
+    ...(context.names ?? [])
+      .filter((n) => n.name.toLowerCase().startsWith(lower))
+      .toSorted((a, b) => a.name.localeCompare(b.name))
+      .map((n) => ({
+        name: n.name,
+        // Excel shows a name's comment, else what it refers to.
+        description: n.comment === undefined || n.comment === '' ? n.refersTo : n.comment,
+        group: 'Names',
+        insert: n.name,
+      })),
     ...context.tables
       .filter((t) => t.name.toLowerCase().startsWith(lower))
       .map((t) => ({ name: t.name, description: '', group: 'Tables', insert: t.name })),

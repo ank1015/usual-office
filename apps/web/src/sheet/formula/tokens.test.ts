@@ -93,6 +93,24 @@ describe('table references', () => {
   });
 });
 
+test('defined names are suggested with the functions, as in Excel', () => {
+  const context: RefContext = {
+    tables: [],
+    names: [
+      { name: 'TaxRate', refersTo: '=Sheet1!$B$1', comment: 'The rate' },
+      { name: 'Targets', refersTo: '=Sheet1!$C$1:$C$9' },
+    ],
+  };
+  const offered = suggestionsAt('=SUM(Ta', 7, context);
+  const names = offered?.list.filter((s) => s.group === 'Names');
+  expect(names?.map((s) => s.name)).toEqual(['Targets', 'TaxRate']);
+  expect(names?.map((s) => s.description)).toEqual(['=Sheet1!$C$1:$C$9', 'The rate']);
+  expect(names?.[0]?.insert).toBe('Targets');
+  // Functions first: TAN, TANH, …
+  expect(offered?.list[0]?.group).toBe('Functions');
+  expect(suggestionsAt('=Tx', 3, context)).toBeUndefined();
+});
+
 const first = (typed: string) => suggestionsFor(typed).map((f) => f.name);
 
 test('suggestions put the commonest functions first, as Sheets', () => {

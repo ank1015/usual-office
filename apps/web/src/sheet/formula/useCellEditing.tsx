@@ -248,9 +248,11 @@ export function useCellEditing(
         setChoice({ name: offered.name, index: (index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
         return true;
       }
-      if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey) {
+      const info = offered.list[index];
+      // A name typed out in full (a defined name, a table) is left as it is: the key goes on.
+      const typedOut = info?.insert === live.text.slice(offered.start, live.caret);
+      if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && !typedOut) {
         e.preventDefault();
-        const info = offered.list[index];
         if (info !== undefined) choose(info);
         return true;
       }
