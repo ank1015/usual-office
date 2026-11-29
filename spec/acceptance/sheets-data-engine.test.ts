@@ -12,6 +12,13 @@ const range = (startRow: number, startCol: number, endRow: number, endCol: numbe
 function put(book: Workbook, row: number, col: number, input: string) {
   book.apply({ type: 'setCell', sheet, row, col, input });
 }
+/** The hidden rows, one by one: the layout lists a run of rows alike as `{ row, end }`. */
+function hiddenRows(book: Workbook): number[] {
+  return book
+    .layout(sheet)
+    .rows.filter(({ hidden }) => hidden)
+    .flatMap(({ row, end = row }) => Array.from({ length: end - row + 1 }, (_, i) => row + i));
+}
 function text(book: Workbook, row: number, col: number) {
   return book.cells(sheet).find((cell) => cell.row === row && cell.col === col)?.display;
 }
@@ -124,17 +131,7 @@ test('[SHEETS-DATA-006] an outline round-trips independently of manually hidden 
   });
   using reopened = Workbook.fromJson(book.toJson());
   expect(reopened.outlineGroups(sheet)[0]?.collapsed).toBe(true);
-  expect(
-    reopened
-      .layout(sheet)
-      .rows.filter(({ hidden }) => hidden)
-      .map(({ row }) => row),
-  ).toEqual([1, 2, 3, 4]);
+  expect(hiddenRows(reopened)).toEqual([1, 2, 3, 4]);
   reopened.apply({ type: 'setOutlineCollapsed', sheet, id: 'regional', collapsed: false });
-  expect(
-    reopened
-      .layout(sheet)
-      .rows.filter(({ hidden }) => hidden)
-      .map(({ row }) => row),
-  ).toEqual([2]);
+  expect(hiddenRows(reopened)).toEqual([2]);
 });

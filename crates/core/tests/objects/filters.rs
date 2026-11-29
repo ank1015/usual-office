@@ -483,7 +483,10 @@ fn filters_that_are_not_valid_are_refused() {
     );
     apply(&mut workbook, filter_on(range(0, 0, 9, 1)));
     for (op, code) in [
-        (filter_on(range(0, 0, 1000, 0)), "out_of_bounds"),
+        (
+            filter_on(range(0, 0, usual_core::MAX_ROWS, 0)),
+            "out_of_bounds",
+        ),
         (filter_on(range(5, 0, 4, 0)), "out_of_bounds"),
         (
             Op::SetFilter {

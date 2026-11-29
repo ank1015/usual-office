@@ -1,12 +1,12 @@
 // Cell borders, drawn over the cells and their gridlines, on the lines between cells: each
 // with its colour, width and style. Lines inside a merged cell are not drawn.
 
-import type { Border, BorderEdge, BorderLines, Range } from '@usual-office/core';
+import type { Border, Range } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
 import type { GridPlacement } from './GridMerges.tsx';
-import { lowerBound } from './gridGeometry.ts';
 import { mergesIn } from './gridSelection.ts';
+import type { CellBorders } from './sheetData.ts';
 import './cellFormat.css';
 
 /** How thick each style is drawn, in pixels. */
@@ -39,31 +39,16 @@ function stroke({ style, color }: Border, horizontal: boolean): CSSProperties {
   }
 }
 
-/** The edges in the rows from `first` to `last`: edges come in row, then column order. */
-function edgesIn(edges: BorderEdge[], first: number, last: number, fromCol: number, toCol: number) {
-  const out: BorderEdge[] = [];
-  for (let i = lowerBound(edges.length, (n) => (edges[n]?.row ?? Infinity) >= first); ; i++) {
-    const edge = edges[i];
-    if (edge === undefined || edge.row > last) break;
-    if (edge.col >= fromCol && edge.col <= toCol) out.push(edge);
-  }
-  return out;
-}
-
-type Props = GridPlacement & { borders: BorderLines; merges: Range[] };
+type Props = GridPlacement & { borders: CellBorders; merges: Range[] };
 
 export function GridBorders({ borders, merges, ...at }: Props) {
   const { rows, cols, window, left, top } = at;
   const inside = mergesIn(merges, window);
   const lines: { key: string; style: CSSProperties }[] = [];
 
-  const horizontal = edgesIn(
-    borders.horizontal,
-    window.startRow,
-    window.endRow + 1,
-    window.startCol,
-    window.endCol,
-  );
+  // The lines above the window's rows and the one under its last; the window is a screenful,
+  // so a line on a whole column is only its edges in view.
+  const horizontal = borders.horizontalIn({ ...window, endRow: window.endRow + 1 });
   for (const edge of horizontal) {
     const { row, col, border } = edge;
     if (
@@ -91,13 +76,7 @@ export function GridBorders({ borders, merges, ...at }: Props) {
     });
   }
 
-  const vertical = edgesIn(
-    borders.vertical,
-    window.startRow,
-    window.endRow,
-    window.startCol,
-    window.endCol + 1,
-  );
+  const vertical = borders.verticalIn({ ...window, endCol: window.endCol + 1 });
   for (const edge of vertical) {
     const { row, col, border } = edge;
     if (

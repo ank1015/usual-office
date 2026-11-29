@@ -8,7 +8,7 @@ import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
-import { contains, mergesIn } from './gridSelection.ts';
+import { contains, mergesIn, sheetEdges } from './gridSelection.ts';
 import { useLinks } from './links/links.ts';
 import './cellFormat.css';
 
@@ -86,6 +86,7 @@ export function GridMerges({
       if (merge.startCol === range.startCol) edges += ' edge-left';
       if (merge.endCol === range.endCol) edges += ' edge-right';
     }
+    edges += sheetEdges(at.rows, at.cols, row, col);
     const box = rangeBox(at, merge);
     const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
     if (!contains(own, row, col)) {

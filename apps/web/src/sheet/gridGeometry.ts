@@ -1,8 +1,9 @@
 export const ROW_HEADER = 42;
 export const COLUMN_HEADER = 20;
-export const ADD_ROWS_HEIGHT = 38;
 export const DEFAULT_ROW_HEIGHT = 20;
 export const DEFAULT_COLUMN_WIDTH = 64;
+/** How thick the grid's scroll bars are, over the cells' right and bottom edges. */
+export const SCROLL_BAR = 10;
 
 // Keep the native scroll extent below browser layout limits. Larger sheets still use their
 // real cell sizes in the rendered window; only their scrollbar travel is compressed.
@@ -30,16 +31,33 @@ export function lowerBound(length: number, matches: (index: number) => boolean) 
 /** A run of hidden rows or columns, `start` to `end` inclusive. */
 export type HiddenRun = { start: number; end: number };
 
-function addToRuns(runs: HiddenRun[], index: number) {
+/**
+ * A run of rows (or columns), `start` to `end`, each of the same size: its own (`size`), or
+ * none when hidden by hand, or filtered out. Without a size, it is the default one.
+ */
+export type AxisRun = {
+  start: number;
+  end: number;
+  size?: number | undefined;
+  hidden?: boolean | undefined;
+  filtered?: boolean | undefined;
+};
+
+/** One row or column's overrides, `[index, size, hidden, filtered]`, or a run of them. */
+export type AxisEntry =
+  readonly [number, number | undefined, (boolean | undefined)?, (boolean | undefined)?] | AxisRun;
+
+function addToRuns(runs: HiddenRun[], start: number, end: number) {
   const run = runs.at(-1);
-  if (run?.end === index - 1) run.end = index;
-  else runs.push({ start: index, end: index });
+  if (run !== undefined && run.end >= start - 1) run.end = Math.max(run.end, end);
+  else runs.push({ start, end });
 }
 
 /**
- * The pixel offset of any boundary, indexed by the cumulative deltas of the sized overrides.
- * A hidden row or column takes no space: its size is 0. So does a row a filter hides
- * (`filtered`), which is not hidden by hand: it is not among `hidden`, which can be shown again.
+ * The pixel offset of any boundary, from the runs of rows (or columns) whose size is not the
+ * default: a sheet has a million rows, and a height set on all of them is one run. A hidden row
+ * or column takes no space: its size is 0. So does a row a filter hides (`filtered`), which is
+ * not hidden by hand: it is not among `hidden`, which can be shown again.
  */
 export class GridAxis {
   readonly count: number;
@@ -48,27 +66,26 @@ export class GridAxis {
   readonly hidden: HiddenRun[] = [];
   /** Those and the filtered ones: every one that takes no space, as runs in order. */
   readonly #skipped: HiddenRun[] = [];
-  readonly #changes: { index: number; delta: number }[] = [];
+  /** The runs not of the default size, in order, each with the pixels added before it. */
+  readonly #sized: { start: number; end: number; size: number; before: number }[] = [];
 
-  constructor(
-    count: number,
-    defaultSize: number,
-    overrides: Iterable<
-      readonly [number, number | undefined, (boolean | undefined)?, (boolean | undefined)?]
-    >,
-  ) {
+  constructor(count: number, defaultSize: number, entries: Iterable<AxisEntry>) {
     this.count = count;
     this.defaultSize = defaultSize;
-    let delta = 0;
-    for (const [index, given, hidden, filtered] of overrides) {
-      if (index >= count) continue;
-      if (hidden === true) addToRuns(this.hidden, index);
-      const skipped = hidden === true || filtered === true;
-      if (skipped) addToRuns(this.#skipped, index);
-      const size = skipped ? 0 : given;
+    let before = 0;
+    for (const entry of entries) {
+      const run: AxisRun = Array.isArray(entry)
+        ? { start: entry[0], end: entry[0], size: entry[1], hidden: entry[2], filtered: entry[3] }
+        : (entry as AxisRun);
+      if (run.start >= count) continue;
+      const end = Math.min(run.end, count - 1);
+      if (run.hidden === true) addToRuns(this.hidden, run.start, end);
+      const skipped = run.hidden === true || run.filtered === true;
+      if (skipped) addToRuns(this.#skipped, run.start, end);
+      const size = skipped ? 0 : run.size;
       if (size === undefined || size === defaultSize) continue;
-      delta += size - defaultSize;
-      this.#changes.push({ index, delta });
+      this.#sized.push({ start: run.start, end, size, before });
+      before += (end - run.start + 1) * (size - defaultSize);
     }
   }
 
@@ -106,11 +123,12 @@ export class GridAxis {
   }
 
   offset(index: number) {
-    const next = lowerBound(
-      this.#changes.length,
-      (i) => (this.#changes[i]?.index ?? Infinity) >= index,
-    );
-    return index * this.defaultSize + (this.#changes[next - 1]?.delta ?? 0);
+    const sized = this.#sized;
+    // The last run that starts before the boundary: the ones after it add nothing yet.
+    const run = sized[lowerBound(sized.length, (i) => (sized[i]?.start ?? Infinity) >= index) - 1];
+    if (run === undefined) return index * this.defaultSize;
+    const counted = Math.min(index, run.end + 1) - run.start;
+    return index * this.defaultSize + run.before + counted * (run.size - this.defaultSize);
   }
 
   get total() {

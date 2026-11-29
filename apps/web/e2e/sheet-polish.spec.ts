@@ -142,7 +142,7 @@ test.describe('dragging past the grid’s edge scrolls it', () => {
     await page.mouse.move(view.x + view.width + 60, from.y, { steps: 4 });
     await expect.poll(() => scrollLeft(page)).toBeGreaterThan(400);
     await page.mouse.up();
-    await expect(nameBox(page)).toHaveValue(new RegExp(`^C${end}:[H-Z]${end}$`));
+    await expect(nameBox(page)).toHaveValue(new RegExp(`^C${end}:([H-Z]|A[A-Z])${end}$`));
   });
 
   test('faster the further out the pointer is', async ({ page }) => {

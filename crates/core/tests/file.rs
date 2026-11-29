@@ -6,6 +6,17 @@ use std::path::Path;
 use usual_core::file::{self, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
+/// A file as the current version writes it back: every sheet at Excel's size, whatever size the
+/// file gave it.
+fn at_excel_size(json: &str) -> serde_json::Value {
+    let mut file: serde_json::Value = serde_json::from_str(json).unwrap();
+    for sheet in file["sheets"].as_array_mut().unwrap() {
+        sheet["layout"]["rowCount"] = usual_core::MAX_ROWS.into();
+        sheet["layout"]["columnCount"] = usual_core::MAX_COLS.into();
+    }
+    file
+}
+
 /// Every fixture, by version. Each version the app has written has one: see `src/file.rs`.
 fn fixtures() -> Vec<(u32, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -122,7 +133,11 @@ fn the_v2_fixture_keeps_sheet_state_and_the_new_outer_edges_after_shrink() {
     assert!(!sheets[1].hidden);
     let id = &sheets[0].id;
     let layout = workbook.layout(id).unwrap();
-    assert_eq!((layout.row_count, layout.column_count), (5, 4));
+    // The file's 5 rows and 4 columns are read as Excel's size, which holds them.
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (usual_core::MAX_ROWS, usual_core::MAX_COLS)
+    );
     assert_eq!((layout.frozen_rows, layout.frozen_columns), (2, 1));
     assert_eq!(layout.rows[0].height, Some(48));
     assert_eq!(layout.rows[0].hidden, Some(true));
@@ -151,10 +166,7 @@ fn the_v2_fixture_keeps_sheet_state_and_the_new_outer_edges_after_shrink() {
         }
         assert_eq!(sheet.remove("filter"), Some(serde_json::Value::Null));
     }
-    assert_eq!(
-        current,
-        serde_json::from_str::<serde_json::Value>(json).unwrap(),
-    );
+    assert_eq!(current, at_excel_size(json));
     assert_eq!(file::from_json(&written).unwrap(), workbook);
 }
 
@@ -202,10 +214,7 @@ fn the_v3_fixture_keeps_links_comments_the_filter_tables_and_charts() {
     let mut current: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(current["version"], VERSION);
     current["version"] = 3.into();
-    assert_eq!(
-        current,
-        serde_json::from_str::<serde_json::Value>(json).unwrap(),
-    );
+    assert_eq!(current, at_excel_size(json));
     assert_eq!(file::from_json(&written).unwrap(), workbook);
 }
 
@@ -243,10 +252,7 @@ fn the_v4_fixture_keeps_the_customized_look_of_its_charts() {
     let mut current: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(current["version"], VERSION);
     current["version"] = 4.into();
-    assert_eq!(
-        current,
-        serde_json::from_str::<serde_json::Value>(json).unwrap(),
-    );
+    assert_eq!(current, at_excel_size(json));
     assert_eq!(file::from_json(&written).unwrap(), workbook);
 }
 
@@ -268,10 +274,7 @@ fn the_v5_fixture_keeps_its_date_conditions_counted_from_today() {
     let mut upgraded: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(upgraded["version"], VERSION);
     upgraded["version"] = 5.into();
-    assert_eq!(
-        upgraded,
-        serde_json::from_str::<serde_json::Value>(json).unwrap()
-    );
+    assert_eq!(upgraded, at_excel_size(json));
     assert_eq!(file::from_json(&written).unwrap(), workbook);
 }
 
@@ -345,15 +348,15 @@ fn v3_refuses_objects_that_operations_could_not_make() {
     let sales = "/sheets/0";
     for (path, bad) in [
         ("links/0/url", serde_json::json!("javascript:alert(1)")),
-        ("links/0/row", serde_json::json!(20)),
+        ("links/0/row", serde_json::json!(1_048_576)),
         ("comments/0/id", serde_json::json!("other")),
         ("comments/0/messages", serde_json::json!([])),
         ("comments/1/id", serde_json::json!("c1")),
         ("comments/1/messages/0/id", serde_json::json!("c1")),
         ("comments/0/messages/0/at", serde_json::json!(-5)),
         ("comments/0/messages/1/editedAt", serde_json::json!(-5)),
-        ("comments/0/row", serde_json::json!(25)),
-        ("filter/range/endRow", serde_json::json!(20)),
+        ("comments/0/row", serde_json::json!(1_048_576)),
+        ("filter/range/endRow", serde_json::json!(1_048_576)),
         ("filter/criteria/0/column", serde_json::json!(4)),
         (
             "filter/criteria/0/criteria/condition",
@@ -371,7 +374,7 @@ fn v3_refuses_objects_that_operations_could_not_make() {
         ("tables/0/name", serde_json::json!("A1")),
         ("charts/1/id", serde_json::json!("ch1")),
         ("charts/0/width", serde_json::json!(0)),
-        ("charts/0/anchor/row", serde_json::json!(20)),
+        ("charts/0/anchor/row", serde_json::json!(1_048_576)),
         (
             "charts/0/spec/series/0/range/sheet",
             serde_json::json!("gone"),
@@ -769,4 +772,72 @@ fn the_v13_fixture_keeps_turned_drawings_and_the_pivot_s_shown_values_and_order(
         file::from_json(&prior.to_string()),
         Err(Error::InvalidFile(_))
     ));
+}
+
+#[test]
+fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
+    let fixture = include_str!("fixtures/v14.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let layout = workbook.layout("sheet-1").unwrap();
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (usual_core::MAX_ROWS, usual_core::MAX_COLS)
+    );
+    // Every row is 24 high but row 4, which is 40: three entries, not a million.
+    assert_eq!(layout.rows.len(), 3);
+    assert_eq!(
+        (
+            layout.rows[2].row,
+            layout.rows[2].end,
+            layout.rows[2].height
+        ),
+        (4, Some(1_048_575), Some(24))
+    );
+    assert_eq!((layout.columns[0].col, layout.columns[0].end), (2, Some(4)));
+    assert_eq!(
+        workbook
+            .cell("sheet-1", 1_048_575, 16_383)
+            .unwrap()
+            .unwrap()
+            .input,
+        "last"
+    );
+    let saved = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(13);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}
+
+#[test]
+fn a_version_13_file_opens_and_is_saved_as_version_14_at_excel_s_size() {
+    let fixture = include_str!("fixtures/v13.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let layout = workbook.layout("sheet-1").unwrap();
+    assert_eq!(
+        (layout.row_count, layout.column_count),
+        (usual_core::MAX_ROWS, usual_core::MAX_COLS)
+    );
+    let saved = file::to_json(&workbook);
+    let mut current: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(current["version"], VERSION);
+    // The same file, at Excel's size: version 14 adds nothing else to what 13 wrote.
+    current["version"] = 13.into();
+    let mut expected = at_excel_size(fixture);
+    // A turn is a float, written as 45.0 where the fixture has 45.
+    expected["sheets"][0]["insert"]["drawings"][0]["rotation"] = 45.0.into();
+    assert_eq!(current, expected);
+    let reopened = file::from_json(&saved).unwrap();
+    assert_eq!(reopened, workbook);
+    assert_eq!(
+        reopened.pivot_data("sheet-1", "p1").unwrap(),
+        workbook.pivot_data("sheet-1", "p1").unwrap()
+    );
 }

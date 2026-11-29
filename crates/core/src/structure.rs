@@ -92,6 +92,12 @@ impl Move {
         if self.columns { MAX_COLS } else { MAX_ROWS }
     }
 
+    /// Whether a range (oriented) covers every row: whole columns stay whole, as a column's
+    /// format or rule does in Excel, whatever rows come in or go.
+    pub(crate) fn spans_axis(self, oriented: Range) -> bool {
+        oriented.start_row == 0 && oriented.end_row >= self.limit() - 1
+    }
+
     fn in_band(self, lo: u32, hi: u32) -> bool {
         self.band
             .is_none_or(|(start, end)| start <= lo && hi <= end)
@@ -133,7 +139,7 @@ impl Move {
             return Ok(None);
         };
         if end_row >= self.limit() {
-            return Err(Error::Bounds("the change would push cells off the sheet"));
+            return Err(Error::CellsOffSheet);
         }
         let moved = Range {
             start_row,
@@ -195,6 +201,13 @@ impl Move {
                 }));
             }
             if let Some(inner) = inside
+                && self.spans_axis(inner)
+            {
+                moved.push(Region {
+                    range: self.orient(inner),
+                    value: region.value,
+                });
+            } else if let Some(inner) = inside
                 && let Some((start_row, end_row)) = self.shift.span(inner.start_row, inner.end_row)
             {
                 moved.push(Region {
@@ -239,19 +252,28 @@ impl Sheet {
             .iter()
             .map(|&m| change.merge(m))
             .collect::<Result<Vec<_>, _>>()?;
-        if self
-            .cells
-            .keys()
-            .any(|&at| change.cell(at).is_none() && matches!(change.shift, Shift::Insert { .. }))
+        // What is on a cell pushed off the sheet would be lost: an input, a link, a note or a
+        // comment. Excel refuses such an insertion.
+        let pushed_off =
+            |at: CellRef| matches!(change.shift, Shift::Insert { .. }) && change.cell(at).is_none();
+        let objects = &self.objects;
+        if self.cells.keys().copied().any(pushed_off)
+            || objects.links.keys().copied().any(pushed_off)
+            || objects.notes.keys().copied().any(pushed_off)
+            || objects.comments.iter().any(|thread| {
+                pushed_off(CellRef {
+                    row: thread.row,
+                    col: thread.col,
+                })
+            })
         {
-            return Err(Error::Bounds("the change would push cells off the sheet"));
+            return Err(Error::CellsOffSheet);
         }
         let axis = if change.columns {
             &mut self.columns
         } else {
             &mut self.rows
         };
-        let old_count = axis.count;
         if change.band.is_none() {
             match change.shift {
                 Shift::Insert { at, count } => axis.insert(at, count),
@@ -273,33 +295,6 @@ impl Sheet {
         // Lines along the moving axis are edges between moving rows; the others are cells' sides.
         change.regions(horizontal, true, 0);
         change.regions(vertical, false, 1);
-        if change.band.is_some() && matches!(change.shift, Shift::Insert { .. }) {
-            // Inserted cells push the band's cells down (or right): the sheet grows to keep them.
-            let far = |range: Range| change.orient(range).end_row + 1;
-            let needed = self
-                .cells
-                .keys()
-                .map(|&at| {
-                    far(Range {
-                        start_row: at.row,
-                        start_col: at.col,
-                        end_row: at.row,
-                        end_col: at.col,
-                    })
-                })
-                .chain(self.merges.iter().map(|&m| far(m)))
-                .chain(self.formats.0.iter().map(|r| far(r.range)))
-                .chain(areas.iter().copied().map(far))
-                .max()
-                .unwrap_or(0)
-                .min(change.limit());
-            let axis = if change.columns {
-                &mut self.columns
-            } else {
-                &mut self.rows
-            };
-            axis.grow(needed.max(old_count));
-        }
         let bounds = self.bounds();
         self.page_layout.restructure(change, bounds, areas);
         self.move_outline(change);

@@ -346,14 +346,14 @@ fn transpose() {
 }
 
 #[test]
-fn whole_column_arrays_stop_at_the_sheet_end() {
+fn whole_column_arrays_stop_at_the_sheet_contents() {
     let mut workbook = book(&[
         ("A1", "x"),
         ("A2", "y"),
-        ("B1", "=COUNTA(ARRAYFORMULA(A:A&\"\"))"),
+        ("B4", "=COUNTA(ARRAYFORMULA(A:A&\"\"))"),
     ]);
-    // The sheet has 1000 rows: every row gives a text, empty or not.
-    assert_eq!(value(&workbook, "B1"), n(1000.0));
+    // A whole column reads as far as the sheet has anything (B4 here), not its million rows.
+    assert_eq!(value(&workbook, "B4"), n(4.0));
     set(&mut workbook, "C1", "=ROWS(FILTER(A:A, A:A<>\"\"))");
     assert_eq!(value(&workbook, "C1"), n(2.0));
 }

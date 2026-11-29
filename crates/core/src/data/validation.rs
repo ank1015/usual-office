@@ -543,6 +543,7 @@ impl Workbook {
                 let Some(range) = source.range.intersection(self.sheets[index].bounds()) else {
                     return Vec::new();
                 };
+                let range = self.clip_whole(index, range);
                 texts(
                     (range.start_row..=range.end_row)
                         .flat_map(|row| {
@@ -597,6 +598,8 @@ impl Workbook {
             let Some(area) = part.range.intersection(range) else {
                 continue;
             };
+            // On whole columns, only the used rows are checked, as in Excel.
+            let area = self.clip_whole(index, area);
             if part.value.criteria == ValidationCriteria::Any {
                 continue;
             }

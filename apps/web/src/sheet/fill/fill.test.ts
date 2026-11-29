@@ -2,6 +2,7 @@ import { type Op, type Range, Workbook } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
 import { cellKey, type SheetView } from '../editor.tsx';
+import { CellBorders, CellFormats, SHEET_ROWS, usedEnd } from '../sheetData.ts';
 import { fillDownTarget, fillOps, fillTarget } from './fill.ts';
 
 const BLACK = { style: 'solid', color: '#000000' } as const;
@@ -11,12 +12,16 @@ function range(startRow: number, startCol: number, endRow = startRow, endCol = s
 }
 
 function viewOf(workbook: Workbook, sheet: string): SheetView {
+  const cells = workbook.cells(sheet);
+  const regions = workbook.formatRegions(sheet);
+  const merges = workbook.merges(sheet);
   return {
     layout: workbook.layout(sheet),
-    cells: workbook.cells(sheet),
-    formats: new Map(workbook.formats(sheet).map((f) => [cellKey(f.row, f.col), f.format])),
-    borders: workbook.borders(sheet),
-    merges: workbook.merges(sheet),
+    cells,
+    formats: new CellFormats(regions),
+    borders: new CellBorders(workbook.borderRegions(sheet)),
+    merges,
+    used: usedEnd(cells, regions, merges),
   };
 }
 
@@ -77,7 +82,13 @@ describe('the fill handle', () => {
     expect(input(2, 1)).toBe('=A3*2');
     expect(view.formats.get(cellKey(2, 1))).toEqual({ bold: true });
     // A line under each cell, as the cell filled from has.
-    expect(view.borders.horizontal.map((e) => e.row).toSorted()).toEqual([1, 2, 3]);
+    expect([0, 1, 2, 3, 4].map((row) => view.borders.above(row, 1) !== undefined)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
     workbook.free();
   });
 
@@ -152,6 +163,73 @@ describe('the fill handle', () => {
       range(3, 0, 3, 1),
     ]);
     expect([input(1, 0), input(3, 0)]).toEqual(['m', 'm']);
+    workbook.free();
+  });
+
+  test('down a whole column (Ctrl+D on A:A), formats and borders go down it all, inputs to the used end', () => {
+    const workbook = Workbook.create();
+    const sheet = workbook.sheets()[0]?.id ?? '';
+    for (const op of [
+      set(sheet, 0, 0, '=B1*2'),
+      { type: 'setFormat', sheet, range: range(0, 0), format: { bold: true } },
+      { type: 'setBorders', sheet, range: range(0, 0), borders: { left: BLACK, bottom: BLACK } },
+      // The data beside reaches row 6: the used end.
+      set(sheet, 5, 1, '6'),
+    ] satisfies Op[]) {
+      workbook.apply(op);
+    }
+    const ops = fillOps(
+      sheet,
+      viewOf(workbook, sheet),
+      range(0, 0),
+      range(0, 0, SHEET_ROWS - 1, 0),
+      { series: false },
+    );
+    // A few operations, not a million.
+    expect(ops.length).toBeLessThan(20);
+    for (const op of ops) workbook.apply(op);
+    const view = viewOf(workbook, sheet);
+    const inputs = view.cells.filter((c) => c.col === 0).map((c) => [c.row, c.input]);
+    expect(inputs).toEqual([0, 1, 2, 3, 4, 5].map((row) => [row, `=B${row + 1}*2`]));
+    for (const row of [1, 500_000, SHEET_ROWS - 1]) {
+      expect(view.formats.at(row, 0)).toEqual({ bold: true });
+      expect(view.borders.before(row, 0)).toEqual(BLACK);
+      expect(view.borders.above(row + 1, 0)).toEqual(BLACK);
+    }
+    workbook.free();
+  });
+
+  test('across from a whole column, its formats go across, rows not walked', () => {
+    const workbook = Workbook.create();
+    const sheet = workbook.sheets()[0]?.id ?? '';
+    const column = range(0, 0, SHEET_ROWS - 1, 0);
+    workbook.apply({ type: 'setFormat', sheet, range: column, format: { italic: true } });
+    workbook.apply(set(sheet, 3, 0, 'x'));
+    const ops = fillOps(
+      sheet,
+      viewOf(workbook, sheet),
+      column,
+      { ...column, endCol: 2 },
+      {
+        series: false,
+      },
+    );
+    expect(ops.length).toBeLessThan(20);
+    for (const op of ops) workbook.apply(op);
+    const formats = viewOf(workbook, sheet).formats;
+    for (const [row, col] of [
+      [0, 1],
+      [700_000, 2],
+      [SHEET_ROWS - 1, 2],
+    ] as const) {
+      expect(formats.at(row, col)).toEqual({ italic: true });
+    }
+    expect(formats.at(0, 3)).toBeUndefined();
+    expect(workbook.cells(sheet).map((c) => [c.row, c.col, c.input])).toEqual([
+      [3, 0, 'x'],
+      [3, 1, 'x'],
+      [3, 2, 'x'],
+    ]);
     workbook.free();
   });
 });

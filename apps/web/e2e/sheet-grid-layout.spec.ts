@@ -212,7 +212,7 @@ test.describe('resizing', () => {
     await newSpreadsheet(page);
     await columnHeader(page, 'B').click();
     await columnHeader(page, 'D').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('B1:D1000');
+    await expect(nameBox(page)).toHaveValue('B1:D1048576');
     await dragBy(page, separator(page, 'Resize column C'), -40, 0);
     for (const column of ['B', 'C', 'D']) {
       await expect.poll(() => width(page, column)).toBeCloseTo(24, 0);
@@ -380,9 +380,10 @@ test.describe('hidden rows and columns', () => {
   test('keyboard moves skip them', async ({ page }) => {
     await openLayout(page, {
       ...layout,
+      columnCount: 16384,
       columns: [
         { col: 1, hidden: true },
-        { col: 25, hidden: true },
+        { col: 16383, hidden: true },
       ],
     });
     await cell(page, 'A2').click();
@@ -408,9 +409,9 @@ test.describe('hidden rows and columns', () => {
     await expect(nameBox(page)).toHaveValue('A2:C5');
     // At the edge with only hidden ones past it, a move stays put.
     await page.keyboard.press('ControlOrMeta+ArrowRight');
-    await expect(nameBox(page)).toHaveValue('Y5');
+    await expect(nameBox(page)).toHaveValue('XFC5');
     await page.keyboard.press('ArrowRight');
-    await expect(nameBox(page)).toHaveValue('Y5');
+    await expect(nameBox(page)).toHaveValue('XFC5');
   });
 
   test('a drag across them selects through them', async ({ page }) => {

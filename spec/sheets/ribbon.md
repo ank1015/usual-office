@@ -26,8 +26,8 @@ Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pi
   stay, and choosing one shows the ribbon again. Classic ribbon is left out.
 - **Formula bar** (128–152): the Name box (8–131) with a ⌄ listing the named ranges, then ✕ ✓
   (enabled while editing) and fx (Insert Function), then the formula input to 1504 with a ⌄ that
-  makes the bar taller. The Name box goes to any address, growing the grid without rendering
-  the cells between.
+  makes the bar taller. The Name box goes to any address up to XFD1048576, without rendering the
+  cells between.
 - **Grid** (from 166): column headers 20px tall, row headers 42px wide, columns 64px, rows 20px;
   cells in Calibri 11 (its open lookalike Carlito where Calibri is not installed). Excel's
   colours: grey headers, light gridlines; the selection a 2px green border with a square handle;

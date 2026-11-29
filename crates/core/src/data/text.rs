@@ -329,6 +329,13 @@ impl Workbook {
             ));
         }
         check_options(delimiters, options)?;
+        // A whole column splits as far as the sheet is used.
+        let source = Range {
+            end_row: self.used_end(index).map_or(source.start_row, |end| {
+                end.row.clamp(source.start_row, source.end_row)
+            }),
+            ..source
+        };
         let destination = options.destination.unwrap_or(CellRef {
             row: source.start_row,
             col: source.start_col,

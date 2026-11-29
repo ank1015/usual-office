@@ -1516,6 +1516,14 @@
   border-bottom-color: transparent;
 }
 
+.editor .grid-scrollbars {
+  margin-top: 14px;
+}
+
+.editor .outline-frame[data-columns] > .grid-scrollbars {
+  margin-top: 0;
+}
+
 .editor .grid {
   --cell-line: var(--x-gridline);
   --head: var(--x-page);
@@ -1622,6 +1630,17 @@
   border: 2px solid var(--x-green);
   pointer-events: none;
   content: '';
+}
+
+/* Against the headers, the selected header's line is its edge there. */
+.editor .grid-cell.active-cell.sheet-top:not([aria-selected='true'])::after {
+  top: 0;
+  border-top-width: 0;
+}
+
+.editor .grid-cell.active-cell.sheet-left:not([aria-selected='true'])::after {
+  left: 0;
+  border-left-width: 0;
 }
 
 .editor .grid-cell[aria-selected='true']::after {

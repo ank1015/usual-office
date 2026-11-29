@@ -144,3 +144,44 @@ export function fitSize(axis: Dimension, index: number, content: Content) {
     Math.max(MIN_SIZE, axis === 'row' ? Math.max(DEFAULT_ROW_HEIGHT, fit) : fit),
   );
 }
+
+/**
+ * The operations that fit each row (or column) of the runs to its contents. Only those with
+ * cells are measured: the empty ones between take the default size together, as a whole column
+ * selected is a million rows.
+ */
+export function fitOps(
+  sheet: string,
+  axis: Dimension,
+  runs: [number, number][],
+  content: Content,
+): Op[] {
+  const lines = new Map<number, CellView[]>();
+  for (const cell of content.cells) {
+    const index = axis === 'row' ? cell.row : cell.col;
+    if (!runs.some(([start, end]) => start <= index && index <= end)) continue;
+    const line = lines.get(index);
+    if (line) line.push(cell);
+    else lines.set(index, [cell]);
+  }
+  const empty = axis === 'row' ? DEFAULT_ROW_HEIGHT : DEFAULT_COLUMN_WIDTH;
+  const ops: Op[] = [];
+  for (const [start, end] of runs) {
+    let next = start;
+    const inRun = [...lines].filter(([index]) => start <= index && index <= end);
+    for (const [index, line] of inRun.toSorted(([a], [b]) => a - b)) {
+      if (index > next) ops.push(...resizeOps(sheet, axis, [[next, index - 1]], empty));
+      ops.push(
+        ...resizeOps(
+          sheet,
+          axis,
+          [[index, index]],
+          fitSize(axis, index, { ...content, cells: line }),
+        ),
+      );
+      next = index + 1;
+    }
+    if (next <= end) ops.push(...resizeOps(sheet, axis, [[next, end]], empty));
+  }
+  return ops;
+}

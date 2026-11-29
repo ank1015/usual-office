@@ -2,12 +2,12 @@
 
 import type { CellFormat, FormatPatch, Op } from '@usual-office/core';
 
-import { cellKey, type Editor } from '../editor.tsx';
+import type { Editor } from '../editor.tsx';
 
 /** The active cell's format: what the toolbar shows as on (Bold pressed, the font's name). */
 export function activeFormat(editor: Editor): CellFormat {
   const { row, col } = editor.selection.active;
-  return editor.view.formats.get(cellKey(row, col)) ?? {};
+  return editor.view.formats.at(row, col) ?? {};
 }
 
 /** Sets format attributes on every range of the selection, as one change. */

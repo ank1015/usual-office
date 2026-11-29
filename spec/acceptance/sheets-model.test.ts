@@ -413,26 +413,47 @@ describe('[SHEETS-MODEL-003] merged cells', () => {
   });
 });
 
+/** Every sheet has Excel's 1,048,576 rows and 16,384 columns (A to XFD). */
+const ROWS = 1_048_576;
+const COLUMNS = 16_384;
+
+/** The layout of a sheet nothing has been set on. */
+const untouched = {
+  rowCount: ROWS,
+  columnCount: COLUMNS,
+  columns: [],
+  rows: [],
+  frozenRows: 0,
+  frozenColumns: 0,
+};
+
+/** All a sheet holds that these tests set, to check that something changed none of it. */
+function contents(workbook: Workbook, sheet: string) {
+  return {
+    cells: workbook.cells(sheet),
+    formats: workbook.formats(sheet),
+    borders: workbook.borders(sheet),
+    merges: workbook.merges(sheet),
+    tables: workbook.tables(sheet),
+    layout: workbook.layout(sheet),
+  };
+}
+
 describe('[SHEETS-MODEL-004] rows and columns', () => {
   test('widths, heights, hidden ones and frozen ones are what is set', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    expect(workbook.layout(sheet)).toEqual({
-      rowCount: 1000,
-      columnCount: 26,
-      columns: [],
-      rows: [],
-      frozenRows: 0,
-      frozenColumns: 0,
-    });
+    expect(workbook.layout(sheet)).toEqual(untouched);
     workbook.apply({ type: 'setColumnWidth', sheet, start: 1, end: 2, width: 150 });
     workbook.apply({ type: 'setRowHeight', sheet, start: 0, end: 0, height: 40 });
     workbook.apply({ type: 'hideColumns', sheet, start: 2, end: 3 });
     workbook.apply({ type: 'hideRows', sheet, start: 5, end: 6 });
     workbook.apply({ type: 'freeze', sheet, rows: 1, columns: 2 });
+    // Neighbours set alike are one run, `end` its last: rows 5 and 6 are both only hidden, while
+    // columns 1, 2 and 3 each differ from the next.
     expect(workbook.layout(sheet)).toEqual({
-      rowCount: 1000,
-      columnCount: 26,
+      rowCount: ROWS,
+      columnCount: COLUMNS,
       columns: [
         { col: 1, width: 150 },
         { col: 2, width: 150, hidden: true },
@@ -440,8 +461,7 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
       ],
       rows: [
         { row: 0, height: 40 },
-        { row: 5, hidden: true },
-        { row: 6, hidden: true },
+        { row: 5, end: 6, hidden: true },
       ],
       frozenRows: 1,
       frozenColumns: 2,
@@ -450,13 +470,11 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     workbook.apply({ type: 'showColumns', sheet, start: 0, end: 10 });
     workbook.apply({ type: 'showRows', sheet, start: 5, end: 5 });
     workbook.apply({ type: 'freeze', sheet, rows: 0, columns: 0 });
+    // Shown again, columns 1 and 2 are alike: one run.
     expect(workbook.layout(sheet)).toEqual({
-      rowCount: 1000,
-      columnCount: 26,
-      columns: [
-        { col: 1, width: 150 },
-        { col: 2, width: 150 },
-      ],
+      rowCount: ROWS,
+      columnCount: COLUMNS,
+      columns: [{ col: 1, end: 2, width: 150 }],
       rows: [
         { row: 0, height: 40 },
         { row: 6, hidden: true },
@@ -473,12 +491,11 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
     workbook.apply({ type: 'setColumnWidth', sheet, start: 0, end: 0, width: 2 });
     workbook.apply({ type: 'setRowHeight', sheet, start: 1, end: 1, height: 2000 });
     workbook.apply({ type: 'setRowHeight', sheet, start: 0, end: 0, height: 2 });
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 1000, columns: 200 });
     workbook.apply({ type: 'freeze', sheet, rows: 100, columns: 100 });
     // Although index 1 was set first, the layout lists index 0 first.
     expect(workbook.layout(sheet)).toEqual({
-      rowCount: 1000,
-      columnCount: 200,
+      rowCount: ROWS,
+      columnCount: COLUMNS,
       columns: [
         { col: 0, width: 2 },
         { col: 1, width: 2000 },
@@ -504,7 +521,9 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
       { type: 'setRowHeight', sheet, start: 0, end: 0, height: 2001 },
       { type: 'setRowHeight', sheet, start: 0, end: 0, height: 2.5 },
       { type: 'hideRows', sheet, start: 2, end: 1 },
+      // Index 16,384 is the 16,385th column, and 1,048,576 the 1,048,577th row: past the last.
       { type: 'hideColumns', sheet, start: 16_384, end: 16_384 },
+      { type: 'hideRows', sheet, start: 1_048_575, end: 1_048_576 },
       { type: 'freeze', sheet, rows: 101, columns: 2 },
       { type: 'freeze', sheet, rows: 2, columns: 101 },
     ] as const) {
@@ -512,166 +531,157 @@ describe('[SHEETS-MODEL-004] rows and columns', () => {
         refusedWith(() => workbook.apply(op)),
         op.type,
       ).toBe('out_of_bounds');
-      expect(workbook.layout(sheet)).toEqual({
-        rowCount: 1000,
-        columnCount: 26,
-        columns: [],
-        rows: [],
-        frozenRows: 0,
-        frozenColumns: 0,
-      });
+      expect(workbook.layout(sheet)).toEqual(untouched);
     }
   });
 });
 
 describe('[SHEETS-MODEL-004] a sheet has a size', () => {
-  test('starts at 1000 by 26, can be set, and grows to fit a new input', () => {
+  test('every sheet has 1,048,576 rows and 16,384 columns, A to XFD, and keeps them', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1000, columnCount: 26 });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
     workbook.apply({ type: 'addSheet', id: 'new', name: 'New' });
-    expect(workbook.layout('new')).toMatchObject({ rowCount: 1000, columnCount: 26 });
+    expect(workbook.layout('new')).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
 
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 2000, columns: 30 });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 2000, columnCount: 30 });
-
-    // Zero-based row 4999 and column 39 need 5000 rows and 40 columns.
-    workbook.apply({ type: 'setCell', sheet, row: 4999, col: 39, input: 'far' });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 5000, columnCount: 40 });
-    expect(workbook.cells(sheet)).toMatchObject([{ row: 4999, col: 39, input: 'far' }]);
-    expect(workbook.layout('new')).toMatchObject({ rowCount: 1000, columnCount: 26 });
+    // XFD1048576 is the last cell: zero-based row 1,048,575 and column 16,383.
+    setInput(workbook, 'XFD1048576', 'far');
+    expect(workbook.cells(sheet)).toMatchObject([{ row: 1_048_575, col: 16_383, input: 'far' }]);
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
+    // One row or column further is no cell.
+    for (const [row, col] of [
+      [1_048_576, 0],
+      [0, 16_384],
+    ] as const) {
+      expect(
+        refusedWith(() => workbook.apply({ type: 'setCell', sheet, row, col, input: 'x' })),
+      ).toBe('out_of_bounds');
+    }
+    workbook.apply({ type: 'duplicateSheet', sheet, id: 'copy' });
+    expect(workbook.layout('copy')).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
   });
 
-  test('grows to fit a format, a border, or a merge', () => {
+  test('a format, a border and a merge fit on the last row and column, and the size stays', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    // AA is column 27; changing its format doesn't need any more rows.
-    workbook.apply({ type: 'setFormat', sheet, range: range('AA1'), format: { bold: true } });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1000, columnCount: 27 });
-    expect(workbook.format(sheet, 0, 26)).toEqual({ bold: true });
+    // XFD is column index 16,383.
+    workbook.apply({ type: 'setFormat', sheet, range: range('XFD1'), format: { bold: true } });
+    expect(workbook.format(sheet, 0, 16_383)).toEqual({ bold: true });
 
-    // AB is column 28, and AB1001's bottom border is at row index 1001.
+    // The bottom of A1048576 is the line at row index 1,048,576, the sheet's bottom edge; the
+    // right of XFD1 is the line at column edge 16,384, its right edge.
     const border = { style: 'solid', color: '#000000' } as const;
     workbook.apply({
       type: 'setBorders',
       sheet,
-      range: range('AB1001'),
+      range: range('A1048576'),
       borders: { bottom: border },
     });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1001, columnCount: 28 });
-    expect(workbook.borders(sheet).horizontal).toEqual([{ row: 1001, col: 27, border }]);
+    workbook.apply({ type: 'setBorders', sheet, range: range('XFD1'), borders: { right: border } });
+    expect(workbook.borders(sheet)).toEqual({
+      horizontal: [{ row: 1_048_576, col: 0, border }],
+      vertical: [{ row: 0, col: 16_384, border }],
+    });
 
-    // This merge needs row 1003 but its column is already present.
-    const far = range('B1002', 'B1003');
-    workbook.apply({ type: 'merge', sheet, range: far, how: 'all' });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1003, columnCount: 28 });
-    expect(workbook.merges(sheet)).toEqual([far]);
+    const corner = range('XFC1048575', 'XFD1048576');
+    workbook.apply({ type: 'merge', sheet, range: corner, how: 'all' });
+    expect(workbook.merges(sheet)).toEqual([corner]);
+    expect(workbook.layout(sheet)).toEqual(untouched);
   });
 
-  test('shrinking keeps data inside and removes data wholly outside the new size', () => {
+  test('deleting rows and columns removes what was in them, and empty ones come in at the end', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    const outside = range('F11');
-    const inside = range('B2', 'C3');
-    const farMerge = range('F12', 'G13');
     const border = { style: 'solid', color: '#000000' } as const;
-    setInput(workbook, 'A1', 'kept');
-    setInput(workbook, 'F11', 'discarded');
-    workbook.apply({ type: 'setFormat', sheet, range: range('A1'), format: { bold: true } });
-    workbook.apply({ type: 'setFormat', sheet, range: outside, format: { italic: true } });
-    workbook.apply({ type: 'setBorders', sheet, range: range('A1'), borders: { top: border } });
-    workbook.apply({ type: 'setBorders', sheet, range: outside, borders: { top: border } });
-    workbook.apply({ type: 'merge', sheet, range: inside, how: 'all' });
-    workbook.apply({ type: 'merge', sheet, range: farMerge, how: 'all' });
+    setInput(workbook, 'A1', 'gone');
+    setInput(workbook, 'C5', 'moves');
+    workbook.apply({ type: 'setFormat', sheet, range: range('A2'), format: { italic: true } });
+    workbook.apply({ type: 'setBorders', sheet, range: range('A2'), borders: { top: border } });
+    workbook.apply({ type: 'merge', sheet, range: range('A1', 'B2'), how: 'all' });
     workbook.apply({ type: 'setColumnWidth', sheet, start: 0, end: 0, width: 50 });
-    workbook.apply({ type: 'setColumnWidth', sheet, start: 5, end: 5, width: 75 });
-    workbook.apply({ type: 'hideRows', sheet, start: 10, end: 10 });
+    workbook.apply({ type: 'setRowHeight', sheet, start: 1, end: 1, height: 40 });
+    // The last row is taller; deleting two rows moves it up two, to index 1,048,573.
+    workbook.apply({ type: 'setRowHeight', sheet, start: 1_048_575, end: 1_048_575, height: 30 });
 
-    // The last kept cell is E10. F11 and F12:G13 are wholly outside.
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 10, columns: 5 });
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 10,
-      columnCount: 5,
+    // Rows 1 and 2 (indexes 0 and 1) go, and with them all that was in them.
+    workbook.apply({ type: 'deleteRows', sheet, start: 0, end: 1 });
+    expect(workbook.cells(sheet)).toMatchObject([{ row: 2, col: 2, input: 'moves' }]);
+    expect(workbook.formats(sheet)).toEqual([]);
+    expect(workbook.borders(sheet)).toEqual({ horizontal: [], vertical: [] });
+    expect(workbook.merges(sheet)).toEqual([]);
+    expect(workbook.layout(sheet)).toEqual({
+      ...untouched,
       columns: [{ col: 0, width: 50 }],
-      rows: [],
+      rows: [{ row: 1_048_573, height: 30 }],
     });
-    expect(workbook.cells(sheet)).toMatchObject([{ row: 0, col: 0, input: 'kept' }]);
-    expect(workbook.formats(sheet)).toEqual([{ row: 0, col: 0, format: { bold: true } }]);
-    expect(workbook.borders(sheet).horizontal).toEqual([{ row: 0, col: 0, border }]);
-    expect(workbook.merges(sheet)).toEqual([inside]);
 
-    // Re-expanding must not restore anything that was removed.
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 1000, columns: 26 });
-    expect(inputOf(workbook, 'F11')).toBeUndefined();
-    expect(workbook.formats(sheet)).toEqual([{ row: 0, col: 0, format: { bold: true } }]);
-    expect(workbook.borders(sheet).horizontal).toEqual([{ row: 0, col: 0, border }]);
-    expect(workbook.merges(sheet)).toEqual([inside]);
-    expect(workbook.layout(sheet)).toMatchObject({ columns: [{ col: 0, width: 50 }], rows: [] });
+    // Column A goes: C3 is B3 now, and the sheet still has 16,384 columns.
+    workbook.apply({ type: 'deleteColumns', sheet, start: 0, end: 0 });
+    expect(inputOf(workbook, 'B3')).toBe('moves');
+    expect(workbook.layout(sheet)).toEqual({
+      ...untouched,
+      rows: [{ row: 1_048_573, height: 30 }],
+    });
+
+    // Every row and column can go: the sheet is empty, and keeps its size.
+    workbook.apply({ type: 'deleteRows', sheet, start: 0, end: 1_048_575 });
+    workbook.apply({ type: 'deleteColumns', sheet, start: 0, end: 16_383 });
+    expect(workbook.cells(sheet)).toEqual([]);
+    expect(workbook.layout(sheet)).toEqual(untouched);
   });
 
-  test('setting a width or height, or hiding rows or columns, grows just enough', () => {
+  test('widths, heights and hiding reach the last row and column, and the size stays', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    // Column index 30 is the 31st column; row index 1500 the 1501st row.
-    workbook.apply({ type: 'setColumnWidth', sheet, start: 30, end: 30, width: 50 });
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 1000,
-      columnCount: 31,
-      columns: [{ col: 30, width: 50 }],
-    });
-    workbook.apply({ type: 'setRowHeight', sheet, start: 1500, end: 1500, height: 40 });
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 1501,
-      columnCount: 31,
-      rows: [{ row: 1500, height: 40 }],
-    });
-
-    // Hiding index 1600 needs 1601 rows, and hiding index 32 needs 33 columns.
-    workbook.apply({ type: 'hideRows', sheet, start: 1600, end: 1600 });
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 1601,
-      columnCount: 31,
-      rows: [
-        { row: 1500, height: 40 },
-        { row: 1600, hidden: true },
-      ],
-    });
-    workbook.apply({ type: 'hideColumns', sheet, start: 32, end: 32 });
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 1601,
-      columnCount: 33,
+    // Column index 16,383 is XFD; row index 1,048,575 the last row.
+    workbook.apply({ type: 'setColumnWidth', sheet, start: 16_383, end: 16_383, width: 50 });
+    workbook.apply({ type: 'setRowHeight', sheet, start: 1_048_575, end: 1_048_575, height: 40 });
+    workbook.apply({ type: 'hideRows', sheet, start: 1_048_570, end: 1_048_574 });
+    workbook.apply({ type: 'hideColumns', sheet, start: 16_380, end: 16_382 });
+    expect(workbook.layout(sheet)).toEqual({
+      ...untouched,
       columns: [
-        { col: 30, width: 50 },
-        { col: 32, hidden: true },
+        { col: 16_380, end: 16_382, hidden: true },
+        { col: 16_383, width: 50 },
+      ],
+      rows: [
+        { row: 1_048_570, end: 1_048_574, hidden: true },
+        { row: 1_048_575, height: 40 },
       ],
     });
   });
 
-  test('clearing and no-op merges past the size do not grow it', () => {
+  test('clearing at the end of the sheet, where nothing is, changes nothing', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
     for (const op of [
-      { type: 'setCell', sheet, row: 1999, col: 0, input: '' },
-      { type: 'clearFormat', sheet, range: range('AD1', 'AD2000') },
-      { type: 'setFormat', sheet, range: range('AD1'), format: { bold: null } },
-      { type: 'setBorders', sheet, range: range('AB1001'), borders: { top: null } },
-      { type: 'unmerge', sheet, range: range('A1', 'AD2000') },
-      { type: 'merge', sheet, range: range('AD2000'), how: 'all' },
-      { type: 'showRows', sheet, start: 1500, end: 1600 },
-      { type: 'showColumns', sheet, start: 30, end: 40 },
+      { type: 'setCell', sheet, row: 1_048_575, col: 0, input: '' },
+      { type: 'clearFormat', sheet, range: range('XFD1', 'XFD1048576') },
+      { type: 'setFormat', sheet, range: range('XFD1'), format: { bold: null } },
+      { type: 'setBorders', sheet, range: range('A1048576'), borders: { bottom: null } },
+      { type: 'unmerge', sheet, range: range('A1', 'XFD1048576') },
+      { type: 'merge', sheet, range: range('XFD1048576'), how: 'all' },
+      { type: 'showRows', sheet, start: 1_048_500, end: 1_048_575 },
+      { type: 'showColumns', sheet, start: 16_300, end: 16_383 },
     ] as const) {
       workbook.apply(op);
-      expect(workbook.layout(sheet), op.type).toMatchObject({ rowCount: 1000, columnCount: 26 });
+      expect(contents(workbook, sheet), op.type).toEqual({
+        cells: [],
+        formats: [],
+        borders: { horizontal: [], vertical: [] },
+        merges: [],
+        tables: [],
+        layout: untouched,
+      });
     }
-    expect(workbook.merges(sheet)).toEqual([]);
   });
 
-  test('clearing across the edge affects existing data without growing the sheet', () => {
+  test('clearing a range partly over what is set affects only the part inside it', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
     const border = { style: 'solid', color: '#000000' } as const;
     const format = { bold: true, italic: true };
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 4, columns: 4 });
     workbook.apply({ type: 'setFormat', sheet, range: range('A3', 'B4'), format });
     workbook.apply({
       type: 'setBorders',
@@ -684,6 +694,7 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
     workbook.apply({ type: 'hideRows', sheet, start: 2, end: 3 });
     workbook.apply({ type: 'hideColumns', sheet, start: 2, end: 3 });
 
+    // Each of these reaches one row or column past what was set: row 5, or column E.
     workbook.apply({ type: 'clearFormat', sheet, range: range('B4', 'B5') });
     workbook.apply({
       type: 'setFormat',
@@ -712,62 +723,102 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
     expect(workbook.merges(sheet)).toEqual([]);
     expect(inputOf(workbook, 'C3')).toBe('kept');
     // Row 3 and column C (both at index 2) are outside the show operations.
-    expect(workbook.layout(sheet)).toMatchObject({
-      rowCount: 4,
-      columnCount: 4,
+    expect(workbook.layout(sheet)).toEqual({
+      ...untouched,
       rows: [{ row: 2, hidden: true }],
       columns: [{ col: 2, hidden: true }],
     });
   });
 
-  test("freezing is at most the sheet's rows and columns", () => {
+  test('freezing is at most 100 rows and 100 columns', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    // A new sheet has 26 columns: 26 can be frozen, 27 cannot.
-    workbook.apply({ type: 'freeze', sheet, rows: 2, columns: 26 });
-    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 26 });
-    expect(refusedWith(() => workbook.apply({ type: 'freeze', sheet, rows: 3, columns: 27 }))).toBe(
-      'out_of_bounds',
-    );
-    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 26 });
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 50, columns: 26 });
-    expect(refusedWith(() => workbook.apply({ type: 'freeze', sheet, rows: 51, columns: 0 }))).toBe(
-      'out_of_bounds',
-    );
-    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 26 });
+    workbook.apply({ type: 'freeze', sheet, rows: 2, columns: 100 });
+    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 100 });
+    for (const [rows, columns] of [
+      [3, 101],
+      [101, 0],
+    ] as const) {
+      expect(
+        refusedWith(() => workbook.apply({ type: 'freeze', sheet, rows, columns })),
+        `${rows} and ${columns}`,
+      ).toBe('out_of_bounds');
+      expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 2, frozenColumns: 100 });
+    }
   });
 
-  test('shrinking cuts merges and frozen counts, and keeps the border on the new edge', () => {
+  test('inserting that would push cells, a merge or a table off the sheet is refused', () => {
+    using workbook = Workbook.create();
+    const sheet = first(workbook);
+    setInput(workbook, 'A1048576', 'last row');
+    workbook.apply({ type: 'merge', sheet, range: range('XFC1', 'XFD2'), how: 'all' });
+    workbook.apply({
+      type: 'addTable',
+      sheet,
+      id: 't',
+      range: range('C1048575', 'D1048576'),
+      name: 'T',
+      hasHeader: false,
+    });
+    const before = contents(workbook, sheet);
+    // Each would push past the edge the input on the last row (A1048576), the merge on the last
+    // column (XFC1:XFD2, its two rows shifted right together) or the table on the last rows,
+    // empty as it is.
+    for (const op of [
+      { type: 'insertRows', sheet, at: 0, count: 1 },
+      { type: 'insertColumns', sheet, at: 0, count: 1 },
+      { type: 'insertColumns', sheet, at: 16_383, count: 1 },
+      { type: 'insertCells', sheet, range: range('A1'), shift: 'down' },
+      { type: 'insertCells', sheet, range: range('C1', 'D1'), shift: 'down' },
+      { type: 'insertCells', sheet, range: range('A1', 'A2'), shift: 'right' },
+    ] as const) {
+      expect(
+        refusedWith(() => workbook.apply(op)),
+        JSON.stringify(op),
+      ).toBe('cells_off_sheet');
+      expect(contents(workbook, sheet)).toEqual(before);
+    }
+
+    // Column B has nothing on its last row: inserting cells there pushes only empty ones off.
+    setInput(workbook, 'B1', 'b');
+    workbook.apply({ type: 'insertCells', sheet, range: range('B1'), shift: 'down' });
+    expect(inputOf(workbook, 'B2')).toBe('b');
+
+    // With the last row's input, merge and table gone, the empty last row and column go instead.
+    setInput(workbook, 'A1048576', '');
+    workbook.apply({ type: 'unmerge', sheet, range: range('XFC1', 'XFD2') });
+    workbook.apply({ type: 'removeTable', table: 't' });
+    workbook.apply({ type: 'insertRows', sheet, at: 0, count: 1 });
+    workbook.apply({ type: 'insertColumns', sheet, at: 0, count: 1 });
+    expect(inputOf(workbook, 'C3')).toBe('b');
+    expect(workbook.layout(sheet)).toEqual(untouched);
+  });
+
+  test('setSheetSize takes the numbers in its limits and changes nothing, and refuses others', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
     const border = { style: 'solid', color: '#000000' } as const;
-    workbook.apply({ type: 'merge', sheet, range: range('A9', 'A12'), how: 'all' });
-    workbook.apply({ type: 'merge', sheet, range: range('C10', 'C12'), how: 'all' });
-    // The line below A10 (row index 10) and the one below A11 (row index 11).
-    workbook.apply({ type: 'setBorders', sheet, range: range('A10'), borders: { bottom: border } });
+    setInput(workbook, 'A1', 'near');
+    setInput(workbook, 'F11', 'far');
+    workbook.apply({ type: 'setFormat', sheet, range: range('F11'), format: { italic: true } });
     workbook.apply({ type: 'setBorders', sheet, range: range('A11'), borders: { bottom: border } });
-    workbook.apply({ type: 'setBorders', sheet, range: range('E1'), borders: { right: border } });
-    workbook.apply({ type: 'setBorders', sheet, range: range('F1'), borders: { right: border } });
+    workbook.apply({ type: 'merge', sheet, range: range('A9', 'A12'), how: 'all' });
+    workbook.apply({ type: 'setColumnWidth', sheet, start: 5, end: 5, width: 75 });
+    workbook.apply({ type: 'hideRows', sheet, start: 10, end: 10 });
     workbook.apply({ type: 'freeze', sheet, rows: 20, columns: 6 });
+    const before = contents(workbook, sheet);
 
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 10, columns: 5 });
-    // A9:A12 is cut to A9:A10; C10:C12 is cut to C10 alone, so it is no merge.
-    expect(workbook.merges(sheet)).toEqual([range('A9', 'A10')]);
-    // The bottom of row 10 is the sheet's edge now: kept. The line below row 11 is gone.
-    expect(workbook.borders(sheet).horizontal).toEqual([{ row: 10, col: 0, border }]);
-    // Likewise E1's right edge at column 5 survives, but F1's at column 6 does not.
-    expect(workbook.borders(sheet).vertical).toEqual([{ row: 0, col: 5, border }]);
-    expect(workbook.layout(sheet)).toMatchObject({ frozenRows: 10, frozenColumns: 5 });
-  });
-
-  test('includes both size limits and refuses sizes outside them without changing the sheet', () => {
-    using workbook = Workbook.create();
-    const sheet = first(workbook);
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 1_048_576, columns: 16_384 });
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1_048_576, columnCount: 16_384 });
-    workbook.apply({ type: 'setSheetSize', sheet, rows: 1, columns: 1 });
-    const layout = workbook.layout(sheet);
-    expect(layout).toMatchObject({ rowCount: 1, columnCount: 1 });
+    // Both ends of its limits, and sizes smaller and larger than what is set: nothing is cut or
+    // added.
+    for (const [rows, columns] of [
+      [1, 1],
+      [10, 5],
+      [2000, 30],
+      [1_048_576, 16_384],
+    ] as const) {
+      workbook.apply({ type: 'setSheetSize', sheet, rows, columns });
+      expect(contents(workbook, sheet), `${rows} by ${columns}`).toEqual(before);
+    }
 
     for (const [rows, columns] of [
       [0, 5],
@@ -779,7 +830,7 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
         refusedWith(() => workbook.apply({ type: 'setSheetSize', sheet, rows, columns })),
         `${rows} by ${columns}`,
       ).toBe('out_of_bounds');
-      expect(workbook.layout(sheet)).toEqual(layout);
+      expect(contents(workbook, sheet)).toEqual(before);
     }
   });
 });
@@ -974,7 +1025,9 @@ describe('[SHEETS-MODEL-006] kept', () => {
     workbook.apply({ type: 'freeze', sheet, rows: 2, columns: 1 });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Two' });
     setInput(workbook, 'B3', 'other sheet', 's2');
-    workbook.apply({ type: 'setSheetSize', sheet: 's2', rows: 15, columns: 40 });
+    // Runs: rows 5 to 10 hidden, and every column of the sheet one width.
+    workbook.apply({ type: 'hideRows', sheet: 's2', start: 4, end: 9 });
+    workbook.apply({ type: 'setColumnWidth', sheet: 's2', start: 0, end: 16_383, width: 80 });
     workbook.apply({ type: 'setSheetColor', sheet: 's2', color: '#123456' });
     workbook.apply({ type: 'hideSheet', sheet: 's2' });
     workbook.apply({ type: 'moveSheet', sheet: 's2', to: 0 });
@@ -994,10 +1047,10 @@ describe('[SHEETS-MODEL-006] kept', () => {
   test('newly written files have a new version', () => {
     using workbook = Workbook.create();
     // This change wrote version 2; links, comments, filters, tables and charts made it 3, chart options 4,
-    // date conditions counted from today 5, and Home formatting and annotations 6, Insert objects 7, Layout and Formula settings 8, Data rules and outlines 9, Excel rules, scoped names and fitted pages 10, relative names 11, print titles, headers and footers 12, and turned drawings, pivot value options and table slicers 13.
+    // date conditions counted from today 5, and Home formatting and annotations 6, Insert objects 7, Layout and Formula settings 8, Data rules and outlines 9, Excel rules, scoped names and fitted pages 10, relative names 11, print titles, headers and footers 12, turned drawings, pivot value options and table slicers 13, and sheets at Excel's size with runs of rows and columns 14.
     expect(JSON.parse(workbook.toJson())).toMatchObject({
       format: 'usual-office/workbook',
-      version: 13,
+      version: 14,
     });
   });
 
@@ -1015,28 +1068,20 @@ describe('[SHEETS-MODEL-006] kept', () => {
       expect(opened.formats(id)).toEqual([]);
       expect(opened.borders(id)).toEqual({ horizontal: [], vertical: [] });
       expect(opened.merges(id)).toEqual([]);
-      expect(opened.layout(id)).toEqual({
-        rowCount: 1000,
-        columnCount: 26,
-        columns: [],
-        rows: [],
-        frozenRows: 0,
-        frozenColumns: 0,
-      });
+      // Sheets of every earlier version open at Excel's size.
+      expect(opened.layout(id)).toEqual(untouched);
     }
     expect(inputOf(opened, 'B2', 'sheet-1')).toBe('1200');
     expect(inputOf(opened, 'C5', 'b2c3')).toBe('=A1 stays text');
   });
 
-  test('a v1 file retains inputs beyond the new default size', () => {
-    // This is the original writer's output for a workbook with one input at AC1003.
+  test('a v1 file retains inputs beyond the size sheets used to start at', () => {
+    // This is the original writer's output for a workbook with one input at AC1003, past the
+    // 1000 rows and 26 columns sheets once started with.
     const v1 =
       '{"format":"usual-office/workbook","version":1,"sheets":[{"id":"sheet-1","name":"Sheet1","cells":[{"row":1002,"col":28,"input":"from v1"}]}]}';
     using opened = Workbook.fromJson(v1);
     expect(inputOf(opened, 'AC1003')).toBe('from v1');
-    const { rowCount, columnCount } = opened.layout(first(opened));
-    // AC1003 needs at least 1003 rows and 29 columns, regardless of any unused space.
-    expect(rowCount).toBeGreaterThanOrEqual(1003);
-    expect(columnCount).toBeGreaterThanOrEqual(29);
+    expect(opened.layout(first(opened))).toMatchObject({ rowCount: ROWS, columnCount: COLUMNS });
   });
 });

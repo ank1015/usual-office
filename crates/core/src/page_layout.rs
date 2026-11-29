@@ -533,6 +533,8 @@ impl Workbook {
             let filtered = self.filtered_rows(&sheet.id)?;
             let setup = request.setup.unwrap_or(sheet.page_layout.setup);
             for area in areas {
+                // Whole rows and columns print as far as the sheet is used, as in Excel.
+                let area = self.clip_whole(index, area);
                 if let Some(plan) = AreaPlan::new(sheet, area, &filtered, setup)? {
                     plan.append(sheet, &mut pages, &mut page_lines)?;
                 }
@@ -788,8 +790,12 @@ fn coalesce(areas: &mut Vec<Range>, transpose: bool) {
 
 fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
     let mut end = spill_end;
-    let mut include = |row, col| {
+    // A fill or a border on whole rows or columns is on all of them: it does not make every
+    // row or column part of what prints.
+    let mut include = |row: u32, col: u32| {
         let (r, c) = end.unwrap_or_default();
+        let row = if row >= crate::MAX_ROWS - 1 { 0 } else { row };
+        let col = if col >= crate::MAX_COLS - 1 { 0 } else { col };
         end = Some((r.max(row), c.max(col)));
     };
     for cell in sheet.cells.keys() {

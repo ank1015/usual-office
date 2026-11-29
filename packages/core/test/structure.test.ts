@@ -14,7 +14,8 @@ describe('structural operations through the wasm engine', () => {
       { row: 2, col: 1, input: '=A4*10', value: { type: 'number', value: 20 }, display: '20' },
       { row: 3, col: 0, input: '2', value: { type: 'number', value: 2 }, display: '2' },
     ]);
-    expect(workbook.layout(sheet).rowCount).toBe(1002);
+    // The sheet keeps Excel's rows: the two empty last ones went.
+    expect(workbook.layout(sheet).rowCount).toBe(1_048_576);
 
     workbook.apply({ type: 'insertColumns', sheet, at: 0, count: 1 });
     expect(workbook.cells(sheet)[0]?.input).toBe('=B4*10');
@@ -46,19 +47,36 @@ describe('structural operations through the wasm engine', () => {
     workbook.apply({ type: 'deleteColumns', sheet, start: 0, end: 1 });
     workbook.apply({ type: 'deleteRows', sheet, start: 0, end: 1 });
     expect(workbook.cells(sheet)).toMatchObject([{ row: 0, col: 0, input: '=#REF!*10' }]);
-    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1000, columnCount: 25 });
+    // As many empty rows and columns came in at the end.
+    expect(workbook.layout(sheet)).toMatchObject({ rowCount: 1_048_576, columnCount: 16_384 });
   });
 
   test('refuses a deletion past the sheet with a CoreError', () => {
     using workbook = Workbook.create();
     let error: unknown;
     try {
-      workbook.apply({ type: 'deleteRows', sheet: 'sheet-1', start: 0, end: 1000 });
+      // Index 1,048,576 is one past the last row.
+      workbook.apply({ type: 'deleteRows', sheet: 'sheet-1', start: 0, end: 1_048_576 });
     } catch (e) {
       error = e;
     }
     expect(error).toBeInstanceOf(CoreError);
     expect((error as CoreError).code).toBe('out_of_bounds');
+  });
+
+  test('refuses an insertion that would push cells off the sheet with a CoreError', () => {
+    using workbook = Workbook.create();
+    const sheet = 'sheet-1';
+    workbook.apply({ type: 'setCell', sheet, row: 1_048_575, col: 0, input: 'last' });
+    let error: unknown;
+    try {
+      workbook.apply({ type: 'insertRows', sheet, at: 0, count: 1 });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).code).toBe('cells_off_sheet');
+    expect(workbook.cells(sheet)).toMatchObject([{ row: 1_048_575, col: 0, input: 'last' }]);
   });
 });
 

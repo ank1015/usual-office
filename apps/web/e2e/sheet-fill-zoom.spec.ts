@@ -288,8 +288,8 @@ test.describe('zoom', () => {
       await expect(nameBox(page)).toHaveValue('A61');
       await expect(cell(page, 'A61')).toBeInViewport({ ratio: 1 });
       for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight');
-      await expect(nameBox(page)).toHaveValue('Z61');
-      await expect(cell(page, 'Z61')).toBeInViewport({ ratio: 1 });
+      await expect(nameBox(page)).toHaveValue('AE61');
+      await expect(cell(page, 'AE61')).toBeInViewport({ ratio: 1 });
       await page.keyboard.press('ControlOrMeta+Home');
       await expect(cell(page, 'A1')).toBeInViewport({ ratio: 1 });
       // The fill handle works scaled too.

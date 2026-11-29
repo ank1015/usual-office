@@ -128,13 +128,6 @@ export function cutRange(
   return { series: all.map((r) => ({ range: r })) };
 }
 
-function cellsOf(range: Range) {
-  const out: [number, number][] = [];
-  for (let row = range.startRow; row <= range.endRow; row++)
-    for (let col = range.startCol; col <= range.endCol; col++) out.push([row, col]);
-  return out;
-}
-
 const vertical = (r: Range) => r.startCol === r.endCol && r.startRow !== r.endRow;
 const horizontal = (r: Range) => r.startRow === r.endRow && r.startCol !== r.endCol;
 const firstCell = (r: Range): [number, number] => [r.startRow, r.startCol];
@@ -146,6 +139,12 @@ const isDate = (format: NumberFormat | undefined) =>
 export function guess(range: Range, data: SheetCells): { cut: Cut; kind: ChartKind } {
   const map = filled(data.cells);
   const type = (row: number, col: number) => map.get(key(row, col))?.value.type ?? 'empty';
+  // The filled cells of a part of the range, read from the sheet's cells rather than walked:
+  // the others are empty.
+  const filledIn = (r: Range) =>
+    [...map.values()].filter(
+      (c) => c.row >= r.startRow && c.row <= r.endRow && c.col >= r.startCol && c.col <= r.endCol,
+    );
   const rows = range.endRow - range.startRow + 1;
   const columns = range.endCol - range.startCol + 1;
   // Series go down the columns, unless the range is wider than it is high.
@@ -157,19 +156,18 @@ export function guess(range: Range, data: SheetCells): { cut: Cut; kind: ChartKi
   const header =
     (byColumns ? rows : columns) > 1 &&
     series.every((s) => type(...firstCell(s)) !== 'number') &&
-    series.some((s) => cellsOf(rest(s)).some(([r, c]) => type(r, c) === 'number'));
-  const body = (s: Range) => cellsOf(header ? rest(s) : s);
+    series.some((s) => filledIn(rest(s)).some((c) => c.value.type === 'number'));
+  const body = (s: Range) => filledIn(header ? rest(s) : s);
   const numeric = (s: Range) => {
     const cells = body(s);
-    return (
-      cells.some(([r, c]) => type(r, c) === 'number') &&
-      cells.every(([r, c]) => type(r, c) === 'number' || type(r, c) === 'empty')
-    );
+    return cells.length > 0 && cells.every((c) => c.value.type === 'number');
   };
   const labelLine = series[0];
   const dated =
     labelLine !== undefined &&
-    body(labelLine).some(([r, c]) => type(r, c) === 'number' && isDate(data.numberFormat(r, c)));
+    body(labelLine).some(
+      (c) => c.value.type === 'number' && isDate(data.numberFormat(c.row, c.col)),
+    );
   let labels = false;
   let kind: ChartKind = 'column';
   if (labelLine !== undefined && series.length > 1) {
