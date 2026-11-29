@@ -252,10 +252,20 @@ impl Sheet {
             .iter()
             .map(|&m| change.merge(m))
             .collect::<Result<Vec<_>, _>>()?;
-        if self
-            .cells
-            .keys()
-            .any(|&at| change.cell(at).is_none() && matches!(change.shift, Shift::Insert { .. }))
+        // What is on a cell pushed off the sheet would be lost: an input, a link, a note or a
+        // comment. Excel refuses such an insertion.
+        let pushed_off =
+            |at: CellRef| matches!(change.shift, Shift::Insert { .. }) && change.cell(at).is_none();
+        let objects = &self.objects;
+        if self.cells.keys().copied().any(pushed_off)
+            || objects.links.keys().copied().any(pushed_off)
+            || objects.notes.keys().copied().any(pushed_off)
+            || objects.comments.iter().any(|thread| {
+                pushed_off(CellRef {
+                    row: thread.row,
+                    col: thread.col,
+                })
+            })
         {
             return Err(Error::CellsOffSheet);
         }

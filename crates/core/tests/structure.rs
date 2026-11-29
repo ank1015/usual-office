@@ -989,3 +989,41 @@ fn translating_leaves_other_inputs_as_they_are() {
         assert_eq!(translate_formula(text, 1, 1), text);
     }
 }
+
+#[test]
+fn inserting_that_would_push_a_link_a_note_or_a_comment_off_the_sheet_is_refused() {
+    let last = MAX_ROWS - 1;
+    for op in [
+        Op::SetLink {
+            sheet: S.into(),
+            row: last,
+            col: 0,
+            url: Some("example.com".into()),
+            text: None,
+        },
+        Op::SetNote {
+            sheet: S.into(),
+            row: last,
+            col: 0,
+            text: Some("note".into()),
+        },
+        Op::AddComment {
+            sheet: S.into(),
+            row: last,
+            col: 0,
+            id: "c".into(),
+            author: "Ana".into(),
+            text: "comment".into(),
+            at: 1.0,
+        },
+    ] {
+        let mut workbook = Workbook::new();
+        apply(&mut workbook, op);
+        let before = workbook.clone();
+        assert_eq!(
+            workbook.apply(insert_rows(0, 1)).unwrap_err(),
+            Error::CellsOffSheet
+        );
+        assert_eq!(workbook, before);
+    }
+}
