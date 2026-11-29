@@ -9,6 +9,14 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
+    "@modelcontextprotocol/client": "^2.4.0",
     "wrangler": "^4.168.0"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "~4.1.6",
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@usual-office/core": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

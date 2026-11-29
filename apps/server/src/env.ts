@@ -15,4 +15,14 @@ export interface Env {
    * returned by /api/auth/start instead of sent. Never set in a deploy.
    */
   DEV_CODES?: string;
+  /**
+   * The OAuth provider's grants, tokens and clients (agents signing in, decision 0014). Absent
+   * until it is set up: then agents can only use agent links.
+   */
+  OAUTH_KV?: KVNamespace;
+  /**
+   * `memory` only in local runs and tests: the agents' workbooks are kept in this Worker's
+   * memory (src/mcp/memory.ts) instead of the workbooks' Durable Objects. Never set in a deploy.
+   */
+  WORKBOOKS?: string;
 }

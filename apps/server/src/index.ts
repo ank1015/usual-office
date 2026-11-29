@@ -1,9 +1,13 @@
 // The server: one Worker. Cloudflare serves the app's files (apps/web/dist) itself; only
-// requests under /api reach this code (`run_worker_first` in wrangler.jsonc).
+// requests under /api, and the agents' (MCP and OAuth, src/oauth/route.ts), reach this code
+// (`run_worker_first` in wrangler.jsonc).
 
 import { me, signOut, start, verify } from './auth.ts';
 import type { Env } from './env.ts';
 import { failure } from './http.ts';
+import { createLink, listLinks, revokeLink } from './mcp/links.ts';
+import { listAgents, revokeAgent } from './oauth/connections.ts';
+import { agents, isAgentPath } from './oauth/route.ts';
 
 type Route = (request: Request, env: Env, db: D1Database) => Promise<Response>;
 
@@ -12,6 +16,11 @@ const ROUTES: Record<string, { method: 'GET' | 'POST'; run: Route }> = {
   '/api/auth/verify': { method: 'POST', run: (request, _env, db) => verify(request, db) },
   '/api/auth/sign-out': { method: 'POST', run: (request, _env, db) => signOut(request, db) },
   '/api/me': { method: 'GET', run: (request, _env, db) => me(request, db) },
+  '/api/agents': { method: 'GET', run: listAgents },
+  '/api/agents/revoke': { method: 'POST', run: revokeAgent },
+  '/api/agent-links': { method: 'GET', run: listLinks },
+  '/api/agent-links/create': { method: 'POST', run: createLink },
+  '/api/agent-links/revoke': { method: 'POST', run: revokeLink },
 };
 
 export async function api(request: Request, env: Env): Promise<Response> {
@@ -26,9 +35,10 @@ export async function api(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  fetch(request, env) {
+  fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === '/api' || pathname.startsWith('/api/')) return api(request, env);
+    if (isAgentPath(pathname)) return agents(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;

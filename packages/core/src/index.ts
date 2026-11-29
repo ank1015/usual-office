@@ -290,8 +290,11 @@ export function loadCore(): Promise<void> {
   return loading;
 }
 
-/** Loads the engine from its bytes, at once: for Node, where there is nothing to fetch. */
-export function loadCoreSync(wasm: BufferSource): void {
+/**
+ * Loads the engine at once, from its bytes (Node, where there is nothing to fetch) or its
+ * compiled module (a Cloudflare Worker, which imports the `.wasm` as one).
+ */
+export function loadCoreSync(wasm: BufferSource | WebAssembly.Module): void {
   initSync({ module: wasm });
   loading = Promise.resolve();
 }
