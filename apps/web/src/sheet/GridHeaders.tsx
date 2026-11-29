@@ -147,7 +147,8 @@ export function RowHeaders({
             className="grid-header grid-row-header"
             data-on={ranges.some((r) => r.startRow <= row && row <= r.endRow)}
             data-filter={filter !== undefined && filter.startRow <= row && row <= filter.endRow}
-            style={{ fontSize: row + 1 >= 1_000_000 ? 10 : undefined }}
+            // Six and seven digits fit the header's width a size smaller.
+            style={{ fontSize: row + 1 >= 1_000_000 ? 10 : row + 1 >= 100_000 ? 11 : undefined }}
           >
             {row + 1}
           </div>
