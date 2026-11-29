@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::format::normalize_color;
 use crate::sheet::Sheet;
 use crate::{
-    Border, CellFormat, CellRef, Error, FormatPatch, InsertShift, MAX_INPUT_LEN, Op, Range, Value,
-    Workbook, file, translate_formula,
+    Border, CellFormat, CellRef, DataValidation, Error, FormatPatch, InsertShift, MAX_INPUT_LEN,
+    Op, Range, Value, Workbook, file, translate_formula,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +17,19 @@ pub struct ClipboardRange {
     pub formats: Vec<ClipboardFormat>,
     pub borders: Vec<ClipboardBorder>,
     pub widths: Vec<u32>,
+    /// The data validation rules of the copied cells, each for the part of the range it
+    /// covers, written for that part's first cell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub validations: Vec<ClipboardValidation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(deny_unknown_fields)]
+pub struct ClipboardValidation {
+    pub range: Range,
+    pub rule: DataValidation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,12 +146,27 @@ impl Workbook {
                 widths[(column.col - range.start_col) as usize] = width;
             }
         }
+        let validations = sheet
+            .validation
+            .0
+            .iter()
+            .filter_map(|region| {
+                let part = region.range.intersection(range)?;
+                Some(
+                    region
+                        .value
+                        .translated(region.range, part)
+                        .map(|rule| ClipboardValidation { range: part, rule }),
+                )
+            })
+            .collect::<Result<_, _>>()?;
         Ok(ClipboardRange {
             sheet: id.to_owned(),
             range,
             cells,
             formats,
             widths,
+            validations,
             borders: copy_borders(sheet, range, false)
                 .chain(copy_borders(sheet, range, true))
                 .collect(),
@@ -197,6 +225,8 @@ impl Workbook {
                 mode: super::ClearMode::Contents,
             })?;
             self.paste_range_format(id, source, &translate)?;
+            // The target's rules go first: as in Excel, a paste is never refused by them.
+            self.set_data_validation(id, target, None)?;
         }
         for cell in &source.cells {
             let at = CellRef {
@@ -231,6 +261,13 @@ impl Workbook {
                 })?;
             }
         }
+        if !formulas {
+            let at = CellRef {
+                row: target.start_row,
+                col: target.start_col,
+            };
+            self.paste_validations(id, at, source.range, &source.validations)?;
+        }
         if mode == Some(PasteMode::WithSourceWidths) {
             let columns = (target.end_col - target.start_col + 1) as usize;
             if source.widths.len() != columns {
@@ -247,6 +284,38 @@ impl Workbook {
                     width,
                 })?;
             }
+        }
+        Ok(())
+    }
+
+    /// A full paste's validation: the copied cells' rules, in place of the target's, their
+    /// relative references moved as the cells are.
+    pub(super) fn paste_validations(
+        &mut self,
+        id: &str,
+        at: CellRef,
+        source: Range,
+        validations: &[ClipboardValidation],
+    ) -> Result<(), Error> {
+        source.check()?;
+        let target = Range {
+            start_row: at.row,
+            start_col: at.col,
+            end_row: at.row + source.end_row - source.start_row,
+            end_col: at.col + source.end_col - source.start_col,
+        };
+        target.check()?;
+        let place = Placement { source, target };
+        self.set_data_validation(id, target, None)?;
+        for item in validations {
+            if !source.contains(item.range) {
+                return Err(Error::Bounds(
+                    "a copied validation rule is outside the source",
+                ));
+            }
+            let range = place.range(item.range);
+            let rule = item.rule.translated(item.range, range)?;
+            self.set_data_validation(id, range, Some(rule))?;
         }
         Ok(())
     }
@@ -402,7 +471,8 @@ impl Workbook {
             .slicers
             .retain_mut(|slicer| {
                 slicer.pivots.retain(|id| local_pivots.contains(id));
-                !slicer.pivots.is_empty()
+                // A table's slicer of a table elsewhere went in `refresh_pivot_sources`.
+                slicer.table.is_some() || !slicer.pivots.is_empty()
             });
         Ok(file::to_json(&source))
     }

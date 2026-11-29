@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::objects::check_id;
@@ -193,5 +195,305 @@ impl Workbook {
         }
         data.refresh_outline();
         Ok(())
+    }
+
+    pub(super) fn group_lines(
+        &mut self,
+        sheet: &str,
+        axis: DataAxis,
+        start: u32,
+        end: u32,
+        id: &str,
+        change: i8,
+    ) -> Result<(), Error> {
+        check_id(id)?;
+        let data = self.sheet(sheet)?;
+        if start > end || end >= data.lines(axis) {
+            return Err(Error::Bounds(
+                "an outline must cover existing rows or columns",
+            ));
+        }
+        let old = line_levels(&data.axis_groups(axis));
+        let mut cuts: BTreeSet<u32> = old.iter().flat_map(|&(s, e, _)| [s, e + 1]).collect();
+        cuts.insert(start);
+        cuts.insert(end + 1);
+        let cuts: Vec<u32> = cuts.into_iter().collect();
+        let level_at = |line: u32| {
+            old.iter()
+                .find(|&&(s, e, _)| s <= line && line <= e)
+                .map_or(0, |&(_, _, level)| level)
+        };
+        let mut runs = Vec::new();
+        let mut touched = false;
+        for pair in cuts.windows(2) {
+            let (from, to) = (pair[0], pair[1] - 1);
+            let mut level = level_at(from);
+            if from >= start && to <= end {
+                if change > 0 {
+                    if level >= MAX_LEVEL {
+                        return Err(Error::InvalidData(
+                            "outlines can have up to eight nested levels",
+                        ));
+                    }
+                    level += 1;
+                } else if level > 0 {
+                    touched = true;
+                    level -= 1;
+                }
+            }
+            if level > 0 {
+                runs.push((from, to, level));
+            }
+        }
+        if change < 0 && !touched {
+            return Err(Error::InvalidData("there is no group there to ungroup"));
+        }
+        let grouped = named_groups(data, axis, &runs, id)?;
+        self.sheet_mut(sheet)?.set_outline(axis, grouped);
+        Ok(())
+    }
+
+    pub(super) fn clear_outline(
+        &mut self,
+        sheet: &str,
+        axis: Option<DataAxis>,
+    ) -> Result<(), Error> {
+        let data = self.sheet_mut(sheet)?;
+        data.outlines
+            .retain(|group| axis.is_some_and(|axis| group.axis != axis));
+        data.refresh_outline();
+        Ok(())
+    }
+
+    pub(super) fn auto_outline(
+        &mut self,
+        sheet: &str,
+        range: Option<Range>,
+        id: &str,
+    ) -> Result<(), Error> {
+        check_id(id)?;
+        let index = self.sheet_index(sheet)?;
+        if let Some(range) = range {
+            range.check()?;
+        }
+        let data = &self.sheets[index];
+        let area = range.unwrap_or_else(|| data.bounds());
+        let mut found: [Vec<(u32, u32)>; 2] = [Vec::new(), Vec::new()];
+        for (&at, input) in &data.cells {
+            if !input.starts_with('=') || !area.has(at) {
+                continue;
+            }
+            let place = crate::formula::Place { sheet: index, at };
+            for read in self.formulas.written_references(place) {
+                // A summary right below the rows it reads, or right of the columns.
+                if read.end_row + 1 == at.row
+                    && read.start_row < read.end_row
+                    && (read.start_col..=read.end_col).contains(&at.col)
+                {
+                    found[0].push((read.start_row, read.end_row));
+                }
+                if read.end_col + 1 == at.col
+                    && read.start_col < read.end_col
+                    && (read.start_row..=read.end_row).contains(&at.row)
+                {
+                    found[1].push((read.start_col, read.end_col));
+                }
+            }
+        }
+        if found.iter().all(Vec::is_empty) {
+            return Err(Error::InvalidData("Cannot create an outline."));
+        }
+        let mut made = Vec::new();
+        let mut taken = 0;
+        for (axis, mut groups) in [DataAxis::Rows, DataAxis::Columns].into_iter().zip(found) {
+            if groups.is_empty() {
+                continue;
+            }
+            groups.sort_unstable();
+            groups.dedup();
+            let runs: Vec<_> = line_levels(&groups)
+                .into_iter()
+                .map(|(s, e, level)| (s, e, level.min(MAX_LEVEL)))
+                .collect();
+            let mut list = Vec::new();
+            for (start, end, _) in level_groups(&runs) {
+                taken += 1;
+                let id = numbered(id, taken);
+                check_id(&id)?;
+                if data
+                    .outlines
+                    .iter()
+                    .any(|group| group.id == id && group.axis != axis)
+                {
+                    return Err(Error::DuplicateId {
+                        kind: "outline",
+                        id,
+                    });
+                }
+                list.push(OutlineGroup {
+                    id,
+                    axis,
+                    start,
+                    end,
+                    collapsed: false,
+                });
+            }
+            made.push((axis, list));
+        }
+        let data = &mut self.sheets[index];
+        for (axis, list) in made {
+            data.set_outline(axis, list);
+        }
+        Ok(())
+    }
+}
+
+/// The `n`th ID made from an operation's: `id`, then `id-2`, `id-3`…
+fn numbered(id: &str, n: usize) -> String {
+    if n == 1 {
+        id.to_owned()
+    } else {
+        format!("{id}-{n}")
+    }
+}
+
+/// An outline's lines as Excel keeps them: runs of lines with their level, in order; lines
+/// at level 0 left out.
+fn line_levels(groups: &[(u32, u32)]) -> Vec<(u32, u32, u8)> {
+    let mut changes = BTreeMap::<u32, i32>::new();
+    for &(start, end) in groups {
+        *changes.entry(start).or_default() += 1;
+        *changes.entry(end + 1).or_default() -= 1;
+    }
+    let mut runs = Vec::new();
+    let mut level = 0i32;
+    let mut from = 0;
+    for (&at, &change) in &changes {
+        if level > 0 && at > from {
+            runs.push((from, at - 1, u8::try_from(level).unwrap_or(u8::MAX)));
+        }
+        level += change;
+        from = at;
+    }
+    runs
+}
+
+/// Each level's runs of lines at that level or deeper, by start then level: the groups.
+fn level_groups(runs: &[(u32, u32, u8)]) -> Vec<(u32, u32, u8)> {
+    let deepest = runs.iter().map(|&(_, _, level)| level).max().unwrap_or(0);
+    let mut groups = Vec::new();
+    for level in 1..=deepest {
+        let mut open: Option<(u32, u32)> = None;
+        for &(start, end, at) in runs {
+            if at < level {
+                if let Some((s, e)) = open.take() {
+                    groups.push((s, e, level));
+                }
+                continue;
+            }
+            open = match open {
+                Some((s, e)) if e + 1 == start => Some((s, end)),
+                Some((s, e)) => {
+                    groups.push((s, e, level));
+                    Some((start, end))
+                }
+                None => Some((start, end)),
+            };
+        }
+        if let Some((s, e)) = open {
+            groups.push((s, e, level));
+        }
+    }
+    groups.sort_by_key(|&(start, _, level)| (start, level));
+    groups
+}
+
+/// The groups of `runs`, named: an old group's ID when one equals or lies in a new group at
+/// its level (else one it overlaps there), new ones from `id`. A group keeps its collapsed
+/// state only when it is unchanged.
+fn named_groups(
+    data: &Sheet,
+    axis: DataAxis,
+    runs: &[(u32, u32, u8)],
+    id: &str,
+) -> Result<Vec<OutlineGroup>, Error> {
+    let old: Vec<(&OutlineGroup, u8)> = levels(&data.outlines, axis)?
+        .into_iter()
+        .map(|(index, level)| (&data.outlines[index], level))
+        .collect();
+    let mut used = vec![false; old.len()];
+    let mut made = 0;
+    let mut result = Vec::new();
+    for (start, end, level) in level_groups(runs) {
+        let pick = |test: &dyn Fn(&OutlineGroup, u8) -> bool, used: &[bool]| {
+            old.iter()
+                .enumerate()
+                .filter(|&(at, &(group, depth))| !used[at] && test(group, depth))
+                .min_by_key(|(_, (group, _))| group.start)
+                .map(|(at, _)| at)
+        };
+        let found = pick(
+            &|g, depth| depth == level && g.start >= start && g.end <= end,
+            &used,
+        )
+        .or_else(|| pick(&|g, _| g.start == start && g.end == end, &used))
+        .or_else(|| {
+            pick(
+                &|g, depth| depth == level && g.start <= end && start <= g.end,
+                &used,
+            )
+        });
+        if let Some(at) = found {
+            used[at] = true;
+            let (old, _) = old[at];
+            result.push(OutlineGroup {
+                id: old.id.clone(),
+                axis,
+                start,
+                end,
+                collapsed: old.collapsed && old.start == start && old.end == end,
+            });
+        } else {
+            made += 1;
+            let id = numbered(id, made);
+            check_id(&id)?;
+            if data.outlines.iter().any(|group| group.id == id) {
+                return Err(Error::DuplicateId {
+                    kind: "outline",
+                    id,
+                });
+            }
+            result.push(OutlineGroup {
+                id,
+                axis,
+                start,
+                end,
+                collapsed: false,
+            });
+        }
+    }
+    Ok(result)
+}
+
+impl Sheet {
+    fn axis_groups(&self, axis: DataAxis) -> Vec<(u32, u32)> {
+        self.outlines
+            .iter()
+            .filter(|group| group.axis == axis)
+            .map(|group| (group.start, group.end))
+            .collect()
+    }
+
+    fn set_outline(&mut self, axis: DataAxis, groups: Vec<OutlineGroup>) {
+        self.outlines.retain(|group| group.axis != axis);
+        self.outlines.extend(groups);
+        self.refresh_outline();
+    }
+
+    fn lines(&self, axis: DataAxis) -> u32 {
+        match axis {
+            DataAxis::Rows => self.rows.count,
+            DataAxis::Columns => self.columns.count,
+        }
     }
 }

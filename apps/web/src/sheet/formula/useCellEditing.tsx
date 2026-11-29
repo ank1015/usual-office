@@ -4,7 +4,7 @@
 // kept in the editor's `EditStore`; the grid draws it and gives the keys and the pointer here
 // first.
 
-import type { CellRef } from '@usual-office/core';
+import type { CellRef, ValidationAlertStyle } from '@usual-office/core';
 import {
   type ChangeEvent,
   type KeyboardEvent,
@@ -34,6 +34,18 @@ import {
   sheetPrefix,
 } from './tokens.ts';
 import './formula.css';
+
+export type ValidationAlertState = {
+  style: ValidationAlertStyle;
+  title: string | undefined;
+  text: string | undefined;
+  /** Keeps what was typed. */
+  proceed: () => void;
+  /** Goes back to the edit, with what was typed. */
+  retry: () => void;
+  /** Leaves the cell as it was. */
+  cancel: () => void;
+};
 
 const MOVES: Record<string, [Dimension, number]> = {
   ArrowUp: ['row', -1],
@@ -131,9 +143,14 @@ export function useCellEditing(
     });
   }
 
-  /** Puts what is typed into the cell where the edit began. */
-  const [warning, setWarning] = useState<{ title?: string; text?: string; proceed: () => void }>();
+  /**
+   * A data validation alert, shown when what was typed fails the cell's rule, as Excel's: Stop
+   * offers Retry (back to the edit) and Cancel; Warning, keeping it (Yes), editing it (No) or
+   * Cancel; Information, keeping it (OK) or Cancel.
+   */
+  const [alert, setAlert] = useState<ValidationAlertState>();
 
+  /** Puts what is typed into the cell where the edit began. */
   function commit() {
     const s = store.get();
     if (s === undefined) return;
@@ -144,16 +161,30 @@ export function useCellEditing(
       at = cellOf(s);
     const proceed = () =>
       editor.apply(withTypedLink({ type: 'setCell', sheet, ...at, input: text }));
-    if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert?.style === 'warning') {
+    if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert !== undefined) {
+      let result;
       try {
-        const result = editor.workbook.validateCellInput(sheet, at, text);
-        if (!result.valid && result.alert?.style === 'warning') {
-          setWarning({ ...result.alert.message, proceed });
-          return;
-        }
+        result = editor.workbook.validateCellInput(sheet, at, text);
       } catch {
         // The editor reports a refused input through its normal operation path.
         proceed();
+        return;
+      }
+      if (!result.valid && result.alert !== undefined) {
+        const back = () => {
+          if (editor.sheet === sheet) grid.go(at);
+        };
+        setAlert({
+          style: result.alert.style,
+          title: result.alert.message?.title,
+          text: result.alert.message?.text,
+          proceed,
+          retry: () => {
+            back();
+            store.set({ ...s, text, caret: text.length, placeCaret: true });
+          },
+          cancel: back,
+        });
         return;
       }
     }
@@ -369,8 +400,8 @@ export function useCellEditing(
     cellEditing: here ? editing : undefined,
     setEditing,
     commit,
-    warning,
-    setWarning,
+    alert,
+    setAlert,
     onKey,
     onChange,
     onSelect,

@@ -14,7 +14,6 @@ import { clipboardEvents } from './clipboard.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
-import { RibbonDialog } from './ribbon/controls.tsx';
 import { NameBoxList } from './ribbon/FormulaBarParts.tsx';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
@@ -48,7 +47,10 @@ import {
 } from './gridSelection.ts';
 import { GridWindow } from './GridWindow.tsx';
 import { HeaderMenu } from './menu/HeaderMenu.tsx';
+import { OutlineFrame } from './outline/OutlineFrame.tsx';
 import { openPickerAt } from './table/tableActions.ts';
+import { ValidationAlert } from './validation/ValidationAlert.tsx';
+import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
 import { rowSizes } from './rowFit.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
@@ -124,7 +126,6 @@ export function Grid() {
   // The pointer of a drag over the cells (a selection, or a reference pointed at).
   const dragPointer = useRef<number>(undefined);
   const { active, last, prior } = selection;
-  const inputMessage = editor.workbook.dataValidation(sheet, active)?.inputMessage;
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
   // The edit under way, kept by the editor: a formula's goes on while another sheet is shown.
@@ -638,11 +639,6 @@ export function Grid() {
             {...clipboardEvents(editor, editing !== undefined)}
           />
         </FormulaBarField>
-        {inputMessage?.text ? (
-          <span className="formula-input-message" role="note" title={inputMessage.text}>
-            {inputMessage.text}
-          </span>
-        ) : null}
         <button
           type="button"
           className="x-formula-expand"
@@ -656,99 +652,108 @@ export function Grid() {
         </button>
       </div>
       <div className="x-main">
-        <div
-          ref={viewport.ref}
-          className="grid"
-          data-direction={rtl ? 'rtl' : undefined}
-          role="grid"
-          aria-label="Sheet"
-          aria-rowcount={rowCount + 1}
-          aria-colcount={columnCount + 1}
-          style={{
-            scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
-          }}
-          onScroll={viewport.sync}
-          onPointerDown={startDrag}
-          onPointerMove={onDragMove}
-          onPointerUp={endDrag}
-          onLostPointerCapture={(e) => {
-            drag.current = undefined;
-            if (dragPointer.current === e.pointerId) {
-              dragPointer.current = undefined;
-              scroller.stop();
-              formula.pointerUp(e);
-            }
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            const target = hit(e.clientX, e.clientY);
-            if (target === undefined) return;
-            if (target.kind !== 'cell') {
-              const { kind, at } = target;
-              // Right-clicking a header outside the selected columns (rows) selects it first.
-              const selected = ranges.some((r) =>
-                kind === 'row'
-                  ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
-                  : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
-              );
-              if (!selected) {
-                commit();
-                setSelection({
-                  active: at,
-                  prior: [],
-                  last: across(between(at, at), kind, rowCount, columnCount),
-                });
-              }
-              setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
-              return;
-            }
-            // Right-clicking outside the selection selects the cell first, as Sheets does.
-            if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
-              commit();
-              setSelection(selectCell(merges, target.at));
-            }
-            editor.setContextMenu({ x: e.clientX, y: e.clientY });
-          }}
-          onDoubleClick={(e) => {
-            const target = hit(e.clientX, e.clientY);
-            if (target?.kind !== 'cell' || editing !== undefined) return;
-            // A merged cell is edited in its top-left; a dropdown's opens its picker.
-            const at = topLeft(merges, target.at);
-            if (openPickerAt(editor, at)) return;
-            setEditing(data.get(at.row, at.col)?.input ?? '');
-          }}
+        <OutlineFrame
+          rows={rows}
+          cols={cols}
+          view={viewport.view}
+          zoom={zoom}
+          frozenRows={layout.frozenRows}
+          frozenColumns={layout.frozenColumns}
         >
-          <GridWindow
-            rows={rows}
-            cols={cols}
-            rtl={rtl}
-            viewport={viewport}
-            selection={selection}
-            cellAt={data.get}
-            formatAt={(row, col) => formats.get(cellKey(row, col))}
-            nextInputColumn={data.nextInputColumn}
-            editing={formula.cellEditing}
-            merges={merges}
-            borders={editor.view.borders}
-            frozenRows={layout.frozenRows}
-            frozenColumns={layout.frozenColumns}
-            fill={fill}
-            onResize={onResize}
-            onFit={onFit}
-            onShow={onShow}
-            onFreeze={onFreeze}
-            onSelectAll={() => {
-              commit();
-              setSelection({ active: ORIGIN, prior: [], last: all });
-              focusCells();
+          <div
+            ref={viewport.ref}
+            className="grid"
+            data-direction={rtl ? 'rtl' : undefined}
+            role="grid"
+            aria-label="Sheet"
+            aria-rowcount={rowCount + 1}
+            aria-colcount={columnCount + 1}
+            style={{
+              scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
             }}
-            onAppendRows={(size) => {
-              commit();
-              onAppendRows(size);
-              focusCells();
+            onScroll={viewport.sync}
+            onPointerDown={startDrag}
+            onPointerMove={onDragMove}
+            onPointerUp={endDrag}
+            onLostPointerCapture={(e) => {
+              drag.current = undefined;
+              if (dragPointer.current === e.pointerId) {
+                dragPointer.current = undefined;
+                scroller.stop();
+                formula.pointerUp(e);
+              }
             }}
-          />
-        </div>
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const target = hit(e.clientX, e.clientY);
+              if (target === undefined) return;
+              if (target.kind !== 'cell') {
+                const { kind, at } = target;
+                // Right-clicking a header outside the selected columns (rows) selects it first.
+                const selected = ranges.some((r) =>
+                  kind === 'row'
+                    ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                    : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+                );
+                if (!selected) {
+                  commit();
+                  setSelection({
+                    active: at,
+                    prior: [],
+                    last: across(between(at, at), kind, rowCount, columnCount),
+                  });
+                }
+                setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+                return;
+              }
+              // Right-clicking outside the selection selects the cell first, as Sheets does.
+              if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
+                commit();
+                setSelection(selectCell(merges, target.at));
+              }
+              editor.setContextMenu({ x: e.clientX, y: e.clientY });
+            }}
+            onDoubleClick={(e) => {
+              const target = hit(e.clientX, e.clientY);
+              if (target?.kind !== 'cell' || editing !== undefined) return;
+              // A merged cell is edited in its top-left; a dropdown's opens its picker.
+              const at = topLeft(merges, target.at);
+              if (openPickerAt(editor, at)) return;
+              setEditing(data.get(at.row, at.col)?.input ?? '');
+            }}
+          >
+            <GridWindow
+              rows={rows}
+              cols={cols}
+              rtl={rtl}
+              viewport={viewport}
+              selection={selection}
+              cellAt={data.get}
+              formatAt={(row, col) => formats.get(cellKey(row, col))}
+              nextInputColumn={data.nextInputColumn}
+              editing={formula.cellEditing}
+              merges={merges}
+              borders={editor.view.borders}
+              frozenRows={layout.frozenRows}
+              frozenColumns={layout.frozenColumns}
+              fill={fill}
+              onResize={onResize}
+              onFit={onFit}
+              onShow={onShow}
+              onFreeze={onFreeze}
+              onSelectAll={() => {
+                commit();
+                setSelection({ active: ORIGIN, prior: [], last: all });
+                focusCells();
+              }}
+              onAppendRows={(size) => {
+                commit();
+                onAppendRows(size);
+                focusCells();
+              }}
+            />
+          </div>
+        </OutlineFrame>
         <TaskPaneHost />
       </div>
       {headerMenu === undefined ? null : (
@@ -758,22 +763,18 @@ export function Grid() {
           onClose={() => setHeaderMenu(undefined)}
         />
       )}
-      {formula.warning ? (
-        <RibbonDialog
-          title={formula.warning.title || 'Data validation warning'}
-          close={() => formula.setWarning(undefined)}
-          action="Keep value"
-          submit={() => {
-            formula.warning?.proceed();
-            formula.setWarning(undefined);
+      {formula.alert ? (
+        <ValidationAlert
+          alert={formula.alert}
+          done={() => {
+            formula.setAlert(undefined);
             focusCells();
           }}
-        >
-          <p>{formula.warning.text || 'This value does not match the rule for this cell.'}</p>
-        </RibbonDialog>
+        />
       ) : null}
       {formula.assist}
       <FilterPopups />
+      <ValidationListPopup />
     </>
   );
 }

@@ -422,7 +422,8 @@ impl Workbook {
         Ok(self.sheet(sheet)?.objects.filter.clone())
     }
 
-    /// The rows the sheet's filter hides, in order, from the cells' current values. Rows hidden
+    /// The rows the sheet's filter hides, in order, from the cells' current values, with those
+    /// its tables' slicers hide (a row is shown when it meets both, as in Excel). Rows hidden
     /// by hand are not among them (see `layout`); a row may be both.
     ///
     /// # Errors
@@ -430,19 +431,18 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn filtered_rows(&self, sheet: &str) -> Result<Vec<u32>, Error> {
         let index = self.sheet_index(sheet)?;
-        let Some(filter) = &self.sheets[index].objects.filter else {
-            return Ok(Vec::new());
-        };
-        let first = filter.range.start_row + 1;
-        let today = self.formulas.now().floor();
-        Ok((first..=filter.range.end_row)
-            .filter(|&row| {
+        let mut hidden = self.slicer_hidden_rows(index);
+        if let Some(filter) = &self.sheets[index].objects.filter {
+            let first = filter.range.start_row + 1;
+            let today = self.formulas.now().floor();
+            hidden.extend((first..=filter.range.end_row).filter(|&row| {
                 !filter
                     .criteria
                     .iter()
                     .all(|c| self.shows(index, row, first, c, today))
-            })
-            .collect())
+            }));
+        }
+        Ok(hidden.into_iter().collect())
     }
 
     /// Whether a row meets one column's criteria. `first` is the first row below the header.

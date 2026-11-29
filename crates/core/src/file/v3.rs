@@ -355,6 +355,12 @@ fn refuse_what_later_versions_add(file: &FileV3) -> Result<(), Error> {
             file.version
         )));
     }
+    if file.version < 13 && file.sheets.iter().any(|sheet| sheet.insert.is_v13()) {
+        return Err(invalid(format!(
+            "a version {} file cannot hold what version 13 adds",
+            file.version
+        )));
+    }
     Ok(())
 }
 

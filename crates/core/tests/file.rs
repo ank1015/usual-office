@@ -735,3 +735,38 @@ fn the_v12_fixture_keeps_print_titles_headers_footers_and_page_order() {
     let previous = file::from_json(include_str!("fixtures/v10.json")).unwrap();
     assert!(!previous.page_layout("sheet-2").unwrap().setup.gridlines);
 }
+
+#[test]
+fn the_v13_fixture_keeps_turned_drawings_and_the_pivot_s_shown_values_and_order() {
+    let fixture = include_str!("fixtures/v13.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let drawings = workbook.drawings("sheet-1").unwrap();
+    assert!((drawings[0].rotation - 45.0).abs() < f64::EPSILON);
+    assert!(drawings[0].lock_aspect && !drawings[0].flip_horizontal);
+    assert!(drawings[1].flip_horizontal && drawings[1].flip_vertical);
+    // The table's slicer selects Games: Books' row is hidden.
+    assert_eq!(
+        workbook.slicers("sheet-1").unwrap()[0].table.as_deref(),
+        Some("t1")
+    );
+    assert_eq!(workbook.filtered_rows("sheet-1").unwrap(), [1]);
+    let pivot = &workbook.pivot_tables("sheet-1").unwrap()[0];
+    assert_eq!(pivot.measures[0].name.as_deref(), Some("Share"));
+    let data = workbook.pivot_data("sheet-1", "p1").unwrap();
+    // Sorted by Share, largest first, as fractions of the grand total.
+    assert_eq!(
+        data.row_labels,
+        [[Value::Text("Games".into())], [Value::Text("Books".into())]]
+    );
+    assert_eq!(data.values, [[Some(0.75)], [Some(0.25)]]);
+    assert_eq!(data.grand_totals, [Some(1.0)]);
+    let saved = file::to_json(&workbook);
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(12);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+}

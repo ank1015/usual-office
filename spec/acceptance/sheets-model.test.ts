@@ -994,10 +994,10 @@ describe('[SHEETS-MODEL-006] kept', () => {
   test('newly written files have a new version', () => {
     using workbook = Workbook.create();
     // This change wrote version 2; links, comments, filters, tables and charts made it 3, chart options 4,
-    // date conditions counted from today 5, and Home formatting and annotations 6, Insert objects 7, Layout and Formula settings 8, Data rules and outlines 9, Excel rules, scoped names and fitted pages 10, relative names 11, and print titles, headers and footers 12.
+    // date conditions counted from today 5, and Home formatting and annotations 6, Insert objects 7, Layout and Formula settings 8, Data rules and outlines 9, Excel rules, scoped names and fitted pages 10, relative names 11, print titles, headers and footers 12, and turned drawings, pivot value options and table slicers 13.
     expect(JSON.parse(workbook.toJson())).toMatchObject({
       format: 'usual-office/workbook',
-      version: 12,
+      version: 13,
     });
   });
 

@@ -1,188 +1,249 @@
-/* Filters and sorting: the filter's outline and buttons, its headers, its menu, the sort dialog. */
-:root {
-  --filter: #188038;
-  --filter-soft: #e6f4ea;
-}
+/* Filters: the header cells' buttons, Excel's filter dropdown and its dialogs; the sort dialog. */
 
-.filter-outline {
-  position: absolute;
-  z-index: 1;
-  box-sizing: border-box;
-  border: 0 solid var(--filter);
-  pointer-events: none;
-}
-
+/* Excel's filter button: a small white square in the header cell's right, a grey ⌄. */
 .filter-button {
   position: absolute;
   z-index: 3;
   display: grid;
   place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: white;
-  color: var(--filter);
-}
-
-.filter-button:hover,
-.filter-button[aria-expanded='true'] {
-  background: var(--filter-soft);
-}
-
-.grid-header[data-filter='true']:not([data-on='true']) {
-  background: var(--filter-soft);
-}
-
-/* A column's filter menu. */
-.filter-menu {
-  position-area: none;
-  width: 300px;
-  max-height: min(86vh, 720px);
-  margin: 0;
-  padding: 6px 0 0;
-}
-
-.filter-menu .filter-section-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 16px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.filter-menu .filter-section-toggle:hover {
-  background: var(--hover);
-}
-
-.filter-menu .filter-section-toggle svg {
-  flex: none;
-  transition: transform 0.1s;
-}
-
-.filter-menu .filter-section-toggle[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
-
-.filter-section {
-  display: grid;
-  gap: 8px;
-  padding: 4px 16px 10px;
-}
-
-.filter-section select,
-.filter-section input[type='text'],
-.filter-section input[type='search'] {
-  width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
+  padding: 0;
+  border: 1px solid var(--x-stroke, #d1d1d1);
+  border-radius: 2px;
+  background: var(--x-surface, #fff);
+  color: var(--x-text-3, #616161);
+}
+
+.filter-button:hover {
+  border-color: var(--x-text-3, #616161);
+  background: var(--x-hover, #f5f5f5);
+}
+
+.filter-button[aria-expanded='true'] {
+  background: var(--x-pressed, #e0e0e0);
+}
+
+.filter-button[data-on='true'] {
+  color: var(--x-green, #0f7c41);
+}
+
+/* A column's filter dropdown: Excel's menu, then the search and the values. */
+.x-menu.filter-menu {
+  width: 272px;
+  max-width: calc(100vw - 8px);
+  padding: 4px 0 0;
+}
+
+.filter-search {
+  position: relative;
+  margin: 8px 12px 6px;
+}
+
+.filter-search .x-icon {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  color: var(--x-text-3);
+  pointer-events: none;
+}
+
+.filter-search input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 30px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
   border-radius: 4px;
-  background: white;
-  color: var(--ink);
+  background: var(--x-surface);
+  color: var(--x-text);
   font: inherit;
 }
 
-.filter-section select:focus,
-.filter-section input:focus {
-  border-color: var(--accent);
+.filter-search input:focus {
+  border-bottom: 2px solid var(--x-green);
   outline: none;
 }
 
-.filter-section input[aria-invalid='true'] {
-  border-color: #d93025;
-}
-
-.filter-values-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-}
-
-.filter-values-head button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  text-decoration: underline;
-}
-
-.filter-values-head .filter-count {
-  margin-left: auto;
-  color: var(--muted);
-}
-
 .filter-values {
-  max-height: 200px;
+  display: flex;
+  flex-direction: column;
+  max-height: 196px;
+  margin: 0 12px;
+  padding: 4px 0;
   overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
 }
 
 .filter-values label {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
-  min-height: 26px;
-  accent-color: var(--accent);
+  height: 28px;
+  padding: 0 8px;
+  accent-color: var(--x-green);
 }
 
-.filter-values .filter-value-text {
+.filter-values label:hover {
+  background: var(--x-hover);
+}
+
+.filter-values input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.filter-value-text {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.filter-values .filter-value-count {
-  color: var(--muted);
-  font-size: 12px;
+.filter-none {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--x-text-3);
 }
 
 .filter-buttons {
-  position: sticky;
-  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  background: white;
+  padding: 12px;
 }
 
 .filter-buttons button {
-  padding: 6px 14px;
-  border: 1px solid var(--line);
+  min-width: 80px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--x-stroke);
   border-radius: 4px;
-  background: white;
-  color: var(--accent);
+  background: var(--x-surface);
+  color: var(--x-text);
   font: inherit;
+  font-weight: 600;
+}
+
+.filter-buttons button:hover:not(:disabled) {
+  background: var(--x-hover);
 }
 
 .filter-buttons .primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: white;
+  border-color: transparent;
+  background: var(--x-green);
+  color: #fff;
 }
 
-.filter-buttons button:disabled {
-  opacity: 0.5;
+.filter-buttons .primary:hover:not(:disabled) {
+  background: var(--x-green-hover);
+}
+
+.filter-buttons .primary:disabled {
+  background: #f0f0f0;
+  color: var(--x-disabled);
+}
+
+/* The colour submenus' swatches. */
+.filter-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 24px);
+  gap: 6px;
+  padding: 2px 12px 8px;
 }
 
 .filter-swatch {
-  flex: none;
-  width: 14px;
-  height: 14px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 1px solid rgb(0 0 0 / 15%);
   border-radius: 2px;
+}
+
+.filter-swatch:hover,
+.filter-swatch:focus-visible {
+  outline: 2px solid var(--x-text);
+  outline-offset: 1px;
+}
+
+.filter-swatch[aria-checked='true'] {
+  outline: 2px solid var(--x-green);
+  outline-offset: 1px;
+}
+
+/* Custom AutoFilter and Top 10 AutoFilter. */
+.editor .sheet-dialog.filter-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.filter-dialog-lead {
+  margin: 0 0 8px;
+}
+
+.filter-dialog-column {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.filter-dialog-row {
+  display: flex;
+  gap: 8px;
+}
+
+.filter-dialog-row :is(select, input) {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+}
+
+.filter-dialog-row :is(select, input):focus {
+  border-bottom: 2px solid var(--x-green);
+  outline: none;
+}
+
+.filter-dialog-row input:disabled {
+  background: #f5f5f5;
+}
+
+.filter-dialog-row input[aria-invalid='true'] {
+  border-color: var(--x-red);
+}
+
+.filter-top-dialog .filter-dialog-row input {
+  flex: 0 0 88px;
+}
+
+.filter-dialog-join {
+  display: flex;
+  gap: 20px;
+  margin: 12px 0;
+  accent-color: var(--x-green);
+}
+
+.filter-dialog-join label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-dialog-hint {
+  margin: 16px 0 0;
+  color: var(--x-text-3);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* Advanced range sorting options. */

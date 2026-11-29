@@ -11,7 +11,7 @@ import type { Shortcut } from '../shortcuts.ts';
 
 export type SheetFilter = {
   filter: Filter | null;
-  /** The rows the filter hides, in order. */
+  /** The rows the filter and the table slicers hide, in order. */
   filtered: number[];
 };
 
@@ -30,7 +30,9 @@ export function sheetFilter({
     return cache.value;
   }
   const filter = workbook.filter(sheet);
-  const value = filter === null ? NONE : { filter, filtered: workbook.filteredRows(sheet) };
+  // Table slicers hide rows too, with no filter on the sheet.
+  const filtered = workbook.filteredRows(sheet);
+  const value = filter === null && filtered.length === 0 ? NONE : { filter, filtered };
   cache = { workbook, sheet, version, value };
   return value;
 }

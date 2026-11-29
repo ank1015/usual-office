@@ -101,123 +101,6 @@
   font-size: 11px;
 }
 
-.sheet-object-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 6;
-}
-.sheet-object-card {
-  position: absolute;
-  pointer-events: auto;
-  background: #fffdfb;
-  color: var(--ink);
-  border: 1px solid #c7bcd0;
-  font-size: 12px;
-}
-.sheet-object-drawing {
-  cursor: move;
-  background: transparent;
-  border-color: transparent;
-  touch-action: none;
-}
-.sheet-object-drawing[data-selected='true'] {
-  border-color: var(--accent);
-}
-.sheet-object-shape {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  text-align: center;
-  padding: 6px;
-  overflow: hidden;
-  white-space: pre-wrap;
-}
-.sheet-object-picture {
-  object-fit: contain;
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.sheet-object-remove,
-.sheet-object-resize {
-  position: absolute;
-  z-index: 1;
-  width: 21px;
-  height: 21px;
-  background: var(--ribbon-surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font: inherit;
-  padding: 0;
-  color: var(--ink);
-}
-.sheet-object-remove {
-  inset: 3px 3px auto auto;
-}
-.sheet-object-resize {
-  inset: auto -4px -4px auto;
-  cursor: nwse-resize;
-}
-.sheet-pivot-report {
-  max-width: 560px;
-  max-height: 240px;
-  padding: 4px 24px 4px 4px;
-  overflow: auto;
-}
-.sheet-pivot-report table {
-  border-collapse: collapse;
-}
-.sheet-pivot-report :is(td, th) {
-  padding: 4px 7px;
-  border: 1px solid var(--line);
-  white-space: nowrap;
-}
-.sheet-pivot-report thead {
-  background: var(--accent-soft);
-}
-.sheet-pivot-report td {
-  text-align: right;
-}
-.sheet-slicer {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.slicer-heading {
-  display: flex;
-  align-items: center;
-  padding: 2px 5px 2px 8px;
-  background: var(--accent-soft);
-}
-.slicer-heading strong {
-  flex: 1;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.slicer-options {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  gap: 3px;
-  padding: 5px;
-}
-.slicer-options button {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  text-align: start;
-  padding: 4px 7px;
-  min-height: 26px;
-  background: white;
-  font: inherit;
-  color: var(--ink);
-}
-.slicer-options button[aria-pressed='true'] {
-  background: var(--accent-soft);
-}
 .cell-data-bar {
   position: absolute;
   top: 2px;
@@ -288,7 +171,6 @@
     .grid-cell > .grid-editor,
     .grid-cell > .grid-standalone-checkbox,
     .grid-cell > .sheet-object-picture,
-    .sheet-object-card,
     .chart-frame,
     .grid-end form
   ) {
