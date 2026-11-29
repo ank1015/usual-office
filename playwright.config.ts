@@ -3,6 +3,14 @@ import { defineConfig, devices } from '@playwright/test';
 // PREVIEW_PORT lets several checkouts test their own builds at once.
 const port = Number(process.env['PREVIEW_PORT'] ?? 4173);
 
+// Chromium on Linux rounds each glyph's width to whole pixels unless hinting is off, which
+// makes text wider than on macOS and Windows: the ribbon's rows would then fit differently on
+// CI than where they were measured.
+const chrome = {
+  ...devices['Desktop Chrome'],
+  launchOptions: { args: ['--font-render-hinting=none'] },
+};
+
 // The app as it ships: built, served by `vite preview`, in Chromium. No retries: a test that
 // passes only sometimes is a bug to fix, not to hide.
 export default defineConfig({
@@ -16,14 +24,14 @@ export default defineConfig({
   },
   projects: [
     // The app's own browser tests.
-    { name: 'app', testDir: 'apps/web/e2e', use: { ...devices['Desktop Chrome'] } },
+    { name: 'app', testDir: 'apps/web/e2e', use: chrome },
     // The spec's acceptance tests (spec/README.md).
     {
       name: 'spec',
       testDir: 'spec/acceptance',
       // Only the browser tests: the engine's are .test.ts, run by vitest.
       testMatch: '**/*.spec.ts',
-      use: { ...devices['Desktop Chrome'] },
+      use: chrome,
     },
   ],
   webServer: {
