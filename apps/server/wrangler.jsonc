@@ -1,6 +1,7 @@
 // The app on Cloudflare: one Worker. Cloudflare serves the built app (../web/dist) as static
 // files; every address that is not a file is index.html, which routes by its hash. Only /api
-// runs this Worker's code (src/index.ts), with accounts in D1 (migrations/).
+// runs this Worker's code (src/index.ts), with accounts in D1 (migrations/) and each file on the
+// server in a Durable Object of its own, its room (src/rooms).
 //
 // This file is for local runs and tests: its database is local (.wrangler/), and it has no
 // email. A deploy uses the config scripts/deploy-config.ts makes from it, with the database
@@ -31,4 +32,11 @@
       "migrations_dir": "migrations",
     },
   ],
+  // A file's room, which orders its changes and keeps them, in its own SQLite storage. A class
+  // is added, renamed or removed only by a new migration here, after the others, never by
+  // editing one: wrangler deploy applies them.
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "WorkbookRoom" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkbookRoom"] }],
 }

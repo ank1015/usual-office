@@ -189,6 +189,10 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(terser@5.51.4))
 
   apps/server:
+    dependencies:
+      '@usual-office/core':
+        specifier: workspace:*
+        version: link:../../packages/core
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261128.1

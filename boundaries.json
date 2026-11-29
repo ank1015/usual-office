@@ -28,7 +28,7 @@
       ]
     },
     "@usual-office/server": {
-      "workspace": [],
+      "workspace": ["@usual-office/core"],
       "external": ["wrangler", "@cloudflare/workers-types"]
     }
   }
