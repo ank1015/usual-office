@@ -445,6 +445,54 @@ fn a_refused_restore_changes_nothing() {
     }
 }
 
+/// An undo moved past a merge made at the same time would put an input under it, or the merge
+/// back over one: the file could not be read again, so it is refused, as typing there is.
+#[test]
+fn a_restore_leaves_no_input_under_a_merge() {
+    let mut workbook = Workbook::new();
+    apply_all(
+        &mut workbook,
+        vec![
+            json!({"type": "setCell", "sheet": S, "row": 0, "col": 0, "input": "top"}),
+            json!({"type": "setCell", "sheet": S, "row": 5, "col": 5, "input": "kept"}),
+        ],
+    );
+    let typed = workbook
+        .apply_with_reverse(op(
+            json!({"type": "setCell", "sheet": S, "row": 1, "col": 1, "input": "x"}),
+        ))
+        .unwrap();
+    let unmerged = {
+        apply_all(
+            &mut workbook,
+            vec![json!({"type": "merge", "sheet": S, "range": r(4, 4, 6, 6), "how": "all"})],
+        );
+        workbook
+            .apply_with_reverse(op(
+                json!({"type": "unmerge", "sheet": S, "range": r(4, 4, 6, 6)}),
+            ))
+            .unwrap()
+    };
+    // Merged at the same time as the typing was undone, and typed under the merge undone.
+    apply_all(
+        &mut workbook,
+        vec![
+            json!({"type": "merge", "sheet": S, "range": r(0, 0, 2, 2), "how": "all"}),
+            json!({"type": "setCell", "sheet": S, "row": 5, "col": 5, "input": "typed"}),
+        ],
+    );
+    let before = file::to_json(&workbook);
+    let restore = json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"cells": [{"row": 1, "col": 1, "input": "back"}]}}]});
+    for refused in [restore, serde_json::to_value(&unmerged.reverse[0]).unwrap()] {
+        let shown = refused.to_string();
+        assert!(workbook.apply(op(refused)).is_err(), "{shown}");
+        assert_eq!(file::to_json(&workbook), before, "{shown}");
+    }
+    // Taking an input away under a merge is not refused: it leaves none there.
+    workbook.apply(typed.reverse[0].clone()).unwrap();
+    file::from_json(&file::to_json(&workbook)).unwrap();
+}
+
 /// A small generator of numbers, so that random changes are the same on every run.
 struct Random(u64);
 

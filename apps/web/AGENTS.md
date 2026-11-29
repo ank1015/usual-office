@@ -12,6 +12,7 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
 | `src/sync/`      | The server's files API, and the room's WebSocket (`transportFor`).   |
 | `src/share/`     | Share button and dialog, backing up, opening a link, server files.   |
 | `src/sheet/`     | The spreadsheet editor: `SheetEditor` loads and saves, `Grid` edits. |
+| `src/sync/`      | A file shared live: between tabs, and a device's copy of a server's. |
 | `e2e/`           | Browser tests, with Playwright, on the shipped build.                |
 | `vite.config.ts` | The build, and the service worker that makes it work offline.        |
 
@@ -37,6 +38,18 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
   applies them to the copy. `SheetEditor` renews the copy every `RENEW_CHANGES` changes or
   `RENEW_BYTES`, with each version kept, on opening a file with changes after its copy, and on
   leaving it. A change whose save failed is saved with the next.
+- **A file open in several tabs** (`src/sync/tabs.ts`, decision 0015): the tab holding the
+  file's Web Lock saves as above, its own changes and those of the other tabs, which it places
+  on its workbook and sends on once saved. The other tabs are devices (`src/sync/device.ts`):
+  their editor's changes go to it, and they save nothing of the workbook; their status says
+  "All changes saved" once it has placed them. Others' changes reach the editor through
+  `receive` (`src/sheet/editor.tsx`), never `apply`: it moves undo and redo, the selection and an
+  edit under way past them first. A file on a server (`server` in storage) is a device of its
+  room (`src/sync/stored.ts`), keeping its copy itself (`saveSynced`): its changes up to
+  `server.holds` are the order's, the later ones its own still to send. Shared to view, its
+  editor is read-only.
+- **Tests of the sync** run in Node on the real engine (`src/sync/sync.test.ts`): a randomised
+  run of copies through the stand-in server, `SYNC_SEEDS` and `SYNC_STEPS` for longer runs.
 
 ## Seeing it
 

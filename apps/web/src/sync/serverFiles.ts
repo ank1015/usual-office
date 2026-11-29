@@ -13,7 +13,7 @@ import {
   type ServerLink,
   type SheetFile,
 } from '../storage.ts';
-import { socketTransport } from './socketTransport.ts';
+import { socketTransport, type SocketTransportOptions } from './socketTransport.ts';
 
 export type Role = 'owner' | 'edit' | 'view';
 export type ShareRole = 'view' | 'edit';
@@ -185,8 +185,11 @@ export const openLink = (token: string, name: string) =>
  * THE SEAM for the sync client: the transport of a file's room on the server, which connects
  * at once and keeps connecting until closed. Its first message must be `hello`, on every open.
  */
-export function transportFor(fileId: string): Transport {
-  return socketTransport(fileId);
+export function transportFor(
+  fileId: string,
+  options: Pick<SocketTransportOptions, 'closed'> = {},
+): Transport {
+  return socketTransport(fileId, options);
 }
 
 /** A server file's workbook, as the order has it now: once, not kept in sync. */

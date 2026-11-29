@@ -960,3 +960,26 @@ fn a_version_13_file_opens_and_is_saved_at_the_current_version_at_excel_s_size()
         workbook.pivot_data("sheet-1", "p1").unwrap()
     );
 }
+
+/// A workbook read from its file is the workbook that wrote it, its formats', borders' and
+/// rules' rectangles too: devices given the server's file then undo by the same rectangles as
+/// the server (a restore names them).
+#[test]
+fn a_file_reads_back_as_the_workbook_that_wrote_it() {
+    let op = |value: serde_json::Value| -> Op { serde_json::from_value(value).unwrap() };
+    let cell = |col: u32| serde_json::json!({ "startRow": 0, "startCol": col, "endRow": 0, "endCol": col });
+    let mut workbook = Workbook::new();
+    for value in [
+        serde_json::json!({ "type": "setFormat", "sheet": "sheet-1", "range": cell(0), "format": { "bold": true } }),
+        serde_json::json!({ "type": "setFormat", "sheet": "sheet-1", "range": cell(2), "format": { "bold": true } }),
+        serde_json::json!({ "type": "setBorders", "sheet": "sheet-1", "range": cell(0), "borders": { "top": { "style": "solid", "color": "#112233" } } }),
+        serde_json::json!({ "type": "setBorders", "sheet": "sheet-1", "range": cell(2), "borders": { "top": { "style": "solid", "color": "#112233" } } }),
+        // Two rectangles side by side, as the operations left them: reading them one by one
+        // would join them.
+        serde_json::json!({ "type": "deleteColumns", "sheet": "sheet-1", "start": 1, "end": 1 }),
+    ] {
+        workbook.apply(op(value)).unwrap();
+    }
+    let json = file::to_json(&workbook);
+    assert_eq!(file::to_json(&file::from_json(&json).unwrap()), json);
+}

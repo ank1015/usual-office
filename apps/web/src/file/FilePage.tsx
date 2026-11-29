@@ -1,14 +1,18 @@
-import { clockNow, CoreError, type Envelope, Workbook } from '@usual-office/core';
+import { type Workbook } from '@usual-office/core';
 import { useEffect, useState } from 'react';
 
 import { hrefOf } from '../route.ts';
 import { SheetEditor } from '../sheet/SheetEditor.tsx';
 import { openFile, type SheetFile, type UploadFile } from '../storage.ts';
+import type { Sync } from '../sync/session.ts';
+import { ServerSession } from '../sync/stored.ts';
+import { TabSession } from '../sync/tabs.ts';
+import { opening } from './opening.ts';
 import { downloadFile } from './transfer.ts';
 
 export function FilePage({ id }: { id: string }) {
   const [opened, setOpened] = useState<
-    | { file: SheetFile; workbook: Workbook; replayed: number }
+    | { file: SheetFile; workbook: Workbook; replayed: number; sync: Sync | undefined }
     | { file: UploadFile }
     | { error: string }
   >();
@@ -16,20 +20,50 @@ export function FilePage({ id }: { id: string }) {
   useEffect(() => {
     let live = true;
     let workbook: Workbook | undefined;
-    void openFile(id)
-      .then((found) => {
-        if (!live) return;
-        if (found === undefined) throw new Error('There is no such file.');
-        const { file, changes } = found;
-        if (file.kind === 'upload') return setOpened({ file });
-        workbook = opening(file.content, changes);
-        setOpened({ file, workbook, replayed: changes.length });
-      })
-      .catch((cause: unknown) => {
-        if (live) setOpened({ error: cause instanceof Error ? cause.message : String(cause) });
-      });
+    let tabs: TabSession | undefined;
+    let sync: Sync | undefined;
+    void (async () => {
+      // Joined before the file is read: a tab that holds the order then reads all there is.
+      tabs = await TabSession.join(id);
+      // Closed meanwhile: the cleanup below has run, and left nothing.
+      if (!live) return void tabs?.leave();
+      const found = await openFile(id);
+      if (!live) return void tabs?.leave();
+      if (found === undefined) throw new Error('There is no such file.');
+      const { file, changes } = found;
+      if (file.kind === 'upload') return setOpened({ file });
+      const copySeq = file.seq ?? 0;
+      const last = file.lastSeq ?? copySeq;
+      const holds = tabs === undefined || tabs.state.role === 'order';
+      if (file.server !== undefined) {
+        // On a server: the tab that holds the file's lock keeps its copy.
+        const session = new ServerSession({ ...file, server: file.server }, changes, holds);
+        workbook = session.view;
+        sync = session;
+        setOpened({ file, workbook, replayed: 0, sync });
+        return;
+      }
+      workbook = opening(file.content, changes);
+      if (tabs !== undefined) {
+        tabs.opened(
+          holds
+            ? {
+                role: 'order',
+                base: last,
+                log: changes.map((envelope, i) => ({ seq: copySeq + i + 1, envelope })),
+              }
+            : { role: 'device', confirmed: opening(file.content, changes), seq: last },
+        );
+        sync = tabs;
+      }
+      setOpened({ file, workbook, replayed: holds ? changes.length : 0, sync });
+    })().catch((cause: unknown) => {
+      if (live) setOpened({ error: cause instanceof Error ? cause.message : String(cause) });
+    });
     return () => {
       live = false;
+      const closing = [sync, tabs].filter((s, i, all) => s !== undefined && all.indexOf(s) === i);
+      for (const session of closing) void session?.leave();
       workbook?.free();
     };
   }, [id]);
@@ -44,7 +78,14 @@ export function FilePage({ id }: { id: string }) {
     );
   }
   if ('workbook' in opened) {
-    return <SheetEditor file={opened.file} workbook={opened.workbook} replayed={opened.replayed} />;
+    return (
+      <SheetEditor
+        file={opened.file}
+        workbook={opened.workbook}
+        replayed={opened.replayed}
+        sync={opened.sync}
+      />
+    );
   }
   const { file } = opened;
   return (
@@ -65,25 +106,4 @@ export function FilePage({ id }: { id: string }) {
       {downloadError !== undefined && <p role="alert">{downloadError}</p>}
     </main>
   );
-}
-
-/**
- * A spreadsheet as it is now: its saved copy, with the changes after it applied in order, each
- * at the time it was made.
- */
-export function opening(content: string, changes: Envelope[]): Workbook {
-  const workbook = Workbook.fromJson(content);
-  for (const change of changes) {
-    try {
-      workbook.applyEnvelope(change);
-    } catch (refused) {
-      // Only changes the engine applied are kept, so one is refused only when another tab's
-      // changes to the same file came in between. Refused, it changes nothing (the engine
-      // refuses a change whole), and the file opens with the others, as the server will.
-      if (!(refused instanceof CoreError)) throw refused;
-    }
-  }
-  // Each change was applied at its own time: what the workbook shows is of now.
-  if (changes.length > 0) workbook.setClock(clockNow());
-  return workbook;
 }

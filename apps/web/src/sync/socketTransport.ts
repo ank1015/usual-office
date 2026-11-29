@@ -31,6 +31,8 @@ export type SocketTransportOptions = {
   random?: () => number;
   /** Where `online` is heard: `globalThis` unless given. */
   events?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+  /** Told why the server closed it (its close code), as the protocol's status does not say. */
+  closed?: (code: number) => void;
 };
 
 const OPEN = 1;
@@ -82,6 +84,7 @@ export function socketTransport(fileId: string, options: SocketTransportOptions 
     current.addEventListener('close', (event) => {
       if (socket !== current) return;
       socket = undefined;
+      options.closed?.(event.code);
       status('closed');
       if (event.code === DENIED_CLOSE) {
         stopped = true;

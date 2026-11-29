@@ -54,33 +54,41 @@ How the open points were settled: [0012](../decisions/0012-changes-and-reverses.
       `verify-reverse` feature); random changes are undone back to the start; the browser's undo
       tests; the storage upgrade test from versions 1 to 4.
 
-## Phase 2: changes from many copies at once (engine and editor, still no server)
+## Phase 2: changes from many copies at once (engine and editor, still no server) — done
 
-What makes changes made at the same time on different copies end the same everywhere.
+What makes changes made at the same time on different copies end the same everywhere. How the
+open points were settled: [0015](../decisions/0015-tabs-and-the-device-copy.md).
 
-- **Moving a change past another.** One engine function moves an operation past a structural
-  one: rows, columns or cells inserted, deleted or moved; a sheet removed, moved or duplicated;
-  tables resized. Every operation names what it touches, so one function covers all 120. A
-  change whose target is gone (a row someone deleted) is dropped. Built:
-  `Workbook::transform(op, past)` (`transform` in `packages/core`), with its rules (ties, what
-  shrinks and what is split) in [0011](../decisions/0011-moving-a-change-past-another.md).
-  An undo's `restore` is moved too, so it ends the workbook as it would have had it come
-  first; one past a replaced workbook (a version restored) is dropped, and operations on a
-  sheet a restore or a version takes away are dropped.
-- **A device's copy.** The confirmed workbook (changes the order has placed) and the pending
-  ones on top: received changes go on the confirmed copy, pending ones are moved past them and
-  applied again. Undo moves its reverse past others' changes the same way.
-- **A stand-in server** in tests and between tabs: two tabs of the same file, on one device,
-  edit it live through a `BroadcastChannel`. This is the first time two people (two tabs)
-  edit one file.
-- **Versions of the engine.** An envelope from a newer engine than a device knows is not
-  applied; the device updates first. The server will refuse envelopes from engines older than
-  it accepts.
-- **Whole objects.** Charts, pivots, pictures and components are replaced whole: the later
-  change wins. Changes to their single properties come later, if needed.
-- **Checked by:** a randomised test where many copies make random changes at once, through the
-  stand-in server, with delays and some copies offline: every copy ends the same as the server.
-  It runs in the full check, and longer every night.
+- [x] **Moving a change past another.** One engine function moves an operation past a
+      structural one: rows, columns or cells inserted, deleted or moved; a sheet removed, moved
+      or duplicated; tables resized. Every operation names what it touches, so one function
+      covers all 120. A change whose target is gone (a row someone deleted) is dropped. Built:
+      `Workbook::transform(op, past)` (`transform` in `packages/core`), with its rules (ties,
+      what shrinks and what is split) in [0011](../decisions/0011-moving-a-change-past-another.md).
+      An undo's `restore` is moved too, so it ends the workbook as it would have had it come
+      first; one past a replaced workbook (a version restored) is dropped, and operations on a
+      sheet a restore or a version takes away are dropped.
+- [x] **A device's copy.** The confirmed workbook (changes the order has placed) and the pending
+      ones on top: received changes go on the confirmed copy, pending ones are moved past them
+      and applied again (`apps/web/src/sync/device.ts`, speaking
+      `packages/core/src/protocol.ts`). Undo moves its reverse past others' changes the same
+      way, and so do the selection and an edit under way. A file on a server keeps its
+      device's copy and its own changes not sent in IndexedDB, offline too.
+- [x] **A stand-in server** in tests and between tabs (`sync/server.ts`): two tabs of the same
+      file, on one device, edit it live through a `BroadcastChannel`; the tab holding a Web
+      Lock holds the order, and another takes it over when it closes (`sync/tabs.ts`). This is
+      the first time two people (two tabs) edit one file.
+- [x] **Versions of the engine.** An envelope from a newer engine than a device knows is not
+      applied; the device shows Excel's message bar and reloads to update. The server will
+      refuse envelopes from engines older than it accepts (`update`; the stand-in does when
+      told its oldest).
+- [x] **Whole objects.** Charts, pivots, pictures and components are replaced whole: the later
+      change wins. Changes to their single properties come later, if needed.
+- [x] **Checked by:** a randomised test where 3 to 5 copies make random changes at once
+      (structural ones, undo and redo among them), through the stand-in server, with delays,
+      deliveries reordered between devices and some copies offline: every copy ends the same as
+      the server, file and values (`sync/sync.test.ts`; `SYNC_SEEDS` and `SYNC_STEPS` run it
+      longer). Browser tests with two tabs (`e2e/sheet-tabs.spec.ts`).
 
 ## Phase 3: the server, accounts, backup and live editing
 
@@ -98,14 +106,14 @@ How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md)
       first: the Worker with its API, the D1 tables, signing in and out, and the account in the
       top bar ([0010](../decisions/0010-server.md); what to set up on Cloudflare:
       [docs/server.md](../server.md)).
-- [ ] **Backup.** On signing in, files in the browser go to the account (each device asks once
+- [x] **Backup.** On signing in, files in the browser go to the account (each device asks once
       which). From then on each is a copy of the server's, kept offline as now; changes made
       offline are sent when the device is back. Built: the question and the upload (the saved
       copy and its changes become the room's first copy), files marked as the server's, the
       account's files listed and opened on another device, and a WebSocket `Transport` that
-      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`). Left:
-      the editor's sync client sending and receiving through it (phase 2's), a viewer's editor
-      read-only.
+      reconnects (`apps/web/src/sync/socketTransport.ts`, given by `transportFor(file)`), which
+      the editor's sync client sends and receives through (`apps/web/src/sync/stored.ts`); a
+      viewer's editor is read-only.
 - [x] **Sharing.** The Share dialog (the tab row's Share, as Excel has it): invite by email (an
       account, or an address that has none yet), view or edit, remove; a link that views or
       edits, off until the owner turns it on, opened without an account under a typed name (a
@@ -119,7 +127,9 @@ How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md)
       signed-out app with no network. Built: the rooms' tests in workerd (order, stale, refused,
       view only, update, waking from hibernation, limits), the files, sharing and links routes',
       and a browser test of backing up, opening on another browser and opening a link without
-      an account. Left: live edits and catching up, with the sync client.
+      an account, and one of the owner and a guest editing live, a row inserted while a cell is
+      typed, and a viewer only seeing (`apps/server/e2e/live.spec.ts`). Left: an offline device
+      catching up, in a browser.
 
 ## Phase 4: agents, through MCP
 

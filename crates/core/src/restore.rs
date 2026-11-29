@@ -356,6 +356,7 @@ impl SheetParts {
         for merge in self.merges.iter().flatten() {
             merge.check()?;
         }
+        self.check_covered(sheet)?;
         if let Some(rows) = &self.rows {
             sheet.rows.check_state(rows)?;
         }
@@ -371,6 +372,45 @@ impl SheetParts {
         check_list(&objects.insert.pivots, self.pivots.as_ref())?;
         check_list(&objects.insert.slicers, self.slicers.as_ref())?;
         check_list(&objects.insert.components, self.components.as_ref())?;
+        Ok(())
+    }
+
+    /// Only a merge's top-left cell has an input (a file with one in a covered cell is
+    /// refused): putting back an input under a merge, or a merge over an input, as when an
+    /// undo is moved past a merge made at the same time, is refused as `merge` refuses it.
+    fn check_covered(&self, sheet: &Sheet) -> Result<(), Error> {
+        let merges = self.merges.as_ref().unwrap_or(&sheet.merges);
+        if merges.is_empty() {
+            return Ok(());
+        }
+        let restored: BTreeMap<CellRef, bool> = self
+            .cells
+            .iter()
+            .flatten()
+            .map(|cell| (CellRef::new(cell.row, cell.col), cell.input.is_some()))
+            .filter_map(|(at, has)| at.ok().map(|at| (at, has)))
+            .collect();
+        let covered = |merge: &Range, at: CellRef| {
+            merge.has(at) && (at.row, at.col) != (merge.start_row, merge.start_col)
+        };
+        for (&at, &has) in &restored {
+            if has && merges.iter().any(|merge| covered(merge, at)) {
+                return Err(Error::InvalidMerge);
+            }
+        }
+        // Merges put back, over the inputs the sheet keeps.
+        if self.merges.is_some() {
+            for merge in merges {
+                let start = CellRef::new(merge.start_row, merge.start_col)?;
+                let end = CellRef::new(merge.end_row, merge.end_col)?;
+                let kept = sheet.cells.range(start..=end).any(|(&at, _)| {
+                    covered(merge, at) && restored.get(&at).copied() != Some(false)
+                });
+                if kept {
+                    return Err(Error::InvalidMerge);
+                }
+            }
+        }
         Ok(())
     }
 

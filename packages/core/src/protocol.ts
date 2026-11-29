@@ -30,7 +30,17 @@ export type ClientMessage =
    * The first message on a connection: which workbook, the `seq` of the device's confirmed copy
    * (0 for none), and its engine's version.
    */
-  | { type: 'hello'; file: string; seq: number; engine: string }
+  | {
+      type: 'hello';
+      file: string;
+      seq: number;
+      engine: string;
+      /**
+       * The ID of the change it sent last and had no answer to (the connection closed first),
+       * if any: the server may have placed it. Added after the first version of this file.
+       */
+      unanswered?: string | undefined;
+    }
   /** A change made on top of the confirmed copy at `base`. */
   | { type: 'submit'; envelope: Envelope; base: number };
 
@@ -50,6 +60,12 @@ export type ServerMessage =
       head: number;
       snapshot?: { seq: number; file: string } | undefined;
       changes: Placed[];
+      /**
+       * With a snapshot: the `seq` at which the `hello`'s unanswered change was placed, when it
+       * was (the snapshot then holds it, and the device drops it). Without one, the change is
+       * among `changes`, by its ID. Added after the first version of this file.
+       */
+      unanswered?: number | undefined;
     }
   /** The device's own change, placed at `seq`. */
   | { type: 'ack'; id: string; seq: number }

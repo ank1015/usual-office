@@ -2035,3 +2035,29 @@
     animation: x-fade-in var(--x-fast) linear;
   }
 }
+
+/* Excel's message bar, when the workbook was changed by a newer version of the app: over the
+   top of the editor, which cannot be used until it reloads. */
+.x-update-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1000;
+  padding: 8px 16px;
+  border-bottom: 1px solid #f2d27a;
+  background: #fff4ce;
+  color: #242424;
+  font:
+    13px / 20px 'Segoe UI',
+    system-ui,
+    sans-serif;
+}
+
+.x-update-bar button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0f6cbd;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

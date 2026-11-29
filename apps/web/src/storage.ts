@@ -7,6 +7,10 @@
 // Opening it applies those to the copy; the copy is renewed now and then (the editor decides
 // when), and the changes it then holds go. The envelopes are the users' data too: an operation,
 // once shipped, must still be read.
+//
+// A spreadsheet also on a server (`server`) is kept the same way, its changes numbered as this
+// browser numbers them: those up to `server.holds` are the server's order's, and those after,
+// this device's own not placed yet. Its sync client (`sync/stored.ts`) keeps it (`saveSynced`).
 
 import type { Envelope } from '@usual-office/core';
 
@@ -53,6 +57,12 @@ export type ServerLink = {
    * are this device's own, still to send. Absent: none.
    */
   holds?: number;
+  /**
+   * Of the changes up to `holds`, how many the order placed after `seq` (as the sync client
+   * keeps them: `saveSynced`), rather than being held by the server's copy at `seq`. The device's
+   * confirmed copy is then at `seq` + `placed`. Absent: 0.
+   */
+  placed?: number;
 };
 /** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };
@@ -260,6 +270,61 @@ export async function saveChanges(
   found(result);
 }
 
+/**
+ * Keeps what a spreadsheet on a server has, as its device has it, in one transaction: the
+ * changes the order `placed` after those kept (they go after the server's changes kept, before
+ * the device's own), and the device's `pending` changes, which replace those kept. With `copy`,
+ * the saved copy is renewed: the workbook at the order's `copy.seq`, holding every change of the
+ * order's kept, which then go.
+ */
+export async function saveSynced(
+  id: string,
+  update: {
+    placed: readonly Envelope[];
+    pending: readonly Envelope[];
+    copy?: { content: string; seq: number };
+  },
+): Promise<void> {
+  const result = await changeFile(
+    id,
+    (current, tx) => {
+      const link = current.kind === 'sheet' ? current.server : undefined;
+      if (current.kind !== 'sheet' || link === undefined) return 'not synced' as const;
+      const store = tx.objectStore(CHANGES);
+      let order = Math.max(link.holds ?? 0, current.seq ?? 0);
+      // The pending changes are written again, after what the order placed.
+      store.delete(IDBKeyRange.bound([id, order], [id, Infinity], true));
+      for (const envelope of update.placed) {
+        order += 1;
+        store.put({ fileId: id, seq: order, envelope } satisfies ChangeRecord);
+      }
+      let placed = (link.placed ?? 0) + update.placed.length;
+      let seq = link.seq;
+      if (update.copy !== undefined) {
+        current.content = update.copy.content;
+        current.seq = order;
+        store.delete(IDBKeyRange.bound([id, -Infinity], [id, order]));
+        seq = update.copy.seq;
+        placed = 0;
+      }
+      let last = order;
+      for (const envelope of update.pending) {
+        last += 1;
+        store.put({ fileId: id, seq: last, envelope } satisfies ChangeRecord);
+      }
+      current.lastSeq = last;
+      current.server = { ...link, seq, holds: order, placed };
+      current.lastOpenedAt ??= current.updatedAt;
+      current.updatedAt = Date.now();
+      tx.objectStore(FILES).put(current);
+      return 'saved' as const;
+    },
+    [FILES, CHANGES],
+  );
+  if (result === 'not synced') throw new Error('Only a spreadsheet on a server is kept so.');
+  found(result);
+}
+
 /** A file and, for a spreadsheet, the changes after its saved copy, in one transaction. */
 export async function readSheet(id: string): Promise<OpenedFile> {
   return found(
@@ -364,8 +429,9 @@ export async function keepServerCopy(
           known.server = server;
           known.updatedAt = now;
         } else {
-          // Local changes not on the server: its role may still have changed.
-          known.server = { ...server, seq: known.server?.seq ?? server.seq };
+          // Changes after its copy (the device's, or the order's its sync client kept): kept
+          // as they are, and what they are; its role may still have changed.
+          known.server = { ...(known.server ?? server), role: server.role };
         }
         writeOpened(tx, known, false);
       });

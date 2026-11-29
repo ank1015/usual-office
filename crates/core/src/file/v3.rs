@@ -385,6 +385,7 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
                 })
                 .map_err(invalid)?;
         }
+        let written: Vec<Range> = state.validation.iter().map(|r| r.range).collect();
         for Region { range, value } in state.validation {
             workbook
                 .apply(Op::SetDataValidation {
@@ -393,6 +394,11 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
                     rule: Some(value),
                 })
                 .map_err(invalid)?;
+        }
+        // As the file has them, as the formats are (`v2::read_sheet`).
+        let rules = &mut workbook.sheet_mut(&sheet).map_err(invalid)?.validation;
+        if let Some(kept) = rules.as_written(&written) {
+            *rules = kept;
         }
     }
     let mut names = std::collections::BTreeSet::new();
