@@ -1,9 +1,11 @@
 import { type Envelope, type Workbook } from '@usual-office/core';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { AccountButton } from '../account/AccountButton.tsx';
 import { hrefOf } from '../route.ts';
 import { saveChanges, type SheetFile, updateFile } from '../storage.ts';
+import type { Pending } from '../sync/device.ts';
+import type { Sync, SyncState } from '../sync/session.ts';
 import { BottomBar } from './bottom/BottomBar.tsx';
 import { CommentCard } from './comments/CommentCard.tsx';
 import { type Change, type Editor, EditorContext, useEditorState } from './editor.tsx';
@@ -58,18 +60,25 @@ type Unsaved = {
 export const RENEW_CHANGES = 500;
 export const RENEW_BYTES = 2 * 1024 * 1024;
 
+const NOTHING_CHANGED = { sheets: false, workbook: false, on: [] };
+const ALONE = () => () => undefined;
+
 /**
  * A spreadsheet: loaded from storage, changed by operations, and each change saved once
- * applied. `replayed` is how many changes after its saved copy it opened with.
+ * applied. `replayed` is how many changes after its saved copy it opened with. With `sync`, it
+ * is shared live (other tabs, or a server): holding the order, it saves every change, its own
+ * and the others'; as a device, its changes go to the order, which keeps them.
  */
 export function SheetEditor({
   file,
   workbook,
   replayed,
+  sync,
 }: {
   file: SheetFile;
   workbook: Workbook;
   replayed: number;
+  sync?: Sync | undefined;
 }) {
   const requestedName = useRef(file.name);
   // What the File menu shows of the file: its name and when it last changed.
@@ -98,7 +107,17 @@ export function SheetEditor({
   const { gridlines } = useViewOptions();
   const saves = useRef(Promise.resolve());
   const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
-  const statuses = Object.values(fields);
+  const shared: SyncState | undefined = useSyncExternalStore(
+    sync?.subscribe ?? ALONE,
+    () => sync?.state,
+  );
+  // Holding the order: the `seq` stored when it began, and how many changes were made by then.
+  const leading = useRef<{ seq: number; made: number }>(undefined);
+  const statuses: Status[] = [
+    ...Object.values(fields),
+    ...(shared?.failed === true ? ['failed' as const] : []),
+    ...(shared?.role === 'device' && shared.saving ? ['saving' as const] : []),
+  ];
   const message = statuses.includes('failed')
     ? 'Not saved'
     : statuses.includes('saving')
@@ -158,6 +177,11 @@ export function SheetEditor({
         state.changes.splice(0, changes.length);
         if (state.copy === pending) state.copy = undefined;
         for (const change of changes) change.saved?.();
+        // What is saved may go to the other tabs.
+        const order = leading.current;
+        if (order !== undefined) {
+          sync?.saved(order.seq + state.made - state.changes.length - order.made);
+        }
       },
       () => versions.saved(),
     );
@@ -190,7 +214,18 @@ export function SheetEditor({
     store();
   }
 
-  const editor = useEditorState(workbook, { onChange: saveChange, wantsBefore: versions.due });
+  const editor = useEditorState(workbook, {
+    onChange: (change) => {
+      if (sync?.state.role === 'device') {
+        sync.made(change.envelope, change.applied.reverse);
+        return;
+      }
+      saveChange(change);
+      sync?.placedHere(change.envelope);
+    },
+    // A device keeps no versions: the tab holding the order does.
+    wantsBefore: () => sync?.state.role !== 'device' && versions.due(),
+  });
   const live = useRef(editor);
   useLayoutEffect(() => {
     live.current = editor;
@@ -207,6 +242,43 @@ export function SheetEditor({
     renewNow();
     return renewNow;
   }, []);
+
+  /** Holding the order: another tab's change, applied as others' are, and saved. */
+  function placeOthers(envelope: Envelope) {
+    live.current.receive(envelope.ops, () => {
+      const before = versions.due() ? workbook.toJson() : undefined;
+      const applied = workbook.applyEnvelope(envelope);
+      saveChange({ envelope, applied, ...(before === undefined ? {} : { before }) });
+      return [applied.changed];
+    });
+  }
+
+  /** The order is this tab's from now: its own changes not placed yet are, as its own. */
+  function lead(base: number, pending: readonly Pending[]) {
+    leading.current = { seq: base, made: unsaved.current.made };
+    for (const { envelope, reverse } of pending) {
+      saveChange({ envelope, applied: { reverse, changed: NOTHING_CHANGED } });
+      sync?.placedHere(envelope);
+    }
+  }
+
+  const syncing = useRef({ placeOthers, lead });
+  useLayoutEffect(() => {
+    syncing.current = { placeOthers, lead };
+  });
+  useEffect(() => {
+    if (sync === undefined) return;
+    return sync.attach({
+      shown: {
+        receive: (past, change) => live.current.receive(past, change),
+        refused: (envelope, cause) => live.current.refused(envelope, cause),
+      },
+      view: workbook,
+      place: (envelope) => syncing.current.placeOthers(envelope),
+      lead: (base, pending) => syncing.current.lead(base, pending),
+      flushed: () => saves.current,
+    });
+  }, [sync, workbook]);
 
   // A workbook opens with its gridlines shown: before its grid is first drawn.
   useState(resetViewOptions);
@@ -232,6 +304,8 @@ export function SheetEditor({
       ? 'saving'
       : 'saved';
 
+  const update = shared?.update === true;
+
   return (
     <EditorContext value={editor}>
       <FileInfoContext
@@ -245,7 +319,15 @@ export function SheetEditor({
           current: () => live.current.workbook.toJson(),
         }}
       >
-        <div className="editor" data-gridlines={gridlines ? undefined : 'hidden'}>
+        {update && (
+          <div role="alert" className="x-update-bar">
+            This workbook was changed in a newer version:{' '}
+            <button type="button" onClick={() => location.reload()}>
+              reload to update
+            </button>
+          </div>
+        )}
+        <div className="editor" data-gridlines={gridlines ? undefined : 'hidden'} inert={update}>
           <header className="sheet-header x-top-bar">
             <a
               className="x-waffle"

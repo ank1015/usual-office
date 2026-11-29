@@ -1,7 +1,7 @@
 import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
 import { type FileRecord, readSheet } from '../storage.ts';
-import { opening } from './FilePage.tsx';
+import { opening } from './opening.ts';
 
 async function readWorkbook(file: File): Promise<string | undefined> {
   const bytes = await file.arrayBuffer();

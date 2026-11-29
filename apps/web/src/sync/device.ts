@@ -128,12 +128,22 @@ export class DeviceCopy {
     this.view = options.view;
     this.#shown = options.shown;
     this.#keeper = options.keeper;
-    for (const envelope of options.pending ?? []) {
-      try {
-        this.#pending.push({ envelope, reverse: this.view.applyEnvelope(envelope).reverse });
-      } catch (refused) {
-        if (!(refused instanceof CoreError)) throw refused;
-      }
+    const pending = options.pending ?? [];
+    if (pending.length > 0) {
+      // Shown as it changes: the editor may have drawn `view` already.
+      this.#shown.receive([], () => {
+        const changed: Changed[] = [];
+        for (const envelope of pending) {
+          try {
+            const applied = this.view.applyEnvelope(envelope);
+            this.#pending.push({ envelope, reverse: applied.reverse });
+            changed.push(applied.changed);
+          } catch (refused) {
+            if (!(refused instanceof CoreError)) throw refused;
+          }
+        }
+        return changed;
+      });
     }
     this.#emit();
   }

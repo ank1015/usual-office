@@ -3,11 +3,16 @@
 // and changes the workbook only through `apply`, so that every change can be undone, is saved,
 // and is shown. A change is an envelope (`changes.ts`), which the engine applies and answers
 // with the operations that reverse it: undo applies those, as a change of its own.
+//
+// Others' changes (another tab's, later a server's) come through `receive`: before they change
+// the workbook, the steps of undo and redo, the selection and an edit under way are moved past
+// them (`sync/moving.ts`), so that undo only undoes this person's own changes.
 
 import {
   type Applied,
   type CellRef,
   type CellView,
+  type Changed,
   type Envelope,
   type Op,
   type Range,
@@ -26,6 +31,7 @@ import {
   useState,
 } from 'react';
 
+import { inPlace, moveSteps, type Step } from '../sync/moving.ts';
 import { envelope } from './changes.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
@@ -39,8 +45,6 @@ const TICK_MS = 60_000;
 
 /** An operation the engine refused: its error's code (`CoreError`) and message. */
 type Refusal = { operation: Op['type']; message: string; code?: string };
-/** A step of undo or redo: the operations that go back (or forward), and the sheet it was on. */
-type Step = { ops: Op[]; sheet: string };
 
 /** A change made, as the editor gives it to be saved. */
 export type Change = {
@@ -98,6 +102,14 @@ export type Editor = {
   restore: (json: string) => void;
   canUndo: boolean;
   canRedo: boolean;
+  /**
+   * Others' changes are about to change the workbook: `past` is what they do to it as it is
+   * now, and `change` changes it (throwing if refused, when nothing is kept), giving what
+   * changed. Undo, redo, the selection and an edit under way are moved past them first.
+   */
+  receive: (past: Op[], change: () => Changed[]) => void;
+  /** A change made here was refused after it was shown (by the order): its refusal is shown. */
+  refused: (envelope: Envelope, cause: unknown) => void;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
   openSheet: (sheet: string) => void;
   /** Gives the keyboard back to the cells. */
@@ -166,7 +178,13 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
   const [opening, setOpening] = useState(0);
-  const [selection, setSelection] = useState(() => single({ row: 0, col: 0 }));
+  const [selection, setSelectionState] = useState(() => single({ row: 0, col: 0 }));
+  // The selection as last set, for others' changes that come between renders.
+  const latestSelection = useRef(selection);
+  const setSelection = (next: Selection) => {
+    latestSelection.current = next;
+    setSelectionState(next);
+  };
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
   const [zoom, setZoom] = useState(1);
@@ -218,10 +236,10 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   }
 
   /** After the workbook changed: re-read it, and keep the open sheet one that exists. */
-  function changed(applied: Applied, ops: Op[], onSheet: string) {
+  function changed(what: Changed, ops: Op[], onSheet: string) {
     // The tabs are drawn again only when the list of sheets changed.
     const now = book.sheets();
-    if (applied.changed.sheets) setSheets(now);
+    if (what.sheets) setSheets(now);
     setVersion((v) => v + 1);
     const added = ops.findLast((op) => op.type === 'addSheet' || op.type === 'duplicateSheet');
     if (added !== undefined) {
@@ -229,13 +247,14 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {
       openSheet(firstShown(now));
     } else {
-      const moved = applied.changed.on.find((change) => change.sheet === onSheet);
+      const moved = what.on.find((change) => change.sheet === onSheet);
       const { rowCount, columnCount } =
         onSheet !== sheet || moved?.all === true || moved?.layout === true
           ? book.layout(onSheet)
           : view.layout;
+      const current = latestSelection.current;
       if (
-        [...selection.prior, selection.last].some(
+        [...current.prior, current.last].some(
           ({ endRow, endCol }) => endRow >= rowCount || endCol >= columnCount,
         )
       ) {
@@ -271,7 +290,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
       undos: [...steps.current.undos, { ops: result.applied.reverse, sheet }].slice(-HISTORY),
       redos: [],
     });
-    changed(result.applied, ops, sheet);
+    changed(result.applied.changed, ops, sheet);
     return true;
   }
 
@@ -300,7 +319,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     );
     setError(undefined);
     // Back on the sheet the change was made on, when it is still there.
-    changed(result.applied, [], entry.sheet);
+    changed(result.applied.changed, [], entry.sheet);
     focusGrid();
   }
 
@@ -321,8 +340,88 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
       redos: [],
     });
     setError(undefined);
-    changed(result.applied, [], sheet);
+    changed(result.applied.changed, [], sheet);
     focusGrid();
+  }
+
+  /** Where a cell of `on` is after `past`; `undefined` when it is gone. */
+  function cellAfter(past: Op[], on: string, row: number, col: number): CellRef | undefined {
+    let ops: Op[] = [{ type: 'setCell', sheet: on, row, col, input: '.' }];
+    for (const op of past) ops = ops.flatMap((moved) => book.transform(moved, op));
+    const [moved] = ops;
+    return moved?.type === 'setCell' && moved.sheet === on
+      ? { row: moved.row, col: moved.col }
+      : undefined;
+  }
+
+  /** A range of the open sheet after `past`: around what is left of it. */
+  function rangeAfter(past: Op[], range: Range): Range | undefined {
+    let ops: Op[] = [{ type: 'clearFormat', sheet, range }];
+    for (const op of past) ops = ops.flatMap((moved) => book.transform(moved, op));
+    const ranges = ops.flatMap((moved) =>
+      moved.type === 'clearFormat' && moved.sheet === sheet ? [moved.range] : [],
+    );
+    if (ranges.length === 0) return undefined;
+    return {
+      startRow: Math.min(...ranges.map((r) => r.startRow)),
+      startCol: Math.min(...ranges.map((r) => r.startCol)),
+      endRow: Math.max(...ranges.map((r) => r.endRow)),
+      endCol: Math.max(...ranges.map((r) => r.endCol)),
+    };
+  }
+
+  function receive(past: Op[], change: () => Changed[]) {
+    const { undos, redos } = steps.current;
+    const moved = { undos: moveSteps(book, undos, past), redos: moveSteps(book, redos, past) };
+    // Rows and columns inserted or deleted by others move what is selected and an edit's cell.
+    let selected: Selection | undefined;
+    let origin: { sheet: string; row: number; col: number } | undefined;
+    if (!inPlace(past)) {
+      const current = latestSelection.current;
+      const active = cellAfter(past, sheet, current.active.row, current.active.col);
+      if (active !== undefined) {
+        const last = rangeAfter(past, current.last) ?? {
+          ...active,
+          endRow: active.row,
+          endCol: active.col,
+          startRow: active.row,
+          startCol: active.col,
+        };
+        selected = {
+          active,
+          last,
+          prior: current.prior.flatMap((range) => rangeAfter(past, range) ?? []),
+        };
+      }
+      const editing = edit.get()?.origin;
+      if (editing !== undefined) {
+        const at = cellAfter(past, editing.sheet, editing.row, editing.col);
+        if (at !== undefined) origin = { sheet: editing.sheet, ...at };
+      }
+    }
+    const changes = change();
+    record(moved);
+    if (selected !== undefined) setSelection(selected);
+    if (origin !== undefined) edit.update({ origin });
+    changed(
+      {
+        sheets: changes.some((c) => c.sheets),
+        workbook: changes.some((c) => c.workbook),
+        on: changes.flatMap((c) => c.on),
+      },
+      [],
+      sheet,
+    );
+  }
+
+  function showRefusal(made: Envelope, cause: unknown) {
+    // What undo would do was worked out with the change in: it is of no more use.
+    record({ undos: [], redos: [] });
+    setError({
+      operation: made.ops[0]?.type ?? 'setCell',
+      message: cause instanceof Error ? cause.message : String(cause),
+      ...(cause instanceof CoreError ? { code: cause.code } : {}),
+    });
   }
 
   return {
@@ -340,6 +439,8 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     restore,
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
+    receive,
+    refused: showRefusal,
     openSheet,
     focusGrid,
     zoom,

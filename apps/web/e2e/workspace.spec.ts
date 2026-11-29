@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
 
-for (const version of [1, 2, 3, 4]) {
+for (const version of [1, 2, 3, 4, 5]) {
   test(`a version ${version} workspace keeps its files on upgrade and rename does not reopen them`, async ({
     page,
   }) => {
@@ -40,6 +40,22 @@ for (const version of [1, 2, 3, 4]) {
             }),
           });
         }
+        // Version 5 added the changes after a file's saved copy.
+        if (oldVersion >= 5) {
+          created.result.createObjectStore('changes', { keyPath: ['fileId', 'seq'] }).put({
+            fileId: 'kept',
+            seq: 1,
+            envelope: {
+              id: 'change-of-v5',
+              device: 'old-device',
+              count: 0,
+              time: { unixMs: changed, utcOffsetMinutes: 0 },
+              author: { id: 'local', name: 'You' },
+              engine: '0.1.0',
+              ops: [{ type: 'setCell', sheet: 'sheet-1', row: 2, col: 0, input: 'since' }],
+            },
+          });
+        }
         files.put({
           id: 'kept',
           kind: 'sheet',
@@ -48,6 +64,7 @@ for (const version of [1, 2, 3, 4]) {
           updatedAt: oldVersion === 1 ? changed : Date.UTC(2026, 10, 28, 9),
           ...(oldVersion === 1 ? {} : { lastOpenedAt: changed }),
           ...(oldVersion >= 3 ? { openSequence: 1 } : {}),
+          ...(oldVersion >= 5 ? { seq: 0, lastSeq: 1 } : {}),
           content: JSON.stringify({
             format: 'usual-office/workbook',
             version: 1,
@@ -81,6 +98,9 @@ for (const version of [1, 2, 3, 4]) {
     await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'After upgrade' }).click();
     await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
+    if (version >= 5) {
+      await expect(page.getByRole('gridcell', { name: 'A3', exact: true })).toHaveText('since');
+    }
 
     // Version 4 keeps versions beside the files: the first change keeps the file as it was.
     await page.getByRole('textbox', { name: 'Name box' }).fill('B1');

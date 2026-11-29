@@ -7,8 +7,14 @@
 // Opening it applies those to the copy; the copy is renewed now and then (the editor decides
 // when), and the changes it then holds go. The envelopes are the users' data too: an operation,
 // once shipped, must still be read.
+//
+// A spreadsheet that is on a server (since version 6: `server`) is kept as its device's copy:
+// the saved copy and the changes after it are those the server's order placed, numbered as it
+// numbers them, and `pending` the device's own changes it has not placed yet. Only its sync
+// client (`sync/device.ts`) writes them (`saveSynced`).
 
 import type { Envelope } from '@usual-office/core';
+import type { Placed } from '@usual-office/core/protocol';
 
 type Metadata = {
   id: string;
@@ -33,6 +39,13 @@ export type SheetFile = Metadata & {
   seq?: number;
   /** The number of the last change kept, in the copy or after it. Absent: `seq`. */
   lastSeq?: number;
+  /**
+   * On a server (since version 6): the server's ID for the file. Then `seq` and `lastSeq` are
+   * the numbers of the server's order. Absent: in this browser only.
+   */
+  server?: { file: string };
+  /** On a server: this device's changes the server has not placed yet, in order. */
+  pending?: Envelope[];
 };
 /** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };
@@ -58,7 +71,7 @@ export type ChangeRecord = { fileId: string; seq: number; envelope: Envelope };
 export type OpenedFile = { file: FileRecord; changes: Envelope[] };
 
 const DB_NAME = 'usual-office';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 const FILES = 'files';
 const OPEN_SEQUENCE = 'openSequence';
 const VERSIONS = 'versions';
@@ -101,6 +114,9 @@ function upgrade(db: IDBDatabase, from: number): void {
   if (from < 4) db.createObjectStore(VERSIONS, { keyPath: 'id' }).createIndex(BY_FILE, BY_FILE);
   // V5 keeps a spreadsheet's changes after its saved copy: a file of v4 is a copy with none.
   if (from < 5) db.createObjectStore(CHANGES, { keyPath: ['fileId', 'seq'] });
+  // V6 lets a spreadsheet be on a server (`server`, `pending`): every file of v5 is in this
+  // browser only, as it was. Nothing is rewritten; the version keeps an app of v5, which would
+  // add its own changes to a server's order, from opening the database again.
 }
 
 /** A file's changes after `seq`, as a key range of the changes store. */
@@ -237,6 +253,54 @@ export async function saveChanges(
     [FILES, CHANGES],
   );
   if (result === 'not a spreadsheet') throw new Error('Only spreadsheets can be edited.');
+  found(result);
+}
+
+/**
+ * Keeps what a spreadsheet on a server has, as its device has it, in one transaction: the
+ * changes the order `placed` after those kept, and the device's `pending` ones (which replace
+ * those kept). With `copy`, the saved copy is renewed: the workbook at `copy.seq`, the changes
+ * up to it then not kept apart.
+ */
+export async function saveSynced(
+  id: string,
+  update: {
+    placed: readonly Placed[];
+    pending: readonly Envelope[];
+    copy?: { content: string; seq: number };
+  },
+): Promise<void> {
+  const result = await changeFile(
+    id,
+    (current, tx) => {
+      if (current.kind !== 'sheet' || current.server === undefined) return 'not synced' as const;
+      const store = tx.objectStore(CHANGES);
+      let last = current.lastSeq ?? current.seq ?? 0;
+      for (const placed of update.placed) {
+        if (placed.seq <= last) continue;
+        store.put({
+          fileId: id,
+          seq: placed.seq,
+          envelope: placed.envelope,
+        } satisfies ChangeRecord);
+        last = placed.seq;
+      }
+      if (update.copy !== undefined) {
+        current.content = update.copy.content;
+        current.seq = update.copy.seq;
+        last = Math.max(last, update.copy.seq);
+        store.delete(IDBKeyRange.bound([id, -Infinity], [id, update.copy.seq]));
+      }
+      current.lastSeq = last;
+      current.pending = update.pending.slice();
+      current.lastOpenedAt ??= current.updatedAt;
+      current.updatedAt = Date.now();
+      tx.objectStore(FILES).put(current);
+      return 'saved' as const;
+    },
+    [FILES, CHANGES],
+  );
+  if (result === 'not synced') throw new Error('Only a spreadsheet on a server is kept so.');
   found(result);
 }
 
