@@ -12,11 +12,22 @@
   "name": "usual-office",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
+  // An agent's client may name itself by a metadata document at an https address, which the
+  // OAuth provider fetches: only from the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    // The API, and what agents use: MCP and its OAuth (src/oauth/route.ts).
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/mcp/*",
+      "/authorize",
+      "/oauth/*",
+      "/.well-known/oauth-*",
+    ],
   },
   "preview_urls": true,
   // Served at usualoffice.com; the workers.dev address stays, as files made there are in that
@@ -31,4 +42,7 @@
       "migrations_dir": "migrations",
     },
   ],
+  // The OAuth provider's clients, grants and tokens (decision 0014). A deploy binds it only when
+  // it is set up (OAUTH_KV_ID); without it, agents use agent links only.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local" }],
 }

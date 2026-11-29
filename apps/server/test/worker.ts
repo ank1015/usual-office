@@ -12,6 +12,8 @@ const root = join(import.meta.dirname, '..');
 export const ORIGIN = 'https://office.test';
 
 export type Server = {
+  /** Where requests go: ORIGIN, or `origin` as asked. */
+  origin: string;
   db: D1Database;
   /** A request to the Worker; a POST from the app's own page unless `headers` say otherwise. */
   fetch: (path: string, init?: RequestInit) => Promise<Response>;
@@ -27,9 +29,23 @@ type Options = {
   email?: boolean;
   /** Without D1, as a deploy before the database is set up. */
   database?: boolean;
+  /** The agents' workbooks in memory (the test hook, on by default), not in their rooms. */
+  memoryWorkbooks?: boolean;
+  /** Without KV, as a deploy before OAuth for agents is set up. */
+  oauth?: boolean;
+  /**
+   * The address requests go to. The harness answers over http, so OAuth (https, or http on
+   * this computer) needs a loopback one: AGENT_ORIGIN.
+   */
+  origin?: string;
 };
 
+/** An address OAuth accepts over the harness's http. */
+export const AGENT_ORIGIN = 'http://localhost';
+
 const TABLES = [
+  'agent_links',
+  'agent_connections',
   'file_access',
   'links',
   'files',
@@ -43,6 +59,9 @@ export async function startServer({
   devCodes = true,
   email = false,
   database = true,
+  memoryWorkbooks = true,
+  oauth = true,
+  origin = ORIGIN,
 }: Options = {}): Promise<Server> {
   const { rawConfig } = experimental_readRawConfig({ config: join(root, 'wrangler.jsonc') });
   const { env: _environments, ...config } = rawConfig;
@@ -57,8 +76,10 @@ export async function startServer({
           vars: {
             ...(devCodes ? { DEV_CODES: 'on' } : {}),
             ...(email ? { EMAIL_FROM: 'codes@office.test' } : {}),
+            ...(memoryWorkbooks ? { WORKBOOKS: 'memory' } : {}),
           },
           ...(database ? {} : { d1_databases: [] }),
+          ...(oauth ? {} : { kv_namespaces: [] }),
           ...(email ? { send_email: [{ name: 'EMAIL' }] } : {}),
         },
       },
@@ -73,12 +94,13 @@ export async function startServer({
   }
 
   return {
+    origin,
     db,
     async fetch(path, init = {}) {
       const headers = new Headers(init.headers);
-      if (!headers.has('Origin') && init.method === 'POST') headers.set('Origin', ORIGIN);
+      if (!headers.has('Origin') && init.method === 'POST') headers.set('Origin', origin);
       if (!headers.has('CF-Connecting-IP')) headers.set('CF-Connecting-IP', '192.0.2.1');
-      const response = await harness.fetch(`${ORIGIN}${path}`, {
+      const response = await harness.fetch(`${origin}${path}`, {
         ...(init as object),
         headers,
       } as Parameters<typeof harness.fetch>[1]);

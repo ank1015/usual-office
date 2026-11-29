@@ -106,23 +106,38 @@ What makes changes made at the same time on different copies end the same everyw
 
 ## Phase 4: agents, through MCP
 
-- **The MCP endpoint**, on the same Worker (MCP's streamable HTTP). Its tools:
+Built first ([0014](../decisions/0014-agents-signing-in.md)): signing agents in, agent links,
+and the endpoint with its tools, on workbooks kept in memory until the rooms of Phase 3 take an
+agent's changes (`apps/server/src/mcp/room.ts` says what they need: `snapshot()` and
+`applyAsAgent(envelope)`).
+
+- [x] **The MCP endpoint**, on the same Worker (MCP's streamable HTTP, the official SDK,
+      stateless): `/mcp`. Built: `list_files`, `create_file`, `list_sheets`, `read_range`,
+      `sheet_summary`, `find`, `set_values`, `insert_rows`, `delete_rows`, `apply_operations`
+      (checked against the operation schema), `operation_schema` (`docs/server.md`). Its tools:
   - files and sheets: list, open, create;
   - read: a range by address (values, formulas, formats), a sheet's summary, find;
   - change: apply operations (described by the schema of phase 1), and set a block of values
     from rows, as a shortcut;
   - see: a range, a chart or a sheet as an image (Cloudflare's Browser Rendering running the
-    app's own drawing).
-- **Signing an agent in.** The agent acts for a person and has no account. Either the person
-  adds the endpoint to Claude (Claude's connectors, or `claude mcp add` in Claude Code), signs
-  in with their code and allows it (OAuth, with Cloudflare's OAuth provider for Workers); it
-  then reaches what the person can. Or the owner makes an agent link for one file in the Share
-  dialog (view or edit), which works in any MCP client.
+    app's own drawing). Not built yet.
+- [x] **Signing an agent in.** The agent acts for a person and has no account. Either the person
+      adds the endpoint to Claude (Claude's connectors, or `claude mcp add` in Claude Code), signs
+      in with their code and allows it (OAuth, with Cloudflare's OAuth provider for Workers); it
+      then reaches what the person can. Or the owner makes an agent link for one file in the Share
+      dialog (view or edit), which works in any MCP client. Built: OAuth 2.1 with Cloudflare's
+      provider, the app's sign-in and a consent page, Connected agents with Revoke in the account
+      menu; agent links by API (`/api/agent-links`), for the Share dialog to use.
 - **An agent as a collaborator.** It joins the workbook like a device: its changes go through
   the same order, are credited to it and the person ("Claude, for Sam"), and are seen live
-  with its own cursor. The person can undo them, or stop its access.
+  with its own cursor. The person can undo them, or stop its access. Built: each change one
+  envelope credited to the agent for its person, with its own device and count; stopping it.
+  Still to come: through the room's order (live, undoable by others), and its cursor.
 - **Checked by:** tests that drive the endpoint as an MCP client: an agent and a person editing
-  at once end the same; an agent without access is refused; refused changes say why.
+  at once end the same; an agent without access is refused; refused changes say why. Built:
+  the Worker's tests of OAuth, agent links and every tool (`apps/server/test`), and a browser
+  test on `wrangler dev` driving `/mcp` with the SDK's client through sign-in, consent, work and
+  Revoke (`apps/server/e2e/mcp.spec.ts`). Still to come: an agent and a person at once.
 
 ## Open questions
 

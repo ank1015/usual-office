@@ -1,0 +1,51 @@
+// Workbooks kept in this Worker's memory, for tests and local runs (`WORKBOOKS=memory`), in place
+// of the workbooks' Durable Objects: one order of changes per file, applied by the engine, all or
+// none, as a room applies them. Lost when the isolate goes, and never in a deploy.
+
+import { CoreError, type Envelope, Workbook } from '@usual-office/core';
+
+import type { WorkbookStore } from './access.ts';
+
+type Book = { workbook: Workbook; seq: number; placed: Envelope[] };
+
+const books = new Map<string, Book>();
+
+function bookOf(file: string) {
+  let book = books.get(file);
+  if (book === undefined) {
+    // A file made before this isolate (another test's run, a restarted `wrangler dev`): new.
+    book = { workbook: Workbook.create(), seq: 0, placed: [] };
+    books.set(file, book);
+  }
+  return book;
+}
+
+export const memoryStore: WorkbookStore = {
+  create(file) {
+    books.get(file)?.workbook.free();
+    books.set(file, { workbook: Workbook.create(), seq: 0, placed: [] });
+    return Promise.resolve();
+  },
+  read(file, look) {
+    return Promise.resolve(look(bookOf(file).workbook));
+  },
+  submit(file, envelope) {
+    const book = bookOf(file);
+    try {
+      book.workbook.applyEnvelope(envelope);
+    } catch (error) {
+      if (error instanceof CoreError) {
+        return Promise.resolve({ placed: false, code: error.code, message: error.message });
+      }
+      throw error;
+    }
+    book.seq += 1;
+    book.placed.push(envelope);
+    return Promise.resolve({ placed: true, seq: book.seq });
+  },
+};
+
+/** The changes placed in a file's order, for tests to see who they were credited to. */
+export function placedChanges(file: string): Envelope[] {
+  return books.get(file)?.placed ?? [];
+}

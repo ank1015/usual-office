@@ -1,0 +1,163 @@
+// Where the agents' tools find workbooks: what they may open (the files and who may open them,
+// in D1), and the workbooks themselves (a `WorkbookStore`: the workbook's Durable Object, or
+// memory in tests). The tools see only `WorkbookAccess`.
+
+import type { Envelope, Workbook } from '@usual-office/core';
+
+import type { Env } from '../env.ts';
+import { type Actor, personOf, type Role } from './actor.ts';
+import { memoryStore } from './memory.ts';
+import { roomStore } from './room.ts';
+
+export type FileEntry = {
+  id: string;
+  name: string;
+  /** The owner's email. */
+  owner: string;
+  /** What the agent may do in it. */
+  role: Role;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+/** What happened to a change: placed in the workbook's order (seen live by all), or refused. */
+export type Submitted =
+  { placed: true; seq: number } | { placed: false; code: string; message: string };
+
+/** A workbook the agent may open. */
+export interface OpenWorkbook {
+  readonly file: FileEntry;
+  /** Reads the workbook as its order has placed it now. */
+  read<T>(look: (workbook: Workbook) => T): Promise<T>;
+  /** Submits a change, at the head of the order. Only with `edit`. */
+  submit(envelope: Envelope): Promise<Submitted>;
+}
+
+export interface WorkbookAccess {
+  /** The files the agent may open. */
+  list(actor: Actor): Promise<FileEntry[]>;
+  /** A new workbook, owned by the person the agent acts for. Not with an agent link. */
+  create(actor: Actor, name: string): Promise<FileEntry>;
+  /** The file, if it exists and the agent may open it: undefined either way, so as not to say which. */
+  open(actor: Actor, file: string): Promise<OpenWorkbook | undefined>;
+}
+
+/** The workbooks themselves, by file ID. */
+export interface WorkbookStore {
+  /** Makes a new, empty workbook for a file just added. */
+  create(file: string): Promise<void>;
+  read<T>(file: string, look: (workbook: Workbook) => T): Promise<T>;
+  submit(file: string, envelope: Envelope): Promise<Submitted>;
+}
+
+/** The access the Worker gives its tools: memory with the test hook, else the rooms. */
+export function accessFor(env: Env, db: D1Database): WorkbookAccess {
+  return serverAccess(db, env.WORKBOOKS === 'memory' ? memoryStore : roomStore(env));
+}
+
+type FileRow = { id: string; name: string; owner: string; role: Role; updated_at: number };
+
+function entry(row: FileRow): FileEntry {
+  return {
+    id: row.id,
+    name: row.name,
+    owner: row.owner,
+    role: row.role,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
+ * Access as the files' tables of migration 0001 say: a person's own files (edit), and those
+ * shared with their account (`file_access`, its role); an agent link, its one file and role.
+ */
+export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAccess {
+  async function find(actor: Actor, file: string): Promise<FileEntry | undefined> {
+    if (actor.kind === 'link') {
+      if (file !== actor.file) return undefined;
+      const row = await db
+        .prepare(
+          `SELECT files.id, files.name, accounts.email AS owner, ?2 AS role, files.updated_at
+           FROM files JOIN accounts ON accounts.id = files.owner_id WHERE files.id = ?1`,
+        )
+        .bind(file, actor.role)
+        .first<FileRow>();
+      return row === null ? undefined : entry(row);
+    }
+    const row = await db
+      .prepare(
+        `SELECT files.id, files.name, accounts.email AS owner, files.updated_at,
+                CASE WHEN files.owner_id = ?2 THEN 'edit' ELSE file_access.role END AS role
+         FROM files JOIN accounts ON accounts.id = files.owner_id
+         LEFT JOIN file_access ON file_access.file_id = files.id AND file_access.account_id = ?2
+         WHERE files.id = ?1 AND (files.owner_id = ?2 OR file_access.role IS NOT NULL)`,
+      )
+      .bind(file, actor.account.id)
+      .first<FileRow>();
+    return row === null ? undefined : entry(row);
+  }
+
+  return {
+    async list(actor) {
+      if (actor.kind === 'link') {
+        const one = await find(actor, actor.file);
+        return one === undefined ? [] : [one];
+      }
+      const { results } = await db
+        .prepare(
+          `SELECT files.id, files.name, accounts.email AS owner, files.updated_at,
+                  CASE WHEN files.owner_id = ?1 THEN 'edit' ELSE file_access.role END AS role
+           FROM files JOIN accounts ON accounts.id = files.owner_id
+           LEFT JOIN file_access ON file_access.file_id = files.id AND file_access.account_id = ?1
+           WHERE files.owner_id = ?1 OR file_access.role IS NOT NULL
+           ORDER BY files.updated_at DESC`,
+        )
+        .bind(actor.account.id)
+        .all<FileRow>();
+      return results.map(entry);
+    },
+
+    async create(actor, name) {
+      if (actor.kind === 'link')
+        throw new Error('An agent link opens one file: it cannot make files.');
+      const person = personOf(actor);
+      const id = crypto.randomUUID();
+      // The workbook first: a file is listed only once there is one.
+      await store.create(id);
+      const now = Date.now();
+      await db
+        .prepare(
+          'INSERT INTO files (id, owner_id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
+        )
+        .bind(id, person.id, name, now)
+        .run();
+      return { id, name, owner: person.email, role: 'edit', updatedAt: now };
+    },
+
+    async open(actor, file) {
+      const found = await find(actor, file);
+      if (found === undefined) return undefined;
+      return {
+        file: found,
+        read: (look) => store.read(found.id, look),
+        async submit(envelope) {
+          if (found.role !== 'edit') {
+            return {
+              placed: false,
+              code: 'view_only',
+              message: 'This agent may only view this file.',
+            };
+          }
+          const submitted = await store.submit(found.id, envelope);
+          if (submitted.placed) {
+            await db
+              .prepare('UPDATE files SET updated_at = ?2 WHERE id = ?1')
+              .bind(found.id, Date.now())
+              .run();
+          }
+          return submitted;
+        },
+      };
+    },
+  };
+}

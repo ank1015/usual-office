@@ -4,11 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on --var WORKBOOKS:memory --infer-origin-from-routes=false",
     "serve:e2e": "e2e/serve.sh"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
+    "@modelcontextprotocol/client": "^2.4.0",
     "wrangler": "^4.168.0"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "~4.1.6",
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@usual-office/core": "workspace:*",
+    "zod": "^4.6.7"
   }
 }
