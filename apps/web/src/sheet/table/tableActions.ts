@@ -14,6 +14,7 @@ import {
 import { useMemo } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { clipWholeToUsed } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import {
   contains,
@@ -114,7 +115,8 @@ export function convertToTable(editor: Editor, style?: TableStyle) {
       id,
       freeTableName(tableNames(editor)),
       (row, col) => byPlace.get(cellKey(row, col)),
-      (row, col) => view.formats.get(cellKey(row, col)),
+      (row, col) => view.formats.at(row, col),
+      view.used?.row ?? -1,
     ),
     ...(style === undefined ? [] : [{ type: 'setTableStyle', table: id, style } as const]),
   ]);
@@ -129,8 +131,11 @@ function selectedCheckboxes(editor: Editor) {
     table.columns.forEach((column, i) => {
       if (column.columnType.type !== 'checkbox') return;
       const col = table.range.startCol + i;
-      for (const range of editor.ranges) {
-        if (col < range.startCol || col > range.endCol) continue;
+      for (const selected of editor.ranges) {
+        // Whole columns selected only as far as the used end: a table over whole columns has a
+        // million rows.
+        const range = clipWholeToUsed(selected, editor.view.used);
+        if (range === undefined || col < range.startCol || col > range.endCol) continue;
         const from = Math.max(range.startRow, dataStart(table));
         const to = Math.min(range.endRow, table.range.endRow);
         for (let row = from; row <= to; row++) found.push({ row, col });

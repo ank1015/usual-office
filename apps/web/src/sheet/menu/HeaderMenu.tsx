@@ -6,8 +6,9 @@ import type { Value } from '@usual-office/core';
 import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { DEFAULT_FONT, DEFAULT_FONT_SIZE, fontStack } from '../cellStyle.ts';
-import { cellKey, useEditor } from '../editor.tsx';
+import { useEditor } from '../editor.tsx';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../gridGeometry.ts';
+import { columnAt, rowAt } from '../sheetData.ts';
 import { MenuDivider, MenuItem } from '../toolbar/tools.tsx';
 import {
   type Axis,
@@ -162,10 +163,7 @@ function ResizeDialog({ axis, onClose }: { axis: Axis; onClose: () => void }) {
   const [start, end] = span(editor, axis);
   const { layout, cells, formats } = editor.view;
   const fallback = axis === 'row' ? DEFAULT_ROW_HEIGHT : DEFAULT_COLUMN_WIDTH;
-  const current =
-    axis === 'row'
-      ? layout.rows.find((r) => r.row === start)?.height
-      : layout.columns.find((c) => c.col === start)?.width;
+  const current = axis === 'row' ? rowAt(layout, start)?.height : columnAt(layout, start)?.width;
   const [mode, setMode] = useState<'pixels' | 'fit'>('pixels');
   const [pixels, setPixels] = useState(String(current ?? fallback));
   const size = Number(pixels);
@@ -188,7 +186,7 @@ function ResizeDialog({ axis, onClose }: { axis: Axis; onClose: () => void }) {
     if (axis === 'row') {
       let points = DEFAULT_FONT_SIZE;
       for (const c of inLines) {
-        points = Math.max(points, formats.get(cellKey(c.row, c.col))?.fontSize ?? 0);
+        points = Math.max(points, formats.at(c.row, c.col)?.fontSize ?? 0);
       }
       // A line of text is 1.22 times its size, in pixels at 4/3 a point, with room above: 20
       // at 11pt, as Excel's rows.
@@ -198,7 +196,7 @@ function ResizeDialog({ axis, onClose }: { axis: Axis; onClose: () => void }) {
     if (context === null || inLines.length === 0) return DEFAULT_COLUMN_WIDTH;
     let widest = 0;
     for (const c of inLines) {
-      const f = formats.get(cellKey(c.row, c.col)) ?? {};
+      const f = formats.at(c.row, c.col) ?? {};
       context.font = [
         f.italic === true ? 'italic' : '',
         f.bold === true ? '600' : '400',

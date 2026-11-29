@@ -6,12 +6,13 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useEffect,
   useState,
 } from 'react';
 
 import { useAutoScroll } from './autoScroll.ts';
 import { clipboardEvents } from './clipboard.ts';
-import { cellKey, useEditor } from './editor.tsx';
+import { useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
 import { NameBoxList } from './ribbon/FormulaBarParts.tsx';
@@ -28,7 +29,7 @@ import {
   type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
-import { fitSize, resizeOps, resizeTargets } from './gridFit.ts';
+import { fitOps, resizeOps, resizeTargets } from './gridFit.ts';
 import {
   across,
   between,
@@ -49,16 +50,20 @@ import { GridWindow } from './GridWindow.tsx';
 import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { OutlineFrame } from './outline/OutlineFrame.tsx';
 import { openPickerAt } from './table/tableActions.ts';
+import { openMessage } from './ribbon/data/message.tsx';
 import { ValidationAlert } from './validation/ValidationAlert.tsx';
 import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
-import { rowSizes } from './rowFit.ts';
+import { rowRuns } from './rowFit.ts';
+import { GridScrollbars } from './GridScrollbars.tsx';
 import { runShortcut } from './shortcuts.ts';
 import { useGridViewport } from './useGridViewport.ts';
 import { useFillHandle } from './fill/useFillHandle.ts';
 import { FilterPopups } from './filter/FilterPopups.tsx';
-import { useSheetFilter, withFilteredRows } from './filter/sheetFilter.ts';
+import { useSheetFilter } from './filter/sheetFilter.ts';
 
 const ORIGIN = { row: 0, col: 0 };
+/** The title of the message box for an insertion refused for the cells it would push off. */
+const OFF_SHEET_TITLE = "Can't insert cells";
 const MOVES: Record<string, [Dimension, number]> = {
   ArrowUp: ['row', -1],
   ArrowDown: ['row', 1],
@@ -91,34 +96,50 @@ export function Grid() {
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
   const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
-  const onAppendRows = (rows: number) =>
-    editor.apply({ type: 'setSheetSize', sheet, rows, columns: columnCount });
   const data = useMemo(() => indexCells(cells), [cells]);
   const { filtered } = useSheetFilter();
   const rows = useMemo(
     () =>
-      new GridAxis(
-        rowCount,
-        DEFAULT_ROW_HEIGHT,
-        withFilteredRows(rowSizes(layout, formats, data.get, merges), filtered),
-      ),
-    [rowCount, layout, formats, data, merges, filtered],
+      new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowRuns(layout, formats, cells, merges, filtered)),
+    [rowCount, layout, formats, cells, merges, filtered],
   );
   const cols = useMemo(
     () =>
       new GridAxis(
         columnCount,
         DEFAULT_COLUMN_WIDTH,
-        layout.columns.map(({ col, width, hidden }) => [col, width, hidden]),
+        layout.columns.map(({ col, end, width, hidden }) => ({
+          start: col,
+          end: end ?? col,
+          size: width,
+          hidden,
+        })),
       ),
     [columnCount, layout.columns],
   );
   const { zoom } = editor;
-  const viewport = useGridViewport(rows.total, cols.total, zoom);
+  const { active: activeCell } = selection;
+  const used = editor.view.used;
+  // The grid scrolls over what the sheet uses, the active cell and the frozen panes, and a view
+  // more (see useGridViewport), as Excel's does: not over its million rows at once.
+  const usedRows = Math.max(used?.row ?? 0, activeCell.row, layout.frozenRows) + 1;
+  const usedCols = Math.max(used?.col ?? 0, activeCell.col, layout.frozenColumns) + 1;
+  const viewport = useGridViewport(
+    {
+      usedWidth: cols.offset(Math.min(columnCount, usedCols)),
+      usedHeight: rows.offset(Math.min(rowCount, usedRows)),
+      width: cols.total,
+      height: rows.total,
+    },
+    zoom,
+  );
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
-  const pendingAddress = useRef<{ sheet: string; cell: CellRef }>(undefined);
+  // A cell to bring into view once the grid has rendered with it in its scroll extent.
+  const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number }>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
+  // Renders the grid again for a cell to bring into view (`pendingAddress`).
+  const [, setReach] = useState(0);
   // The formula bar shows more lines while expanded, as Excel's ⌄ at its end does.
   const [barExpanded, setBarExpanded] = useState(false);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
@@ -144,12 +165,19 @@ export function Grid() {
   const { editing, setEditing } = formula;
 
   useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
+  // Inserting that would push cells off the sheet is refused with Excel's message box.
+  const refusal = editor.error;
+  useEffect(() => {
+    if (refusal?.code !== 'cells_off_sheet') return;
+    editor.setError(undefined);
+    openMessage(OFF_SHEET_TITLE, refusal.message);
+  }, [refusal, editor]);
   useImperativeHandle(editor.goToCell, () => go);
   useLayoutEffect(() => {
     const target = pendingAddress.current;
     if (!target) return;
     pendingAddress.current = undefined;
-    if (target.sheet === sheet) reveal(target.cell);
+    if (target.sheet === sheet) reveal(target.cell, target.top);
   });
 
   function focusCells() {
@@ -173,6 +201,17 @@ export function Grid() {
   function reveal(at: CellRef, top?: number) {
     const view = viewport.read();
     const { x, y } = view;
+    // Past the scroll extent (it grows with the active cell): once the grid has rendered again.
+    if (
+      rows.offset(at.row + 1) > y.logicalMax + y.size ||
+      cols.offset(at.col + 1) > x.logicalMax + x.size
+    ) {
+      if (pendingAddress.current === undefined) {
+        pendingAddress.current = top === undefined ? { sheet, cell: at } : { sheet, cell: at, top };
+        setReach((n) => n + 1);
+      }
+      return;
+    }
     const frozen = frozenNow(view);
     const left =
       at.col < frozen.columns
@@ -314,7 +353,7 @@ export function Grid() {
       });
     } else if (
       e.key === ' ' &&
-      formats.get(cellKey(active.row, active.col))?.checkbox &&
+      formats.at(active.row, active.col)?.checkbox &&
       current?.value.type === 'bool'
     ) {
       e.preventDefault();
@@ -338,22 +377,13 @@ export function Grid() {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
     if (e.key === 'Enter') {
-      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount, true);
+      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
       if (parsed) {
         const range = growToMerges(parsed, merges);
         const at = { row: range.startRow, col: range.startCol };
-        const grownRows = Math.max(rowCount, range.endRow + 1);
-        const grownCols = Math.max(columnCount, range.endCol + 1);
-        const grows = grownRows !== rowCount || grownCols !== columnCount;
         commit();
-        if (
-          !grows ||
-          editor.apply({ type: 'setSheetSize', sheet, rows: grownRows, columns: grownCols })
-        ) {
-          setSelection({ active: at, prior: [], last: range });
-          if (grows) pendingAddress.current = { sheet, cell: at };
-          else reveal(at);
-        }
+        setSelection({ active: at, prior: [], last: range });
+        reveal(at);
       }
     }
     setNameDraft(undefined);
@@ -509,17 +539,14 @@ export function Grid() {
     commit();
     const content = {
       cells,
-      formatAt: (row: number, col: number) => formats.get(cellKey(row, col)),
+      formatAt: (row: number, col: number) => formats.at(row, col),
       merges: editor.view.merges,
       columnWidth: (col: number) => cols.size(col),
     };
     // Each row or column is fitted to its own contents.
-    const ops = resizeTargets(axis, index, ranges, rowCount, columnCount).flatMap(([start, end]) =>
-      Array.from({ length: end - start + 1 }, (_, i) =>
-        resizeOps(sheet, axis, [[start + i, start + i]], fitSize(axis, start + i, content)),
-      ).flat(),
+    editor.apply(
+      fitOps(sheet, axis, resizeTargets(axis, index, ranges, rowCount, columnCount), content),
     );
-    editor.apply(ops);
     focusCells();
   }
 
@@ -729,7 +756,7 @@ export function Grid() {
               viewport={viewport}
               selection={selection}
               cellAt={data.get}
-              formatAt={(row, col) => formats.get(cellKey(row, col))}
+              formatAt={formats.at.bind(formats)}
               nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
               merges={merges}
@@ -746,13 +773,9 @@ export function Grid() {
                 setSelection({ active: ORIGIN, prior: [], last: all });
                 focusCells();
               }}
-              onAppendRows={(size) => {
-                commit();
-                onAppendRows(size);
-                focusCells();
-              }}
             />
           </div>
+          <GridScrollbars viewport={viewport} />
         </OutlineFrame>
         <TaskPaneHost />
       </div>

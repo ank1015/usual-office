@@ -1,6 +1,7 @@
 import { Workbook } from '@usual-office/core';
 import { expect, test } from 'vitest';
 
+import { SHEET_ROWS } from '../sheetData.ts';
 import { DEFAULT_SETTINGS, paginate, readSheet, usedRange } from './pages.ts';
 
 function sheetWith(build: (wb: Workbook, sheet: string) => void) {
@@ -77,4 +78,22 @@ test('rows and columns hidden by hand or by a filter are not printed', () => {
   expect(more).toHaveLength(0);
   expect(page?.rows).toEqual([0, 3]);
   expect(page?.cols).toEqual([0, 2]);
+});
+
+test('a whole column filled or bordered does not make a million rows to print', () => {
+  const column = { startRow: 0, startCol: 2, endRow: SHEET_ROWS - 1, endCol: 2 };
+  const data = sheetWith((wb, sheet) => {
+    wb.apply({ type: 'setCell', sheet, row: 4, col: 0, input: 'x' });
+    wb.apply({ type: 'setFormat', sheet, range: column, format: { fillColor: '#ffff00' } });
+    wb.apply({
+      type: 'setBorders',
+      sheet,
+      range: column,
+      borders: { innerHorizontal: { style: 'solid', color: '#000000' } },
+    });
+  });
+  expect(usedRange(data)).toEqual({ startRow: 0, startCol: 0, endRow: 4, endCol: 2 });
+  // A print area of whole columns is printed as far as the used range goes.
+  const pages = paginate(data, { ...column, startCol: 0 }, DEFAULT_SETTINGS);
+  expect(pages.map((p) => [p.rows.length, p.cols])).toEqual([[5, [0, 1, 2]]]);
 });

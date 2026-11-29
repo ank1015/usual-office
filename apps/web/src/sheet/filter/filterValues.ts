@@ -10,7 +10,7 @@ import {
   Workbook,
 } from '@usual-office/core';
 
-import { cellKey } from '../editor.tsx';
+import type { CellFormats } from '../sheetData.ts';
 import { type ColumnKind, isDateFormat } from './filterRules.ts';
 
 export type ListedValue = {
@@ -69,14 +69,18 @@ function kindOfCell(cell: CellView | undefined, format: CellFormat | undefined) 
   return 'text';
 }
 
-/** The column's values in the filter's rows below its header, each once. */
+/**
+ * The column's values in the filter's rows below its header, each once. The rows are read by
+ * the cells the column has, so a filter over whole columns reads only what is in them: the rows
+ * without a cell are all (Blanks).
+ */
 export function columnValues(
   workbook: Workbook,
   sheet: string,
   filter: Filter,
   column: number,
   cells: CellView[],
-  formats: Map<string, CellFormat>,
+  formats: Pick<CellFormats, 'at'>,
 ): ListedValue[] {
   const { startRow, endRow } = filter.range;
   const others = hiddenByOthers(workbook, sheet, filter, column);
@@ -88,20 +92,28 @@ export function columnValues(
     }
   }
   const found = new Map<string, ListedValue>();
-  for (let row = startRow + 1; row <= endRow; row++) {
-    if (others.has(row)) continue;
-    const cell = inColumn.get(row);
-    const text = cell?.display ?? '';
-    const shown = !hidden.has(row);
+  const list = (
+    text: string,
+    value: Value | undefined,
+    kind: ColumnKind | undefined,
+    shown: boolean,
+  ) => {
     const listed = found.get(text);
-    if (listed === undefined)
-      found.set(text, {
-        text,
-        value: cell?.value,
-        kind: kindOfCell(cell, formats.get(cellKey(row, column))),
-        shown,
-      });
+    if (listed === undefined) found.set(text, { text, value, kind, shown });
     else listed.shown ||= shown;
+  };
+  for (const [row, cell] of [...inColumn].toSorted(([a], [b]) => a - b)) {
+    if (others.has(row)) continue;
+    const kind = kindOfCell(cell, formats.at(row, column));
+    list(cell.display, cell.value, kind, !hidden.has(row));
+  }
+  // The rows without a cell, counted rather than walked.
+  const inRange = (row: number) => row > startRow && row <= endRow && !inColumn.has(row);
+  const skipped = [...others].filter(inRange);
+  const blanks = endRow - startRow - inColumn.size - skipped.length;
+  if (blanks > 0) {
+    const hiddenBlanks = [...hidden].filter((row) => inRange(row) && !others.has(row)).length;
+    list('', undefined, undefined, blanks > hiddenBlanks);
   }
   return [...found.values()].toSorted(compare);
 }
@@ -113,16 +125,19 @@ export function columnValues(
 export function columnColors(
   filter: Filter,
   column: number,
-  formats: Map<string, CellFormat>,
+  formats: Pick<CellFormats, 'within'>,
   target: 'fill' | 'text',
 ): { colors: string[]; none: boolean } {
   const colors = new Set<string>();
-  let none = false;
-  for (let row = filter.range.startRow + 1; row <= filter.range.endRow; row++) {
-    const format = formats.get(cellKey(row, column));
-    const color = target === 'fill' ? format?.fillColor : format?.textColor;
-    if (color === undefined) none = true;
-    else colors.add(color.toLowerCase());
+  const { startRow, endRow } = filter.range;
+  const below = { startRow: startRow + 1, endRow, startCol: column, endCol: column };
+  // The formats' rectangles, not the rows: the filter may be over whole columns.
+  let colored = 0;
+  for (const { range, format } of formats.within(below)) {
+    const color = target === 'fill' ? format.fillColor : format.textColor;
+    if (color === undefined) continue;
+    colors.add(color.toLowerCase());
+    colored += range.endRow - range.startRow + 1;
   }
-  return { colors: [...colors].toSorted(), none };
+  return { colors: [...colors].toSorted(), none: colored < endRow - startRow };
 }

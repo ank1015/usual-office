@@ -19,7 +19,7 @@ export function sheetCells(editor: Editor): SheetCells {
     cells: view.cells,
     rowCount: view.layout.rowCount,
     columnCount: view.layout.columnCount,
-    numberFormat: (row, col) => view.formats.get(`${row}:${col}`)?.numberFormat,
+    numberFormat: (row, col) => view.formats.at(row, col)?.numberFormat,
   };
 }
 

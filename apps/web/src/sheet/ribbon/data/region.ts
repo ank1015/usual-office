@@ -6,11 +6,26 @@ import { type CellView, type Range, toA1 } from '@usual-office/core';
 
 import { cellKey, type Editor } from '../../editor.tsx';
 import { columnName, dataRegion } from '../../filter/sheetFilter.ts';
+import { clipWholeToUsed } from '../../sheetData.ts';
 
-/** The selection, or, when it is one cell, the data around it. */
+/**
+ * A range, its whole columns (rows) cut at the sheet's used end, as Excel's data commands read
+ * them; with nothing used in them, their first cell.
+ */
+export function usedPart(editor: Editor, range: Range): Range {
+  return (
+    clipWholeToUsed(range, editor.view.used) ?? {
+      ...range,
+      endRow: range.startRow,
+      endCol: range.startCol,
+    }
+  );
+}
+
+/** The selection (whole columns to the used end), or, when it is one cell, the data around it. */
 export function currentRegion(editor: Editor): Range {
   const { last, active } = editor.selection;
-  if (last.startRow !== last.endRow || last.startCol !== last.endCol) return last;
+  if (last.startRow !== last.endRow || last.startCol !== last.endCol) return usedPart(editor, last);
   return dataRegion(editor.view.cells, active);
 }
 
@@ -44,15 +59,17 @@ export function guessHeaders(editor: Editor, range: Range): boolean {
   const cells = cellsByPlace(editor.view.cells);
   let firstFilled = false;
   let differs = false;
-  for (let col = range.startCol; col <= range.endCol; col++) {
-    const top = cells.get(cellKey(range.startRow, col));
+  // The first row's cells, from the sheet's: a whole row has 16,384.
+  for (const top of editor.view.cells) {
+    const col = top.col;
+    if (top.row !== range.startRow || col < range.startCol || col > range.endCol) continue;
     const next = cells.get(cellKey(range.startRow + 1, col));
-    if (top === undefined || top.input === '') continue;
+    if (top.input === '') continue;
     firstFilled = true;
     if (top.value.type !== 'text') return false;
     if (next !== undefined && next.input !== '' && next.value.type !== 'text') differs = true;
-    const topBold = editor.view.formats.get(cellKey(range.startRow, col))?.bold === true;
-    const nextBold = editor.view.formats.get(cellKey(range.startRow + 1, col))?.bold === true;
+    const topBold = editor.view.formats.at(range.startRow, col)?.bold === true;
+    const nextBold = editor.view.formats.at(range.startRow + 1, col)?.bold === true;
     if (topBold && !nextBold) differs = true;
   }
   return firstFilled && differs;

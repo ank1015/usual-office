@@ -3,8 +3,8 @@
 // formats and borders of the cells they continue.
 
 import {
-  type Border,
   type BorderPatch,
+  type BorderRegion,
   type CellRef,
   type Op,
   type Range,
@@ -15,6 +15,7 @@ import { isSpilled, valueInput } from '../clipboard.ts';
 import { cellKey, type Editor, type SheetView } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import { linksOf } from '../links/links.ts';
+import { clipWholeToUsed, setLinesOp } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { fillLine, type FillMode, type LineCell } from './series.ts';
 
@@ -74,11 +75,39 @@ function filledArea(source: Range, target: Range, direction: Direction): Range {
   }
 }
 
-const mod = (a: number, n: number) => ((a % n) + n) % n;
+type Span = [number, number];
+
+/** A range from its span along the fill (rows filling down) and its span across it. */
+function rect(vertical: boolean, along: Span, across: Span): Range {
+  return vertical
+    ? { startRow: along[0], endRow: along[1], startCol: across[0], endCol: across[1] }
+    : { startRow: across[0], endRow: across[1], startCol: along[0], endCol: along[1] };
+}
+
+const alongOf = (vertical: boolean, r: Range): Span =>
+  vertical ? [r.startRow, r.endRow] : [r.startCol, r.endCol];
+const acrossOf = (vertical: boolean, r: Range): Span =>
+  vertical ? [r.startCol, r.endCol] : [r.startRow, r.endRow];
+
+/** The copies of `part` repeated every `period`, both ways, that fall in `within`, cut to it. */
+function tiled(part: Span, period: number, within: Span | undefined): Span[] {
+  if (within === undefined) return [];
+  const [lo, hi] = within;
+  const out: Span[] = [];
+  for (let k = Math.ceil((lo - part[1]) / period); part[0] + k * period <= hi; k++) {
+    out.push([Math.max(lo, part[0] + k * period), Math.min(hi, part[1] + k * period)]);
+  }
+  return out;
+}
 
 /**
  * The operations that fill `target` from `source` (a range that holds it, stretched one way;
  * or a part of it, the rest then cleared). Empty when there is nothing to do.
+ *
+ * Formats and borders are the engine's rectangles repeated, so a fill over whole columns is a few
+ * operations. Inputs and links are written cell by cell, so over whole columns (or rows) only as
+ * far as the sheet's used end: past it there is nothing they continue into that Excel's used
+ * range would keep.
  */
 export function fillOps(
   sheet: string,
@@ -101,6 +130,8 @@ export function fillOps(
   if (direction === undefined) return [];
   const area = filledArea(source, target, direction);
   const vertical = direction === 'down' || direction === 'up';
+  /** The cells filled one by one: the area, but whole columns (rows) only to the used end. */
+  const cellArea = clipWholeToUsed(area, view.used);
 
   const cells = new Map(
     view.cells.filter((c) => contains(source, c.row, c.col)).map((c) => [cellKey(c.row, c.col), c]),
@@ -110,66 +141,70 @@ export function fillOps(
     if (cell === undefined) return undefined;
     // A spilled value continues as the value it shows.
     const input = isSpilled(cell) ? valueInput(cell.value) : cell.input;
-    return { input, value: cell.value, format: view.formats.get(cellKey(row, col)) };
+    return { input, value: cell.value, format: view.formats.at(row, col) };
   };
   const height = source.endRow - source.startRow + 1;
   const width = source.endCol - source.startCol + 1;
-  /** The source cell a filled cell continues. */
-  const from = (row: number, col: number) => ({
-    row: vertical ? source.startRow + mod(row - source.startRow, height) : row,
-    col: vertical ? col : source.startCol + mod(col - source.startCol, width),
-  });
+  /** How far the source goes along the fill: the cells filled repeat it with this period. */
+  const period = vertical ? height : width;
+  const [origin, sourceEnd] = alongOf(vertical, source);
+  const [across0, across1] = acrossOf(vertical, source);
 
   const setCells: Op[] = [];
-  const lines = vertical ? [area.startCol, area.endCol] : [area.startRow, area.endRow];
-  const spots = vertical ? [area.startRow, area.endRow] : [area.startCol, area.endCol];
-  const origin = vertical ? source.startRow : source.startCol;
-  for (let line = lines[0] ?? 0; line <= (lines[1] ?? -1); line++) {
-    const sourceLine = Array.from({ length: vertical ? height : width }, (_, i) =>
-      vertical ? at(source.startRow + i, line) : at(line, source.startCol + i),
-    );
+  if (cellArea !== undefined) {
+    // Only the lines (columns filling down) with a cell in the source have anything to fill.
+    const lines = [...new Set([...cells.values()].map((c) => (vertical ? c.col : c.row)))];
+    const [first, last] = alongOf(vertical, cellArea);
     const places: number[] = [];
-    for (let spot = spots[0] ?? 0; spot <= (spots[1] ?? -1); spot++) places.push(spot - origin);
-    const inputs = fillLine(sourceLine, places, mode, (input, offset) =>
-      vertical ? translateFormula(input, offset, 0) : translateFormula(input, 0, offset),
-    );
-    inputs.forEach((input, i) => {
-      if (input === undefined) return;
-      const spot = (spots[0] ?? 0) + i;
-      const [row, col] = vertical ? [spot, line] : [line, spot];
-      setCells.push({ type: 'setCell', sheet, row, col, input });
-    });
+    for (let spot = first; spot <= last; spot++) places.push(spot - origin);
+    for (const line of lines.toSorted((a, b) => a - b)) {
+      const sourceLine = Array.from({ length: period }, (_, i) =>
+        vertical ? at(source.startRow + i, line) : at(line, source.startCol + i),
+      );
+      const inputs = fillLine(sourceLine, places, mode, (input, offset) =>
+        vertical ? translateFormula(input, offset, 0) : translateFormula(input, 0, offset),
+      );
+      inputs.forEach((input, i) => {
+        if (input === undefined) return;
+        const spot = first + i;
+        const [row, col] = vertical ? [spot, line] : [line, spot];
+        setCells.push({ type: 'setCell', sheet, row, col, input });
+      });
+    }
   }
 
   // The links of the cells continued, as Sheets copies them with the cells.
   const setLinks: Op[] = [];
-  for (let row = area.startRow; row <= area.endRow; row++) {
-    for (let col = area.startCol; col <= area.endCol; col++) {
-      const s = from(row, col);
-      const url = links.get(cellKey(s.row, s.col));
-      if (url !== undefined) setLinks.push({ type: 'setLink', sheet, row, col, url });
+  for (const [key, url] of cellArea === undefined ? [] : links) {
+    const [row = 0, col = 0] = key.split(':').map(Number);
+    if (!contains(source, row, col)) continue;
+    const spot = vertical ? row : col;
+    for (const [to] of tiled([spot, spot], period, cellArea && alongOf(vertical, cellArea))) {
+      const [r, c] = vertical ? [to, col] : [row, to];
+      setLinks.push({ type: 'setLink', sheet, row: r, col: c, url });
     }
   }
 
   // The source's merged cells are merged again in each copy of it that fits in the cells filled;
   // those filled over are unmerged first.
   const merges: Op[] = [];
-  const along = vertical ? height : width;
-  const copies = Math.ceil(
-    (vertical ? area.endRow - area.startRow + 1 : area.endCol - area.startCol + 1) / along,
-  );
+  const copies =
+    cellArea === undefined
+      ? 0
+      : Math.ceil((alongOf(vertical, cellArea)[1] - alongOf(vertical, cellArea)[0] + 1) / period);
   const forward = direction === 'down' || direction === 'right';
-  for (const merge of view.merges) {
+  for (const merge of cellArea === undefined ? [] : view.merges) {
     if (!contains(source, merge.startRow, merge.startCol)) continue;
     if (!contains(source, merge.endRow, merge.endCol)) continue;
     for (let k = 1; k <= copies; k++) {
-      const shift = (forward ? k : -k) * along;
+      const shift = (forward ? k : -k) * period;
       const copy = vertical
         ? { ...merge, startRow: merge.startRow + shift, endRow: merge.endRow + shift }
         : { ...merge, startCol: merge.startCol + shift, endCol: merge.endCol + shift };
       if (
-        contains(area, copy.startRow, copy.startCol) &&
-        contains(area, copy.endRow, copy.endCol)
+        cellArea !== undefined &&
+        contains(cellArea, copy.startRow, copy.startCol) &&
+        contains(cellArea, copy.endRow, copy.endCol)
       ) {
         merges.push({ type: 'merge', sheet, range: copy, how: 'all' });
       }
@@ -185,27 +220,64 @@ export function fillOps(
     ? [{ type: 'unmerge', sheet, range: area }]
     : [];
 
-  // Formats and borders of the cells continued, as each cell's own.
-  const above = new Map(view.borders.horizontal.map((e) => [cellKey(e.row, e.col), e.border]));
-  const before = new Map(view.borders.vertical.map((e) => [cellKey(e.row, e.col), e.border]));
+  // Formats and borders of the cells continued, as each cell's own: each rectangle of the source
+  // repeated every period. One as long as the period repeats with no gap, as one rectangle over
+  // the whole area; the others, a copy each, as far as the cells filled one by one go.
+  const whole = alongOf(vertical, area);
+  const limit = cellArea && alongOf(vertical, cellArea);
+  const repeated = (part: Span) =>
+    part[1] - part[0] + 1 >= period ? [whole] : tiled(part, period, limit);
   const formats: Op[] = [];
+  for (const { range, format } of view.formats.within(source)) {
+    for (const span of repeated(alongOf(vertical, range))) {
+      const to = rect(vertical, span, acrossOf(vertical, range));
+      formats.push({ type: 'setFormat', sheet, range: to, format });
+    }
+  }
   const borders: Op[] = [];
-  for (let row = area.startRow; row <= area.endRow; row++) {
-    for (let col = area.startCol; col <= area.endCol; col++) {
-      const s = from(row, col);
-      const range = { startRow: row, startCol: col, endRow: row, endCol: col };
-      const format = view.formats.get(cellKey(s.row, s.col));
-      if (format !== undefined) formats.push({ type: 'setFormat', sheet, range, format });
-      const sides: [keyof BorderPatch, Border | undefined][] = [
-        ['top', above.get(cellKey(s.row, s.col))],
-        ['bottom', above.get(cellKey(s.row + 1, s.col))],
-        ['left', before.get(cellKey(s.row, s.col))],
-        ['right', before.get(cellKey(s.row, s.col + 1))],
-      ];
-      const patch: BorderPatch = {};
-      for (const [side, border] of sides) if (border !== undefined) patch[side] = border;
-      if (Object.keys(patch).length > 0)
-        borders.push({ type: 'setBorders', sheet, range, borders: patch });
+  // The lines along the fill (a cell's left and right, filling down) are the same for a cell and
+  // its neighbour: each source line repeats.
+  const sides = rect(vertical, [origin, sourceEnd], [across0, across1 + 1]);
+  for (const { range, border } of view.borders.within(sides, vertical)) {
+    for (const span of repeated(alongOf(vertical, range))) {
+      borders.push(setLinesOp(sheet, vertical, acrossOf(vertical, range), span, border));
+    }
+  }
+  // The lines across it (a cell's top and bottom): those inside the source repeat. Where one
+  // copy meets the next, each cell's bottom then the next one's top was set: the source's first
+  // line where it has one, else the line under it; the first line filled is only a top, the
+  // last only a bottom.
+  const crossing = (first: number, last: number) =>
+    view.borders.within(rect(vertical, [first, last], [across0, across1]), !vertical);
+  const put = (regions: BorderRegion[], lines: Span) => {
+    for (const { range, border } of regions) {
+      borders.push(setLinesOp(sheet, !vertical, lines, acrossOf(vertical, range), border));
+    }
+  };
+  const lineLimit: Span | undefined = limit && [limit[0], limit[1] + 1];
+  for (const region of period > 1 ? crossing(origin + 1, sourceEnd) : []) {
+    for (const lines of tiled(alongOf(vertical, region.range), period, lineLimit)) {
+      put([region], lines);
+    }
+  }
+  const top = crossing(origin, origin);
+  const bottom = crossing(sourceEnd + 1, sourceEnd + 1);
+  const [first, last] = whole;
+  const meeting: Span[] =
+    period === 1 ? [[first, last + 1]] : tiled([origin, origin], period, lineLimit);
+  for (const lines of meeting) {
+    let [from, to] = lines;
+    if (from === first) {
+      put(top, [from, from]);
+      from += 1;
+    }
+    if (to === last + 1 && to >= from) {
+      put(bottom, [to, to]);
+      to -= 1;
+    }
+    if (from <= to) {
+      put(bottom, [from, to]);
+      put(top, [from, to]);
     }
   }
   // The lines inside the cells filled and around them go, but not the one they share with the

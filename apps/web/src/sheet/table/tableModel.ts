@@ -253,6 +253,9 @@ export function convertOps(
   name: string,
   cellAt: Lookup,
   formatAt: (row: number, col: number) => CellFormat | undefined,
+  /** The last row with anything in it: the rows after it are empty, and are not read. A table
+   * over whole columns has a million rows. */
+  lastRow = range.endRow,
 ): Op[] {
   const ops: Op[] = [{ type: 'addTable', sheet, id, range, name, hasHeader: true }];
   const taken: string[] = [];
@@ -268,7 +271,7 @@ export function convertOps(
       ops.push({ type: 'setCell', sheet, row: range.startRow, col, input: free });
     }
     const cells = [];
-    for (let row = range.startRow + 1; row <= range.endRow; row++) {
+    for (let row = range.startRow + 1; row <= Math.min(range.endRow, lastRow); row++) {
       cells.push({
         value: cellAt(row, col)?.value ?? ({ type: 'empty' } as Value),
         format: formatAt(row, col),

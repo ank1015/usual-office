@@ -11,8 +11,15 @@ import type {
 } from '@usual-office/core';
 
 import { fontPixels, lineHeight, rotatedBox, TEXT_PADDING, textWidth } from './cellStyle.ts';
-import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from './gridGeometry.ts';
+import {
+  type AxisRun,
+  DEFAULT_COLUMN_WIDTH,
+  DEFAULT_ROW_HEIGHT,
+  GridAxis,
+  lowerBound,
+} from './gridGeometry.ts';
 import { mergeAt } from './gridSelection.ts';
+import { type CellFormats, SHEET_COLUMNS, SHEET_ROWS } from './sheetData.ts';
 
 /** Room above and below the lines of a fitted row. */
 const ROW_PADDING = 4;
@@ -70,38 +77,89 @@ function needed(text: string, format: CellFormat, width: number) {
 }
 
 /**
- * The rows' sizes for the grid's axis, in row order: the heights set, and the fitted heights of
- * rows with wrapped or rotated text and no height set.
+ * The rows' heights for the grid's axis, as runs in row order: the heights set (and hidden
+ * rows), the fitted heights of rows with wrapped or rotated text and no height set, and the rows
+ * a filter hides (`filtered`, in order).
  */
-export function rowSizes(
+export function rowRuns(
   layout: SheetLayout,
-  formats: Map<string, CellFormat>,
-  cellAt: (row: number, col: number) => CellView | undefined,
+  formats: CellFormats,
+  cells: CellView[],
   merges: Range[],
-): [number, number | undefined, boolean | undefined][] {
-  const set = new Map<number, RowLayout>(layout.rows.map((row) => [row.row, row]));
-  const widths = new Map(layout.columns.map(({ col, width }) => [col, width]));
+  filtered: readonly number[] = [],
+): AxisRun[] {
+  const given = layout.rows.map(({ row, end, height, hidden }): AxisRun => ({
+    start: row,
+    end: end ?? row,
+    size: height,
+    hidden,
+  }));
   const fitted = new Map<number, number>();
-  for (const [key, format] of formats) {
-    if (format.wrap !== 'wrap' && (format.rotation ?? 0) === 0) continue;
-    const [row = 0, col = 0] = key.split(':').map(Number);
-    const own = set.get(row);
-    // A height set, or a hidden row, is kept as it is.
-    if (own?.height !== undefined || own?.hidden === true) continue;
-    // Sheets does not fit rows to merged cells.
-    if (mergeAt(merges, row, col) !== undefined) continue;
-    const value = cellAt(row, col)?.value;
-    const text = value === undefined ? '' : shown(value);
-    if (text === '') continue;
-    const height = needed(text, format, widths.get(col) ?? DEFAULT_COLUMN_WIDTH);
-    if (height > Math.max(DEFAULT_ROW_HEIGHT, fitted.get(row) ?? 0)) fitted.set(row, height);
-  }
-  const given = layout.rows.map(
-    ({ row, height, hidden }) =>
-      [row, height, hidden] as [number, number | undefined, boolean | undefined],
+  const fits = formats.regions.some(
+    ({ format }) => format.wrap === 'wrap' || (format.rotation ?? 0) !== 0,
   );
-  if (fitted.size === 0) return given;
-  const sizes = new Map(given.map((entry) => [entry[0], entry]));
-  for (const [row, height] of fitted) sizes.set(row, [row, height, sizes.get(row)?.[2]]);
-  return [...sizes.values()].toSorted(([a], [b]) => a - b);
+  if (fits) {
+    const widths = new GridAxis(
+      SHEET_COLUMNS,
+      DEFAULT_COLUMN_WIDTH,
+      layout.columns.map(({ col, end, width }) => ({ start: col, end: end ?? col, size: width })),
+    );
+    const own = new GridAxis(SHEET_ROWS, DEFAULT_ROW_HEIGHT, given);
+    for (const { row, col, value } of cells) {
+      const format = formats.at(row, col);
+      if (format === undefined || (format.wrap !== 'wrap' && (format.rotation ?? 0) === 0))
+        continue;
+      // A height set, or a hidden row, is kept as it is.
+      if (own.isHidden(row) || hasHeight(layout.rows, row)) continue;
+      // Sheets does not fit rows to merged cells.
+      if (mergeAt(merges, row, col) !== undefined) continue;
+      const text = shown(value);
+      if (text === '') continue;
+      const height = needed(text, format, widths.size(col));
+      if (height > Math.max(DEFAULT_ROW_HEIGHT, fitted.get(row) ?? 0)) fitted.set(row, height);
+    }
+  }
+  return overlay(given, fitted, filtered);
+}
+
+function hasHeight(rows: RowLayout[], row: number) {
+  const at = lowerBound(rows.length, (i) => (rows[i]?.end ?? rows[i]?.row ?? Infinity) >= row);
+  const run = rows[at];
+  return run !== undefined && run.row <= row && run.height !== undefined;
+}
+
+/**
+ * Runs of rows with single rows laid over them: a fitted height, or hidden by a filter. The
+ * runs come in order and do not overlap; so does the result.
+ */
+export function overlay(
+  runs: readonly AxisRun[],
+  fitted: ReadonlyMap<number, number>,
+  filtered: readonly number[],
+): AxisRun[] {
+  if (fitted.size === 0 && filtered.length === 0) return [...runs];
+  const points = [...new Set([...fitted.keys(), ...filtered])].toSorted((a, b) => a - b);
+  const filteredSet = new Set(filtered);
+  const out: AxisRun[] = [];
+  let p = 0;
+  const point = (row: number, base: AxisRun | undefined) => {
+    const size = fitted.get(row) ?? base?.size;
+    out.push({ start: row, end: row, size, hidden: base?.hidden, filtered: filteredSet.has(row) });
+  };
+  for (const run of runs) {
+    let from = run.start;
+    for (; p < points.length && (points[p] ?? Infinity) <= run.end; p++) {
+      const row = points[p] ?? 0;
+      if (row < run.start) {
+        point(row, undefined);
+        continue;
+      }
+      if (row > from) out.push({ ...run, start: from, end: row - 1 });
+      point(row, run);
+      from = row + 1;
+    }
+    if (from <= run.end) out.push({ ...run, start: from, end: run.end });
+  }
+  for (; p < points.length; p++) point(points[p] ?? 0, undefined);
+  return out;
 }

@@ -231,6 +231,66 @@
   overflow: auto;
   overflow-anchor: none;
   outline: none;
+  /* The grid draws its own scroll bars, over the cells (GridScrollbars). */
+  scrollbar-width: none;
+}
+
+.grid::-webkit-scrollbar {
+  display: none;
+}
+
+/* Over the grid, in the same place: thin thumbs along its right and bottom edges, shown while
+   it scrolls or the pointer is on it, as Excel for the web's. */
+.grid-scrollbars {
+  position: relative;
+  z-index: 8;
+  grid-area: 2 / 2;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.grid-scrollbar {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: auto;
+}
+
+.grid-scrollbar-vertical {
+  right: 0;
+  width: 10px;
+}
+
+.grid-scrollbar-horizontal {
+  bottom: 0;
+  height: 10px;
+}
+
+.grid-scrollbars[data-shown] .grid-scrollbar,
+.outline-frame:hover .grid-scrollbar {
+  opacity: 1;
+}
+
+.grid-scrollbar-thumb {
+  position: absolute;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.32);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+.grid-scrollbar-vertical .grid-scrollbar-thumb {
+  inset-inline: 0;
+}
+
+.grid-scrollbar-horizontal .grid-scrollbar-thumb {
+  inset-block: 0;
+}
+
+.grid-scrollbar:hover .grid-scrollbar-thumb {
+  border-width: 1px;
+  background-color: rgb(0 0 0 / 0.45);
 }
 
 .grid-stage {
@@ -241,7 +301,7 @@
 }
 
 /* The stage's layers, bottom to top: the main pane; the strip under the frozen rows (row
-   headers, left pane); the add-rows bar; the frozen rows' band (top pane, row headers, corner
+   headers, left pane); the frozen rows' band (top pane, row headers, corner
    pane); the column headers; the guides (dividers, resize line). */
 .grid-pane-main {
   position: absolute;
@@ -313,14 +373,9 @@
 }
 
 .grid-row,
-.grid-header-row,
-.grid-end {
+.grid-header-row {
   position: absolute;
   inset-inline: 0;
-}
-
-.grid-end {
-  z-index: 4;
 }
 
 .grid-header,
@@ -585,41 +640,17 @@
   --edge-left: 2px;
 }
 
+/* Against the headers, the selected header's line is the selection's edge (sheetEdges). */
+.grid-cell.edge-top.sheet-top {
+  --edge-top: 0;
+}
+.grid-cell.edge-left.sheet-left {
+  --edge-left: 0;
+}
+
 .grid-cell.active-cell {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-.append-rows {
-  position: sticky;
-  left: 0;
-  display: flex;
-  width: max-content;
-  height: 100%;
-  align-items: center;
-  gap: 8px;
-}
-
-.append-rows button {
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 4px;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.append-rows button:not([aria-disabled='true']):hover {
-  background: var(--accent-soft);
-}
-
-.append-rows button[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.append-rows input {
-  width: 80px;
-  font: inherit;
 }
 
 .sheet-footer {

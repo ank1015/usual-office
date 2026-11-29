@@ -15,11 +15,12 @@ import { absolute, parseReference } from './reference.ts';
 /** Whether a range's first row looks like headers: all text, over something else. */
 function looksLikeHeaders(editor: Editor, range: Range) {
   if (range.startRow === range.endRow) return false;
-  const at = new Map(editor.view.cells.map((c) => [cellKey(c.row, c.col), c]));
+  // The first row's cells, read from the sheet's: a whole row has 16,384.
   let text = 0;
-  for (let col = range.startCol; col <= range.endCol; col++) {
-    const cell = at.get(cellKey(range.startRow, col));
-    if (cell === undefined || cell.value.type === 'empty') continue;
+  for (const cell of editor.view.cells) {
+    if (cell.row !== range.startRow || cell.col < range.startCol || cell.col > range.endCol)
+      continue;
+    if (cell.value.type === 'empty') continue;
     if (cell.value.type !== 'text') return false;
     text++;
   }
@@ -84,7 +85,8 @@ function CreateTable({
           shift !== 0 && row === range.startRow
             ? undefined
             : byPlace.get(cellKey(row - shift, col)),
-        (row, col) => view.formats.get(cellKey(row - shift, col)),
+        (row, col) => view.formats.at(row - shift, col),
+        (view.used?.row ?? -1) + shift,
       ),
     );
     if (medium2 !== undefined)
