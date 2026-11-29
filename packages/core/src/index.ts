@@ -217,6 +217,8 @@ export type {
   LineSpan,
   PrintTitles,
   HeaderFooter,
+  HeaderFooterRun,
+  HeaderFooterRuns,
   HeaderFooterText,
   PrintFields,
   DataAxis,

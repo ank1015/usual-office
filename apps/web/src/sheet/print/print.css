@@ -536,11 +536,11 @@
   white-space: pre;
 }
 
-.print-band span:nth-child(2) {
+.print-section:nth-child(2) {
   text-align: center;
 }
 
-.print-band span:last-child {
+.print-section:last-child {
   text-align: right;
 }
 

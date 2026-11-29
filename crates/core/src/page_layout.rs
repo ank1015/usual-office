@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::header_codes::{Codes, HeaderFooterRuns};
 use crate::objects::moves::moved_pieces;
 use crate::sheet::Sheet;
 use crate::structure::Move;
@@ -17,50 +18,6 @@ const TOO_MANY_AREAS: Error = Error::Bounds("a worksheet can have up to 10,000 p
 // can produce an oversized result even when the number of pages is small.
 const MAX_PAGE_LINES: usize = 8_000_000;
 const MAX_HEADER_FOOTER: usize = 255;
-
-/// What Excel's header and footer codes stand for on one page.
-struct Codes<'a> {
-    page: usize,
-    pages: usize,
-    sheet: &'a str,
-    fields: &'a PrintFields,
-}
-
-impl Codes<'_> {
-    fn text(&self, text: &HeaderFooterText) -> HeaderFooterText {
-        HeaderFooterText {
-            left: self.section(&text.left),
-            center: self.section(&text.center),
-            right: self.section(&text.right),
-        }
-    }
-
-    fn section(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars();
-        while let Some(c) = chars.next() {
-            if c != '&' {
-                out.push(c);
-                continue;
-            }
-            match chars.next() {
-                Some('P' | 'p') => out.push_str(&self.page.to_string()),
-                Some('N' | 'n') => out.push_str(&self.pages.to_string()),
-                Some('D' | 'd') => out.push_str(&self.fields.date),
-                Some('T' | 't') => out.push_str(&self.fields.time),
-                Some('F' | 'f') => out.push_str(&self.fields.file_name),
-                Some('A' | 'a') => out.push_str(self.sheet),
-                Some('&') | None => out.push('&'),
-                // Another code (Excel's fonts and styles) is shown as typed.
-                Some(other) => {
-                    out.push('&');
-                    out.push(other);
-                }
-            }
-        }
-        out
-    }
-}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -261,7 +218,7 @@ impl PrintTitles {
 
 /// A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page
 /// number, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`
-/// the sheet's, and `&&` an ampersand.
+/// the sheet's, `&&` an ampersand, and the formatting codes (`header_codes.rs`).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
@@ -470,9 +427,12 @@ pub struct PrintPage {
     pub content_height: f64,
     pub offset_x: f64,
     pub offset_y: f64,
-    /// The header and footer, their codes worked out.
+    /// The header and footer, their codes worked out, as text.
     pub header: HeaderFooterText,
     pub footer: HeaderFooterText,
+    /// The same, as runs of text in the formatting their codes set.
+    pub header_runs: HeaderFooterRuns,
+    pub footer_runs: HeaderFooterRuns,
     /// How far the header is from the paper's top, and the footer from its bottom.
     pub header_margin: f64,
     pub footer_margin: f64,
@@ -558,8 +518,10 @@ impl Workbook {
                 sheet: &sheet.name,
                 fields: &fields,
             };
-            page.header = codes.text(header);
-            page.footer = codes.text(footer);
+            page.header_runs = codes.runs(header);
+            page.footer_runs = codes.runs(footer);
+            page.header = page.header_runs.text();
+            page.footer = page.footer_runs.text();
             previous = Some(page.sheet.clone());
         }
         Ok(pages)
@@ -1099,6 +1061,8 @@ impl AreaPlan {
                 // Worked out once every page is planned (`&N`).
                 header: HeaderFooterText::default(),
                 footer: HeaderFooterText::default(),
+                header_runs: HeaderFooterRuns::default(),
+                footer_runs: HeaderFooterRuns::default(),
                 header_margin: edge,
                 footer_margin: edge,
             });
