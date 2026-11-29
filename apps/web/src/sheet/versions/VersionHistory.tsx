@@ -234,7 +234,7 @@ function ReadOnly({ workbook }: { workbook: Workbook }) {
   // read-only (it is made again with each sheet opened).
   const shown = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const input = shown.current?.querySelector<HTMLInputElement>('input[aria-label="Cell input"]');
+    const input = shown.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
     if (input) input.readOnly = true;
   });
   return (

@@ -816,7 +816,7 @@ let pending: PasteMode = 'all';
  * being edited) have the keyboard.
  */
 export function clipboardEvents(editor: Editor, editing: boolean) {
-  function onCopyOrCut(e: ClipboardEvent<HTMLInputElement>, cut: boolean) {
+  function onCopyOrCut(e: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) {
     if (editing) return;
     e.preventDefault();
     const { text, html } = copySelection(editor, cut);
@@ -824,7 +824,7 @@ export function clipboardEvents(editor: Editor, editing: boolean) {
     e.clipboardData.setData('text/html', html);
   }
   return {
-    onKeyDownCapture: (e: KeyboardEvent<HTMLInputElement>) => {
+    onKeyDownCapture: (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key.toLowerCase() !== 'v' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       pending = e.shiftKey ? 'values' : 'all';
       if (editing || !e.shiftKey) return;
@@ -836,9 +836,9 @@ export function clipboardEvents(editor: Editor, editing: boolean) {
         void pasteFromMenu(editor, 'values');
       }, 0);
     },
-    onCopy: (e: ClipboardEvent<HTMLInputElement>) => onCopyOrCut(e, false),
-    onCut: (e: ClipboardEvent<HTMLInputElement>) => onCopyOrCut(e, true),
-    onPaste: (e: ClipboardEvent<HTMLInputElement>) => {
+    onCopy: (e: ClipboardEvent<HTMLTextAreaElement>) => onCopyOrCut(e, false),
+    onCut: (e: ClipboardEvent<HTMLTextAreaElement>) => onCopyOrCut(e, true),
+    onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
       const mode = pending;
       pending = 'all';
       if (editing) return;

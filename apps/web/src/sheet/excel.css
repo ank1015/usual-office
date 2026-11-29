@@ -1574,10 +1574,58 @@
 }
 
 .editor .x-formula-bar .cell-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
   height: 100%;
   padding: 0 6px;
+  overflow: hidden;
   font-family: var(--x-cell-font);
   font-size: 11pt;
+  line-height: 22px;
+  white-space: pre;
+  resize: none;
+}
+
+.editor .x-formula-bar .cell-input-mirror {
+  inset: 0 6px;
+}
+
+/* Expanded: the text wraps over the lines shown, and scrolls past them; its coloured copy wraps
+   and scrolls with it. */
+.editor .x-formula-bar[data-expanded] {
+  position: relative;
+}
+
+.editor .x-formula-bar[data-expanded] .cell-input,
+.editor .x-formula-bar[data-expanded] .cell-input-mirror {
+  padding-top: 2px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+
+.editor .x-formula-bar[data-expanded] .cell-input {
+  overflow-y: auto;
+}
+
+.editor .x-formula-bar[data-expanded] .cell-input-mirror {
+  display: block;
+  inset: 0 0 0 6px;
+  align-items: flex-start;
+  padding-right: 6px;
+}
+
+/* Its bottom edge, dragged to show more lines or fewer. */
+.x-formula-resize {
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+  left: 0;
+  z-index: 3;
+  height: 7px;
+  cursor: row-resize;
 }
 
 .x-formula-expand {

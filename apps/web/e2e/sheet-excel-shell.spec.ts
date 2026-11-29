@@ -193,3 +193,50 @@ test('zoom steps and its menu, and the formula bar expands', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Collapse Formula Bar' })).toBeVisible();
   expect((await bar.boundingBox())?.height ?? 0).toBeGreaterThan(before);
 });
+
+test('the expanded formula bar shows several lines, wrapped, and its edge resizes it', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  const long = 'A long note that runs on well past the width of the formula bar, '.repeat(12);
+  await cell(page, 'A1').click();
+  await page.keyboard.type(`${long}\n`);
+  await cell(page, 'A1').click();
+  const bar = page.getByRole('textbox', { name: 'Cell input' });
+  await expect(bar).toHaveValue(long);
+  const one = (await bar.boundingBox())?.height ?? 0;
+
+  await page.getByRole('button', { name: 'Expand Formula Bar' }).click();
+  const edge = page.getByRole('separator', { name: 'Resize Formula Bar' });
+  await expect(edge).toHaveAttribute('aria-valuenow', '3');
+  // Three lines of 20px, the text wrapped over them and on.
+  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(64);
+  expect(one).toBeLessThan(30);
+  expect(await bar.evaluate((el) => el.scrollHeight > el.clientHeight + 20)).toBe(true);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // Dragging the edge down two lines shows five; the grid moves down with it.
+  const grid = page.getByRole('grid', { name: 'Sheet' });
+  const top = (await grid.boundingBox())?.y ?? 0;
+  const box = await edge.boundingBox();
+  if (box === null) throw new Error('No edge');
+  await page.mouse.move(box.x + 200, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + box.height / 2 + 41, { steps: 4 });
+  await page.mouse.up();
+  await expect(edge).toHaveAttribute('aria-valuenow', '5');
+  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(104);
+  expect((await grid.boundingBox())?.y).toBeCloseTo(top + 40, 0);
+
+  // Typing in it still goes to the cell, Enter putting it in.
+  await page.keyboard.press('F2');
+  await page.keyboard.type('!');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A2')).toHaveAttribute('aria-selected', 'true');
+  await cell(page, 'A1').click();
+  await expect(bar).toHaveValue(`${long}!`);
+
+  await page.getByRole('button', { name: 'Collapse Formula Bar' }).click();
+  await expect(edge).toHaveCount(0);
+  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(one);
+});
