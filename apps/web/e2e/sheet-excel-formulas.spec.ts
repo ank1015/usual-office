@@ -451,3 +451,52 @@ test('the shortcuts open Insert Function and Name Manager', async ({ page }) => 
   await page.keyboard.press(`${mod}+F3`);
   await expect(page.getByRole('dialog', { name: 'Name Manager' })).toBeVisible();
 });
+
+test('Function Arguments takes a range picked on the grid into the box with the keyboard', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'A1', ['1', '2', '3']);
+  await typeColumn(page, 'B1', ['10']);
+  await cell(page, 'C1').click();
+  await ribbon(page).getByRole('button', { name: 'Insert Function' }).click();
+  await page
+    .getByRole('dialog', { name: 'Insert function' })
+    .getByRole('button', { name: 'Next' })
+    .click();
+  const args = page.getByRole('dialog', { name: 'Function Arguments' });
+  const first = args.getByRole('textbox', { name: 'Value1' });
+  await first.click();
+
+  // Dragged over A1:A3, the box takes the range, and the keyboard is back in it.
+  const from = await cell(page, 'A1').boundingBox();
+  const to = await cell(page, 'A3').boundingBox();
+  if (from === null || to === null) throw new Error('Not drawn');
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 10, to.y + 10, { steps: 5 });
+  await page.mouse.up();
+  await expect(first).toHaveValue('A1:A3');
+  await expect(first).toBeFocused();
+  await expect(args).toBeVisible();
+  await expect(args.getByText('= {1,2,3}')).toBeVisible();
+
+  // A click on a cell, for the next box.
+  const second = args.getByRole('textbox', { name: 'Value2' });
+  await second.click();
+  await cell(page, 'B1').click();
+  await expect(second).toHaveValue('B1');
+  await expect(first).toHaveValue('A1:A3');
+  await expect(args.getByLabel('Formula result')).toHaveText('16');
+
+  // Once another control has the keyboard, a click on the grid picks for no box.
+  await args.getByRole('link', { name: 'Help on this function' }).focus();
+  await cell(page, 'D5').click();
+  await expect(second).toHaveValue('B1');
+
+  await args.getByRole('button', { name: 'OK' }).click();
+  await expect(args).toBeHidden();
+  await expect(cell(page, 'C1')).toHaveText('16');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('C1');
+  await expect(bar(page)).toHaveValue('=SUM(A1:A3,B1)');
+});

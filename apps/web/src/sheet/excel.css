@@ -1093,6 +1093,16 @@
   animation: x-dialog-in var(--x-normal) var(--x-ease);
 }
 
+/* A dialog the sheet stays usable beside: centred over it, as a modal one is, but not dimming
+   it or keeping the pointer from it. */
+.editor .sheet-dialog[data-modeless] {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  height: fit-content;
+  margin: auto;
+}
+
 .editor .sheet-dialog::backdrop,
 .editor .merge-dialog::backdrop {
   background: rgb(0 0 0 / 40%);

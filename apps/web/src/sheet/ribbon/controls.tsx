@@ -834,6 +834,7 @@ export function RibbonDialog({
   disabled,
   className,
   buttons,
+  modeless = false,
 }: {
   title: string;
   children: ReactNode;
@@ -844,6 +845,11 @@ export function RibbonDialog({
   className?: string | undefined;
   /** More buttons, left of the primary one (Data Validation's Clear All). */
   buttons?: ReactNode | undefined;
+  /**
+   * The sheet stays usable while it is open, its page not dimmed: Function Arguments, whose
+   * boxes take ranges picked on the grid.
+   */
+  modeless?: boolean | undefined;
 }) {
   const { cellInput, focusGrid, error } = useEditor();
   const [previousError] = useState(error);
@@ -851,7 +857,8 @@ export function RibbonDialog({
   useLayoutEffect(() => {
     const dialog = ref.current;
     const input = cellInput.current;
-    dialog?.showModal();
+    if (modeless) dialog?.show();
+    else dialog?.showModal();
     // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
     dialog
       ?.querySelector<HTMLElement>(
@@ -869,7 +876,7 @@ export function RibbonDialog({
         }
       });
     };
-  }, [cellInput]);
+  }, [cellInput, modeless]);
 
   function dismiss() {
     ref.current?.close();
@@ -891,7 +898,14 @@ export function RibbonDialog({
       }
       ref={ref}
       aria-label={title}
+      data-modeless={modeless || undefined}
       onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+      // Not modal, it has no Escape of its own.
+      onKeyDown={(event) => {
+        if (!modeless || event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
         dismiss();
       }}
