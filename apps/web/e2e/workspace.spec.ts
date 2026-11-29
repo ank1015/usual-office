@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
 
-for (const version of [1, 2, 3]) {
+for (const version of [1, 2, 3, 4]) {
   test(`a version ${version} workspace keeps its files on upgrade and rename does not reopen them`, async ({
     page,
   }) => {
@@ -22,6 +22,23 @@ for (const version of [1, 2, 3]) {
           });
           sequence.add(0);
           sequence.delete(1);
+        }
+        // Version 4 added the files' versions, each a whole file, kept on upgrade.
+        if (oldVersion >= 4) {
+          const versions = created.result.createObjectStore('versions', { keyPath: 'id' });
+          versions.createIndex('fileId', 'fileId');
+          versions.put({
+            id: 'old-version',
+            fileId: 'kept',
+            at: changed,
+            content: JSON.stringify({
+              format: 'usual-office/workbook',
+              version: 1,
+              sheets: [
+                { id: 'sheet-1', name: 'Sheet1', cells: [{ row: 0, col: 0, input: 'old' }] },
+              ],
+            }),
+          });
         }
         files.put({
           id: 'kept',
@@ -75,11 +92,21 @@ for (const version of [1, 2, 3]) {
       .getByRole('menu', { name: 'File', exact: true })
       .getByRole('menuitem', { name: 'Version History' })
       .click();
-    await expect(
-      page
-        .getByRole('complementary', { name: 'Version History' })
-        .getByRole('button', { name: /^Version of/ }),
-    ).toHaveCount(1);
+    const versions = page
+      .getByRole('complementary', { name: 'Version History' })
+      .getByRole('button', { name: /^Version of/ });
+    await expect(versions).toHaveCount(version >= 4 ? 2 : 1);
+    if (version >= 4) {
+      // The version a version 4 database kept still opens.
+      await versions.last().click();
+      await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('old');
+      await page.getByRole('button', { name: 'Back' }).click();
+    }
+
+    // Version 5 keeps the changes after the file's saved copy: they are there after a reload.
+    await page.reload();
+    await expect(page.getByRole('gridcell', { name: 'B1', exact: true })).toHaveText('changed');
+    await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
   });
 }
 
@@ -275,4 +302,61 @@ test('a stored version 2 upload survives the upgrade and downloads its original 
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('Notes.txt');
   expect(readFileSync(await download.path())).toEqual(Buffer.from(bytes));
+});
+
+/** What the database keeps of a spreadsheet: its saved copy, and the changes after it. */
+async function kept(page: Page, id: string) {
+  return page.evaluate(async (fileId) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('usual-office');
+      request.addEventListener('success', () => resolve(request.result));
+      request.addEventListener('error', () => reject(request.error));
+    });
+    const tx = db.transaction(['files', 'changes']);
+    const file = tx.objectStore('files').get(fileId);
+    const changes = tx
+      .objectStore('changes')
+      .getAll(IDBKeyRange.bound([fileId, -Infinity], [fileId, Infinity]));
+    await new Promise((resolve) => tx.addEventListener('complete', resolve));
+    db.close();
+    const record = file.result as { content: string; seq?: number };
+    return {
+      copy: record.content,
+      seq: record.seq ?? 0,
+      changes: (changes.result as { seq: number }[]).map(({ seq }) => seq),
+    };
+  }, id);
+}
+
+test('a spreadsheet is kept as a saved copy and the changes after it, renewed on leaving', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  const cell = (name: string) => page.getByRole('gridcell', { name, exact: true });
+  await cell('A1').click();
+  await page.keyboard.type('one\n');
+  await page.keyboard.type('two\n');
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  const id = decodeURIComponent(new URL(page.url()).hash.replace('#/sheet/', ''));
+  // The first change kept a version of the workbook as it opened, which is also its copy.
+  const typed = await kept(page, id);
+  expect(typed.copy).not.toContain('one');
+  expect(typed.changes).toEqual([typed.seq + 1, typed.seq + 2]);
+
+  // Opening applies the changes to the copy, then renews the copy with them.
+  await page.reload();
+  await expect(cell('A1')).toHaveText('one');
+  await expect(cell('A2')).toHaveText('two');
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  await expect.poll(async () => (await kept(page, id)).changes).toEqual([]);
+  expect((await kept(page, id)).copy).toContain('two');
+
+  // So does leaving the file.
+  await page.keyboard.type('three\n');
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  expect((await kept(page, id)).changes).toHaveLength(1);
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect.poll(async () => (await kept(page, id)).changes).toEqual([]);
+  expect((await kept(page, id)).copy).toContain('three');
 });

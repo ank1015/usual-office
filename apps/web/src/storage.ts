@@ -1,6 +1,14 @@
 // Where files are kept: in the browser, in IndexedDB. **This is the users' data**, and before
 // there is a cloud copy nothing else has it. The database's shape is versioned like the
 // engine's file (DB_VERSION and `upgrade`): a change to it needs an upgrade test for older data.
+//
+// A spreadsheet is kept as a saved copy of its file (`content`, holding its changes up to
+// `seq`) and the changes made since, each an envelope (the `changes` store, since version 5).
+// Opening it applies those to the copy; the copy is renewed now and then (the editor decides
+// when), and the changes it then holds go. The envelopes are the users' data too: an operation,
+// once shipped, must still be read.
+
+import type { Envelope } from '@usual-office/core';
 
 type Metadata = {
   id: string;
@@ -14,8 +22,19 @@ type Metadata = {
   openSequence?: number;
 };
 
-/** The document's file, as the engine writes it, or the original uploaded file. */
-export type SheetFile = Metadata & { kind: 'sheet'; content: string };
+/**
+ * A spreadsheet: a saved copy of its file, as the engine writes it, holding its changes up to
+ * `seq` (none before database version 5); the changes after it are kept beside it.
+ */
+export type SheetFile = Metadata & {
+  kind: 'sheet';
+  content: string;
+  /** The number of the last change the copy holds. Absent: 0. */
+  seq?: number;
+  /** The number of the last change kept, in the copy or after it. Absent: `seq`. */
+  lastSeq?: number;
+};
+/** The original uploaded file. */
 export type UploadFile = Metadata & { kind: 'upload'; content: File };
 export type FileRecord = SheetFile | UploadFile;
 
@@ -32,11 +51,18 @@ export type VersionRecord = {
 /** What Version History lists of a version: all but its content. */
 export type VersionInfo = { id: string; at: number; size: number };
 
+/** A change to a spreadsheet after its saved copy (since database version 5). */
+export type ChangeRecord = { fileId: string; seq: number; envelope: Envelope };
+
+/** A spreadsheet as opened: its saved copy, and the changes to apply to it, in order. */
+export type OpenedFile = { file: FileRecord; changes: Envelope[] };
+
 const DB_NAME = 'usual-office';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const FILES = 'files';
 const OPEN_SEQUENCE = 'openSequence';
 const VERSIONS = 'versions';
+const CHANGES = 'changes';
 const BY_FILE = 'fileId';
 const RECENT_STORES = [FILES, OPEN_SEQUENCE];
 
@@ -73,7 +99,13 @@ function upgrade(db: IDBDatabase, from: number): void {
   if (from < 3) db.createObjectStore(OPEN_SEQUENCE, { autoIncrement: true });
   // V4 adds a file's versions beside it; the files themselves are unchanged.
   if (from < 4) db.createObjectStore(VERSIONS, { keyPath: 'id' }).createIndex(BY_FILE, BY_FILE);
+  // V5 keeps a spreadsheet's changes after its saved copy: a file of v4 is a copy with none.
+  if (from < 5) db.createObjectStore(CHANGES, { keyPath: ['fileId', 'seq'] });
 }
+
+/** A file's changes after `seq`, as a key range of the changes store. */
+const after = (fileId: string, seq: number) =>
+  IDBKeyRange.bound([fileId, seq], [fileId, Infinity], true, false);
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
@@ -129,15 +161,6 @@ function found<T>(file: T | undefined): T {
   return file;
 }
 
-export async function readFile(id: string): Promise<FileRecord> {
-  return found(
-    await run('readonly', (tx) => {
-      const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
-      return () => request.result;
-    }),
-  );
-}
-
 /** Read and write in one transaction so another tab's save cannot be lost. */
 function changeFile<T>(
   id: string,
@@ -158,23 +181,84 @@ function changeFile<T>(
   );
 }
 
-export async function updateFile(
+export async function updateFile(id: string, changes: { name: string }): Promise<FileRecord> {
+  return found(
+    await changeFile(id, (current, tx) => {
+      current.lastOpenedAt ??= current.updatedAt;
+      current.updatedAt = Date.now();
+      current.name = changes.name;
+      tx.objectStore(FILES).put(current);
+      return current;
+    }),
+  );
+}
+
+/** The changes a spreadsheet's copy does not hold, in order, read in the transaction. */
+function changesOf(tx: IDBTransaction, file: SheetFile, read: (changes: Envelope[]) => void) {
+  const request: IDBRequest<ChangeRecord[]> = tx
+    .objectStore(CHANGES)
+    .getAll(after(file.id, file.seq ?? 0));
+  request.addEventListener('success', () => read(request.result.map((c) => c.envelope)));
+}
+
+/**
+ * Keeps changes made to a spreadsheet, after the others, in one transaction: all or none.
+ * With `copy`, the file's saved copy is renewed too: its `content` holds the first `holds` of
+ * the changes (and all before them), which are then not kept apart. The file is marked
+ * changed.
+ */
+export async function saveChanges(
   id: string,
-  changes: { name?: string; content?: string },
-): Promise<FileRecord> {
-  const result = await changeFile(id, (current, tx) => {
-    if (changes.content !== undefined) {
+  changes: readonly Envelope[],
+  copy?: { content: string; holds: number },
+): Promise<void> {
+  const result = await changeFile(
+    id,
+    (current, tx) => {
       if (current.kind !== 'sheet') return 'not a spreadsheet' as const;
-      current.content = changes.content;
-    }
-    current.lastOpenedAt ??= current.updatedAt;
-    current.updatedAt = Date.now();
-    if (changes.name !== undefined) current.name = changes.name;
-    tx.objectStore(FILES).put(current);
-    return current;
-  });
+      const last = current.lastSeq ?? current.seq ?? 0;
+      const store = tx.objectStore(CHANGES);
+      for (const [i, envelope] of changes.entries()) {
+        if (copy === undefined || i >= copy.holds) {
+          store.add({ fileId: id, seq: last + i + 1, envelope } satisfies ChangeRecord);
+        }
+      }
+      if (copy !== undefined) {
+        current.content = copy.content;
+        current.seq = last + copy.holds;
+        store.delete(IDBKeyRange.bound([id, -Infinity], [id, current.seq]));
+      }
+      current.lastSeq = last + changes.length;
+      current.lastOpenedAt ??= current.updatedAt;
+      current.updatedAt = Date.now();
+      tx.objectStore(FILES).put(current);
+      return 'saved' as const;
+    },
+    [FILES, CHANGES],
+  );
   if (result === 'not a spreadsheet') throw new Error('Only spreadsheets can be edited.');
-  return found(result);
+  found(result);
+}
+
+/** A file and, for a spreadsheet, the changes after its saved copy, in one transaction. */
+export async function readSheet(id: string): Promise<OpenedFile> {
+  return found(
+    await run(
+      'readonly',
+      (tx) => {
+        let opened: OpenedFile | undefined;
+        const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
+        request.addEventListener('success', () => {
+          const file = request.result;
+          if (file?.kind === 'sheet')
+            changesOf(tx, file, (changes) => (opened = { file, changes }));
+          else if (file !== undefined) opened = { file, changes: [] };
+        });
+        return () => opened;
+      },
+      [FILES, CHANGES],
+    ),
+  );
 }
 
 // Generate the tie-breaker in the same transaction as the file write, across tabs. Deleting
@@ -193,15 +277,19 @@ function writeOpened(tx: IDBTransaction, file: FileRecord, isNew: boolean) {
   });
 }
 
-export function openFile(id: string): Promise<FileRecord | undefined> {
-  return changeFile(
+/** Opens a file: marks it opened, and reads its changes, in one transaction. */
+export async function openFile(id: string): Promise<OpenedFile | undefined> {
+  let changes: Envelope[] = [];
+  const opened = await changeFile(
     id,
     (file, tx) => {
       writeOpened(tx, file, false);
+      if (file.kind === 'sheet') changesOf(tx, file, (read) => (changes = read));
       return file;
     },
-    RECENT_STORES,
+    [...RECENT_STORES, CHANGES],
   );
+  return opened === undefined ? undefined : { file: opened, changes };
 }
 
 export async function createSpreadsheet(content: string): Promise<SheetFile> {
@@ -232,9 +320,17 @@ export async function copyFile(id: string): Promise<FileRecord> {
           updatedAt: now,
         };
         writeOpened(tx, copy, true);
+        // A spreadsheet's changes after its copy are the copy's too.
+        if (source.kind === 'sheet') {
+          const changes = tx.objectStore(CHANGES);
+          const request: IDBRequest<ChangeRecord[]> = changes.getAll(after(source.id, -Infinity));
+          request.addEventListener('success', () => {
+            for (const change of request.result) changes.add({ ...change, fileId: copy.id });
+          });
+        }
         return copy;
       },
-      RECENT_STORES,
+      [...RECENT_STORES, CHANGES],
     ),
   );
 }
@@ -256,15 +352,16 @@ export async function deleteFile(id: string): Promise<void> {
     'readwrite',
     (tx) => {
       tx.objectStore(FILES).delete(id);
-      // Its versions go with it, in the same transaction.
+      // Its versions and changes go with it, in the same transaction.
       const versions = tx.objectStore(VERSIONS);
       const keys = versions.index(BY_FILE).getAllKeys(id);
       keys.addEventListener('success', () => {
         for (const key of keys.result) versions.delete(key);
       });
+      tx.objectStore(CHANGES).delete(IDBKeyRange.bound([id, -Infinity], [id, Infinity]));
       return () => undefined;
     },
-    [FILES, VERSIONS],
+    [FILES, VERSIONS, CHANGES],
   );
 }
 

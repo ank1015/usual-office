@@ -30,6 +30,7 @@ use crate::objects::column_names;
 /// The time volatile functions see, given by the app: the engine has no clock of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Clock {
     /// Milliseconds since 1970-01-01 UTC, as JavaScript's `Date.now()`.
@@ -1163,6 +1164,36 @@ impl Formulas {
         }
         self.clock = Some(clock);
         new_day
+    }
+
+    /// The same names, mode and clock, and nothing worked out, now or later: for a copy of a
+    /// workbook to try an operation on.
+    pub(crate) fn shadow(&self) -> Self {
+        Self {
+            names: self.names.clone(),
+            mode: self.mode,
+            clock: self.clock,
+            defer_recalc: true,
+            ..Self::default()
+        }
+    }
+
+    /// Makes what the random functions give next start from `seed`, not from this copy's own
+    /// count of recalculations: so that every copy given the same change gives the same.
+    pub(crate) fn reseed(&mut self, seed: u64) {
+        self.generation = seed;
+    }
+
+    /// Whether any formula uses the time or random numbers.
+    #[cfg(feature = "verify-reverse")]
+    pub(crate) fn has_volatile(&self) -> bool {
+        !self.volatile.is_empty()
+    }
+
+    /// Whether a file is being read, its formulas worked out only once it is in.
+    #[cfg(feature = "verify-reverse")]
+    pub(crate) fn deferring(&self) -> bool {
+        self.defer_recalc
     }
 
     pub(crate) fn set_defer_recalc(&mut self, defer: bool) {

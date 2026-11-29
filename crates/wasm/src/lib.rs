@@ -5,8 +5,8 @@
 //! from the core's own types (by tsify), so the two sides cannot disagree on a shape.
 
 use usual_core::{
-    CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
-    SplitOptions, Value, numfmt,
+    CellRef, Clock, Envelope, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range,
+    SplitDelimiter, SplitOptions, Value, numfmt,
 };
 use wasm_bindgen::prelude::*;
 
@@ -55,6 +55,43 @@ impl Workbook {
         let op: Op = serde_wasm_bindgen::from_value(op)?;
         self.inner.apply(op).map_err(error)?;
         Ok(())
+    }
+
+    /// Applies a change: all its operations or none, at the time it was made. Gives back the
+    /// operations that reverse it and what it changed. Throws, having changed nothing, when it
+    /// is refused.
+    ///
+    /// # Errors
+    ///
+    /// Why the change was refused, or that it is not an envelope.
+    #[wasm_bindgen(js_name = applyEnvelope, unchecked_return_type = "Applied")]
+    pub fn apply_envelope(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Envelope")] envelope: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let envelope: Envelope = serde_wasm_bindgen::from_value(envelope)?;
+        Ok(to_js(&self.inner.apply_envelope(envelope).map_err(error)?)?)
+    }
+
+    /// A range's values, inputs and formats by its address (`A1:D20`), on a sheet given by its
+    /// ID or name.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such sheet, it is not an address, or the range is too large to read.
+    #[wasm_bindgen(js_name = readRange, unchecked_return_type = "RangeRead")]
+    pub fn read_range(&self, sheet: &str, address: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.read_range(sheet, address).map_err(error)?)
+    }
+
+    /// What a sheet, given by its ID or name, holds, in short.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such sheet.
+    #[wasm_bindgen(js_name = sheetSummary, unchecked_return_type = "SheetSummary")]
+    pub fn sheet_summary(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.sheet_summary(sheet).map_err(error)?)
     }
 
     /// Applies an operation at a time, which the formulas it works out see in `TODAY`, `NOW` and
@@ -807,6 +844,12 @@ pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
 }
 
 /// The version of the workbook file this build writes.
+/// The engine's version, which the changes it makes carry.
+#[wasm_bindgen(js_name = engineVersion)]
+pub fn engine_version() -> String {
+    usual_core::ENGINE_VERSION.to_owned()
+}
+
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
     usual_core::file::VERSION

@@ -57,6 +57,7 @@ fn pattern_str(format: &NumberFormat) -> Option<&str> {
 /// (`*x`), if it has one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Shown {
     /// The fill's character is in it once.
     pub text: String,
@@ -73,6 +74,7 @@ pub struct Shown {
 /// it; the text alone has the character once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Filled {
     pub before: String,
     pub repeat: String,

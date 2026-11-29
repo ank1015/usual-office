@@ -69,6 +69,10 @@ pub enum Error {
     InvalidChart(&'static str),
     /// A component's title, placement, HTML, bindings, libraries or fallback is not valid: why is said.
     InvalidComponent(&'static str),
+    /// What undo would put back does not fit the workbook as it is: why is said.
+    InvalidRestore(&'static str),
+    /// A change's envelope is not valid: why is said.
+    InvalidEnvelope(&'static str),
 }
 
 impl Error {
@@ -106,6 +110,8 @@ impl Error {
             Self::DataValidationFailed => "data_validation_failed",
             Self::InvalidChart(_) => "invalid_chart",
             Self::InvalidComponent(_) => "invalid_component",
+            Self::InvalidRestore(_) => "invalid_restore",
+            Self::InvalidEnvelope(_) => "invalid_envelope",
         }
     }
 }
@@ -133,7 +139,9 @@ impl fmt::Display for Error {
             | Self::InvalidDefinedName(why)
             | Self::InvalidData(why)
             | Self::InvalidChart(why)
-            | Self::InvalidComponent(why) => f.write_str(why),
+            | Self::InvalidComponent(why)
+            | Self::InvalidRestore(why)
+            | Self::InvalidEnvelope(why) => f.write_str(why),
             Self::DataValidationFailed => {
                 f.write_str("the cell input does not satisfy its validation rule")
             }

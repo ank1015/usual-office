@@ -7,6 +7,7 @@ use crate::{CellRef, Error};
 /// A rectangle of cells. Both ends are included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Range {
     #[serde(deserialize_with = "crate::op::whole_number")]
@@ -101,11 +102,15 @@ impl Range {
     }
 }
 
+/// A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its
+/// formats, borders and validation rules.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Region<T> {
-    pub(crate) range: Range,
-    pub(crate) value: T,
+pub struct Region<T> {
+    pub range: Range,
+    pub value: T,
 }
 
 /// Disjoint rectangles with one value each, sorted by top-left cell. An operation on a whole

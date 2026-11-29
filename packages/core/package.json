@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./schema/op.schema.json": "./schema/op.schema.json",
+    "./schema/envelope.schema.json": "./schema/envelope.schema.json"
   }
 }

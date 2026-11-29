@@ -23,6 +23,7 @@ use crate::{CellRef, Error, Op, Range, Value, Workbook};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationRangeSource {
     pub sheet: String,

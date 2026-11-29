@@ -14,6 +14,7 @@ pub const MAX_INPUT_LEN: usize = 32_767;
 /// Where a cell is: its row and column, both from 0. `A1` is row 0, column 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CellRef {
     #[serde(deserialize_with = "crate::op::whole_number")]
     pub row: u32,
@@ -82,6 +83,7 @@ pub fn column_name(col: u32) -> String {
 /// What a cell's input stands for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Value {
     Number(f64),
@@ -94,6 +96,7 @@ pub enum Value {
 /// The error a formula evaluates to (not a refusal to apply an operation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FormulaError {
     #[serde(rename = "#ERROR!")]
     Parse,

@@ -24,6 +24,7 @@ pub struct Workbook {
 /// A sheet, as it is listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SheetInfo {
     pub id: String,
     pub name: String,
@@ -35,6 +36,7 @@ pub struct SheetInfo {
 /// A cell with an input: what was typed, and what it stands for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CellView {
     pub row: u32,
     pub col: u32,
@@ -90,6 +92,16 @@ impl Workbook {
     ///
     /// Why the operation was refused.
     pub fn apply(&mut self, op: Op) -> Result<(), Error> {
+        #[cfg(feature = "verify-reverse")]
+        if crate::verify::wanted(self) {
+            return crate::verify::apply(self, op);
+        }
+        self.apply_op(op)
+    }
+
+    /// Applies an operation, as [`Workbook::apply`] does: what everything inside the engine
+    /// calls.
+    pub(crate) fn apply_op(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetCell {
                 sheet,
@@ -208,6 +220,8 @@ impl Workbook {
                 range,
                 shift,
             } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
+            Op::Restore(restore) => self.restore(*restore),
+            Op::ReplaceWorkbook { file } => self.replace_with(&file),
             op => self.apply_home(op),
         }
     }
@@ -853,22 +867,7 @@ impl Workbook {
     /// A sheet name is checked as Excel checks one, so that every workbook can be saved as an
     /// Excel file. `except` is the sheet being renamed, whose own name does not count.
     fn check_sheet_name(&self, name: &str, except: Option<usize>) -> Result<(), Error> {
-        let invalid = |reason| Error::InvalidSheetName {
-            name: name.to_owned(),
-            reason,
-        };
-        if name.trim().is_empty() {
-            return Err(invalid("it is empty"));
-        }
-        if name.chars().count() > MAX_SHEET_NAME_LEN {
-            return Err(invalid("it is longer than 31 characters"));
-        }
-        if name.contains(['[', ']', ':', '*', '?', '/', '\\']) {
-            return Err(invalid("it has one of [ ] : * ? / \\"));
-        }
-        if name.starts_with('\'') || name.ends_with('\'') {
-            return Err(invalid("it starts or ends with an apostrophe"));
-        }
+        check_sheet_name_syntax(name)?;
         if self.name_taken(name, except) {
             return Err(Error::DuplicateSheetName(name.to_owned()));
         }
@@ -884,7 +883,28 @@ impl Workbook {
     }
 }
 
-fn check_sheet_id(id: &str) -> Result<(), Error> {
+/// A sheet name as Excel takes one, whatever the other sheets are named.
+pub(crate) fn check_sheet_name_syntax(name: &str) -> Result<(), Error> {
+    let invalid = |reason| Error::InvalidSheetName {
+        name: name.to_owned(),
+        reason,
+    };
+    if name.trim().is_empty() {
+        return Err(invalid("it is empty"));
+    }
+    if name.chars().count() > MAX_SHEET_NAME_LEN {
+        return Err(invalid("it is longer than 31 characters"));
+    }
+    if name.contains(['[', ']', ':', '*', '?', '/', '\\']) {
+        return Err(invalid("it has one of [ ] : * ? / \\"));
+    }
+    if name.starts_with('\'') || name.ends_with('\'') {
+        return Err(invalid("it starts or ends with an apostrophe"));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_sheet_id(id: &str) -> Result<(), Error> {
     if id.is_empty() || id.chars().count() > MAX_SHEET_ID_LEN {
         return Err(Error::InvalidSheetId(id.to_owned()));
     }

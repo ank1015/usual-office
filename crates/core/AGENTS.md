@@ -5,7 +5,12 @@ tested natively (`cargo test -p usual-core`), and knows nothing of browsers.
 
 ## Rules
 
-- **Only `Workbook::apply` changes a workbook.** Every public way to change one is an `Op`.
+- **Only `Workbook::apply` changes a workbook** (and `apply_envelope`, which applies a change's
+  operations at its time, and `apply_with_reverse`). Every public way to change one is an `Op`.
+- **Every change is reversed exactly** (`src/reverse.rs`, `src/restore.rs`,
+  `docs/decisions/0012-changes-and-reverses.md`): applying gives back the operations that undo
+  it. The engine's own tests run with the `verify-reverse` feature, which checks after every
+  operation they apply (on a small workbook) that its reverse gives back the file and values.
 - **A refused operation changes nothing.** Check everything before changing anything, and
   return an `Error`. `tests/workbook.rs` has a test that a refused operation leaves the workbook
   as it was: add each new refusal to it.
@@ -35,10 +40,18 @@ tested natively (`cargo test -p usual-core`), and knows nothing of browsers.
 1. A variant in `Op` (`src/op.rs`), with a doc comment saying what it does.
 2. Its arm in `Workbook::apply` (`src/workbook.rs`): checks first, then the change.
 3. Tests in `tests/workbook.rs`: what it does, and each way it is refused (in
-   `a_refused_operation_changes_nothing` too).
-4. If it adds something to a workbook that its file does not hold yet, the file format needs a new
-   version (above).
-5. The TypeScript type comes by itself; use it from `packages/core` and the app.
+   `a_refused_operation_changes_nothing` too). A sample of it in `samples` in
+   `tests/reverse.rs`, which fails for an operation without one.
+4. Its reverse comes by itself, unless it changes a part of a sheet or the workbook that
+   nothing kept yet: then that part goes in `SheetParts` (`src/restore.rs`), with how it is put
+   back, and in `sheet_diff` and `partial` (`src/reverse.rs`). If it touches only cells and is
+   made often, `Workbook::widen` can keep only those cells before it.
+5. `UPDATE_SCHEMA=1 cargo test -p usual-core --test schema` writes the operations' JSON
+   Schema again (`packages/core/schema/`), then `pnpm fix` formats it.
+6. If it adds something to a workbook that its file does not hold yet, the file format needs a new
+   version (above). An operation's shape is the users' data too, once shipped: changes are
+   kept as envelopes in the browser (0012), so a change to it must still read the old shape.
+7. The TypeScript type comes by itself; use it from `packages/core` and the app.
 
 **Add a kind of cell value**: a variant of `Value` (`src/cell.rs`), how an input becomes it in
 `Value::parse`, tests in `cell.rs`, and how the app shows it (`apps/web/src/sheet/Grid.tsx`,

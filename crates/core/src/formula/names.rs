@@ -21,6 +21,7 @@ const MAX_EXPANDED_NODES: usize = 100_000;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum CalculationMode {
     #[default]
@@ -32,6 +33,7 @@ pub enum CalculationMode {
 /// A named expression, with a stable identity and a sheet for unqualified references.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DefinedName {
     pub id: String,
@@ -62,10 +64,10 @@ pub struct DefinedName {
 pub(crate) type NameChange = (Option<String>, Option<CellRef>);
 
 /// By the name without case, then the scope's sheet ID (empty for the workbook's).
-pub(super) type NameKey = (String, String);
+pub(crate) type NameKey = (String, String);
 pub(super) type Names = BTreeMap<NameKey, DefinedName>;
 
-fn key_of(definition: &DefinedName) -> NameKey {
+pub(crate) fn key_of(definition: &DefinedName) -> NameKey {
     (
         definition.name.to_lowercase(),
         definition.scope.clone().unwrap_or_default(),

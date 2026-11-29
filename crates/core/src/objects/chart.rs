@@ -10,6 +10,7 @@ use crate::{CellRef, Error, NumberFormat, NumberFormatKind, Range, Value, Workbo
 /// A chart on a sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Chart {
     /// Unique among the workbook's charts.
@@ -29,6 +30,7 @@ pub struct Chart {
 /// the deleted ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChartAnchor {
     #[serde(deserialize_with = "crate::op::whole_number")]
@@ -44,6 +46,7 @@ pub struct ChartAnchor {
 /// What a chart shows and how, as Sheets' chart editor sets it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChartSpec {
     pub kind: ChartKind,
@@ -127,6 +130,7 @@ pub struct ChartSpec {
 /// axis and for their gridlines and ticks. The defaults draw it as Sheets does.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AxisOptions {
     /// For an axis of values: where it starts, instead of a round number below the data.
@@ -162,6 +166,7 @@ pub struct AxisOptions {
 /// An axis's gridlines and tick marks, as Sheets' "Gridlines and ticks".
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Gridlines {
     /// The major gridlines: absent, an axis of values has them and an axis of labels not.
@@ -262,6 +267,7 @@ fn check_number_format(format: &NumberFormat) -> Result<(), Error> {
 /// What a pie's slices are labelled with, as Sheets' "Slice label".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PieLabel {
     None,
@@ -284,6 +290,7 @@ impl PieLabel {
 /// The shape of a series' points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PointShape {
     Circle,
@@ -297,6 +304,7 @@ pub enum PointShape {
 /// A series' data labels: each value written by its mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DataLabels {
     #[serde(default)]
@@ -316,6 +324,7 @@ pub struct DataLabels {
 /// the last four for points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum LabelPosition {
     #[default]
@@ -333,6 +342,7 @@ pub enum LabelPosition {
 /// The curve a trendline fits to a series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TrendlineKind {
     Linear,
@@ -346,6 +356,7 @@ pub enum TrendlineKind {
 /// A series' trendline, fitted to its points as Sheets fits it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Trendline {
     pub kind: TrendlineKind,
@@ -370,6 +381,7 @@ pub struct Trendline {
 /// Sheets' common chart types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ChartKind {
     Column,
@@ -395,6 +407,7 @@ pub enum ChartKind {
 /// How a chart's series stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Stacking {
     #[default]
@@ -407,6 +420,7 @@ pub enum Stacking {
 /// Where the legend is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum LegendPosition {
     #[default]
@@ -422,6 +436,7 @@ pub enum LegendPosition {
 /// How a combo chart draws one series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum SeriesKind {
     Column,
@@ -432,6 +447,7 @@ pub enum SeriesKind {
 /// Cells of a sheet in the workbook (not necessarily the chart's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DataRange {
     /// The sheet's ID.
@@ -442,6 +458,7 @@ pub struct DataRange {
 /// One series of a chart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChartSeries {
     pub range: DataRange,
@@ -531,6 +548,7 @@ impl ChartSeries {
 /// A chart's data, read from the workbook: what the app draws.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ChartData {
     /// One per point, as text: the labels' cells, or 1, 2, 3... when the chart has none.
@@ -543,6 +561,7 @@ pub struct ChartData {
 /// One series' data. Its values line up with the labels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesData {
     /// Its header, with `header`; absent otherwise.

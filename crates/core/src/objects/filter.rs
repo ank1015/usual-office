@@ -13,6 +13,7 @@ use crate::{CellRef, Error, MAX_INPUT_LEN, Range, SortKey, Value, Workbook, tran
 /// A sheet's filter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Filter {
     /// The filtered cells. Its first row is the header, which is never hidden.
@@ -28,6 +29,7 @@ pub struct Filter {
 /// One column's criteria in a filter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColumnFilter {
     /// The sheet's column (not the column's place in the range).
@@ -40,6 +42,7 @@ pub struct ColumnFilter {
 /// `condition`, and it has `color`. A row is shown when it meets every column's criteria.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilterCriteria {
     /// Filter by values: the values whose rows are hidden, as text as their cells show them,
@@ -67,6 +70,7 @@ impl FilterCriteria {
 /// Filter by colour: rows whose cell has this fill (or text) colour are shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColorFilter {
     pub target: ColorTarget,
@@ -77,6 +81,7 @@ pub struct ColorFilter {
 /// Which of a cell's colours a colour filter looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ColorTarget {
     Fill,
@@ -92,6 +97,7 @@ pub enum ColorTarget {
 /// gives the engine. `between` includes both ends, in either order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -175,6 +181,7 @@ pub enum Condition {
 /// A day counted from today, as Sheets' date conditions offer them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RelativeDate {
     Today,

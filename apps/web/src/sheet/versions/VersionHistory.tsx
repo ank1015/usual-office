@@ -218,9 +218,10 @@ export function VersionView({ version }: { version: ViewedVersion }) {
 
 const refuse = () => false;
 const nothing = () => {};
+const unsaved = { onChange: nothing };
 
 function ReadOnly({ workbook }: { workbook: Workbook }) {
-  const state = useEditorState(workbook, nothing);
+  const state = useEditorState(workbook, unsaved);
   const editor: Editor = {
     ...state,
     apply: refuse,
