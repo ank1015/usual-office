@@ -63,6 +63,10 @@ type Connection = {
 
 export type Version = { seq: number; at: number; size: number };
 
+/** What placing a change came to: its place in the order, or why it was refused. */
+export type Placement =
+  { placed: true; seq: number } | { placed: false; code: string; message: string };
+
 export type Created =
   | { ok: true; size: number }
   | { ok: false; code: 'invalid_file' | 'too_large' | 'exists'; message: string };
@@ -230,6 +234,33 @@ export class WorkbookRoom extends DurableObject<Env> {
   /** The change last placed. */
   head(): number {
     return this.#head;
+  }
+
+  /** The workbook's file as the order has it now (at `head`): what an agent reads. */
+  snapshot(): { seq: number; file: string } {
+    return { seq: this.#head, file: this.#loaded().toJson() };
+  }
+
+  /**
+   * Places an agent's change (phase 4's MCP endpoint, which has checked its access and set its
+   * author) at the head, as a device's on the head is, and sends it to every device. Too large
+   * a change is refused as a device's is.
+   */
+  applyAsAgent(envelope: Envelope): Placement {
+    if (this.#fileId() === undefined) {
+      return { placed: false, code: 'no_file', message: 'This room has no workbook.' };
+    }
+    if (encoder.encode(JSON.stringify(envelope)).length > MAX_CHANGE_BYTES) {
+      return {
+        placed: false,
+        code: 'change_too_large' satisfies RoomRefusal,
+        message: 'This change is too large.',
+      };
+    }
+    const placed = this.#sql
+      .exec<{ seq: number }>('SELECT seq FROM changes WHERE id = ?', envelope.id)
+      .toArray()[0];
+    return placed === undefined ? this.#place(envelope) : { placed: true, seq: placed.seq };
   }
 
   /**
@@ -452,25 +483,35 @@ export class WorkbookRoom extends DurableObject<Env> {
       return;
     }
 
+    const result = this.#place({ ...envelope, author: authorOf(connection.identity) }, ws);
+    this.#send(
+      ws,
+      result.placed
+        ? { type: 'ack', id, seq: result.seq }
+        : { type: 'refused', id, code: result.code, message: result.message },
+    );
+  }
+
+  /**
+   * Places a change at the head: applied by the engine, kept, and sent as `change` to every
+   * device said hello but `from` (which is answered by its caller). Refused, nothing changes.
+   */
+  #place(credited: Envelope, from?: WebSocket): Placement {
     const workbook = this.#loaded();
-    const credited: Envelope = { ...envelope, author: authorOf(connection.identity) };
     try {
       workbook.applyEnvelope(credited);
     } catch (error) {
       if (error instanceof CoreError) {
-        this.#send(ws, { type: 'refused', id, code: error.code, message: error.message });
-        return;
+        return { placed: false, code: error.code, message: error.message };
       }
       // The engine failed (not a refusal): the workbook in memory may not be what the order
       // says, so it is built again from storage.
       this.#forget();
-      this.#send(ws, {
-        type: 'refused',
-        id,
+      return {
+        placed: false,
         code: 'engine_error',
         message: 'The server could not apply this change.',
-      });
-      return;
+      };
     }
     let file: string | undefined;
     this.#unmeasured++;
@@ -481,30 +522,33 @@ export class WorkbookRoom extends DurableObject<Env> {
       if (file.length > MAX_WORKBOOK_BYTES) {
         // Not placed: the workbook is built again without it.
         this.#forget();
-        refuse('workbook_too_large', 'The workbook would be too large.');
-        return;
+        return {
+          placed: false,
+          code: 'workbook_too_large' satisfies RoomRefusal,
+          message: 'The workbook would be too large.',
+        };
       }
     }
 
+    const now = Date.now();
     const seq = this.#head + 1;
     const text = JSON.stringify(credited);
     this.#sql.exec(
       'INSERT INTO changes (seq, id, envelope, at) VALUES (?, ?, ?, ?)',
       seq,
-      id,
+      credited.id,
       text,
       now,
     );
     this.#head = seq;
     this.#sinceSnapshot.changes++;
     this.#sinceSnapshot.bytes += text.length;
-    this.#send(ws, { type: 'ack', id, seq });
     const change = JSON.stringify({
       type: 'change',
       placed: { seq, envelope: credited },
     } satisfies ServerMessage);
     for (const other of this.ctx.getWebSockets()) {
-      if (other === ws || this.#connection(other)?.ready !== true) continue;
+      if (other === from || this.#connection(other)?.ready !== true) continue;
       try {
         other.send(change);
       } catch {
@@ -523,6 +567,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       this.#sinceSnapshot = { changes: 0, bytes: 0 };
     }
     this.#touch(now);
+    return { placed: true, seq };
   }
 
   /** The workbook at `head`: in memory, or built from the latest snapshot and the changes after. */

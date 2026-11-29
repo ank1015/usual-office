@@ -52,6 +52,12 @@ open, as for none; 403 for a role that may not):
 | `POST /api/files/:id/link/revoke`   |                                     | The sharing, with no link. Owner.                            |
 | `POST /api/links/open` (no account) | `{token, name}`                     | `{file, role, author}` and the guest's cookie. 404, 429.     |
 
+A room's RPC, for the Worker (by file ID, `env.ROOMS`): `create(fileId, content, changes)`,
+`versions()`, `version(seq)`, `head()`, `snapshot()` (the workbook's file at the head, for an
+agent to read), `applyAsAgent(envelope)` (placed at the head and sent to every device, after the
+Worker checked access and set the author: `{placed, seq}` or `{placed: false, code, message}`),
+`setAccess(audience, role)` and `destroy()`.
+
 The socket: signed out it says `denied` (`signed_out`), without access `denied` (`no_access`),
 and closes with 4003. The room closes with 1008 for what is not the protocol, 1013 for an
 engine newer than the server's, 4009 for a copy ahead of the order (connect again afresh).

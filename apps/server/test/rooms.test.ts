@@ -9,7 +9,16 @@ import {
   MAX_WORKBOOK_BYTES,
   SNAPSHOT_CHANGES,
 } from '../src/rooms/limits.ts';
-import { Device, inputAt, setCell, upload, workbookFile, workbookOf } from './rooms.ts';
+import { Workbook } from '@usual-office/core';
+import {
+  change as offlineChange,
+  Device,
+  inputAt,
+  setCell,
+  upload,
+  workbookFile,
+  workbookOf,
+} from './rooms.ts';
 import { post, type Server, signIn, startServer } from './worker.ts';
 
 let server: Server;
@@ -374,5 +383,30 @@ describe('limits', () => {
     // Built again without it: a small change is placed at 1.
     a.submit(a.envelope([setCell(0, 1, 'small')]), 0);
     expect(await a.expect('ack')).toMatchObject({ seq: 1 });
+  });
+});
+
+describe('for agents (the MCP endpoint, through RPC)', () => {
+  test("the workbook now, and an agent's change placed at the head and sent to every device", async () => {
+    const { file, devices } = await room(1, 'start');
+    const [a] = devices as [Device];
+    a.submit(a.envelope([setCell(1, 0, 'by Sam')]), 0);
+    await a.expect('ack');
+    const rpc = await server.room(file);
+    const now = await rpc.snapshot();
+    expect(now.seq).toBe(1);
+    using workbook = Workbook.fromJson(now.file);
+    expect(inputAt(workbook, 1, 0)).toBe('by Sam');
+
+    const agent = offlineChange([setCell(2, 0, 'by Claude')]);
+    agent.author = { id: 'agent:1', name: 'Claude, for Sam' };
+    expect(await rpc.applyAsAgent(agent)).toEqual({ placed: true, seq: 2 });
+    const sent = await a.expect('change');
+    expect(sent.placed).toEqual({ seq: 2, envelope: agent });
+    // Sent again, it is where it was placed.
+    expect(await rpc.applyAsAgent(agent)).toEqual({ placed: true, seq: 2 });
+    const refused = await rpc.applyAsAgent(offlineChange([setCell(0, 0, 'x', 'nope')]));
+    expect(refused).toMatchObject({ placed: false, code: 'unknown_sheet' });
+    expect(await rpc.head()).toBe(2);
   });
 });

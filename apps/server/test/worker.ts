@@ -6,6 +6,7 @@
 import { join } from 'node:path';
 
 import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
+import type { Envelope } from '@usual-office/core';
 import { createTestHarness, experimental_readRawConfig, type TestHarness } from 'wrangler';
 
 const root = join(import.meta.dirname, '..');
@@ -25,6 +26,20 @@ export type Server = {
   connect: (path: string, headers?: HeadersInit) => Promise<WebSocket>;
   /** Puts a room away as Cloudflare does when nothing happens: its connections stay open. */
   hibernate: (fileId: string) => Promise<void>;
+  /** A file's room, called as the Worker calls it (RPC). */
+  room: (fileId: string) => Promise<Room>;
+};
+
+/**
+ * Part of the room's RPC (src/rooms/room.ts), as the Worker and phase 4's MCP endpoint call it.
+ * Written here, as the room's own types are Cloudflare's runtime's, not the tests'.
+ */
+export type Room = {
+  snapshot(): Promise<{ seq: number; file: string }>;
+  applyAsAgent(
+    envelope: Envelope,
+  ): Promise<{ placed: true; seq: number } | { placed: false; code: string; message: string }>;
+  head(): Promise<number>;
 };
 
 type Options = {
@@ -116,6 +131,10 @@ export async function startServer({
       }
       response.webSocket.accept();
       return response.webSocket;
+    },
+    async room(fileId) {
+      const rooms = (await worker.getEnv()).ROOMS;
+      return rooms.get(rooms.idFromName(fileId)) as unknown as Room;
     },
     hibernate: (fileId) =>
       worker.evictDurableObject('ROOMS', { name: fileId, webSockets: 'hibernate' }),
