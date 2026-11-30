@@ -23,3 +23,19 @@ test('the app works with no network once it has been opened', async ({ page, con
   await page.reload();
   await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('offline');
 });
+
+test("the server's own pages are asked of the server, not answered with the app", async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+    timeout: 10_000,
+  });
+
+  // The app's page is the service worker's to answer…
+  expect((await page.goto('/'))?.fromServiceWorker()).toBe(true);
+  // …the pages agents sign in with, and the API, never.
+  for (const path of ['/authorize?response_type=code', '/oauth/consent', '/mcp', '/api/me']) {
+    expect((await page.goto(path))?.fromServiceWorker(), path).toBe(false);
+  }
+});

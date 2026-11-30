@@ -13,9 +13,17 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,wasm,svg,woff,woff2,webmanifest}'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         navigateFallback: 'index.html',
-        // The server's API (apps/server) is never the app, and never kept: what it answers is
-        // always asked of the server. Only the files above are cached; nothing at run time.
-        navigateFallbackDenylist: [/^\/api(\/|$)/],
+        // What the server's Worker answers (apps/server, `run_worker_first` in its wrangler.jsonc)
+        // is never the app, and never kept: its API, and the pages agents sign in with (MCP's
+        // OAuth). Only the files above are cached; nothing at run time. Each is matched with the
+        // address's query, as /authorize?response_type=code.
+        navigateFallbackDenylist: [
+          /^\/api([/?]|$)/,
+          /^\/mcp([/?]|$)/,
+          /^\/authorize([/?]|$)/,
+          /^\/oauth([/?]|$)/,
+          /^\/\.well-known\//,
+        ],
       },
       manifest: {
         name: 'Usual Office',
