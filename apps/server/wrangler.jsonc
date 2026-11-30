@@ -20,7 +20,8 @@
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // The API, and what agents use: MCP and its OAuth (src/oauth/route.ts).
+    // The API, and what agents use: MCP and its OAuth (src/oauth/route.ts). The app's service
+    // worker must let these through too (navigateFallbackDenylist in apps/web/vite.config.ts).
     "run_worker_first": [
       "/api/*",
       "/mcp",
