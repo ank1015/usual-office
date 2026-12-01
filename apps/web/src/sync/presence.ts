@@ -15,6 +15,8 @@ import type { GridPoint, Presence } from '@usual-office/core/protocol';
 export const WHERE_MS = 80;
 export const POINTER_MS = 100;
 export const IDLE_MS = 60_000;
+/** The most ranges a room takes in a selection (decision 0018): the last ones are sent. */
+export const MOST_RANGES = 50;
 
 /** Where in the workbook: the sheet, its selection and the active cell. */
 export type Where = { sheet: string; ranges: Range[]; active: { row: number; col: number } };
@@ -56,7 +58,10 @@ export class PresenceSender {
 
   /** The sheet and selection, each time they change. */
   where(where: Where): void {
-    this.#where = where;
+    this.#where =
+      where.ranges.length > MOST_RANGES
+        ? { ...where, ranges: where.ranges.slice(-MOST_RANGES) }
+        : where;
     this.#active();
     this.#schedule(WHERE_MS);
   }

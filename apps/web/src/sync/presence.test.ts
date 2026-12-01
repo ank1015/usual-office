@@ -12,6 +12,7 @@ import { DeviceCopy } from './device.ts';
 import { FADE_MS, IDLE_MS, PeerStore, POINTING_MS, TAG_MS } from './peers.ts';
 import {
   type Clock,
+  MOST_RANGES,
   IDLE_MS as SEND_IDLE_MS,
   POINTER_MS,
   PresenceSender,
@@ -204,6 +205,10 @@ test('where this tab is: the first at once, then at most every so often, the las
   advance(1000);
   here.where(at(0, 2));
   expect(sent).toHaveLength(2);
+  // A room takes so many ranges at most: the last ones, the active cell's among them.
+  const many = Array.from({ length: MOST_RANGES + 5 }, (_, i) => range(i, 0));
+  here.where({ sheet: 's1', ranges: many, active: { row: MOST_RANGES + 4, col: 0 } });
+  expect(sent.at(-1)?.ranges).toEqual(many.slice(5));
 });
 
 test('the mouse, ten times a second at most, while it moves; leaving the grid, once', () => {
