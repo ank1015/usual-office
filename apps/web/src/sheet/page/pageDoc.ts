@@ -1,136 +1,21 @@
 // A page's document, as its frame runs it (decision 0021): the page's own HTML, after what the
 // frame needs first. In a frame of its own (`sandbox="allow-scripts"`, no same origin), with no
 // network but the sites the workbook allows (decision 0023), and `window.usual`, its bridge to
-// the workbook. Elements
-// with `data-bind="<binding>"` show what the binding's cells show, kept up to date; an input bound
-// to one cell changes it (decision 0024).
+// the workbook, by which its scripts read and change cells by their address (decision 0026).
 
-import {
-  bridgeShim,
-  COMPONENT_CSP,
-  escapeHtmlAttr,
-  escapeJsonForScript,
-} from '../component/bridge.ts';
+import { bridgeShim, COMPONENT_CSP, escapeHtmlAttr } from '../component/bridge.ts';
 import { PAGE_REPORT } from './pageReport.ts';
 
-/** What `usual.meta` is in a page. */
-export type PageMeta = {
-  id: string;
-  title: string;
-  kind: 'page';
-  bindings: string[];
-};
-
 /**
- * Fills `[data-bind]` elements from the bindings (or from an address, `Sheet1!B2`): a table gets
- * a row for each of the range's rows, a list an item for each cell, an input, select or textarea
- * the input of its first cell, anything else the text of its cell (of its cells, joined by ", ").
- * Elements added later are filled as they come; what filling adds is not. An input bound to one
- * cell, changed by the person, changes the cell (`setBound`); one bound to more changes nothing.
- * It runs inside the bridge, with its `call`.
+ * The person acting in the page (a click, a key), which the host must know of to let it change
+ * cells (decision 0024): heard first, before any of the page's own listeners. It runs inside the
+ * bridge, with its `post`.
  */
-const BIND = `(function(){
-  let shown = null;
-  const text = (cell) => (cell ? String(cell.display) : '');
-  const isField = (el) => el instanceof Element && el.hasAttribute('data-bind') &&
-    (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
-  // How many cells each field shows, and the fields whose change is being made.
-  const counts = new WeakMap();
-  const changing = new Set();
-  function show(el, cells) {
-    counts.set(el, cells.length);
-    // What the person is typing stays until they leave it.
-    if (el === document.activeElement) return;
-    const first = cells[0];
-    const input = first ? String(first.input) : '';
-    if (el.type === 'checkbox') {
-      el.checked = first && first.value.type === 'bool' ? first.value.value : /^true$/i.test(input);
-    } else if (el.type === 'radio') {
-      el.checked = el.value === input;
-    } else if (el.value !== input) {
-      el.value = input;
-    }
-  }
-  function fill(el, grid) {
-    if (isField(el)) {
-      show(el, grid.flat());
-      return;
-    }
-    if (el.tagName === 'TABLE') {
-      const body = el.tBodies[0] || el.createTBody();
-      body.replaceChildren(...grid.map((row) => {
-        const tr = document.createElement('tr');
-        for (const cell of row) {
-          const td = document.createElement('td');
-          td.textContent = text(cell);
-          tr.append(td);
-        }
-        return tr;
-      }));
-      return;
-    }
-    const cells = grid.flat();
-    if (el.tagName === 'UL' || el.tagName === 'OL') {
-      el.replaceChildren(...cells.map((cell) => {
-        const li = document.createElement('li');
-        li.textContent = text(cell);
-        return li;
-      }));
-      return;
-    }
-    el.textContent = cells.map(text).join(', ');
-  }
-  function bindAll() {
-    if (shown === null) return;
-    for (const el of document.querySelectorAll('[data-bind]')) {
-      const bound = el.getAttribute('data-bind');
-      const grid = shown[bound];
-      if (grid) fill(el, grid);
-      // An address: read as it is now (it does not follow rows inserted, as a binding does).
-      else if (bound.includes('!')) {
-        window.usual.getRange(bound).then((cells) => fill(el, cells), (error) => {
-          el.textContent = '';
-          window.usual.reportError(error);
-        });
-      }
-    }
-  }
-  window.usual.onChange((change) => {
-    shown = change.bindings;
-    bindAll();
-  });
-  // Elements changed in place (Edit mode) show what they are bound to again.
-  window.addEventListener('usual:patched', bindAll);
-  // The person acting in the page (a click, a key), which the host must know of to let it change
-  // cells: heard first, before any of the page's own listeners.
+const ACTED = `
   for (const type of ['keydown', 'mousedown', 'pointerdown', 'pointerup', 'touchend']) {
     window.addEventListener(type, (e) => { if (e.isTrusted) post({ kind: 'acted' }); }, true);
   }
-  document.addEventListener('change', (e) => {
-    const el = e.target;
-    if (!isField(el) || counts.get(el) !== 1 || (el.type === 'radio' && !el.checked)) return;
-    const input = el.type === 'checkbox' ? (el.checked ? 'TRUE' : 'FALSE') : String(el.value);
-    changing.add(el);
-    call({ method: 'setBound', bind: el.getAttribute('data-bind'), input }).then(
-      () => changing.delete(el),
-      (error) => {
-        // Refused: it shows its cell again.
-        changing.delete(el);
-        bindAll();
-        window.usual.reportError(error);
-      },
-    );
-  }, true);
-  // Left unchanged, a field shows its cell as it is now: it may have changed meanwhile.
-  document.addEventListener('focusout', (e) => {
-    if (isField(e.target) && !changing.has(e.target)) queueMicrotask(bindAll);
-  }, true);
-  new MutationObserver((records) => {
-    const added = records.some((record) => [...record.addedNodes].some((node) =>
-      node.nodeType === 1 && (node.matches('[data-bind]') || node.querySelector('[data-bind]'))));
-    if (added) bindAll();
-  }).observe(document, { childList: true, subtree: true });
-})();`;
+`;
 
 /**
  * Edit mode, inside the bridge (decision 0022). While it is on, a click selects the element with
@@ -402,7 +287,6 @@ const EDIT = `
         }
         if (change.text !== undefined && el.textContent !== change.text) el.textContent = change.text;
       }
-      window.dispatchEvent(new Event('usual:patched'));
       if (selected) {
         if (!selected.isConnected) select(null);
         else post({ kind: 'selected', selected: describe(selected) });
@@ -449,17 +333,13 @@ function isDocument(html: string): boolean {
  * The page's frame's document. What comes before the page's own `<html>` the parser puts in its
  * head, first: the policy, then the bridge, before any script of the page's runs.
  */
-export function buildPageDoc(
-  html: string,
-  meta: PageMeta,
-  domains: readonly string[] = [],
-): string {
+export function buildPageDoc(html: string, title: string, domains: readonly string[] = []): string {
   const first = [
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(pagePolicy(domains))}">`,
-    `<script>${bridgeShim(escapeJsonForScript(meta), `${EDIT}\n${BIND}\n${PAGE_REPORT}`)}</script>`,
+    `<script>${bridgeShim(undefined, `${EDIT}\n${ACTED}\n${PAGE_REPORT}`)}</script>`,
   ];
-  if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(meta.title)}</title>`);
+  if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(title)}</title>`);
   if (!isDocument(html)) {
     first.push(
       '<style>body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }</style>',

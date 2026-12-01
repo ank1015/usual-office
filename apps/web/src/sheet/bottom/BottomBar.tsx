@@ -127,10 +127,8 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
       {deleting === undefined ? null : (
         <DeleteSheetDialog sheet={deleting} onClosed={() => setDeleting(undefined)} />
       )}
-      {/* A site refused is said in Allowed Sites, where it was typed; a binding, in Data. */}
-      {error === undefined ||
-      error.operation === 'allowDomain' ||
-      error.operation === 'setPageBinding' ? null : (
+      {/* A site refused is said in Allowed Sites, where it was typed. */}
+      {error === undefined || error.operation === 'allowDomain' ? null : (
         <p role="alert" className="error sheet-error">
           {error.message}
         </p>

@@ -148,8 +148,7 @@
 }
 
 .component-field input,
-.component-field textarea,
-.component-binding-row input {
+.component-field textarea {
   width: 100%;
   padding: 5px 8px;
   border: 1px solid #c8c6c4;
@@ -160,8 +159,7 @@
 }
 
 .component-field input:focus,
-.component-field textarea:focus,
-.component-binding-row input:focus {
+.component-field textarea:focus {
   outline: none;
   border-color: var(--x-accent, #107c41);
 }
@@ -172,53 +170,6 @@
   line-height: 1.45;
   resize: vertical;
   min-height: 180px;
-}
-
-.component-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.component-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-  color: #323130;
-}
-
-.component-hint {
-  margin: 0;
-  color: #605e5c;
-  line-height: 1.4;
-}
-
-.component-bindings {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.component-binding-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 4px;
-  align-items: center;
-}
-
-.component-mini-btn {
-  padding: 3px 8px;
-  border: 1px solid #c8c6c4;
-  border-radius: 3px;
-  background: #fff;
-  color: #323130;
-  font: inherit;
-  cursor: pointer;
-}
-
-.component-mini-btn:hover {
-  background: #f3f2f1;
 }
 
 .component-pane-actions {

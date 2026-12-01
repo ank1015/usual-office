@@ -164,23 +164,39 @@ test('[PAGES-TAB-006] a page shows what its sheets hold, as they change', async 
   await addPage(page);
   await writeHtml(
     page,
-    `<p>Revenue: <b data-bind="Sheet1!B1"></b></p>
-<table data-bind="Sheet1!A1:B2"></table>
-<ul data-bind="Sheet1!B1:B2"></ul>
+    `<p>Revenue: <b></b></p>
+<table></table>
 <p id="read"></p>
+<p>Bound: <i data-bind="Sheet1!B1"></i></p>
+<p id="absent"></p>
 <script>
+  usual.onChange(() => usual.getCell('Sheet1!B1').then((cell) => {
+    document.querySelector('b').textContent = cell.display;
+  }));
+  usual.onChange(() => usual.getRange('Sheet1!A1:B2').then((rows) => {
+    const table = document.querySelector('table');
+    table.replaceChildren(...rows.map((row) => {
+      const tr = document.createElement('tr');
+      for (const cell of row) tr.insertCell().textContent = cell.display;
+      return tr;
+    }));
+  }));
   usual.onChange(() => usual.getRange('Sheet1!B1:B2').then((rows) => {
     document.getElementById('read').textContent = 'Total ' + rows.reduce((t, [c]) => t + c.value.value, 0);
   }));
   usual.getCell('B1').catch((e) => document.body.append(' refused: ' + e.message));
+  // No bindings, no data-bind, no meta (decision 0026).
+  document.getElementById('absent').textContent =
+    ['getBinding', 'meta'].filter((name) => name in usual).join(', ') || 'none';
 </script>`,
   );
   const frame = shown(page, 'Page1');
   await expect(frame.locator('b')).toHaveText('1200');
   await expect(frame.getByRole('row')).toHaveText(['Revenue1200', 'Costs400']);
-  await expect(frame.getByRole('listitem')).toHaveText(['1200', '400']);
   await expect(frame.locator('#read')).toHaveText('Total 1600');
   await expect(frame.locator('body')).toContainText('refused: Name the sheet');
+  await expect(frame.locator('#absent')).toHaveText('none');
+  await expect(frame.locator('i')).toHaveText('');
 
   await tab(page, 'Sheet1').click();
   await cell(page, 'B1').click();

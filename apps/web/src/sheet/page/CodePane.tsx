@@ -20,12 +20,7 @@ export function CodePane({ id, page }: { id: string; page: Page }) {
   const changedElsewhere = draft !== undefined && page.html !== draft.base;
 
   function apply() {
-    const applied = editor.apply({
-      type: 'setPage',
-      sheet: id,
-      html: text,
-      ...(page.bindings === undefined ? {} : { bindings: page.bindings }),
-    });
+    const applied = editor.apply({ type: 'setPage', sheet: id, html: text });
     if (applied) setDraft(undefined);
   }
 

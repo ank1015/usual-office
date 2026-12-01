@@ -1,6 +1,7 @@
 // A range-bound HTML/JS component over the cells, running in a sandboxed iframe
 // (`sandbox="allow-scripts"`, no `allow-same-origin`) with a strict offline CSP and a private
-// MessageChannel bridge to the workbook. Off-screen components hibernate to their fallback.
+// MessageChannel bridge to the workbook, by which it reads and changes cells by their address
+// (decision 0026). Off-screen components hibernate to their fallback.
 
 import { type Component, type DataRange, type Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -20,7 +21,6 @@ import {
   createRateLimiter,
   dataUrlForImage,
   type HostMessage,
-  readBindingSnapshots,
   readCellByAddress,
   readDataRange,
   resolveRangeAddress,
@@ -48,8 +48,8 @@ function isNearViewport(
   );
 }
 
-function computeSnapshot(wb: Workbook, comp: Component, watchedMap: Map<string, DataRange>) {
-  const bindings = readBindingSnapshots(wb, comp);
+/** A digest of the cells the component read, to tell when what it shows changed. */
+function digestOf(wb: Workbook, watchedMap: Map<string, DataRange>): string {
   const watched: Record<string, unknown> = {};
   for (const [key, data] of watchedMap) {
     try {
@@ -58,7 +58,7 @@ function computeSnapshot(wb: Workbook, comp: Component, watchedMap: Map<string, 
       watched[key] = null;
     }
   }
-  return { bindings, digest: JSON.stringify({ bindings, watched }) };
+  return JSON.stringify(watched);
 }
 
 export function ComponentFrame({
@@ -104,9 +104,8 @@ export function ComponentFrame({
       range,
       width,
       height,
-      bindings: (component.bindings ?? []).map((b) => b.name),
     }),
-    [component.id, component.title, component.bindings, sheet, range, width, height],
+    [component.id, component.title, sheet, range, width, height],
   );
 
   // Keep latest values in refs inside an effect so the MessagePort listener always reads fresh state.
@@ -126,14 +125,14 @@ export function ComponentFrame({
     portRef.current?.postMessage(message);
   }, []);
 
-  // Push updated cell data whenever workbook version or bindings change and watched cells changed.
+  // Say the workbook changed whenever the cells the component read changed.
   useEffect(() => {
     if (!active || portRef.current === null) return;
-    const { bindings, digest } = computeSnapshot(workbook, component, watchedRef.current);
+    const digest = digestOf(workbook, watchedRef.current);
     if (digest === lastDigestRef.current) return;
     lastDigestRef.current = digest;
-    postToIframe({ kind: 'change', version, bindings });
-  }, [active, version, workbook, component, postToIframe]);
+    postToIframe({ kind: 'change', version });
+  }, [active, version, workbook, postToIframe]);
 
   // Push updated geometry/meta when columns/rows resize or component moves.
   useEffect(() => {
@@ -199,14 +198,6 @@ export function ComponentFrame({
         const host = { workbook: ed.workbook, sheet: ed.sheet, sheets: ed.sheets };
 
         switch (msg.method) {
-          case 'getBinding': {
-            const binding = (comp.bindings ?? []).find((b) => b.name === msg.name);
-            if (binding === undefined) {
-              throw new Error(`Unknown binding "${msg.name}"`);
-            }
-            replyOk(readDataRange(ed.workbook, binding.source));
-            return;
-          }
           case 'getCell': {
             const { snapshot, source } = readCellByAddress(host, msg.address);
             watchedRef.current.set(
@@ -259,15 +250,10 @@ export function ComponentFrame({
 
     frame.contentWindow.postMessage({ type: 'usual:init' }, '*', [channel.port2]);
 
-    const { editor: ed, component: comp, meta: currentMeta } = latestRef.current;
+    const { editor: ed, meta: currentMeta } = latestRef.current;
     port.postMessage({ kind: 'meta', meta: currentMeta } satisfies HostMessage);
-    const { bindings, digest } = computeSnapshot(ed.workbook, comp, watchedRef.current);
-    lastDigestRef.current = digest;
-    port.postMessage({
-      kind: 'change',
-      version: ed.version,
-      bindings,
-    } satisfies HostMessage);
+    lastDigestRef.current = digestOf(ed.workbook, watchedRef.current);
+    port.postMessage({ kind: 'change', version: ed.version } satisfies HostMessage);
   }, []);
 
   if (width <= 0 || height <= 0) return null;

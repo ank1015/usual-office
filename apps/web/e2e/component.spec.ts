@@ -56,14 +56,13 @@ test('inserts a sandboxed component that reads and edits cells reactively and su
   await expect(cell(page, 'A1')).toHaveText('10');
   await expect(frame.locator('#value')).toHaveText('10');
 
-  // Customize the component in the Component Editor task pane: title, binding, custom SVG + JS.
+  // Customize the component in the Component Editor task pane: title, custom SVG + JS, which
+  // reads its cells by their address (it has no bindings: decision 0026).
   const pane = page.getByRole('complementary', { name: 'Component', exact: true });
   await expect(pane).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Add binding' })).toHaveCount(0);
   await pane.getByLabel('Component title').fill('KPI Card');
   await pane.getByLabel('Component range').fill('C2:G7');
-  await pane.getByRole('button', { name: 'Add binding' }).click();
-  await pane.getByLabel('Binding 1 name').fill('metrics');
-  await pane.getByLabel('Binding 1 range').fill('A1:B1');
   await pane.getByLabel('Fallback text').fill('KPI summary fallback');
   await pane.getByLabel('Component HTML').fill(
     `<svg width="100%" height="100%" viewBox="0 0 200 60">
@@ -71,8 +70,8 @@ test('inserts a sandboxed component that reads and edits cells reactively and su
       <text id="kpi" x="12" y="36" font-size="16" fill="#0f172a">loading</text>
     </svg>
     <script>
-      usual.onChange((ev) => {
-        const rows = ev.bindings.metrics;
+      usual.onChange(async () => {
+        const rows = await usual.getRange('A1:B1');
         const a1 = rows[0][0].display;
         const b1 = rows[0][1].display;
         let isolated = 'yes';
@@ -86,7 +85,7 @@ test('inserts a sandboxed component that reads and edits cells reactively and su
   const kpiFrame = page.frameLocator('iframe[title="KPI Card"]');
   await expect(kpiFrame.locator('#kpi')).toHaveText('10 / 30 (yes)');
 
-  // Editing A1 on the sheet pushes live updates into the bound component.
+  // Editing A1 on the sheet pushes live updates into the component that read it.
   await cell(page, 'A1').click();
   await page.keyboard.type('25\n');
   await expect(cell(page, 'B1')).toHaveText('75');

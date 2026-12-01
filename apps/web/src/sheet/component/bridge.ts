@@ -44,11 +44,9 @@ export type ComponentMeta = {
   range: Range;
   width: number;
   height: number;
-  bindings: string[];
 };
 
 export type BridgeRequest =
-  | { kind: 'request'; id: number; method: 'getBinding'; name: string }
   | { kind: 'request'; id: number; method: 'getCell'; address: string }
   | { kind: 'request'; id: number; method: 'getRange'; address: string }
   | { kind: 'request'; id: number; method: 'setCell'; address: string; input: string }
@@ -65,11 +63,7 @@ export type BridgeRequest =
 export type HostMessage =
   | { kind: 'response'; id: number; ok: true; value: unknown }
   | { kind: 'response'; id: number; ok: false; error: string }
-  | {
-      kind: 'change';
-      version: number;
-      bindings: Record<string, CellSnapshot[][]>;
-    }
+  | { kind: 'change'; version: number }
   | { kind: 'meta'; meta: ComponentMeta };
 
 const IMAGE_MIME: Record<ImageFormat, string> = {
@@ -119,7 +113,6 @@ export function buildSrcDoc(
       range: { startRow: 0, startCol: 0, endRow: 0, endCol: 0 },
       width: 0,
       height: 0,
-      bindings: [],
     },
   );
   const title = escapeHtmlAttr(component.title);
@@ -153,11 +146,11 @@ export function buildSrcDoc(
 
 /**
  * The script that gives a sandboxed frame `window.usual`, its bridge to the workbook over the
- * port the host transfers to it (`usual:init`). `initialMeta` is JSON for `usual.meta`; `extra`
- * runs inside it, after it, with `post(message)` to the host and `onHost(fn)` for the host's
- * other messages.
+ * port the host transfers to it (`usual:init`). `initialMeta` is JSON for `usual.meta`, a
+ * component's (a page has none, decision 0026); `extra` runs inside it, after it, with
+ * `post(message)` to the host and `onHost(fn)` for the host's other messages.
  */
-export function bridgeShim(initialMeta: string, extra = ''): string {
+export function bridgeShim(initialMeta: string | undefined, extra = ''): string {
   return `(function(){
   // What the host sends that is not the bridge's own: for \`extra\`, with \`post\`.
   const fromHost = new Set();
@@ -168,7 +161,7 @@ export function bridgeShim(initialMeta: string, extra = ''): string {
   const queue = [];
   const listeners = new Set();
   let lastChange = null;
-  let currentMeta = ${initialMeta};
+  let currentMeta = ${initialMeta ?? 'null'};
 
   function post(msg) {
     if (port) port.postMessage(msg);
@@ -196,7 +189,7 @@ export function bridgeShim(initialMeta: string, extra = ''): string {
         if (msg.ok) entry.resolve(msg.value);
         else entry.reject(new Error(msg.error || 'Operation failed'));
       } else if (msg.kind === 'change') {
-        lastChange = { version: msg.version, bindings: msg.bindings };
+        lastChange = { version: msg.version };
         for (const fn of listeners) {
           try { fn(lastChange); } catch (err) { reportError(err); }
         }
@@ -230,8 +223,7 @@ export function bridgeShim(initialMeta: string, extra = ''): string {
   });
 
   const api = {
-    get meta() { return currentMeta; },
-    getBinding(name) { return call({ method: 'getBinding', name: String(name) }); },
+    ${initialMeta === undefined ? '' : 'get meta() { return currentMeta; },'}
     getCell(address) { return call({ method: 'getCell', address: String(address) }); },
     getRange(address) { return call({ method: 'getRange', address: String(address) }); },
     setCell(address, input) {
@@ -313,17 +305,6 @@ export function readDataRange(workbook: Workbook, data: DataRange): CellSnapshot
     out.push(line);
   }
   return out;
-}
-
-export function readBindingSnapshots(
-  workbook: Workbook,
-  component: Component,
-): Record<string, CellSnapshot[][]> {
-  const result: Record<string, CellSnapshot[][]> = {};
-  for (const binding of component.bindings ?? []) {
-    result[binding.name] = readDataRange(workbook, binding.source);
-  }
-  return result;
 }
 
 export function resolveRangeAddress(host: WorkbookHost, address: string): DataRange {

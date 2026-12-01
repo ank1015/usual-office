@@ -10,8 +10,8 @@ import {
   createRateLimiter,
   dataUrlForImage,
   MAX_WRITE_BATCH,
-  readBindingSnapshots,
   readCellByAddress,
+  readDataRange,
   resolveRangeAddress,
 } from './bridge.ts';
 
@@ -33,7 +33,6 @@ describe('sheet component bridge', () => {
       range: component.placement.range,
       width: 300,
       height: 120,
-      bindings: [],
     });
     expect(doc).toContain(`content="${COMPONENT_CSP}"`);
     expect(doc).toContain("default-src 'none'");
@@ -42,7 +41,7 @@ describe('sheet component bridge', () => {
     expect(doc).toContain('\\u003c/script\\u003e');
   });
 
-  test('reads bindings, resolves cross-sheet cells, and builds write ops', () => {
+  test('reads cells by address, resolves cross-sheet cells, and builds write ops', () => {
     using wb = Workbook.create();
     const sheet = wb.sheets()[0]?.id ?? 'sheet-1';
     wb.apply({ type: 'addSheet', id: 's2', name: 'Metrics' });
@@ -51,22 +50,8 @@ describe('sheet component bridge', () => {
     wb.apply({ type: 'setCell', sheet: 's2', row: 1, col: 0, input: 'OK' });
 
     const host = { workbook: wb, sheet, sheets: wb.sheets() };
-    const component: Component = {
-      id: 'c1',
-      title: 'KPI',
-      placement: { type: 'inRange', range: { startRow: 2, startCol: 0, endRow: 5, endCol: 2 } },
-      html: '<div></div>',
-      bindings: [
-        {
-          name: 'summary',
-          source: { sheet, range: { startRow: 0, startCol: 0, endRow: 0, endCol: 1 } },
-        },
-      ],
-    };
-
-    const snapshots = readBindingSnapshots(wb, component);
-    expect(snapshots['summary']?.[0]?.[0]?.display).toBe('10');
-    expect(snapshots['summary']?.[0]?.[1]?.display).toBe('20');
+    const rows = readDataRange(wb, resolveRangeAddress(host, 'A1:B1'));
+    expect(rows[0]?.map((cell) => cell.display)).toEqual(['10', '20']);
 
     const remote = readCellByAddress(host, 'Metrics!A2');
     expect(remote.snapshot.display).toBe('OK');
