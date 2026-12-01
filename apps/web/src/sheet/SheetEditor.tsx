@@ -10,6 +10,7 @@ import { BottomBar } from './bottom/BottomBar.tsx';
 import { type Change, type Editor, EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
 import { openTab } from './kinds.tsx';
+import { resetPageData } from './page/pageData.ts';
 import { resetPageView, usePageView } from './page/pageView.ts';
 import { ChangesHost } from './history/ChangesHost.tsx';
 import { PresenceContext, useReportPresence } from './presence/presence.tsx';
@@ -303,6 +304,7 @@ export function SheetEditor({
   // their full width, their code closed.
   useState(resetViewOptions);
   useState(resetPageView);
+  useState(resetPageData);
   // Closing Version History leaves the version it showed.
   useEffect(() => {
     if (viewing !== undefined && paneId !== VERSION_PANE) stopViewing();

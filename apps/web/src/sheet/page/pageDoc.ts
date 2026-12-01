@@ -2,7 +2,8 @@
 // frame needs first. In a frame of its own (`sandbox="allow-scripts"`, no same origin), with no
 // network but the sites the workbook allows (decision 0023), and `window.usual`, its bridge to
 // the workbook. Elements
-// with `data-bind="<binding>"` show what the binding's cells show, kept up to date.
+// with `data-bind="<binding>"` show what the binding's cells show, kept up to date; an input bound
+// to one cell changes it (decision 0024).
 
 import {
   bridgeShim,
@@ -21,14 +22,39 @@ export type PageMeta = {
 
 /**
  * Fills `[data-bind]` elements from the bindings (or from an address, `Sheet1!B2`): a table gets
- * a row for each of the range's rows, a list an item for each cell, anything else the text of
- * its cell (of its cells, joined by ", "). Elements added later are filled as they come; what
- * filling adds is not.
+ * a row for each of the range's rows, a list an item for each cell, an input, select or textarea
+ * the input of its first cell, anything else the text of its cell (of its cells, joined by ", ").
+ * Elements added later are filled as they come; what filling adds is not. An input bound to one
+ * cell, changed by the person, changes the cell (`setBound`); one bound to more changes nothing.
+ * It runs inside the bridge, with its `call`.
  */
 const BIND = `(function(){
   let shown = null;
   const text = (cell) => (cell ? String(cell.display) : '');
+  const isField = (el) => el instanceof Element && el.hasAttribute('data-bind') &&
+    (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
+  // How many cells each field shows, and the fields whose change is being made.
+  const counts = new WeakMap();
+  const changing = new Set();
+  function show(el, cells) {
+    counts.set(el, cells.length);
+    // What the person is typing stays until they leave it.
+    if (el === document.activeElement) return;
+    const first = cells[0];
+    const input = first ? String(first.input) : '';
+    if (el.type === 'checkbox') {
+      el.checked = first && first.value.type === 'bool' ? first.value.value : /^true$/i.test(input);
+    } else if (el.type === 'radio') {
+      el.checked = el.value === input;
+    } else if (el.value !== input) {
+      el.value = input;
+    }
+  }
   function fill(el, grid) {
+    if (isField(el)) {
+      show(el, grid.flat());
+      return;
+    }
     if (el.tagName === 'TABLE') {
       const body = el.tBodies[0] || el.createTBody();
       body.replaceChildren(...grid.map((row) => {
@@ -74,6 +100,30 @@ const BIND = `(function(){
   });
   // Elements changed in place (Edit mode) show what they are bound to again.
   window.addEventListener('usual:patched', bindAll);
+  // The person acting in the page (a click, a key), which the host must know of to let it change
+  // cells: heard first, before any of the page's own listeners.
+  for (const type of ['keydown', 'mousedown', 'pointerdown', 'pointerup', 'touchend']) {
+    window.addEventListener(type, (e) => { if (e.isTrusted) post({ kind: 'acted' }); }, true);
+  }
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!isField(el) || counts.get(el) !== 1 || (el.type === 'radio' && !el.checked)) return;
+    const input = el.type === 'checkbox' ? (el.checked ? 'TRUE' : 'FALSE') : String(el.value);
+    changing.add(el);
+    call({ method: 'setBound', bind: el.getAttribute('data-bind'), input }).then(
+      () => changing.delete(el),
+      (error) => {
+        // Refused: it shows its cell again.
+        changing.delete(el);
+        bindAll();
+        window.usual.reportError(error);
+      },
+    );
+  }, true);
+  // Left unchanged, a field shows its cell as it is now: it may have changed meanwhile.
+  document.addEventListener('focusout', (e) => {
+    if (isField(e.target) && !changing.has(e.target)) queueMicrotask(bindAll);
+  }, true);
   new MutationObserver((records) => {
     const added = records.some((record) => [...record.addedNodes].some((node) =>
       node.nodeType === 1 && (node.matches('[data-bind]') || node.querySelector('[data-bind]'))));
@@ -406,8 +456,7 @@ export function buildPageDoc(
   const first = [
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(pagePolicy(domains))}">`,
-    `<script>${bridgeShim(escapeJsonForScript(meta), EDIT)}</script>`,
-    `<script>${BIND}</script>`,
+    `<script>${bridgeShim(escapeJsonForScript(meta), `${EDIT}\n${BIND}`)}</script>`,
   ];
   if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(meta.title)}</title>`);
   if (!isDocument(html)) {

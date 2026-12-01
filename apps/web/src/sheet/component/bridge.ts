@@ -241,7 +241,11 @@ export function bridgeShim(initialMeta: string, extra = ''): string {
       if (!Array.isArray(edits)) return Promise.reject(new Error('edits must be an array'));
       return call({
         method: 'setCells',
-        edits: edits.map((item) => ({ cell: String(item.cell), input: String(item.input) })),
+        // A page names its cells \`address\` (decision 0024); a component, \`cell\`.
+        edits: edits.map((item) => ({
+          cell: String(item.address !== undefined ? item.address : item.cell),
+          input: String(item.input),
+        })),
       });
     },
     clearRange(address) { return call({ method: 'clearRange', address: String(address) }); },

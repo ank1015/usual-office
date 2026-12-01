@@ -69,7 +69,8 @@ test('[PAGES-TAB-002] a new page is empty, its code a click away', async ({ page
   await expect(page.getByRole('complementary', { name: 'Code' })).toBeVisible();
 });
 
-test("[PAGES-TAB-003] a page's ribbon is Home, Insert, Design, Code, View and Review", async ({
+// Data is step 3's (spec/pages/data.md, PAGES-DATA-005).
+test("[PAGES-TAB-003] a page's ribbon is Home, Insert, Design, Data, Code, View and Review", async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -78,6 +79,7 @@ test("[PAGES-TAB-003] a page's ribbon is Home, Insert, Design, Code, View and Re
     'Home',
     'Insert',
     'Design',
+    'Data',
     'Code',
     'View',
     'Review',
