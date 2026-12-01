@@ -94,7 +94,15 @@ jobs:
           node-version-file: .nvmrc
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # Ubuntu's package mirror times out now and then: try again before failing the run.
+      - name: Install the browser
+        run: |
+          for attempt in 1 2 3; do
+            pnpm exec playwright install --with-deps chromium && exit 0
+            echo "Install failed (attempt $attempt); trying again in 20 s"
+            sleep 20
+          done
+          exit 1
       - uses: actions/download-artifact@v6
         with:
           name: app
