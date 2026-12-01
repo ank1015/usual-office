@@ -20,12 +20,10 @@ acted is refused ("A page changes cells only when someone clicks or types in it"
 changes: opening a page never changes the file. Changes are also refused in Edit mode, to those who
 may only view the file ("You can only view this file"), and past 20 a second.
 
-### PAGES-DATA-003: Inputs bound to a cell
+### PAGES-DATA-003: Removed
 
-An `<input>`, `<select>` or `<textarea>` with `data-bind` naming one cell (a binding of one cell, or
-an address) shows the cell's input and is kept up to date; when a person changes it (`change`: on
-leaving the field or pressing Enter, or choosing an option), the cell is set to its value. A
-checkbox sets TRUE or FALSE. Bound to more than one cell, it shows the first and changes nothing.
+Inputs bound to a cell with `data-bind`: removed by decision 0026. A page's script sets a cell
+when its input changes.
 
 ### PAGES-DATA-004: Each change is the person's
 
@@ -34,23 +32,18 @@ as one, and shown to others at once, as one typed in the sheet is.
 
 ## The Data tab
 
-### PAGES-DATA-005: Bindings
+### PAGES-DATA-005: Removed
 
-A page's ribbon has a Data tab; its "Data Pane" opens the Data pane beside the page. It lists the
-page's bindings: each one's name, its range (as `Sheet1!B2:C9`), and how many elements show it.
-"Add Binding" adds one, by name and range; a binding's range is changed by editing it, its name by
-renaming it (the elements that show it then show it by its new name), and it is taken out by its ✕.
-Each is one change, undone as one; a name or range the page cannot have is refused, saying why.
+A page's bindings, in the Data pane: removed by decision 0026.
 
-### PAGES-DATA-006: Bound elements, and what shows nothing
+### PAGES-DATA-006: Removed
 
-The Data pane lists the page's elements with `data-bind`: what each is bound to and what it shows.
-Those that show nothing are marked, saying why: no binding has the name, the address names no
-sheet's cells. Clicking one selects it in Edit mode.
+A page's elements with `data-bind`, in the Data pane: removed by decision 0026.
 
 ### PAGES-DATA-007: What the page read and changed
 
-The Data pane lists the ranges the running page's scripts read (`getRange`, `getCell`) and the cells
+A page's ribbon has a Data tab; its "Data Pane" opens the Data pane beside the page. It lists the
+ranges the running page's scripts read (`getRange`, `getCell`) and the cells
 it changed, most recent first, since it started.
 
 ## Comments

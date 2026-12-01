@@ -60,15 +60,12 @@ none, what is not in its HTML does not load.
 
 A page reads the workbook's sheets, as they are now, and again each time they change:
 
-- An element with `data-bind="Sheet1!B2"` (an address naming its sheet) shows the text its cell
-  shows; of a range, a `<table>` shows a row for each of its rows, a cell for each of its cells,
-  a list an item for each cell, and anything else its cells' texts joined by ", ".
-- An element with `data-bind="name"` shows the page's binding of that name: a range kept with
-  the page, which follows its cells when rows or columns are inserted or deleted.
-- In its scripts, `window.usual`: `getCell(address)`, `getRange(address)` and `getBinding(name)`
-  give a promise of the cells (rows of `{ address, input, display, value }`); `onChange(fn)` calls
-  `fn` now and after each change to what it reads. An address that names no sheet is refused.
-  Changing cells is refused.
+- In its scripts, `window.usual`: `getCell(address)` and `getRange(address)` (an address naming
+  its sheet, `Sheet1!B2`) give a promise of the cells (rows of
+  `{ address, input, display, value }`); `onChange(fn)` calls `fn` now and after each change to
+  what it reads. An address that names no sheet is refused.
+- A page has no bindings and no `data-bind` (decision 0026): what it shows of a cell, its
+  scripts read by the cell's address. `usual.getBinding` and `usual.meta` are not there.
 
 ### PAGES-TAB-007: Kept
 

@@ -1,6 +1,7 @@
 # 0021: HTML pages: a tab of HTML, reading the sheets
 
-**Decided.** The second kind of tab (decision 0020) is a page (`html`; "HTML artifact" in the
+**Decided.** (Bindings and `data-bind` are replaced by 0026: a page reads cells by their
+address.) The second kind of tab (decision 0020) is a page (`html`; "HTML artifact" in the
 app): a web page of the workbook's own, HTML with its `<style>` and `<script>`s, shown across
 the whole editor in place of the grid. It comes in three steps, each one live before the next:
 
