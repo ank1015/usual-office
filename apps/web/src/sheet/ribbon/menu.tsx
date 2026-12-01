@@ -345,6 +345,8 @@ export function MenuItemView({
   const sub = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  // The submenu opened by a click or →, whose first item takes the keyboard once it is there.
+  const focusOnOpen = useRef(false);
   const hasSub = entry.submenu !== undefined;
   const split = hasSub && entry.run !== undefined;
 
@@ -358,17 +360,18 @@ export function MenuItemView({
     }
     if (!menu.matches(':popover-open')) menu.showPopover();
     placeBeside(menu, at);
+    // Here, as it is drawn, not a frame later: by then the person may have clicked in the
+    // submenu or typed in it (its range box), and the focus would be taken from there.
+    if (focusOnOpen.current) {
+      focusOnOpen.current = false;
+      focusFirst(menu);
+    }
   }, [open]);
 
   function choose() {
     if (entry.disabled) return;
     if (entry.run === undefined) {
-      if (hasSub) {
-        setOpen(true);
-        requestAnimationFrame(() => {
-          if (sub.current) focusFirst(sub.current);
-        });
-      }
+      if (hasSub) openSub();
       return;
     }
     if (!entry.keepOpen) closeAll();
@@ -376,10 +379,10 @@ export function MenuItemView({
   }
 
   function openSub() {
+    // Already open (by hovering): its items are there to focus.
+    if (open && sub.current) return focusFirst(sub.current);
+    focusOnOpen.current = true;
     setOpen(true);
-    requestAnimationFrame(() => {
-      if (sub.current) focusFirst(sub.current);
-    });
   }
 
   const radio = entry.checked !== undefined;
