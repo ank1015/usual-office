@@ -1,6 +1,8 @@
 // Excel's Version History: a task pane listing the workbook's versions by day, the current one
 // on top; choosing an earlier one shows it in the grid, read-only, under a yellow bar with
 // Restore, Download and Back. Restoring makes it the workbook, as one change that undo undoes.
+// A file only in this browser lists the versions kept on this device; a file on a server, the
+// server's (`ServerVersions.tsx`), which may only be looked at by those who may only view it.
 
 import { Workbook } from '@usual-office/core';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -14,6 +16,8 @@ import { saveWorkbook } from '../ribbon/download.ts';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { showToast } from '../toast.tsx';
+import { openFile, useOpenFile, useViewOnly } from '../history/openFile.ts';
+import { ServerVersionList } from './ServerVersions.tsx';
 import {
   keepVersion,
   stopViewing,
@@ -33,23 +37,32 @@ export type VersionSource = {
   report: (cause: unknown) => void;
 };
 
+/** The file's server ID, when it is the open file and on a server. */
+function serverIdOf(fileId: string, open = openFile()): string | undefined {
+  return open?.fileId === fileId ? open.serverId : undefined;
+}
+
 /** Opens the pane. */
 export function openVersionHistory(source: VersionSource) {
+  // The server keeps its versions itself: there is none to save.
+  const onServer = serverIdOf(source.fileId) !== undefined;
   openPane({
     id: VERSION_PANE,
     title: 'Version History',
     render: () => <VersionHistoryPane source={source} />,
-    menu: () => [
-      {
-        label: 'Save a version',
-        icon: 'layout:version-history',
-        run: () =>
-          void keepVersion(source.fileId, source.current()).then(
-            (kept) => showToast(kept ? 'Version saved' : 'No changes since the last version'),
-            source.report,
-          ),
-      },
-    ],
+    menu: onServer
+      ? undefined
+      : () => [
+          {
+            label: 'Save a version',
+            icon: 'layout:version-history',
+            run: () =>
+              void keepVersion(source.fileId, source.current()).then(
+                (kept) => showToast(kept ? 'Version saved' : 'No changes since the last version'),
+                source.report,
+              ),
+          },
+        ],
   });
 }
 
@@ -81,6 +94,11 @@ type Row = { id: string | undefined; at: number };
 
 function VersionHistoryPane({ source }: { source: VersionSource }) {
   const { kept } = useVersions();
+  const open = useOpenFile();
+  const serverId = serverIdOf(source.fileId, open);
+  if (serverId !== undefined) {
+    return <ServerVersionList file={serverId} sync={open?.sync} report={source.report} />;
+  }
   // Read again each time a version is kept.
   return <VersionList key={kept} source={source} />;
 }
@@ -168,7 +186,8 @@ export function VersionBar({
 }: {
   version: ViewedVersion;
   name: string;
-  restore: () => void;
+  /** Undefined when the workbook may only be looked at. */
+  restore: (() => void) | undefined;
 }) {
   return (
     <div className="x-version-bar" role="region" aria-label="Previous version">
@@ -177,9 +196,11 @@ export function VersionBar({
         <strong>You're viewing a previous version.</strong> {dayLabel(version.at)},{' '}
         {timeLabel(version.at)}
       </span>
-      <button type="button" className="primary" onClick={restore}>
-        Restore
-      </button>
+      {restore === undefined ? null : (
+        <button type="button" className="primary" onClick={restore}>
+          Restore
+        </button>
+      )}
       <button type="button" onClick={() => saveWorkbook(version.content, name)}>
         Download
       </button>
@@ -258,6 +279,7 @@ export function WorkbookOrVersion({
 }) {
   const { viewing } = useVersions();
   const file = useFileInfo();
+  const viewOnly = useViewOnly();
   if (viewing === undefined) return children;
   return (
     <>
@@ -265,7 +287,7 @@ export function WorkbookOrVersion({
         key={`bar:${viewing.id}`}
         version={viewing}
         name={file?.name ?? 'Untitled spreadsheet'}
-        restore={() => restore(viewing)}
+        restore={viewOnly ? undefined : () => restore(viewing)}
       />
       <VersionView key={`view:${viewing.id}`} version={viewing} />
     </>

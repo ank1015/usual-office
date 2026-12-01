@@ -36,6 +36,7 @@ export class ServerSession implements Sync, Keeper {
   #transport: Transport | undefined;
   #state: SyncState;
   #listeners = new Set<() => void>();
+  #placedListeners = new Set<(seq: number) => void>();
   #saves = Promise.resolve();
   #saving = 0;
   /** Placed changes not saved yet: a failed save's are saved with the next. */
@@ -76,6 +77,11 @@ export class ServerSession implements Sync, Keeper {
     return () => this.#listeners.delete(listener);
   };
 
+  onPlaced = (listener: (seq: number) => void): (() => void) => {
+    this.#placedListeners.add(listener);
+    return () => this.#placedListeners.delete(listener);
+  };
+
   attach(port: SyncPort): () => void {
     const confirmed = this.#confirmed;
     if (confirmed === undefined) return () => undefined;
@@ -90,6 +96,9 @@ export class ServerSession implements Sync, Keeper {
       ...(this.#keeps ? { keeper: this } : {}),
     });
     this.#device = device;
+    device.onPlaced((seq) => {
+      for (const listener of this.#placedListeners) listener(seq);
+    });
     device.subscribe(() => {
       const { role, stopped, pending } = device.status;
       this.#set({
