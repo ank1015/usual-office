@@ -23,6 +23,7 @@ import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
 import { isFormula } from './formula/tokens.ts';
 import { NoteMarks } from './notes/NoteMarks.tsx';
+import { PresenceMarks } from './presence/PresenceMarks.tsx';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -234,6 +235,8 @@ export function GridWindow({
   const scrollingRowsOwn = { startRow: frozen.rows, endRow: rows.count - 1 };
   const frozenColumnsOwn = { startCol: 0, endCol: frozen.columns - 1 };
   const scrollingColumnsOwn = { startCol: frozen.columns, endCol: cols.count - 1 };
+  // The first row in view below the frozen ones, in the sheet's pixels.
+  const scrollingTop = y.logical + frozen.fullHeight;
 
   return (
     <div
@@ -285,6 +288,7 @@ export function GridWindow({
             {...pane}
             className="grid-pane-top"
             own={{ ...frozenRowsOwn, ...scrollingColumnsOwn }}
+            shownTop={0}
             viewRight={viewRight}
             rowItems={frozenRowsShown}
             colItems={scrollingColumns}
@@ -301,6 +305,7 @@ export function GridWindow({
               {...pane}
               className="grid-pane-corner"
               own={{ ...frozenRowsOwn, ...frozenColumnsOwn }}
+              shownTop={0}
               style={{ width: frozen.width }}
               viewRight={frozen.width}
               rowItems={frozenRowsShown}
@@ -316,6 +321,7 @@ export function GridWindow({
             {...pane}
             className="grid-pane-left"
             own={{ ...scrollingRowsOwn, ...frozenColumnsOwn }}
+            shownTop={scrollingTop}
             style={{ width: frozen.width }}
             viewRight={frozen.width}
             rowItems={sideRows}
@@ -327,6 +333,7 @@ export function GridWindow({
         {...pane}
         className="grid-pane-main"
         own={{ ...scrollingRowsOwn, ...scrollingColumnsOwn }}
+        shownTop={scrollingTop}
         viewRight={viewRight}
         rowItems={scrollingRows}
         colItems={scrollingColumns}
@@ -354,6 +361,8 @@ type PaneProps = {
   /** The cells this pane has (the frozen ones, or the rest): a merged cell across panes is the
    * one whose top-left it has, and only drawn in the others. */
   own: Range;
+  /** The offset of the first row in view in this pane, in the sheet's pixels. */
+  shownTop: number;
   /** The rows and columns to draw, placed in this pane. */
   rowItems: PaneRow[];
   colItems: PaneColumn[];
@@ -400,6 +409,7 @@ function GridPane({
   style: paneStyle,
   viewRight,
   own,
+  shownTop,
   rowItems: renderedRows,
   colItems: renderedCols,
   rows,
@@ -571,6 +581,14 @@ function GridPane({
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
       <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
+      <PresenceMarks
+        rows={rows}
+        cols={cols}
+        rowItems={renderedRows}
+        colItems={renderedCols}
+        own={own}
+        shownTop={shownTop}
+      />
     </div>
   );
 }

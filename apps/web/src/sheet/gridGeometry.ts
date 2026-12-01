@@ -1,3 +1,5 @@
+import type { GridPoint } from '@usual-office/core/protocol';
+
 export const ROW_HEADER = 42;
 export const COLUMN_HEADER = 20;
 export const DEFAULT_ROW_HEIGHT = 20;
@@ -217,4 +219,46 @@ export function boundaryAt(axis: GridAxis, pixel: number, scroll: number, frozen
   const start = axis.offset(index);
   const end = axis.offset(index + 1);
   return offset - start < end - offset ? index : index + 1;
+}
+
+/** A fraction kept to three places: a thousandth of a cell is less than a pixel. */
+const fraction = (value: number) => Math.round(clamp(value, 0, 1) * 1000) / 1000;
+
+/**
+ * The place in the sheet under a point of the body (pixels from the end of the headers), as a
+ * cell and where in it (`GridPoint`), whatever the zoom, scroll and sizes: what is sent of the
+ * mouse to the others. The frozen part does not scroll; the rest is `scroll` along. `undefined`
+ * past the sheet's last row or column, or over the headers.
+ */
+export function gridPointAt(
+  rows: GridAxis,
+  cols: GridAxis,
+  at: { x: number; y: number },
+  scroll: { x: number; y: number },
+  frozenShown: { width: number; height: number },
+): GridPoint | undefined {
+  if (at.x < 0 || at.y < 0) return undefined;
+  const x = at.x < frozenShown.width ? at.x : at.x + scroll.x;
+  const y = at.y < frozenShown.height ? at.y : at.y + scroll.y;
+  const col = cols.at(x);
+  const row = rows.at(y);
+  if (col >= cols.count || row >= rows.count) return undefined;
+  const width = cols.size(col);
+  const height = rows.size(row);
+  return {
+    row,
+    col,
+    x: width > 0 ? fraction((x - cols.offset(col)) / width) : 0,
+    y: height > 0 ? fraction((y - rows.offset(row)) / height) : 0,
+  };
+}
+
+/** Where a `GridPoint` is in the sheet's own pixels, from its top-left corner, as drawn here. */
+export function pointPixels(rows: GridAxis, cols: GridAxis, point: GridPoint) {
+  const col = clamp(point.col, 0, cols.count - 1);
+  const row = clamp(point.row, 0, rows.count - 1);
+  return {
+    x: cols.offset(col) + clamp(point.x, 0, 1) * cols.size(col),
+    y: rows.offset(row) + clamp(point.y, 0, 1) * rows.size(row),
+  };
 }

@@ -1,6 +1,7 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { TabDots } from '../presence/TabDots.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { TabMenu, type TabMenuTarget } from './TabMenu.tsx';
 
@@ -200,6 +201,7 @@ export function SheetTabs({ onDelete }: Props) {
               </span>
               <SheetIcon name="caret" size={10} />
               {color === null ? null : <span className="tab-color" style={{ background: color }} />}
+              {id === active ? null : <TabDots sheet={id} />}
             </button>
           ),
         )}

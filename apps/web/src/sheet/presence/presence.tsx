@@ -1,0 +1,69 @@
+// Live presence in the editor, for a file on a server (`sync/presence.ts`, `sync/peers.ts`):
+// where this tab is, told as it changes, and the others as the grid and the tabs draw them. A
+// file only in this browser has nobody else: there is no link, and nothing is drawn or sent.
+
+import type { Author } from '@usual-office/core';
+import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
+
+import type { Present } from '../../sync/peers.ts';
+import type { PresenceLink } from '../../sync/session.ts';
+import type { Editor } from '../editor.tsx';
+
+export const PresenceContext = createContext<PresenceLink | undefined>(undefined);
+
+export function usePresenceLink(): PresenceLink | undefined {
+  return useContext(PresenceContext);
+}
+
+const NOBODY: Present[] = [];
+const NEVER = () => () => undefined;
+
+/** Everyone else with the file open, as drawn now. */
+export function usePeers(): Present[] {
+  const link = usePresenceLink();
+  return useSyncExternalStore(
+    link?.peers.subscribe ?? NEVER,
+    link?.peers.snapshot ?? (() => NOBODY),
+  );
+}
+
+/** Tells the others where this tab is: its sheet and selection, and when it is away. */
+export function useReportPresence(link: PresenceLink | undefined, editor: Editor): void {
+  const { sheet, selection } = editor;
+  useEffect(() => {
+    link?.here.where({
+      sheet,
+      ranges: [...selection.prior, selection.last],
+      active: selection.active,
+    });
+  }, [link, sheet, selection]);
+  useEffect(() => {
+    if (link === undefined) return;
+    const { here } = link;
+    const visibility = () => here.hidden(document.visibilityState === 'hidden');
+    const activity = () => here.activity();
+    visibility();
+    document.addEventListener('visibilitychange', visibility);
+    const events = ['keydown', 'pointerdown', 'wheel'] as const;
+    for (const type of events) window.addEventListener(type, activity, { passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      for (const type of events) window.removeEventListener(type, activity);
+    };
+  }, [link]);
+}
+
+/**
+ * The name shown by someone's marks: short, as a tag has room for. An account's is its
+ * address's name ("sam" of sam@example.com); an agent's, without whom it is for ("Claude").
+ */
+export function shortName(author: Author): string {
+  const name = author.name.trim();
+  if (/^\S+@\S+$/.test(name)) return name.slice(0, name.indexOf('@'));
+  return name.replace(/\s*\(.*\)\s*$/, '') || name;
+}
+
+/** Whether things should glide and flash, or only appear. */
+export function reducedMotion(): boolean {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}

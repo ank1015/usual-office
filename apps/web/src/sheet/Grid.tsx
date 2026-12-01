@@ -26,6 +26,7 @@ import {
   DEFAULT_ROW_HEIGHT,
   frozenArea,
   GridAxis,
+  gridPointAt,
   type HiddenRun,
   ROW_HEADER,
   SCROLL_BAR,
@@ -50,6 +51,8 @@ import {
 import { GridWindow } from './GridWindow.tsx';
 import { HeaderMenu } from './menu/HeaderMenu.tsx';
 import { OutlineFrame } from './outline/OutlineFrame.tsx';
+import { setHovered } from './presence/hover.ts';
+import { usePresenceLink } from './presence/presence.tsx';
 import { openPickerAt } from './table/tableActions.ts';
 import { openMessage } from './ribbon/data/message.tsx';
 import { ValidationAlert } from './validation/ValidationAlert.tsx';
@@ -134,6 +137,7 @@ export function Grid() {
     },
     zoom,
   );
+  const presence = usePresenceLink();
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
   // A cell to bring into view once the grid has rendered with it in its scroll extent.
@@ -420,6 +424,37 @@ export function Grid() {
     if (row >= rowCount || col >= columnCount) return;
     const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
     return { at: { row, col }, kind };
+  }
+
+  /**
+   * The mouse over the cells, for the others to see (a file on a server): as a cell and where in
+   * it, the same whatever their zoom, scroll and sizes. A finger is not shown.
+   */
+  function pointerOver(e: PointerEvent<HTMLDivElement>) {
+    if (presence === undefined) return;
+    const grid = viewport.ref.current;
+    if (!grid || e.pointerType === 'touch') return;
+    const rect = grid.getBoundingClientRect();
+    const view = viewport.read();
+    const left = ((rtl ? rect.right - e.clientX : e.clientX - rect.left) - grid.clientLeft) / zoom;
+    const top = (e.clientY - rect.top - grid.clientTop) / zoom;
+    const inside = left < view.x.size && top < view.y.size;
+    const point = inside
+      ? gridPointAt(
+          rows,
+          cols,
+          { x: left - ROW_HEADER, y: top - COLUMN_HEADER },
+          { x: view.x.logical, y: view.y.logical },
+          frozenNow(view),
+        )
+      : undefined;
+    presence.here.pointer(point);
+    setHovered(point === undefined ? undefined : { row: point.row, col: point.col });
+  }
+
+  function pointerOut() {
+    presence?.here.pointer(undefined);
+    setHovered(undefined);
   }
 
   /** A dragged range of cells takes in the merged cells it touches; rows and columns do not. */
@@ -718,7 +753,11 @@ export function Grid() {
             }}
             onScroll={viewport.sync}
             onPointerDown={startDrag}
-            onPointerMove={onDragMove}
+            onPointerMove={(e) => {
+              onDragMove(e);
+              pointerOver(e);
+            }}
+            onPointerLeave={pointerOut}
             onPointerUp={endDrag}
             onLostPointerCapture={(e) => {
               drag.current = undefined;

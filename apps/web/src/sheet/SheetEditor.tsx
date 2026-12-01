@@ -15,6 +15,7 @@ import { ChangesHost } from './history/ChangesHost.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { NoteBoxes } from './notes/NoteBoxes.tsx';
+import { PresenceContext, useReportPresence } from './presence/presence.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
 import { reportTo } from './ribbon/FileMenu.tsx';
@@ -247,6 +248,7 @@ export function SheetEditor({
     const input = shell.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
     if (input) input.readOnly = readOnly;
   });
+  useReportPresence(sync?.presence, editor);
   const live = useRef(editor);
   useLayoutEffect(() => {
     live.current = editor;
@@ -329,120 +331,124 @@ export function SheetEditor({
 
   return (
     <EditorContext value={editor}>
-      <FileInfoContext
-        value={{
-          id: file.id,
-          name: shownName,
-          createdAt: file.createdAt,
-          updatedAt,
-          status: message,
-          rename,
-          current: () => live.current.workbook.toJson(),
-        }}
-      >
-        {update && (
-          <div role="alert" className="x-update-bar">
-            This workbook was changed in a newer version:{' '}
-            <button type="button" onClick={() => location.reload()}>
-              reload to update
-            </button>
-          </div>
-        )}
-        <div
-          ref={shell}
-          className="editor"
-          data-gridlines={gridlines ? undefined : 'hidden'}
-          inert={update}
+      <PresenceContext value={sync?.presence}>
+        <FileInfoContext
+          value={{
+            id: file.id,
+            name: shownName,
+            createdAt: file.createdAt,
+            updatedAt,
+            status: message,
+            rename,
+            current: () => live.current.workbook.toJson(),
+          }}
         >
-          <header className="sheet-header x-top-bar">
-            <a
-              className="x-home"
-              href={hrefOf({ page: 'workspace' })}
-              aria-label="Back to the workspace"
-              data-tip="Back to the workspace"
-            >
-              <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
-            </a>
-            <input
-              ref={title}
-              className="sheet-title"
-              aria-label="File name"
-              defaultValue={file.name}
-              onBlur={(e) => {
-                const name = e.currentTarget.value.trim();
-                if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
-                  requestedName.current = name;
-                  setShownName(name);
-                  saveName(name);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
-              }}
-            />
-            {/* A file on the server: Excel's cloud after the name, with a green tick once every
-                change made here has reached it. */}
-            {shared?.cloud !== undefined && state !== 'failed' && (
-              <span
-                className="x-cloud"
-                data-state={shared.cloud === 'saving' || state === 'saving' ? 'saving' : 'saved'}
-                data-tip={
-                  shared.cloud === 'saving' || state === 'saving'
-                    ? 'Saving to your account…'
-                    : 'Saved to your account'
-                }
-              >
-                <Icon
-                  icon={
-                    shared.cloud === 'saving' || state === 'saving' ? 'cloud-saving' : 'cloud-saved'
-                  }
-                  size={20}
-                />
-              </span>
-            )}
-            {/* Excel shows nothing while all is saved, and a red note when it is not; screen
-                readers and tests read the status either way. */}
-            <span
-              role="status"
-              className="sheet-status x-saved"
-              data-state={state}
-              data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
-            >
-              {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
-              {message}
-            </span>
-            <SearchBox />
-            <AccountButton afterClose={editor.focusGrid} />
-          </header>
-          <div className="x-ribbon-slot" inert={viewing !== undefined || readOnly}>
-            <WorkbookRibbon />
-          </div>
-          <WorkbookOrVersion
-            restore={(version) => {
-              // The workbook replaced is kept as a version of its own, as Excel does.
-              versions.keepNext();
-              editor.restore(version.content);
-              stopViewing();
-              showToast(
-                `Restored the version of ${dayLabel(version.at)}, ${timeLabel(version.at)}`,
-              );
-            }}
+          {update && (
+            <div role="alert" className="x-update-bar">
+              This workbook was changed in a newer version:{' '}
+              <button type="button" onClick={() => location.reload()}>
+                reload to update
+              </button>
+            </div>
+          )}
+          <div
+            ref={shell}
+            className="editor"
+            data-gridlines={gridlines ? undefined : 'hidden'}
+            inert={update}
           >
-            <Grid key={`${editor.sheet}:${editor.opening}`} />
-            <BottomBar />
-          </WorkbookOrVersion>
-          <GridMenu />
-          <SheetPanels />
-          <ChangesHost fileId={file.id} server={file.server} sync={sync} />
-          <CommentCard />
-          <NoteBoxes />
-          <LinkLayer />
-          <TablePopups />
-          <DialogHost />
-          <Toasts />
-          <Tooltips />
-        </div>
-      </FileInfoContext>
+            <header className="sheet-header x-top-bar">
+              <a
+                className="x-home"
+                href={hrefOf({ page: 'workspace' })}
+                aria-label="Back to the workspace"
+                data-tip="Back to the workspace"
+              >
+                <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
+              </a>
+              <input
+                ref={title}
+                className="sheet-title"
+                aria-label="File name"
+                defaultValue={file.name}
+                onBlur={(e) => {
+                  const name = e.currentTarget.value.trim();
+                  if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
+                    requestedName.current = name;
+                    setShownName(name);
+                    saveName(name);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+              />
+              {/* A file on the server: Excel's cloud after the name, with a green tick once every
+                change made here has reached it. */}
+              {shared?.cloud !== undefined && state !== 'failed' && (
+                <span
+                  className="x-cloud"
+                  data-state={shared.cloud === 'saving' || state === 'saving' ? 'saving' : 'saved'}
+                  data-tip={
+                    shared.cloud === 'saving' || state === 'saving'
+                      ? 'Saving to your account…'
+                      : 'Saved to your account'
+                  }
+                >
+                  <Icon
+                    icon={
+                      shared.cloud === 'saving' || state === 'saving'
+                        ? 'cloud-saving'
+                        : 'cloud-saved'
+                    }
+                    size={20}
+                  />
+                </span>
+              )}
+              {/* Excel shows nothing while all is saved, and a red note when it is not; screen
+                readers and tests read the status either way. */}
+              <span
+                role="status"
+                className="sheet-status x-saved"
+                data-state={state}
+                data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
+              >
+                {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
+                {message}
+              </span>
+              <SearchBox />
+              <AccountButton afterClose={editor.focusGrid} />
+            </header>
+            <div className="x-ribbon-slot" inert={viewing !== undefined || readOnly}>
+              <WorkbookRibbon />
+            </div>
+            <WorkbookOrVersion
+              restore={(version) => {
+                // The workbook replaced is kept as a version of its own, as Excel does.
+                versions.keepNext();
+                editor.restore(version.content);
+                stopViewing();
+                showToast(
+                  `Restored the version of ${dayLabel(version.at)}, ${timeLabel(version.at)}`,
+                );
+              }}
+            >
+              <Grid key={`${editor.sheet}:${editor.opening}`} />
+              <BottomBar />
+            </WorkbookOrVersion>
+            <GridMenu />
+            <SheetPanels />
+            <ChangesHost fileId={file.id} server={file.server} sync={sync} />
+            <CommentCard />
+            <NoteBoxes />
+            <LinkLayer />
+            <TablePopups />
+            <DialogHost />
+            <Toasts />
+            <Tooltips />
+          </div>
+        </FileInfoContext>
+      </PresenceContext>
     </EditorContext>
   );
 }
