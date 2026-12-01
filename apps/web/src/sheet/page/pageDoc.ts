@@ -11,6 +11,7 @@ import {
   escapeHtmlAttr,
   escapeJsonForScript,
 } from '../component/bridge.ts';
+import { PAGE_REPORT } from './pageReport.ts';
 
 /** What `usual.meta` is in a page. */
 export type PageMeta = {
@@ -456,7 +457,7 @@ export function buildPageDoc(
   const first = [
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(pagePolicy(domains))}">`,
-    `<script>${bridgeShim(escapeJsonForScript(meta), `${EDIT}\n${BIND}`)}</script>`,
+    `<script>${bridgeShim(escapeJsonForScript(meta), `${EDIT}\n${BIND}\n${PAGE_REPORT}`)}</script>`,
   ];
   if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(meta.title)}</title>`);
   if (!isDocument(html)) {

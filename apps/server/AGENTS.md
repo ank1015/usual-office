@@ -17,6 +17,7 @@ the OAuth provider's clients, grants and tokens in KV.
 | `src/rooms/`       | A file's room (`WorkbookRoom`): the engine, the order of changes, presence.    |
 | `src/oauth/`       | OAuth for MCP clients: the provider, its routes, the sign-in and consent page. |
 | `src/mcp/`         | The MCP endpoint, its tools, agent links; where workbooks are (`access.ts`).   |
+| `src/render/`      | render_page's browser, its picture, and the keys its view is opened with.      |
 | `migrations/`      | The database's tables, applied in order by wrangler. The users' data.          |
 | `wrangler.jsonc`   | The Worker, for local runs and tests: a local database, no email.              |
 | `deploy-config.ts` | Makes the deploy's config from it, with what is set up on Cloudflare.          |
@@ -39,6 +40,7 @@ a code the app matches on (`src/http.ts`), which never changes once shipped.
 | `GET /api/agent-links`         | `?file=`               | `{links}` of a file of the account's own. 404.         |
 | `POST /api/agent-links/create` | `{file, role, label?}` | `{link, token, endpoint}`, 201. 400, 404.              |
 | `POST /api/agent-links/revoke` | `{id}`                 | `{ok}`. 404.                                           |
+| `GET /api/render/:key`         | the key; no cookie     | `{page, version, file}`, for render_page's view. 404.  |
 
 Agents' addresses (`src/oauth/route.ts`), outside `/api`, each also in `run_worker_first`:
 `/mcp` (MCP's streamable HTTP; a bearer token: OAuth's, or an agent link's `uoa_…`), its

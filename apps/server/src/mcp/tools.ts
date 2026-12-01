@@ -28,7 +28,10 @@ import { z } from 'zod';
 import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
 import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { checkOperation, OPERATION_TYPES, operationSchema } from './ops.ts';
+import { Refusal } from './refusal.ts';
+import { RENDER_PAGE, renderPage } from './render.ts';
 import { RoomsUnavailable } from './room.ts';
+import type { Renderer } from '../render/browser.ts';
 import { MAX_PRESENCE_RANGES } from '../rooms/presence.ts';
 
 /** The most cells one read gives, and one set_values writes. */
@@ -43,18 +46,20 @@ function answer(value: unknown): Result {
   return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
 
-/** Why a tool did nothing, as a tool error the agent can act on. */
-class Refusal extends Error {}
-
 function refused(message: string): Result {
   return { content: [{ type: 'text', text: message }], isError: true };
 }
 
 /** Runs a tool, its refusals (and the engine's) answered as tool errors that say why. */
 function tool<A>(run: (args: A) => Promise<unknown>): (args: A) => Promise<Result> {
+  return guarded(async (args) => answer(await run(args)));
+}
+
+/** As `tool`, for one that gives its answer as MCP content itself (render_page's picture). */
+function guarded<A, R>(run: (args: A) => Promise<R>): (args: A) => Promise<R | Result> {
   return async (args) => {
     try {
-      return answer(await run(args));
+      return await run(args);
     } catch (error) {
       if (error instanceof Refusal || error instanceof RoomsUnavailable)
         return refused(error.message);
@@ -276,12 +281,20 @@ Common operations:
 Every type: ${OPERATION_TYPES.join(', ')}. operation_schema gives the JSON Schema of any of them.`;
 
 /** The tools, for an agent acting as `actor`. */
-export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor): McpServer {
+export function mcpServer(
+  db: D1Database,
+  access: WorkbookAccess,
+  actor: Actor,
+  render: { origin: string; renderer: Renderer | undefined } = {
+    origin: '',
+    renderer: undefined,
+  },
+): McpServer {
   const server = new McpServer(
     { name: 'usual-office', title: 'Usual Office', version: '1.0.0' },
     {
       instructions:
-        'Workbooks in Usual Office, a spreadsheet app like Excel. A workbook holds tabs: sheets of cells, and HTML pages that show what its sheets hold (list_sheets gives each tab and its kind). list_files gives the files you may open; read sheets with read_range, sheet_summary and find; change them with set_values, insert_rows, delete_rows or apply_operations; read and write pages with read_page and write_page. Your changes are shown live to people who have the file open, credited to you for the person you act for.',
+        'Workbooks in Usual Office, a spreadsheet app like Excel. A workbook holds tabs: sheets of cells, and HTML pages that show what its sheets hold (list_sheets gives each tab and its kind). list_files gives the files you may open; read sheets with read_range, sheet_summary and find; change them with set_values, insert_rows, delete_rows or apply_operations; read and write pages with read_page and write_page, and see them as people do with render_page. Your changes are shown live to people who have the file open, credited to you for the person you act for.',
     },
   );
 
@@ -821,6 +834,25 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
       });
       return change(db, actor, workbook, ops);
     },
+  );
+
+  // A picture of a page (src/mcp/render.ts): its answer is an image, not JSON.
+  server.registerTool(
+    'render_page',
+    RENDER_PAGE,
+    guarded(
+      renderPage({
+        db,
+        actor,
+        ...render,
+        async find(file, page) {
+          const workbook = await open(file);
+          const tab = await workbook.read((book) => pageOf(book, page));
+          await workbook.readAt(tab.id, [ORIGIN]);
+          return { file: workbook.file, tab };
+        },
+      }),
+    ) as never,
   );
 
   register(

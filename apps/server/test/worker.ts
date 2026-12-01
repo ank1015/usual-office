@@ -58,6 +58,11 @@ type Options = {
   /** Without KV, as a deploy before OAuth for agents is set up. */
   oauth?: boolean;
   /**
+   * render_page's browser: none (as a deploy before Browser Rendering is set up), or the test
+   * hook's stand-in, which opens nothing and gives the address it would have opened.
+   */
+  rendering?: 'none' | 'stand-in';
+  /**
    * The address requests go to. The harness answers over http, so OAuth (https, or http on
    * this computer) needs a loopback one: AGENT_ORIGIN.
    */
@@ -68,6 +73,7 @@ type Options = {
 export const AGENT_ORIGIN = 'http://localhost';
 
 const TABLES = [
+  'render_keys',
   'agent_links',
   'agent_connections',
   'guests',
@@ -87,10 +93,12 @@ export async function startServer({
   database = true,
   memoryWorkbooks = true,
   oauth = true,
+  rendering = 'none',
   origin = ORIGIN,
 }: Options = {}): Promise<Server> {
   const { rawConfig } = experimental_readRawConfig({ config: join(root, 'wrangler.jsonc') });
-  const { env: _environments, ...config } = rawConfig;
+  // Never a browser of wrangler's own: it would download one.
+  const { env: _environments, browser: _browser, ...config } = rawConfig;
   const harness: TestHarness = createTestHarness({
     root,
     workers: [
@@ -103,6 +111,7 @@ export async function startServer({
             ...(devCodes ? { DEV_CODES: 'on' } : {}),
             ...(email ? { EMAIL_FROM: 'codes@office.test' } : {}),
             ...(memoryWorkbooks ? { WORKBOOKS: 'memory' } : {}),
+            ...(rendering === 'stand-in' ? { RENDERING: 'stand-in' } : {}),
           },
           ...(database ? {} : { d1_databases: [] }),
           ...(oauth ? {} : { kv_namespaces: [] }),

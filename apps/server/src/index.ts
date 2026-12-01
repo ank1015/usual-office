@@ -9,6 +9,7 @@ import { failure } from './http.ts';
 import { createLink, listLinks, revokeLink } from './mcp/links.ts';
 import { listAgents, revokeAgent } from './oauth/connections.ts';
 import { agents, isAgentPath } from './oauth/route.ts';
+import { isRenderPath, renderFile } from './render/route.ts';
 
 export { WorkbookRoom } from './rooms/room.ts';
 
@@ -31,6 +32,10 @@ export async function api(request: Request, env: Env): Promise<Response> {
   // Files on the server and sharing them (src/files/routes.ts, its own routes).
   if (isFilesPath(pathname)) {
     return env.DB === undefined ? failure(503, 'unavailable') : files(request, env, env.DB);
+  }
+  // What render_page's browser opens a page with (src/render/route.ts).
+  if (isRenderPath(pathname)) {
+    return env.DB === undefined ? failure(503, 'unavailable') : renderFile(request, env, env.DB);
   }
   const route = ROUTES[pathname];
   if (route === undefined) return failure(404, 'not_found');
