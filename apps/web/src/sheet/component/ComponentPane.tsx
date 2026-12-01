@@ -1,16 +1,16 @@
 // Component Editor task pane and Insert › Component starter action.
 //
 // Lets people (and agents inspecting the UI) configure a component's title, range placement,
-// named cell/range bindings, HTML/CSS/JS source, and print/export fallback text.
+// HTML/CSS/JS source (which reads cells by their address, decision 0026), and print/export
+// fallback text.
 
-import { type Component, type ComponentBinding, type Range, toA1 } from '@usual-office/core';
+import { type Component, type Range, toA1 } from '@usual-office/core';
 import { useState } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
 import { parseSelection } from '../gridSelection.ts';
 import { closePane, openPane } from '../ribbon/hosts.tsx';
 import { selectComponent } from '../ribbon/insert/objectStore.ts';
-import { absolute, parseReference } from '../ribbon/insert/reference.ts';
 import { setComponentError, useComponentError } from './componentStore.ts';
 
 export const COMPONENT_PANE = 'component';
@@ -80,19 +80,6 @@ export function openComponentPane(id: string) {
   });
 }
 
-type BindingDraft = { name: string; ref: string };
-
-function bindingDrafts(editor: Editor, component: Component): BindingDraft[] {
-  return (component.bindings ?? []).map((b) => {
-    const targetSheet = editor.sheets.find((s) => s.id === b.source.sheet);
-    const ref =
-      b.source.sheet === editor.sheet
-        ? formatRange(b.source.range)
-        : absolute(b.source.range, targetSheet?.name);
-    return { name: b.name, ref };
-  });
-}
-
 function ComponentEditorBody({ id }: { id: string }) {
   const editor = useEditor();
   const component = editor.workbook.components(editor.sheet).find((c) => c.id === id);
@@ -117,7 +104,6 @@ function ComponentEditorForm({ editor, component }: { editor: Editor; component:
   const [title, setTitle] = useState(component.title);
   const [rangeText, setRangeText] = useState(() => formatRange(component.placement.range));
   const [html, setHtml] = useState(component.html);
-  const [bindings, setBindings] = useState<BindingDraft[]>(() => bindingDrafts(editor, component));
   const [altText, setAltText] = useState(component.fallback?.altText ?? '');
   const [formError, setFormError] = useState<string | undefined>(undefined);
 
@@ -133,23 +119,6 @@ function ComponentEditorForm({ editor, component }: { editor: Editor; component:
       setFormError(`Invalid range "${rangeText}". Use an A1 range like B2:F8.`);
       return;
     }
-    const nextBindings: ComponentBinding[] = [];
-    for (const draft of bindings) {
-      const name = draft.name.trim();
-      const ref = draft.ref.trim();
-      if (name === '' && ref === '') continue;
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-        setFormError(`Invalid binding name "${name}". Use letters, numbers, and underscores.`);
-        return;
-      }
-      const source = parseReference(editor, ref);
-      if (source === undefined) {
-        setFormError(`Invalid range "${ref}" for binding "${name}".`);
-        return;
-      }
-      nextBindings.push({ name, source });
-    }
-
     const existingImage = component.fallback?.image;
     const nextFallback =
       altText.trim() === '' && existingImage === undefined
@@ -164,7 +133,6 @@ function ComponentEditorForm({ editor, component }: { editor: Editor; component:
       title: trimmedTitle,
       placement: { type: 'inRange', range: parsedRange },
       html,
-      ...(nextBindings.length > 0 ? { bindings: nextBindings } : {}),
       ...(component.libs !== undefined && component.libs.length > 0
         ? { libs: component.libs }
         : {}),
@@ -216,66 +184,6 @@ function ComponentEditorForm({ editor, component }: { editor: Editor; component:
           onChange={(e) => setRangeText(e.target.value)}
         />
       </label>
-
-      <div className="component-section">
-        <div className="component-section-head">
-          <span>Bindings</span>
-          <button
-            type="button"
-            className="component-mini-btn"
-            onClick={() => setBindings((prev) => [...prev, { name: '', ref: '' }])}
-          >
-            Add binding
-          </button>
-        </div>
-        {bindings.length === 0 ? (
-          <p className="component-hint">
-            Bind named ranges (survive row/column shifts) or read cells via{' '}
-            <code>usual.getCell(&apos;A1&apos;)</code>.
-          </p>
-        ) : (
-          <div className="component-bindings">
-            {bindings.map((row, index) => (
-              <div key={index} className="component-binding-row">
-                <input
-                  type="text"
-                  aria-label={`Binding ${index + 1} name`}
-                  placeholder="sales"
-                  value={row.name}
-                  onChange={(e) =>
-                    setBindings((prev) =>
-                      prev.map((item, i) =>
-                        i === index ? { ...item, name: e.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-                <input
-                  type="text"
-                  aria-label={`Binding ${index + 1} range`}
-                  placeholder="A1:B5"
-                  value={row.ref}
-                  onChange={(e) =>
-                    setBindings((prev) =>
-                      prev.map((item, i) =>
-                        i === index ? { ...item, ref: e.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className="component-mini-btn"
-                  aria-label={`Remove binding ${index + 1}`}
-                  onClick={() => setBindings((prev) => prev.filter((_, i) => i !== index))}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
       <label className="component-field">
         <span>HTML / CSS / JS</span>

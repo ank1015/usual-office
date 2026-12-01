@@ -22,17 +22,7 @@ function workbookWith(html: string, more: Op[] = []): string {
   const sheet = workbook.sheets()[0]?.id ?? '';
   workbook.apply({ type: 'setCell', sheet, row: 0, col: 1, input: '1200' });
   workbook.apply({ type: 'addTab', id: PAGE, name: 'Summary', kind: 'html' });
-  workbook.apply({
-    type: 'setPage',
-    sheet: PAGE,
-    html,
-    bindings: [
-      {
-        name: 'revenue',
-        source: { sheet, range: { startRow: 0, startCol: 1, endRow: 0, endCol: 1 } },
-      },
-    ],
-  });
+  workbook.apply({ type: 'setPage', sheet: PAGE, html });
   for (const op of more) workbook.apply(op);
   return workbook.toJson();
 }
@@ -54,9 +44,12 @@ function signalOf(page: Page): Promise<RenderSignal> {
 
 const BROKEN = `<!doctype html>
 <html><body style="margin:0">
-<h1>Revenue <span data-bind="revenue"></span></h1>
+<h1>Revenue <span id="revenue"></span></h1>
 <div style="height:2400px;background:linear-gradient(#fff,#cde)">Tall</div>
 <script>
+  usual.getCell('Sheet1!B1').then((cell) => {
+    document.getElementById('revenue').textContent = cell.display;
+  });
   fetch('https://blocked.example.com/data').catch(() => {});
   throw new Error('A deliberate mistake');
 </script>

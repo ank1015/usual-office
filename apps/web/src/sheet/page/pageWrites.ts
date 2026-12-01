@@ -1,15 +1,8 @@
-// What a page changes in cells (decision 0024): `usual.setCell`, `setCells` and `clearRange`,
-// and an input bound to one cell. Each names a sheet's cells (a page has none), is made only while
-// the person viewing the page has just clicked or typed in it, and is one change, theirs.
+// What a page changes in cells (decision 0024): `usual.setCell`, `setCells` and `clearRange`.
+// Each names a sheet's cells by their address (a page has none, decision 0026), is made only
+// while the person viewing the page has just clicked or typed in it, and is one change, theirs.
 
-import {
-  type ComponentBinding,
-  type DataRange,
-  type Op,
-  type SheetInfo,
-  toA1,
-  type Workbook,
-} from '@usual-office/core';
+import { type DataRange, type Op, type SheetInfo, toA1, type Workbook } from '@usual-office/core';
 
 import {
   type BridgeRequest,
@@ -28,25 +21,13 @@ export const TOO_FAST = 'A page changes cells at most 20 times a second';
 /** How many changes a page may make in a second. */
 export const WRITES_PER_SECOND = 20;
 
-/** An input bound to a cell, changed (`data-bind`: a binding's name, or an address). */
-export type SetBound = {
-  kind: 'request';
-  id: number;
-  method: 'setBound';
-  bind: string;
-  input: string;
-};
 /** What a page asks for that changes cells. */
-export type PageWrite =
-  Extract<BridgeRequest, { method: 'setCell' | 'setCells' | 'clearRange' }> | SetBound;
-export type PageRequest = Extract<BridgeRequest, { kind: 'request' }> | SetBound;
+export type PageWrite = Extract<BridgeRequest, { method: 'setCell' | 'setCells' | 'clearRange' }>;
+export type PageRequest = Extract<BridgeRequest, { kind: 'request' }>;
 
 export function isWrite(request: PageRequest): request is PageWrite {
   return (
-    request.method === 'setCell' ||
-    request.method === 'setCells' ||
-    request.method === 'clearRange' ||
-    request.method === 'setBound'
+    request.method === 'setCell' || request.method === 'setCells' || request.method === 'clearRange'
   );
 }
 
@@ -117,24 +98,8 @@ export function refusal(now: {
   return undefined;
 }
 
-/** The cells a binding or an address shows, as `data-bind` names them. */
-export function boundRange(
-  host: PageHost,
-  bindings: readonly ComponentBinding[],
-  bind: string,
-): DataRange {
-  if (bind.includes('!')) return namedRange(host, bind);
-  const binding = bindings.find((b) => b.name === bind);
-  if (binding === undefined) throw new Error(`No binding is named "${bind}"`);
-  return binding.source;
-}
-
 /** The operations of a page's change, as one change, and the cells it changes. */
-export function writeOps(
-  host: PageHost,
-  bindings: readonly ComponentBinding[],
-  request: PageWrite,
-): { ops: Op[]; changed: DataRange[] } {
+export function writeOps(host: PageHost, request: PageWrite): { ops: Op[]; changed: DataRange[] } {
   // Every address is checked as a page's, then made an operation as a component's is.
   const on = { ...host, sheet: '' };
   switch (request.method) {
@@ -152,21 +117,6 @@ export function writeOps(
     case 'clearRange': {
       const changed = namedRange(host, request.address);
       return { ops: [buildClearRangeOp(on, request.address)], changed: [changed] };
-    }
-    case 'setBound': {
-      const source = boundRange(host, bindings, request.bind);
-      const { range } = source;
-      if (range.startRow !== range.endRow || range.startCol !== range.endCol) {
-        throw new Error(`"${request.bind}" is more than one cell: an input changes only one`);
-      }
-      const op: Op = {
-        type: 'setCell',
-        sheet: source.sheet,
-        row: range.startRow,
-        col: range.startCol,
-        input: request.input,
-      };
-      return { ops: [op], changed: [source] };
     }
   }
 }

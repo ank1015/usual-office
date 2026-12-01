@@ -1,6 +1,6 @@
 // A page, running in its frame (decision 0021): it reads the workbook's sheets through
-// `window.usual`, over a port of its own, and is sent what its bindings and the ranges it read
-// show each time they change. It changes cells only while the person viewing it has just clicked
+// `window.usual`, by their cells' addresses (decision 0026), over a port of its own, and is told
+// each time the ranges it read change. It changes cells only while the person viewing it has just clicked
 // or typed in it (decision 0024: `pageWrites.ts`), and says what it read and changed for the Data
 // pane (`pageData.ts`). In Edit mode (decision 0022) it says what is selected, and the edits made
 // in it, which are applied here; the changes to its HTML are made in it in place where they can be.
@@ -10,7 +10,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import {
   type BridgeRequest,
-  type CellSnapshot,
   createRateLimiter,
   type HostMessage,
   readCellByAddress,
@@ -22,7 +21,7 @@ import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
 import { useAllowedDomains } from './allowedSites.tsx';
 import { commentOnElement, useCommentMarks } from './PageComments.tsx';
 import { pageChanged, pageRead, pageStarted } from './pageData.ts';
-import { buildPageDoc, type PageMeta } from './pageDoc.ts';
+import { buildPageDoc } from './pageDoc.ts';
 import { isPageReport, type PageReport } from './pageReport.ts';
 import { patchesBetween } from './pagePatch.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
@@ -47,16 +46,8 @@ type FromPage =
   | { kind: 'comment'; id: string }
   | { kind: 'other' };
 
-/** What the page's bindings show, and a digest of those and of the ranges it read. */
-function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange>) {
-  const bindings: Record<string, CellSnapshot[][]> = {};
-  for (const binding of page.bindings ?? []) {
-    try {
-      bindings[binding.name] = readDataRange(workbook, binding.source);
-    } catch {
-      // A range too big to send is not sent; reading it says why.
-    }
-  }
+/** A digest of the ranges the page read, to tell when what it shows changed. */
+function digestOf(workbook: Workbook, watched: Map<string, DataRange>): string {
   const read: Record<string, unknown> = {};
   for (const [key, data] of watched) {
     try {
@@ -65,7 +56,7 @@ function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange
       read[key] = null;
     }
   }
-  return { bindings, digest: JSON.stringify({ bindings, read }) };
+  return JSON.stringify(read);
 }
 
 export function PageFrame({
@@ -99,25 +90,21 @@ export function PageFrame({
   // When the person last acted in the page, as its frame says (decision 0024).
   const acted = useRef(-Infinity);
 
-  const meta = useMemo<PageMeta>(
-    () => ({ id, title, kind: 'page', bindings: (page.bindings ?? []).map((b) => b.name) }),
-    [id, title, page.bindings],
-  );
   // The HTML the frame was started with, and what it shows now: a change to elements' attributes
   // and text is made in it in place (decision 0022); anything else starts it again, from `base`.
   const [base, setBase] = useState(page.html);
   const shownHtml = useRef(page.html);
   // The sites it may reach are in its policy: changing them starts it again (decision 0023).
   const domains = useAllowedDomains();
-  // Started again for its bindings' names or its sites, it starts as the page is now: with the
-  // elements a binding's renaming changed in place, say.
-  const startedFor = JSON.stringify([meta, domains]);
+  // Started again for its title or its sites, it starts as the page is now: with the elements
+  // changed in place since, say.
+  const startedFor = JSON.stringify([title, domains]);
   const [started, setStarted] = useState(startedFor);
   if (started !== startedFor) {
     setStarted(startedFor);
     setBase(page.html);
   }
-  const doc = useMemo(() => buildPageDoc(base, meta, domains), [base, meta, domains]);
+  const doc = useMemo(() => buildPageDoc(base, title, domains), [base, title, domains]);
   const { edit, choose } = usePageView();
 
   // The page starts once its frame has its size, as a page's scripts read it when they start
@@ -183,15 +170,15 @@ export function PageFrame({
       portRef.current?.postMessage({ kind: 'select', id: choose.id, reveal: true });
   }, [choose]);
 
-  // After each change: what changed of what it shows.
+  // After each change: whether what it read changed.
   useEffect(() => {
     const port = portRef.current;
     if (port === null) return;
-    const { bindings, digest } = snapshot(workbook, page, watched.current);
+    const digest = digestOf(workbook, watched.current);
     if (digest === sent.current) return;
     sent.current = digest;
-    port.postMessage({ kind: 'change', version, bindings } satisfies HostMessage);
-  }, [workbook, version, page]);
+    port.postMessage({ kind: 'change', version } satisfies HostMessage);
+  }, [workbook, version]);
 
   useEffect(
     () => () => {
@@ -211,12 +198,12 @@ export function PageFrame({
     acted.current = -Infinity;
     /** A change the page asks for: one change, the person's, made only as they act. */
     const write = (request: PageWrite) => {
-      const { editor: now, page: current, id: tab, viewOnly: only } = latest.current;
+      const { editor: now, id: tab, viewOnly: only } = latest.current;
       const acting = actingIn(frame.current, acted.current);
       const why = refusal({ edit: pageView().edit, viewOnly: only, acting });
       if (why !== undefined) throw new Error(why);
       if (!limit.current()) throw new Error(TOO_FAST);
-      const { ops, changed } = writeOps(now, current.bindings ?? [], request);
+      const { ops, changed } = writeOps(now, request);
       // Refused, the engine's reason is shown under the sheet, as a typed change's is.
       if (!now.apply(ops)) throw new Error('The workbook refused the change');
       pageChanged(tab, changed);
@@ -271,7 +258,7 @@ export function PageFrame({
       if (message.kind !== 'request') return;
       const reply = (result: { ok: true; value: unknown } | { ok: false; error: string }) =>
         port.postMessage({ kind: 'response', id: message.id, ...result } satisfies HostMessage);
-      const { editor: now, page: current, id: tab } = latest.current;
+      const { editor: now, id: tab } = latest.current;
       // An address names its sheet: a page has no cells of its own.
       const host = { workbook: now.workbook, sheet: '', sheets: now.sheets };
       const request = message as PageRequest;
@@ -281,13 +268,6 @@ export function PageFrame({
           return;
         }
         switch (message.method) {
-          case 'getBinding': {
-            const binding = (current.bindings ?? []).find((b) => b.name === message.name);
-            if (binding === undefined) throw new Error(`No binding is named "${message.name}"`);
-            reply({ ok: true, value: readDataRange(now.workbook, binding.source) });
-            pageRead(tab, binding.source, binding.name);
-            return;
-          }
           case 'getCell': {
             namedRange(host, message.address);
             const { snapshot: cell, source } = readCellByAddress(host, message.address);
@@ -318,10 +298,9 @@ export function PageFrame({
     const chosen = pageView().choose;
     if (chosen !== undefined) port.postMessage({ kind: 'select', id: chosen.id, reveal: true });
     setPageView({ selected: undefined, choose: undefined });
-    const { editor: now, page: current } = latest.current;
-    const { bindings, digest } = snapshot(now.workbook, current, watched.current);
-    sent.current = digest;
-    port.postMessage({ kind: 'change', version: now.version, bindings } satisfies HostMessage);
+    const { editor: now } = latest.current;
+    sent.current = digestOf(now.workbook, watched.current);
+    port.postMessage({ kind: 'change', version: now.version } satisfies HostMessage);
   }, []);
 
   return (

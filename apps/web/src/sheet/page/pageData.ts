@@ -1,16 +1,14 @@
-// What the Data pane shows that the file does not hold (decision 0024): whether it is open, and
-// what each running page read and changed since it started, which its frame says here.
+// What the Data pane shows (decisions 0024, 0026): whether it is open, and what each running page
+// read and changed since it started, which its frame says here.
 
 import type { DataRange } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
-/** Ranges a page read or changed: its scripts' `getRange`, `getCell`, `getBinding`, or a change. */
+/** Ranges a page read or changed: its scripts' `getRange`, `getCell`, or a change. */
 export type Activity = {
   /** Unique, as a key of the list. */
   key: number;
   sources: DataRange[];
-  /** Read by its binding's name. */
-  binding?: string;
 };
 
 type Seen = { reads: Activity[]; changes: Activity[] };
@@ -19,13 +17,9 @@ type Seen = { reads: Activity[]; changes: Activity[] };
 const KEPT = 50;
 const NONE: Seen = { reads: [], changes: [] };
 
-type DataView = {
-  open: boolean;
-  /** Counts "Add Binding"s: each puts the keyboard in the new binding's name. */
-  adding: number;
-};
+type DataView = { open: boolean };
 
-let view: DataView = { open: false, adding: 0 };
+let view: DataView = { open: false };
 let seen = new Map<string, Seen>();
 let next = 1;
 const listeners = new Set<() => void>();
@@ -40,13 +34,7 @@ function changed() {
 }
 
 export function setDataPane(open: boolean) {
-  view = { ...view, open };
-  changed();
-}
-
-/** Opens the Data pane at a new binding. */
-export function addBinding() {
-  view = { open: true, adding: view.adding + 1 };
+  view = { open };
   changed();
 }
 
@@ -63,12 +51,12 @@ export function pageStarted(page: string) {
 }
 
 const sameRead = (a: Activity, b: Omit<Activity, 'key'>) =>
-  a.binding === b.binding && JSON.stringify(a.sources) === JSON.stringify(b.sources);
+  JSON.stringify(a.sources) === JSON.stringify(b.sources);
 
 /** A page's script read a range: first in the list, once. */
-export function pageRead(page: string, source: DataRange, binding?: string) {
+export function pageRead(page: string, source: DataRange) {
   const now = seen.get(page) ?? NONE;
-  const read = { sources: [source], ...(binding === undefined ? {} : { binding }) };
+  const read = { sources: [source] };
   if (now.reads[0] !== undefined && sameRead(now.reads[0], read)) return;
   const reads = [{ key: next++, ...read }, ...now.reads.filter((r) => !sameRead(r, read))];
   seen = new Map(seen).set(page, { ...now, reads: reads.slice(0, KEPT) });
@@ -94,6 +82,6 @@ export function usePageActivity(page: string): Seen {
 
 /** As a workbook opens. */
 export function resetPageData() {
-  view = { open: false, adding: 0 };
+  view = { open: false };
   seen = new Map();
 }

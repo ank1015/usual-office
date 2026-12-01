@@ -1,10 +1,11 @@
 // A page's Insert tab (decision 0022): a heading, text, a button, an image, a section or a
-// divider, and a value or a table from a sheet (`data-bind` with its address). Each goes right
-// after the selected element, or at the end of the page, and is then selected, in Edit mode.
+// divider, and a value or a table from a sheet, which a script of its own reads by its address
+// (decision 0026). Each goes right after the selected element, or at the end of the page, and is
+// then selected, in Edit mode.
 
 import { useState } from 'react';
 
-import { escapeHtmlAttr } from '../component/bridge.ts';
+import { escapeHtmlAttr, escapeJsonForScript } from '../component/bridge.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import {
   Button,
@@ -65,6 +66,34 @@ function pickImage(editor: Editor) {
 
 type Bound = 'value' | 'table';
 
+/**
+ * An element that shows cells of a sheet, by its address, kept up to date: a value the text its
+ * cell shows, a table a row for each of the range's rows. Its script, in it, reads them.
+ */
+export function fromSheet(kind: Bound, address: string): string {
+  const read = escapeJsonForScript(address);
+  if (kind === 'value') {
+    return `<span><script>(() => {
+  const shown = document.createTextNode('');
+  document.currentScript.before(shown);
+  usual.onChange(() => usual.getCell(${read}).then((cell) => {
+    shown.data = cell.display;
+  }, usual.reportError));
+})();</script></span>`;
+  }
+  return `<table><script>(() => {
+  const table = document.currentScript.parentElement;
+  usual.onChange(() => usual.getRange(${read}).then((rows) => {
+    const body = table.tBodies[0] || table.createTBody();
+    body.replaceChildren(...rows.map((row) => {
+      const tr = document.createElement('tr');
+      for (const cell of row) tr.insertCell().textContent = cell.display;
+      return tr;
+    }));
+  }, usual.reportError));
+})();</script></table>`;
+}
+
 /** Asks for the cells to show: an address naming its sheet, `Sheet1!B2`. */
 function FromSheet({ kind, close }: { kind: Bound; close: () => void }) {
   const editor = useEditor();
@@ -85,13 +114,7 @@ function FromSheet({ kind, close }: { kind: Bound; close: () => void }) {
       return;
     }
     close();
-    const bind = escapeHtmlAttr(typed);
-    insert(
-      editor,
-      kind === 'value'
-        ? `<span data-bind="${bind}"></span>`
-        : `<table data-bind="${bind}"></table>`,
-    );
+    insert(editor, fromSheet(kind, typed));
   }
 
   return (
@@ -147,14 +170,14 @@ export function PageInsert() {
           label="Value from Sheet"
           icon="page:value"
           text
-          keywords={['bind', 'cell', 'data-bind']}
+          keywords={['cell', 'address']}
           onClick={() => openDialog((close) => <FromSheet kind="value" close={close} />)}
         />
         <Button
           label="Table from Sheet"
           icon="insert:table"
           text
-          keywords={['bind', 'range', 'data-bind']}
+          keywords={['range', 'address']}
           onClick={() => openDialog((close) => <FromSheet kind="table" close={close} />)}
         />
       </Group>

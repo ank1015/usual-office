@@ -46,12 +46,12 @@ describe("a page's changes to cells", () => {
     using _ = wb;
     const request = { kind: 'request', id: 1 } as const;
     expect(
-      writeOps(host, [], { ...request, method: 'setCell', address: 'Sheet1!B2', input: '42' }),
+      writeOps(host, { ...request, method: 'setCell', address: 'Sheet1!B2', input: '42' }),
     ).toEqual({
       ops: [{ type: 'setCell', sheet, row: 1, col: 1, input: '42' }],
       changed: [{ sheet, range: one(1, 1) }],
     });
-    const many = writeOps(host, [], {
+    const many = writeOps(host, {
       ...request,
       method: 'setCells',
       edits: [
@@ -62,38 +62,17 @@ describe("a page's changes to cells", () => {
     expect(many.ops).toHaveLength(2);
     expect(many.changed.map((c) => c.sheet)).toEqual([sheet, 's2']);
     expect(() =>
-      writeOps(host, [], {
+      writeOps(host, {
         ...request,
         method: 'setCells',
         edits: [{ cell: 'A1', input: 'x' }],
       }),
     ).toThrow('Name the sheet');
     expect(
-      writeOps(host, [], { ...request, method: 'clearRange', address: 'Sheet1!A1:B2' }).ops,
+      writeOps(host, { ...request, method: 'clearRange', address: 'Sheet1!A1:B2' }).ops,
     ).toEqual([
       { type: 'clearCells', sheet, ranges: [{ startRow: 0, startCol: 0, endRow: 1, endCol: 1 }] },
     ]);
-  });
-
-  test('an input bound to one cell sets it; to more, nothing', () => {
-    const { wb, sheet, host } = workbook();
-    using _ = wb;
-    const bindings = [
-      { name: 'total', source: { sheet, range: one(0, 1) } },
-      {
-        name: 'rows',
-        source: { sheet, range: { startRow: 0, startCol: 0, endRow: 4, endCol: 0 } },
-      },
-    ];
-    const bound = (bind: string) =>
-      writeOps(host, bindings, { kind: 'request', id: 1, method: 'setBound', bind, input: 'TRUE' });
-    expect(bound('total').ops).toEqual([{ type: 'setCell', sheet, row: 0, col: 1, input: 'TRUE' }]);
-    expect(bound("'My data'!C3").ops).toEqual([
-      { type: 'setCell', sheet: 's2', row: 2, col: 2, input: 'TRUE' },
-    ]);
-    expect(() => bound('rows')).toThrow('more than one cell');
-    expect(() => bound('Sheet1!A1:A2')).toThrow('more than one cell');
-    expect(() => bound('missing')).toThrow('No binding is named "missing"');
   });
 
   test('refused to viewers, in Edit mode, and when no one acted', () => {

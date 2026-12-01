@@ -12,17 +12,13 @@ describe('what a running page read and changed', () => {
     resetPageData();
     pageRead('p1', at(0));
     pageRead('p1', at(1));
-    pageRead('p1', at(0));
-    pageRead('p1', at(1), 'total');
+    pageRead('p1', at(2));
+    pageRead('p1', at(1));
     pageRead('p2', at(9));
     pageChanged('p1', [at(5)]);
     pageChanged('p1', [at(6), at(7)]);
     const { reads, changes } = pageActivity('p1');
-    expect(reads.map((r) => [r.binding, r.sources[0]?.range.startRow])).toEqual([
-      ['total', 1],
-      [undefined, 0],
-      [undefined, 1],
-    ]);
+    expect(reads.map((r) => r.sources[0]?.range.startRow)).toEqual([1, 2, 0]);
     expect(changes.map((c) => c.sources.map((s) => s.range.startRow))).toEqual([[6, 7], [5]]);
     pageStarted('p1');
     expect(pageActivity('p1')).toEqual({ reads: [], changes: [] });

@@ -92,7 +92,7 @@ export function PageBody() {
         )}
       </div>
       {code && !full && <CodePane key={sheet} id={sheet} page={page} />}
-      {data && !full && <DataPane key={sheet} id={sheet} page={page} />}
+      {data && !full && <DataPane key={sheet} id={sheet} />}
       {!full && <TaskPaneHost />}
       {sites && <AllowedSitesDialog />}
       {full && (
