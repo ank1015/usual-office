@@ -54,3 +54,23 @@ test('[PAGES-EDIT-004] attributes and text change in the running page; anything 
   await expect(frame.getByRole('heading', { name: 'More' })).toBeVisible();
   await expect(frame.locator('#n')).not.toHaveText(started ?? '');
 });
+
+test('a page starts once its frame has its size: its scripts read its width from the start', async ({
+  page,
+}) => {
+  await newPage(page);
+  await apply(
+    page,
+    `<p id="w"></p><script>document.getElementById('w').textContent = String(innerWidth);</script>`,
+  );
+  await page.getByRole('button', { name: 'Close code' }).click();
+  // The workbook opened again, its page then opened, as a person does.
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sheet1' }).click({ position: { x: 24, y: 8 } });
+  await page.getByRole('tab', { name: 'Page1' }).click({ position: { x: 24, y: 8 } });
+  const frame = page.locator('iframe[title="Page1"]');
+  const width = Math.round((await frame.boundingBox())?.width ?? 0);
+  await expect(page.frameLocator('iframe[title="Page1"]').locator('#w')).toHaveText(String(width));
+  expect(width).toBeGreaterThan(0);
+});

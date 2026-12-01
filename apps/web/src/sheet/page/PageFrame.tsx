@@ -5,7 +5,7 @@
 // changes to its HTML are made in it in place where they can be.
 
 import type { DataRange, Page, Workbook } from '@usual-office/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type BridgeRequest,
@@ -81,6 +81,23 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
   const shownHtml = useRef(page.html);
   const doc = useMemo(() => buildPageDoc(base, meta), [base, meta]);
   const { edit, choose } = usePageView();
+
+  // The page starts once its frame has its size, as a page's scripts read it when they start
+  // (a canvas sized to the window, a chart to its box).
+  const [sized, setSized] = useState(false);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (element === null || sized) return;
+    if (element.getBoundingClientRect().width > 0) {
+      setSized(true);
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (element.getBoundingClientRect().width > 0) setSized(true);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [sized]);
 
   useEffect(() => {
     if (page.html === shownHtml.current) return;
@@ -236,8 +253,8 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
       className="page-frame"
       title={title}
       sandbox="allow-scripts"
-      srcDoc={doc}
-      onLoad={loaded}
+      // Once the frame is laid out: a page started before reads its window as 0 wide.
+      {...(sized ? { srcDoc: doc, onLoad: loaded } : {})}
     />
   );
 }
