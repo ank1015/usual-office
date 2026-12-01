@@ -1,7 +1,7 @@
 //! Document operations and derived data for the Insert ribbon.
 
 mod chart;
-mod component;
+pub(crate) mod component;
 mod drawing;
 mod pivot;
 

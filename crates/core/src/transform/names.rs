@@ -59,8 +59,8 @@ pub(crate) trait Places {
     /// The sheet a definition's unqualified references are on: when it goes, another visible
     /// one takes its place, as the engine does for defined names.
     fn home(&mut self, sheet: &mut String);
-    /// A sheet's place in the order of sheets.
-    fn position(&mut self, to: &mut u32);
+    /// The place in the order of sheets `sheet` is moved to.
+    fn position(&mut self, sheet: &str, to: &mut u32);
     /// An object the operation needs to be there.
     fn object(&mut self, kind: Kind, sheet: Option<&str>, id: &str) -> Kept;
     /// One cell.
@@ -274,6 +274,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         // Nothing on a sheet that is there now. (A whole file replaces everything: it names no
         // place. What it does to what is moved past it is in `Effect::of`.)
         Op::AddSheet { .. }
+        | Op::AddTab { .. }
         | Op::PasteSheet { .. }
         | Op::SetCalculationMode { .. }
         | Op::CalculateWorkbook
@@ -296,9 +297,17 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::HideSheet { sheet }
         | Op::ShowSheet { sheet }
         | Op::DuplicateSheet { sheet, .. } => m.sheet(sheet)?,
+        // The page, and the ranges of sheets it reads, which follow their rows and columns: one
+        // whose cells are gone is dropped, as a component's is.
+        Op::SetPage {
+            sheet, bindings, ..
+        } => {
+            m.sheet(sheet)?;
+            bindings.retain_mut(|binding| m.data(&mut binding.source).is_ok());
+        }
         Op::MoveSheet { sheet, to } => {
             m.sheet(sheet)?;
-            m.position(to);
+            m.position(sheet, to);
         }
         Op::SetCell {
             sheet,

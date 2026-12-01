@@ -432,6 +432,16 @@ impl Workbook {
         to_js(&self.inner.components(sheet).map_err(error)?)
     }
 
+    /// A page's content: its HTML and the ranges of sheets it reads.
+    ///
+    /// # Errors
+    ///
+    /// When no tab has the ID, or it is not a page.
+    #[wasm_bindgen(unchecked_return_type = "Page")]
+    pub fn page(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.page(sheet).map_err(error)?)
+    }
+
     /// The sheet's pivot table definitions.
     ///
     /// # Errors

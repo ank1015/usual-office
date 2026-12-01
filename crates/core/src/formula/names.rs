@@ -201,10 +201,11 @@ impl<'a> Expansion<'a> {
     }
 }
 
+/// The sheet a formula names: a tab of another kind has no cells, and so is none (`#REF!`).
 fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
-    sheets
-        .iter()
-        .position(|sheet| sheet.name.to_lowercase() == name)
+    sheets.iter().position(|sheet| {
+        sheet.kind == crate::SheetKind::Sheet && sheet.name.to_lowercase() == name
+    })
 }
 
 /// A formula in the cell at `place`, its names expanded as they mean there.

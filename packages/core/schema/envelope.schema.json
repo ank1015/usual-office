@@ -3200,6 +3200,49 @@
           "required": ["type", "id", "name"]
         },
         {
+          "description": "Adds a tab of a kind after the last: a sheet as `addSheet` does, or an empty page\n(decision 0020).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/SheetKind"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "addTab"
+            }
+          },
+          "required": ["type", "id", "name", "kind"]
+        },
+        {
+          "description": "Makes a page's content this: its HTML and the ranges of sheets it reads.",
+          "type": "object",
+          "properties": {
+            "bindings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ComponentBinding"
+              }
+            },
+            "html": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setPage"
+            }
+          },
+          "required": ["type", "sheet", "html"]
+        },
+        {
           "description": "Renames a sheet.",
           "type": "object",
           "properties": {
@@ -5550,6 +5593,25 @@
       "additionalProperties": false,
       "required": ["id", "axis", "start", "end", "collapsed"]
     },
+    "Page": {
+      "description": "A page's content.",
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "description": "Named ranges of the workbook's sheets it reads (`data-bind=\"name\"`, `usual.binding(…)`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComponentBinding"
+          }
+        },
+        "html": {
+          "description": "The whole page: a document (`<!doctype html>…`) or a fragment, with its `<style>` and\n`<script>`s. Run in a frame of its own, with no network.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["html"]
+    },
     "PageCentering": {
       "description": "Content alignment within the sheet's print margins.",
       "type": "object",
@@ -6410,6 +6472,21 @@
       "type": "string",
       "enum": ["column", "line", "area"]
     },
+    "SheetKind": {
+      "description": "What a tab of a workbook is (decision 0020). Every tab is a sheet of a kind, as Excel's\nchart sheets are sheets: one order, one set of names, the same operations to rename, move,\ncolour, hide and remove it.",
+      "oneOf": [
+        {
+          "description": "A grid of cells.",
+          "type": "string",
+          "const": "sheet"
+        },
+        {
+          "description": "A web page of its own: HTML, with its styles and scripts (decision 0021).",
+          "type": "string",
+          "const": "html"
+        }
+      ]
+    },
     "SheetParts": {
       "description": "The parts of a sheet a change altered, as they were. A part not given is left as it is.",
       "type": "object",
@@ -6520,6 +6597,17 @@
             }
           ]
         },
+        "kind": {
+          "description": "What a tab put back is, when it is not a sheet.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SheetKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "links": {
           "description": "Cells' links, `null` for none.",
           "type": ["array", "null"],
@@ -6550,6 +6638,17 @@
           "items": {
             "$ref": "#/$defs/OutlineGroup"
           }
+        },
+        "page": {
+          "description": "A page's content, all of it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Page"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "pageLayout": {
           "anyOf": [

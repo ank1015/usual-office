@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use usual_core::file::{self, LATEST, VERSION};
+use usual_core::file::{self, LATEST, VALUE_FILTERS, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
 /// A file as the current version writes it back: every sheet at Excel's size, whatever size the
@@ -922,7 +922,7 @@ fn a_workbook_is_written_at_version_16_only_while_a_pivot_has_value_filters() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!(version(&workbook), u64::from(LATEST));
+    assert_eq!(version(&workbook), u64::from(VALUE_FILTERS));
     let mut pivot = workbook.pivot_tables("sheet-1").unwrap()[0].clone();
     pivot.value_filters.clear();
     workbook
@@ -982,4 +982,69 @@ fn a_file_reads_back_as_the_workbook_that_wrote_it() {
     }
     let json = file::to_json(&workbook);
     assert_eq!(file::to_json(&file::from_json(&json).unwrap()), json);
+}
+
+#[test]
+fn the_v17_fixture_keeps_its_pages_bindings_colour_and_hidden_page() {
+    use usual_core::SheetKind;
+
+    let fixture = include_str!("fixtures/v17.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let tabs = workbook.sheets();
+    let kinds: Vec<_> = tabs
+        .iter()
+        .map(|t| (t.name.as_str(), t.kind, t.hidden))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Sheet1", SheetKind::Sheet, false),
+            ("Report", SheetKind::Html, false),
+            ("Draft", SheetKind::Html, true)
+        ]
+    );
+    assert_eq!(tabs[1].color.as_deref(), Some("#c8571b"));
+    let page = workbook.page("page-1").unwrap();
+    assert!(page.html.contains("data-bind=\"revenue\""));
+    assert_eq!(page.bindings.len(), 2);
+    assert_eq!(workbook.page("page-2").unwrap().html, "");
+
+    let saved = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    // A version 16 file cannot hold a page.
+    let mut prior: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    prior["version"] = serde_json::json!(16);
+    assert!(matches!(
+        file::from_json(&prior.to_string()),
+        Err(Error::InvalidFile(_))
+    ));
+    // Nor a page cells, nor a sheet a page's content.
+    let mut celled: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    celled["sheets"][1]["cells"] = serde_json::json!([{ "row": 0, "col": 0, "input": "x" }]);
+    assert!(file::from_json(&celled.to_string()).is_err());
+    let mut paged: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    paged["sheets"][0]["page"] = serde_json::json!({ "html": "" });
+    assert!(file::from_json(&paged.to_string()).is_err());
+}
+
+#[test]
+fn a_workbook_is_written_at_version_17_only_while_it_has_a_page() {
+    let mut workbook = file::from_json(include_str!("fixtures/v17.json")).unwrap();
+    let version = |workbook: &Workbook| {
+        serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()["version"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(version(&workbook), u64::from(LATEST));
+    for page in ["page-1", "page-2"] {
+        workbook
+            .apply(Op::RemoveSheet { sheet: page.into() })
+            .unwrap();
+    }
+    assert_eq!(version(&workbook), u64::from(VERSION));
 }

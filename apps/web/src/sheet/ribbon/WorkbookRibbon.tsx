@@ -2,7 +2,15 @@
 // as Excel for the web's simplified ribbon. Every tab's controls stay mounted, the tabs not shown
 // hidden, so that the search finds every command (see `commands.ts`). A tab is added here.
 
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { ShareButton } from '../../share/ShareButton.tsx';
 import { useEditor } from '../editor.tsx';
@@ -18,19 +26,31 @@ import { LayoutRibbon } from './LayoutRibbon.tsx';
 import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
-/** The tabs, in order, and what each shows. */
-const TABS = [
+/** A ribbon tab: its name, and what it shows. */
+export type RibbonTabSpec = { name: string; Commands: ComponentType };
+
+/** The tabs of a sheet's ribbon, in order. */
+const SHEET_TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: HomeRibbon },
   { name: 'Insert', Commands: InsertRibbon },
   { name: 'Page Layout', Commands: LayoutRibbon },
   { name: 'Formulas', Commands: FormulasRibbon },
   { name: 'Data', Commands: DataRibbon },
   { name: 'Review', Commands: ReviewRibbon },
-] as const;
+];
 
 export function WorkbookRibbon() {
+  return <Ribbon tabs={SHEET_TABS} />;
+}
+
+/**
+ * File, then `tabs`: the ribbon of a kind of tab (decision 0020). The tab chosen is kept across
+ * kinds; where a kind has no tab of its name, its first is shown.
+ */
+export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   const editor = useEditor();
-  const { tab: active, collapsed } = useRibbonTab();
+  const { tab: chosen, collapsed } = useRibbonTab();
+  const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const underline = useRef<HTMLSpanElement>(null);
@@ -40,7 +60,7 @@ export function WorkbookRibbon() {
   const fileEntries = useFileMenu(file.open);
   const index = Math.max(
     0,
-    TABS.findIndex((t) => t.name === active),
+    tabs.findIndex((t) => t.name === active),
   );
 
   useEffect(() => resetRibbonTab, []);
@@ -63,7 +83,7 @@ export function WorkbookRibbon() {
   }
 
   function onTabKey(event: KeyboardEvent, at: number) {
-    const n = TABS.length;
+    const n = tabs.length;
     const next =
       event.key === 'ArrowRight'
         ? (at + 1) % n
@@ -74,7 +94,7 @@ export function WorkbookRibbon() {
             : event.key === 'End'
               ? n - 1
               : undefined;
-    const tab = next === undefined ? undefined : TABS[next];
+    const tab = next === undefined ? undefined : tabs[next];
     if (tab === undefined || next === undefined) return;
     event.preventDefault();
     select(tab.name);
@@ -98,7 +118,7 @@ export function WorkbookRibbon() {
           {() => <MenuEntries entries={fileEntries()} />}
         </Dropdown>
         <div className="x-tabs" role="tablist" aria-label="Workbook commands">
-          {TABS.map(({ name }, at) => (
+          {tabs.map(({ name }, at) => (
             <button
               key={name}
               ref={(button) => {
@@ -131,7 +151,7 @@ export function WorkbookRibbon() {
         <ShareButton afterClose={editor.focusGrid} />
       </div>
       <div className="x-ribbon" hidden={collapsed}>
-        {TABS.map(({ name, Commands }, at) => (
+        {tabs.map(({ name, Commands }, at) => (
           <TabContext key={name} value={name}>
             <div
               className="x-tab-panel"

@@ -241,7 +241,9 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     const now = book.sheets();
     if (what.sheets) setSheets(now);
     setVersion((v) => v + 1);
-    const added = ops.findLast((op) => op.type === 'addSheet' || op.type === 'duplicateSheet');
+    const added = ops.findLast(
+      (op) => op.type === 'addSheet' || op.type === 'addTab' || op.type === 'duplicateSheet',
+    );
     if (added !== undefined) {
       openSheet(added.id);
     } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {

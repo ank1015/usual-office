@@ -1,0 +1,272 @@
+//! Pages: tabs of HTML of their own, which read the workbook's sheets (decisions 0020, 0021).
+
+use serde_json::json;
+use usual_core::{
+    Author, Clock, ENGINE_VERSION, Envelope, Error, Op, SheetKind, SummaryItem, Value, Workbook,
+};
+
+const SHEET: &str = "sheet-1";
+const PAGE: &str = "page-1";
+
+fn op(value: serde_json::Value) -> Op {
+    serde_json::from_value(value).unwrap()
+}
+
+fn range(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> serde_json::Value {
+    json!({ "startRow": start_row, "startCol": start_col, "endRow": end_row, "endCol": end_col })
+}
+
+/// A workbook with a sheet of figures (A1:B3) and a page reading B1:B3 as `figures`.
+fn book() -> Workbook {
+    let mut book = Workbook::new();
+    for (row, (label, value)) in [("Revenue", "1200"), ("Costs", "400"), ("Profit", "=B1-B2")]
+        .into_iter()
+        .enumerate()
+    {
+        let row = u32::try_from(row).unwrap();
+        for (col, input) in [label, value].into_iter().enumerate() {
+            book.apply(Op::SetCell {
+                sheet: SHEET.into(),
+                row,
+                col: u32::try_from(col).unwrap(),
+                input: input.into(),
+            })
+            .unwrap();
+        }
+    }
+    book.apply(op(
+        json!({ "type": "addTab", "id": PAGE, "name": "Report", "kind": "html" }),
+    ))
+    .unwrap();
+    book.apply(op(json!({ "type": "setPage", "sheet": PAGE,
+        "html": "<h1>Figures</h1><p data-bind=\"figures\"></p>",
+        "bindings": [{ "name": "figures", "source": { "sheet": SHEET, "range": range(0, 1, 2, 1) } }] })))
+        .unwrap();
+    book
+}
+
+#[test]
+fn a_page_is_a_tab_with_its_html_and_no_cells() {
+    let book = book();
+    let tabs = book.sheets();
+    assert_eq!(tabs[1].kind, SheetKind::Html);
+    assert_eq!(tabs[1].name, "Report");
+    let page = book.page(PAGE).unwrap();
+    assert_eq!(page.html, "<h1>Figures</h1><p data-bind=\"figures\"></p>");
+    assert_eq!(page.bindings[0].name, "figures");
+    assert!(book.cells(PAGE).unwrap().is_empty());
+    // A new page is empty.
+    let mut more = book.clone();
+    more.apply(op(
+        json!({ "type": "addTab", "id": "page-2", "name": "Page2", "kind": "html" }),
+    ))
+    .unwrap();
+    assert_eq!(more.page("page-2").unwrap().html, "");
+    assert!(more.page("page-2").unwrap().bindings.is_empty());
+    // A sheet added as a tab is a sheet.
+    more.apply(op(
+        json!({ "type": "addTab", "id": "sheet-2", "name": "Sheet2", "kind": "sheet" }),
+    ))
+    .unwrap();
+    assert_eq!(more.sheets()[3].kind, SheetKind::Sheet);
+    assert!(matches!(more.page("sheet-2"), Err(Error::NotAPage(_))));
+}
+
+#[test]
+fn what_is_done_to_cells_is_refused_on_a_page() {
+    let mut book = book();
+    let before = book.clone();
+    for refused in [
+        json!({ "type": "setCell", "sheet": PAGE, "row": 0, "col": 0, "input": "x" }),
+        json!({ "type": "insertRows", "sheet": PAGE, "at": 0, "count": 1 }),
+        json!({ "type": "setFormat", "sheet": PAGE, "range": range(0, 0, 0, 0), "format": { "bold": true } }),
+        json!({ "type": "setColumnWidth", "sheet": PAGE, "start": 0, "end": 0, "width": 90 }),
+        json!({ "type": "addChart", "sheet": SHEET, "id": "c1", "spec": { "kind": "column",
+            "series": [{ "range": { "sheet": PAGE, "range": range(0, 0, 3, 0) } }] },
+            "anchor": { "row": 0, "col": 4, "dx": 0, "dy": 0 }, "width": 300, "height": 200 }),
+    ] {
+        let error = book.apply(op(refused.clone())).unwrap_err();
+        assert_eq!(error.code(), "not_a_grid", "{refused}");
+        assert_eq!(book, before);
+    }
+    // A page's content is set only on a page, and reads only sheets.
+    let error = book
+        .apply(op(
+            json!({ "type": "setPage", "sheet": SHEET, "html": "<p></p>" }),
+        ))
+        .unwrap_err();
+    assert_eq!(error.code(), "not_a_page");
+    let error = book
+        .apply(op(json!({ "type": "setPage", "sheet": PAGE, "html": "",
+            "bindings": [{ "name": "self", "source": { "sheet": PAGE, "range": range(0, 0, 0, 0) } }] })))
+        .unwrap_err();
+    assert_eq!(error.code(), "not_a_grid");
+    for bindings in [
+        json!([{ "name": "9lives", "source": { "sheet": SHEET, "range": range(0, 0, 0, 0) } }]),
+        json!([
+            { "name": "a", "source": { "sheet": SHEET, "range": range(0, 0, 0, 0) } },
+            { "name": "a", "source": { "sheet": SHEET, "range": range(1, 0, 1, 0) } }
+        ]),
+    ] {
+        let error = book
+            .apply(op(
+                json!({ "type": "setPage", "sheet": PAGE, "html": "", "bindings": bindings }),
+            ))
+            .unwrap_err();
+        assert_eq!(error.code(), "invalid_page");
+    }
+    let error = book
+        .apply(op(json!({ "type": "setPage", "sheet": PAGE,
+            "html": "x".repeat(usual_core::MAX_PAGE_HTML_BYTES + 1) })))
+        .unwrap_err();
+    assert_eq!(error.code(), "invalid_page");
+    assert_eq!(book, before);
+}
+
+#[test]
+fn a_formula_that_names_a_page_gives_ref() {
+    let mut book = book();
+    book.apply(Op::SetCell {
+        sheet: SHEET.into(),
+        row: 5,
+        col: 0,
+        input: "=Report!A1".into(),
+    })
+    .unwrap();
+    let cell = book
+        .cells(SHEET)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.row == 5)
+        .unwrap();
+    assert!(matches!(cell.value, Value::Error(_)), "{:?}", cell.value);
+}
+
+#[test]
+fn a_page_s_bindings_follow_their_cells_and_go_with_their_sheet() {
+    let mut book = book();
+    book.apply(op(
+        json!({ "type": "insertRows", "sheet": SHEET, "at": 0, "count": 2 }),
+    ))
+    .unwrap();
+    let binding = &book.page(PAGE).unwrap().bindings[0];
+    assert_eq!(
+        serde_json::to_value(binding.source.range).unwrap(),
+        range(2, 1, 4, 1)
+    );
+    // Its sheet removed (another sheet kept), the binding goes; the page stays.
+    book.apply(op(
+        json!({ "type": "addSheet", "id": "sheet-2", "name": "Sheet2" }),
+    ))
+    .unwrap();
+    book.apply(op(json!({ "type": "removeSheet", "sheet": SHEET })))
+        .unwrap();
+    assert!(book.page(PAGE).unwrap().bindings.is_empty());
+}
+
+#[test]
+fn a_page_is_renamed_moved_coloured_hidden_copied_and_removed_as_a_sheet_is_and_undone() {
+    let mut book = book();
+    for change in [
+        json!({ "type": "renameSheet", "sheet": PAGE, "name": "Summary" }),
+        json!({ "type": "moveSheet", "sheet": PAGE, "to": 0 }),
+        json!({ "type": "setSheetColor", "sheet": PAGE, "color": "#C8571B" }),
+        json!({ "type": "hideSheet", "sheet": PAGE }),
+        json!({ "type": "showSheet", "sheet": PAGE }),
+        json!({ "type": "duplicateSheet", "sheet": PAGE, "id": "page-2" }),
+    ] {
+        book.apply(op(change)).unwrap();
+    }
+    let tabs = book.sheets();
+    let names: Vec<_> = tabs.iter().map(|t| (t.name.as_str(), t.kind)).collect();
+    assert_eq!(
+        names,
+        [
+            ("Summary", SheetKind::Html),
+            ("Copy of Summary", SheetKind::Html),
+            ("Sheet1", SheetKind::Sheet)
+        ]
+    );
+    assert_eq!(book.page("page-2").unwrap(), book.page(PAGE).unwrap());
+    // A sheet's name is a page's too.
+    let error = book
+        .apply(op(
+            json!({ "type": "addSheet", "id": "sheet-9", "name": "summary" }),
+        ))
+        .unwrap_err();
+    assert_eq!(error.code(), "duplicate_sheet_name");
+    // Removed, and put back as it was.
+    let before = book.clone();
+    let applied = book
+        .apply_with_reverse(op(json!({ "type": "removeSheet", "sheet": PAGE })))
+        .unwrap();
+    assert!(book.page(PAGE).is_err());
+    book.apply_ops_with_reverse(applied.reverse).unwrap();
+    assert_eq!(
+        usual_core::file::to_json(&book),
+        usual_core::file::to_json(&before)
+    );
+}
+
+#[test]
+fn the_last_visible_tab_may_be_a_page() {
+    let mut book = book();
+    book.apply(op(json!({ "type": "removeSheet", "sheet": SHEET })))
+        .unwrap();
+    assert_eq!(book.sheets().len(), 1);
+    let error = book
+        .apply(op(json!({ "type": "hideSheet", "sheet": PAGE })))
+        .unwrap_err();
+    assert_eq!(error.code(), "last_visible_sheet");
+}
+
+#[test]
+fn changes_to_a_page_are_said_as_a_page_s() {
+    let book = book();
+    let said = |ops: Vec<Op>| {
+        let envelope = Envelope {
+            id: "e1".into(),
+            device: "d".into(),
+            count: 0,
+            time: Clock {
+                unix_ms: 0.0,
+                utc_offset_minutes: 0.0,
+            },
+            author: Author {
+                id: "a".into(),
+                name: "Ann".into(),
+            },
+            engine: ENGINE_VERSION.into(),
+            ops,
+            undo: false,
+        };
+        let summarized = book.clone().apply_envelope_summarized(envelope).unwrap();
+        summarized
+            .summary
+            .items
+            .into_iter()
+            .map(|item| match item {
+                SummaryItem::Other { text, .. } => text,
+                SummaryItem::Cells { .. } => "cells".into(),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        said(vec![op(
+            json!({ "type": "setPage", "sheet": PAGE, "html": "<p>Hi</p>" })
+        )]),
+        ["Changed the page Report"]
+    );
+    assert_eq!(
+        said(vec![op(
+            json!({ "type": "addTab", "id": "p2", "name": "Notes", "kind": "html" })
+        )]),
+        ["Inserted the page Notes"]
+    );
+    assert_eq!(
+        said(vec![op(
+            json!({ "type": "renameSheet", "sheet": PAGE, "name": "Sum" })
+        )]),
+        ["Renamed the page Report to Sum"]
+    );
+}

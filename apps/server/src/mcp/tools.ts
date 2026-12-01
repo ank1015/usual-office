@@ -72,21 +72,52 @@ const sheetArg = z
   .optional()
   .describe('The sheet, by its name or ID. Without it, the first visible sheet.');
 
-/** The sheet named (by ID, or name without case), or the first visible one. */
+/** The tab named (by ID, or name without case), if there is one. */
+function tabNamed(workbook: Workbook, name: string): SheetInfo | undefined {
+  const tabs = workbook.sheets();
+  return (
+    tabs.find((s) => s.id === name) ?? tabs.find((s) => s.name.toLowerCase() === name.toLowerCase())
+  );
+}
+
+/**
+ * The sheet named (by ID, or name without case), or the first visible one: a grid of cells,
+ * as the tools for cells want. A tab of another kind has none (decision 0020).
+ */
 function sheetOf(workbook: Workbook, sheet: string | undefined): SheetInfo {
-  const sheets = workbook.sheets();
+  const sheets = workbook.sheets().filter((s) => s.kind === 'sheet');
   if (sheet === undefined) {
     const first = sheets.find((s) => !s.hidden) ?? sheets[0];
     if (first === undefined) throw new Refusal('The workbook has no sheets.');
     return first;
   }
-  const found =
-    sheets.find((s) => s.id === sheet) ??
-    sheets.find((s) => s.name.toLowerCase() === sheet.toLowerCase());
+  const found = tabNamed(workbook, sheet);
+  if (found !== undefined && found.kind !== 'sheet') {
+    throw new Refusal(
+      `"${found.name}" is an HTML page, not a sheet: it has no cells. Read and change it with read_page and write_page.`,
+    );
+  }
   if (found === undefined) {
     throw new Refusal(
       `There is no sheet "${sheet}". The sheets are: ${sheets.map((s) => `"${s.name}"`).join(', ')}.`,
     );
+  }
+  return found;
+}
+
+/** The page named (by ID, or name without case). */
+function pageOf(workbook: Workbook, page: string): SheetInfo {
+  const found = tabNamed(workbook, page);
+  if (found === undefined) {
+    const pages = workbook.sheets().filter((s) => s.kind === 'html');
+    throw new Refusal(
+      pages.length === 0
+        ? `There is no page "${page}", nor any page: write_page makes one.`
+        : `There is no page "${page}". The pages are: ${pages.map((s) => `"${s.name}"`).join(', ')}.`,
+    );
+  }
+  if (found.kind !== 'html') {
+    throw new Refusal(`"${found.name}" is a sheet, not an HTML page: read it with read_range.`);
   }
   return found;
 }
@@ -165,6 +196,27 @@ async function change(
   return { applied: ops.length, version: submitted.seq };
 }
 
+/** The top-left cell, as a range: where an agent reading a page is shown, as it has no cells. */
+const ORIGIN: Range = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+
+/** `Sheet1!B2:C9`, with the sheet's name quoted when it must be. */
+function addressOf(sheet: string, range: Range): string {
+  const name = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`;
+  const first = toA1(range.startRow, range.startCol);
+  const last = toA1(range.endRow, range.endCol);
+  return `${name}!${first === last ? first : `${first}:${last}`}`;
+}
+
+const PAGE_DESCRIPTION = `Writes an HTML page of the workbook, a tab of its own beside its sheets, making it when no tab has its name. People with the file open see it live, rendered across the whole page; it is one change, credited to you, and can be undone.
+
+The page runs in a sandboxed frame with no network: everything it uses is inline (<style>, <script>, images as data: URLs). Libraries from a CDN do not load. Put content in the markup and use script for behaviour, so that people can still edit it.
+
+It reads the workbook's sheets, never cells of its own:
+- data-bind: an element with data-bind="name" (or an address, data-bind="Sheet1!B2") shows what the binding's cells show (their formatted text), kept up to date: one cell's text; a <table>'s rows, one cell each; a <ul> or <ol>'s items; anything else, the cells' text joined by ", ".
+- window.usual, in scripts: usual.getBinding(name), usual.getRange("Sheet1!A1:C9") and usual.getCell("Sheet1!B2") give promises of the cells (rows of { address, input, display, value }; value is {type, value}); usual.onChange(fn) calls fn({ version, bindings }) now and each time what the page reads changes, bindings by name. An address always names its sheet. Pages cannot change cells yet.
+
+A binding follows its cells when rows and columns are inserted or deleted, and when its sheet is renamed; an address in a script does not. Prefer bindings.`;
+
 /** A range of an address the engine gave (`A1:D20`, `B2`). */
 function rangeOfAddress(address: string): Range {
   const [first = address, last = first] = address.split(':');
@@ -200,7 +252,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     { name: 'usual-office', title: 'Usual Office', version: '1.0.0' },
     {
       instructions:
-        'Workbooks in Usual Office, a spreadsheet app like Excel. list_files gives the files you may open; read with read_range, sheet_summary and find; change with set_values, insert_rows, delete_rows or apply_operations. Your changes are shown live to people who have the file open, credited to you for the person you act for.',
+        'Workbooks in Usual Office, a spreadsheet app like Excel. A workbook holds tabs: sheets of cells, and HTML pages that show what its sheets hold (list_sheets gives each tab and its kind). list_files gives the files you may open; read sheets with read_range, sheet_summary and find; change them with set_values, insert_rows, delete_rows or apply_operations; read and write pages with read_page and write_page. Your changes are shown live to people who have the file open, credited to you for the person you act for.',
     },
   );
 
@@ -276,7 +328,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     {
       title: 'List sheets',
       description:
-        'A workbook\'s tabs, in order: each one\'s ID, name, kind, whether it is hidden, and its used range. The kind is "sheet" for a grid of cells, the only kind yet: a workbook will hold tabs of other kinds too, which have no cells.',
+        'A workbook\'s tabs, in order: each one\'s ID, name, kind, whether it is hidden, and its used range. The kind is "sheet" for a grid of cells, "html" for an HTML page, which has no cells (read_page).',
       inputSchema: z.object({ file: fileArg }),
       annotations: readOnly,
     },
@@ -360,7 +412,12 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
         return {
           summary:
             sheet === undefined
-              ? { sheets: book.sheets().map((s) => book.sheetSummary(s.id)) }
+              ? {
+                  sheets: book
+                    .sheets()
+                    .filter((s) => s.kind === 'sheet')
+                    .map((s) => book.sheetSummary(s.id)),
+                }
               : book.sheetSummary(shown),
           at: {
             sheet: shown,
@@ -408,7 +465,10 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
       const fold = (text: string) => (args.match_case === true ? text : text.toLowerCase());
       const wanted = fold(args.text);
       const { found, at } = await workbook.read((book) => {
-        const sheets = args.sheet === undefined ? book.sheets() : [sheetOf(book, args.sheet)];
+        const sheets =
+          args.sheet === undefined
+            ? book.sheets().filter((s) => s.kind === 'sheet')
+            : [sheetOf(book, args.sheet)];
         const matches: { sheet: string; cell: string; value: string; formula?: string }[] = [];
         // Its cursor: the cells found on the first sheet with any.
         let where: { sheet: string; ranges: Range[] } | undefined;
@@ -582,12 +642,116 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
           );
         }
         const op = checked.op;
-        if (op.type === 'addSheet') sheets.push({ id: op.id, name: op.name });
+        if (op.type === 'addSheet' || op.type === 'addTab') {
+          sheets.push({ id: op.id, name: op.name });
+        }
         if (op.type === 'renameSheet') {
           const renamed = sheets.find((s) => s.id === op.sheet);
           if (renamed !== undefined) renamed.name = op.name;
         }
         return op;
+      });
+      return change(db, actor, workbook, ops);
+    },
+  );
+
+  register(
+    'read_page',
+    {
+      title: 'Read a page',
+      description:
+        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, and its bindings, each a name and the range of a sheet it reads.',
+      inputSchema: z.object({
+        file: fileArg,
+        page: z.string().min(1).describe('The page, by its name or ID.'),
+      }),
+      annotations: readOnly,
+    },
+    async (args) => {
+      const workbook = await open(args.file);
+      const read = await workbook.read((book) => {
+        const tab = pageOf(book, args.page);
+        const { html, bindings = [] } = book.page(tab.id);
+        const names = new Map(book.sheets().map((s) => [s.id, s.name]));
+        return {
+          id: tab.id,
+          page: tab.name,
+          html,
+          bindings: Object.fromEntries(
+            bindings.map(({ name, source }) => [
+              name,
+              addressOf(names.get(source.sheet) ?? source.sheet, source.range),
+            ]),
+          ),
+        };
+      });
+      await workbook.readAt(read.id, [ORIGIN]);
+      return read;
+    },
+  );
+
+  register(
+    'write_page',
+    {
+      title: 'Write a page',
+      description: PAGE_DESCRIPTION,
+      inputSchema: z.object({
+        file: fileArg,
+        page: z
+          .string()
+          .trim()
+          .min(1)
+          .max(31)
+          .describe(
+            'The page, by its name or ID. A name no tab has makes a new page of that name.',
+          ),
+        html: z
+          .string()
+          .describe(
+            'The whole page: a document (<!doctype html>…) or a fragment, with its <style> and <script>s.',
+          ),
+        bindings: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe(
+            'Names for ranges of sheets the page reads, as {"revenue": "Sheet1!B2", "sales": "Data!A1:D20"}. Without it, the page keeps the bindings it has.',
+          ),
+      }),
+      annotations: changes,
+    },
+    async (args) => {
+      const workbook = await open(args.file);
+      const ops = await workbook.read((book): Op[] => {
+        const found = tabNamed(book, args.page);
+        if (found !== undefined && found.kind !== 'html') {
+          throw new Refusal(
+            `"${found.name}" is a sheet, not an HTML page: name a page, or a new one.`,
+          );
+        }
+        const id = found?.id ?? crypto.randomUUID();
+        const bindings =
+          args.bindings === undefined
+            ? found === undefined
+              ? []
+              : (book.page(id).bindings ?? [])
+            : Object.entries(args.bindings).map(([name, address]) => {
+                const { sheet, address: cells } = splitAddress(address.trim(), undefined);
+                if (sheet === undefined) {
+                  throw new Refusal(
+                    `The binding "${name}" names no sheet: write it as Sheet1!${cells}.`,
+                  );
+                }
+                return {
+                  name,
+                  source: { sheet: sheetOf(book, sheet).id, range: rangeOfAddress(cells) },
+                };
+              });
+        return [
+          ...(found === undefined
+            ? [{ type: 'addTab', id, name: args.page, kind: 'html' } satisfies Op]
+            : []),
+          { type: 'setPage', sheet: id, html: args.html, bindings },
+        ];
       });
       return change(db, actor, workbook, ops);
     },
