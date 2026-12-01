@@ -15,10 +15,10 @@ Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pi
   (531–981 × 8–40), "Search for tools, help, and more (Option + Q)" (Alt + Q elsewhere). Option+Q
   or Alt+Q puts the keyboard in it. It finds every tab's commands, and the items of their menus,
   by name, and runs the one chosen on its tab. The right side of Excel's top bar is left out.
-- **Tab row** (48–80): File, then the tabs Home, Insert, Page Layout, Formulas, Data, in order;
+- **Tab row** (48–80): File, then the tabs Home, Insert, Page Layout, Formulas, Data, Review, in order;
   the chosen one semibold, with Excel's green underline the width of its text, which slides to
   a newly chosen tab. Home opens first. Arrow keys move among the tabs. File opens a menu, not a
-  tab. Share, Review, View, Help and Draw are left out.
+  tab. Share, View, Help and Draw are left out.
 - **Ribbon** (a white rounded card, 8–1504 × 84–124): the tab's controls, 32px tall, in one row,
   in groups split by thin dividers. As the window narrows, whole groups move from the right into
   the ⋯ overflow menu, under their group's name; some controls are always there (Home's Delete

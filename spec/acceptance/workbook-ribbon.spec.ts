@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('[SHEETS-RIBBON-001] five command tabs switch without losing the selection', async ({
+test('[SHEETS-RIBBON-001] six command tabs switch without losing the selection', async ({
   page,
 }) => {
   await page.goto('/');
@@ -12,6 +12,7 @@ test('[SHEETS-RIBBON-001] five command tabs switch without losing the selection'
     'Page Layout',
     'Formulas',
     'Data',
+    'Review',
   ]);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('A2');
