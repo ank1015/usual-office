@@ -6,7 +6,15 @@
 
 import { toA1 } from '@usual-office/core';
 import type { HistoryEntry } from '@usual-office/core/history';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type { Sync } from '../../sync/session.ts';
 import { type Editor, useEditor } from '../editor.tsx';
@@ -17,7 +25,8 @@ import { ChangesFeed, type FeedState } from './feed.ts';
 import { DATE_FILTERS, type Filters, filtersFor, pastDate, queryOf, shows } from './filters.ts';
 import { cellsOf, changeTime, linesOf, scopeLabel, type Segment, shownValue } from './format.ts';
 import { useOpenFile } from './openFile.ts';
-import { colorOf, initialsOfAuthor, uniqueAuthors } from './people.ts';
+import { AuthorBadge } from './AuthorBadge.tsx';
+import { shortNameOf, uniqueAuthors } from './people.ts';
 import { placeOf, typedRange } from './places.ts';
 import type { ChangesFilter } from './request.ts';
 import './changes.css';
@@ -31,22 +40,46 @@ const PROBLEMS: Record<Problem | 'local', string> = {
   unavailable: "Changes can't be shown right now.",
 };
 
-export function ChangesPane({ initial }: { initial: ChangesFilter }) {
+/**
+ * The pane as it was left, for the one request it answers (`n`): the pane is made afresh when
+ * the grid is (another sheet opened, as by clicking a change on it), and then goes on from what
+ * it had — its filters, its changes, where it was scrolled to — instead of starting over.
+ */
+let kept:
+  | {
+      n: number;
+      file: string;
+      key: string;
+      feed: ChangesFeed;
+      filters: Filters;
+      scroll: number;
+      /** The changes whose cards are open to show all of them, by `seq`. */
+      opened: ReadonlySet<number>;
+    }
+  | undefined;
+
+export function ChangesPane({ initial, n }: { initial: ChangesFilter; n: number }) {
   const open = useOpenFile();
   if (open === undefined) return null;
   if (open.serverId === undefined) return <p className="x-changes-note">{PROBLEMS.local}</p>;
-  return <ServerChanges file={open.serverId} sync={open.sync} initial={initial} />;
+  return <ServerChanges file={open.serverId} sync={open.sync} initial={initial} n={n} />;
 }
 
 /** The changes for the server's query of `scope`: fetched again only when that changes. */
-function useFeed(file: string, scope: ChangesFilter, sync: Sync | undefined) {
+function useFeed(file: string, scope: ChangesFilter, sync: Sync | undefined, n: number) {
   const key = JSON.stringify(queryOf(scope));
-  const feed = useMemo(
-    () => new ChangesFeed(file, JSON.parse(key) as ReturnType<typeof queryOf>),
-    [file, key],
-  );
+  const feed = useMemo(() => {
+    if (kept !== undefined && kept.n === n && kept.file === file && kept.key === key) {
+      return kept.feed;
+    }
+    return new ChangesFeed(file, JSON.parse(key) as ReturnType<typeof queryOf>);
+  }, [file, key, n]);
   useEffect(() => {
-    void feed.start();
+    // Made again with what it had, it asks for nothing: what the room places from now comes
+    // as before (`onPlaced`), and nothing can be placed between the old pane going and this
+    // one coming, which happen in one render. A page it was fetching is fetched again.
+    const { entries, problem, loading } = feed.state;
+    if (entries.length === 0 || problem !== undefined || loading) void feed.start();
     const stopPlaced = sync?.onPlaced?.(() => void feed.newer());
     const online = () => {
       if (feed.state.problem !== undefined) void feed.start();
@@ -66,15 +99,45 @@ function ServerChanges({
   file,
   sync,
   initial,
+  n,
 }: {
   file: string;
   sync: Sync | undefined;
   initial: ChangesFilter;
+  n: number;
 }) {
   const editor = useEditor();
-  const [filters, setFilters] = useState(() => filtersFor(initial));
-  const { feed, state } = useFeed(file, filters.scope, sync);
+  const [filters, setFilters] = useState(() =>
+    kept !== undefined && kept.n === n && kept.file === file ? kept.filters : filtersFor(initial),
+  );
+  const { feed, state } = useFeed(file, filters.scope, sync, n);
   const [now] = useState(() => Date.now());
+  const [opened, setOpened] = useState<ReadonlySet<number>>(() =>
+    kept !== undefined && kept.n === n && kept.file === file ? kept.opened : new Set(),
+  );
+  const list = useRef<HTMLDivElement>(null);
+  const toggle = useCallback((seq: number) => {
+    setOpened((was) => {
+      const next = new Set(was);
+      if (!next.delete(seq)) next.add(seq);
+      return next;
+    });
+  }, []);
+
+  // What it has is kept as it goes, and where it is scrolled to when it goes.
+  const key = JSON.stringify(queryOf(filters.scope));
+  useEffect(() => {
+    kept = { n, file, key, feed, filters, opened, scroll: kept?.n === n ? kept.scroll : 0 };
+  }, [n, file, key, feed, filters, opened]);
+  useLayoutEffect(() => {
+    const body = list.current?.closest('.x-pane-body');
+    if (body === null || body === undefined) return;
+    if (kept?.n === n && kept.file === file) body.scrollTop = kept.scroll;
+    return () => {
+      if (kept?.n === n) kept.scroll = body.scrollTop;
+    };
+    // As it is made (the pane is made for one request and file): the scroll it had.
+  }, [n, file]);
 
   const { entries } = state;
   const shown = entries.filter((entry) => shows(entry, filters, now));
@@ -103,7 +166,7 @@ function ServerChanges({
   const { problem } = state;
 
   return (
-    <div className="x-changes">
+    <div ref={list} className="x-changes">
       <FilterRow
         filters={filters}
         setFilters={setFilters}
@@ -116,7 +179,13 @@ function ServerChanges({
         <>
           <ul className="x-changes-list" aria-label="Changes" aria-busy={state.loading}>
             {shown.map((entry) => (
-              <ChangeCard key={entry.seq} entry={entry} now={now} />
+              <ChangeCard
+                key={entry.seq}
+                entry={entry}
+                now={now}
+                open={opened.has(entry.seq)}
+                toggle={toggle}
+              />
             ))}
           </ul>
           {state.loading ? null : problem !== undefined ? (
@@ -170,29 +239,53 @@ function goTo(editor: Editor, entry: HistoryEntry) {
   requestAnimationFrame(select);
 }
 
-function ChangeCard({ entry, now }: { entry: HistoryEntry; now: number }) {
+/** How much of a change a card shows until asked for the rest. */
+const SHOWN_LINES = 3;
+const SHOWN_CELLS = 2;
+
+function ChangeCard({
+  entry,
+  now,
+  open,
+  toggle,
+}: {
+  entry: HistoryEntry;
+  now: number;
+  open: boolean;
+  toggle: (seq: number) => void;
+}) {
   const editor = useEditor();
   const lines = linesOf(entry);
+  const cellItems = entry.items.filter(
+    (item): item is Extract<HistoryEntry['items'][number], { kind: 'cells' }> =>
+      item.kind === 'cells',
+  );
+  const allCells = cellItems.reduce((n, item) => n + item.cells.length, 0);
+  const hiddenLines = Math.max(0, lines.length - SHOWN_LINES);
+  const hiddenCells = Math.max(0, allCells - SHOWN_CELLS);
+  const shownLines = open ? lines : lines.slice(0, SHOWN_LINES);
+  // The cells listed, item by item, until the card has shown as many as it shows closed.
+  const shownCells = cellItems.map((item, i) => {
+    if (open) return item.cells;
+    const before = cellItems.slice(0, i).reduce((n, earlier) => n + earlier.cells.length, 0);
+    return item.cells.slice(0, Math.max(0, SHOWN_CELLS - before));
+  });
   return (
-    <li>
+    <li className="x-change" data-open={open || undefined}>
       <button
         type="button"
-        className="x-change"
+        className="x-change-go"
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => goTo(editor, entry)}
       >
         <span className="x-change-head">
-          <span
-            className="x-change-badge"
-            aria-hidden="true"
-            style={{ background: colorOf(entry.author) }}
-          >
-            {initialsOfAuthor(entry.author)}
+          <AuthorBadge author={entry.author} />
+          <span className="x-change-who" title={entry.author.name}>
+            {shortNameOf(entry.author)}
           </span>
-          <span className="x-change-who">{entry.author.name}</span>
           <span className="x-change-time">{changeTime(entry.at, { now })}</span>
         </span>
-        {lines.map((line, i) => (
+        {shownLines.map((line, i) => (
           <span key={i} className="x-change-line">
             <Icon icon={line.icon} size={16} />
             <span>
@@ -200,12 +293,13 @@ function ChangeCard({ entry, now }: { entry: HistoryEntry; now: number }) {
             </span>
           </span>
         ))}
-        {entry.items.map((item, i) => {
-          if (item.kind !== 'cells') return null;
-          const { cells, more } = cellsOf(item);
+        {cellItems.map((item, i) => {
+          const shown = shownCells[i] ?? [];
+          if (shown.length === 0) return null;
+          const { more } = cellsOf(item);
           return (
             <span key={`cells${i}`} className="x-change-cells">
-              {cells.map((cell) => (
+              {shown.map((cell) => (
                 <span
                   key={cell.address}
                   className="x-change-cell"
@@ -220,11 +314,22 @@ function ChangeCard({ entry, now }: { entry: HistoryEntry; now: number }) {
                   </span>
                 </span>
               ))}
-              {more === undefined ? null : <span className="x-change-more">{more}</span>}
+              {open && more !== undefined ? <span className="x-change-more">{more}</span> : null}
             </span>
           );
         })}
       </button>
+      {hiddenLines + hiddenCells > 0 ? (
+        <button
+          type="button"
+          className="x-change-toggle"
+          aria-expanded={open}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => toggle(entry.seq)}
+        >
+          {open ? 'Show less' : hiddenLines > 0 ? `Show ${hiddenLines} more` : 'Show more'}
+        </button>
+      ) : null}
     </li>
   );
 }

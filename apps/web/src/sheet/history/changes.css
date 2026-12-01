@@ -96,20 +96,55 @@
 
 .x-change {
   display: grid;
-  gap: 6px;
-  width: 100%;
-  padding: 10px 12px 12px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: var(--x-surface);
   box-shadow: var(--x-shadow-card);
-  color: var(--x-text);
-  font: inherit;
-  text-align: left;
 }
 
 .x-change:hover {
   border-color: var(--x-stroke);
+}
+
+.x-change-go {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.x-change[data-open] .x-change-go,
+.x-change:has(.x-change-toggle) .x-change-go {
+  padding-bottom: 2px;
+}
+
+/* Show more / Show less: a quiet link under the summary. */
+.x-change-toggle {
+  justify-self: start;
+  margin: 0 0 6px 32px;
+  padding: 1px 2px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--x-green-text, #0e7a3e);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.x-change-toggle:hover {
+  text-decoration: underline;
+}
+
+.x-change-toggle:focus-visible {
+  outline: 2px solid var(--x-focus, currentColor);
+  outline-offset: 1px;
 }
 
 .x-change-head {
@@ -131,11 +166,16 @@
   font-weight: 600;
 }
 
+/* Claude's badge: its mark, on a light ground. */
+.x-change-badge[data-claude] {
+  background: #f5ede8;
+}
+
 .x-change-who {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -144,7 +184,7 @@
 .x-change-time {
   flex: none;
   color: var(--x-text-3);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .x-change-line {
@@ -152,13 +192,13 @@
   align-items: flex-start;
   gap: 6px;
   color: var(--x-text-2);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .x-change-line .x-icon {
   flex: none;
-  margin-top: 1px;
+  margin-top: 0;
   color: var(--x-icon);
 }
 
@@ -175,9 +215,9 @@
 
 .x-change-cells {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   padding-left: 22px;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .x-change-cell {

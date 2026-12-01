@@ -385,3 +385,59 @@ test('someone who may only view a file looks at its versions, and cannot restore
   await expect(cards(viewer.page).first()).toContainText('Edited Sheet1 A1');
   await viewer.context.close();
 });
+
+test('a change on another sheet opens it without the pane starting over; a long change opens to show the rest', async ({
+  page,
+}) => {
+  const email = `cards-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await serverFile(page, email);
+  // Twelve edits, enough that the pane scrolls, then all twelve cells cleared in one change.
+  await goTo(page, 'G1');
+  for (let i = 1; i <= 12; i++) await page.keyboard.type(`${i}\n`);
+  await goTo(page, 'G1:G12');
+  await page.keyboard.press('Delete');
+  await expect(cell(page, 'G12')).toHaveText('');
+  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.keyboard.type('Elsewhere\n');
+  await saved(page);
+  await page.getByRole('tab', { name: 'Sheet1', exact: true }).click();
+  await expect(cell(page, 'A1')).toHaveText('Start');
+
+  await showChanges(page);
+  await expect(cards(page)).toHaveCount(15);
+  // A long change shows a little, and the rest when asked.
+  const many = cards(page).filter({ hasText: 'G1:G12' });
+  await expect(many.locator('.x-change-cell')).toHaveCount(2);
+  await many.getByRole('button', { name: 'Show more' }).click();
+  await expect(many.locator('.x-change-cell')).toHaveCount(12);
+  await expect(many.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+
+  // Scrolled down, then the change on Sheet2 (the newest) clicked: Sheet2 opens, and the pane
+  // stays as it was — no fetch, the same cards, the same place, the long change still open.
+  const body = changesPane(page).locator('.x-pane-body');
+  await body.evaluate((b) => (b.scrollTop = 120));
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/history')) asked.push(request.url());
+  });
+  await body.evaluate((b) => (b.scrollTop = 0));
+  await cards(page).first().click();
+  await expect(page.getByRole('tab', { name: 'Sheet2', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(cell(page, 'A1')).toHaveText('Elsewhere');
+  await expect(cards(page)).toHaveCount(15);
+  await expect(many.locator('.x-change-cell')).toHaveCount(12);
+  await body.evaluate((b) => (b.scrollTop = 200));
+  await cards(page).last().click();
+  await expect(page.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(100);
+  expect(asked).toEqual([]);
+});

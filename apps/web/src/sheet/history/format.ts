@@ -171,7 +171,7 @@ const RESTORED: Line = {
  * parts generically: "Changed tables on List"); a restore says it restored a version.
  */
 export function linesOf(entry: HistoryEntry): Line[] {
-  const lines = entry.items.map(lineOf);
+  const lines = joined(entry.items.map(lineOf));
   if (entry.restore === true) {
     const said = lines.some((line) => textOf(line.segments).startsWith('Restored'));
     return said ? lines : [RESTORED, ...lines];
@@ -180,6 +180,54 @@ export function linesOf(entry: HistoryEntry): Line[] {
     return [{ icon: 'undo', segments: [{ text: 'Undid a change' }] }, ...lines];
   return lines;
 }
+
+/**
+ * Lines that say the same of other places, one after the other, as one: "Changed the width of
+ * Assumptions A:A", "… B:B", "… C:H" are "Changed the width of Assumptions A:A, B:B, C:H".
+ */
+export function joined(lines: Line[]): Line[] {
+  const groups: { icon: string; head: Segment[]; tails: Segment[]; whole: Segment[] }[] = [];
+  for (const line of lines) {
+    const head = line.segments.slice(0, -1);
+    const tail = line.segments.at(-1);
+    const last = groups.at(-1);
+    if (
+      last !== undefined &&
+      tail !== undefined &&
+      head.length > 0 &&
+      last.icon === line.icon &&
+      sameSegments(last.head, head) &&
+      last.tails.every((t) => t.chip === tail.chip && t.strong === tail.strong)
+    ) {
+      last.tails.push(tail);
+      continue;
+    }
+    groups.push({
+      icon: line.icon,
+      head,
+      tails: tail === undefined ? [] : [tail],
+      whole: line.segments,
+    });
+  }
+  return groups.map(({ icon, head, tails, whole }) => {
+    if (tails.length < 2) return { icon, segments: whole };
+    const segments: Segment[] = [...head];
+    tails.forEach((segment, i) => {
+      if (i > 0) segments.push({ text: ', ' });
+      // A place said after the words keeps its space only before the first.
+      segments.push(
+        i > 0 && segment.chip === undefined
+          ? { ...segment, text: segment.text.trimStart() }
+          : segment,
+      );
+    });
+    return { icon, segments };
+  });
+}
+
+const sameSegments = (a: Segment[], b: Segment[]) =>
+  a.length === b.length &&
+  a.every((s, i) => s.text === b[i]?.text && s.strong === b[i]?.strong && s.chip === b[i]?.chip);
 
 /** A line's words as plain text. */
 export const textOf = (segments: Segment[]) => segments.map((s) => s.text).join('');
