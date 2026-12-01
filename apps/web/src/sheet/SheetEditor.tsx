@@ -354,14 +354,13 @@ export function SheetEditor({
         >
           <header className="sheet-header x-top-bar">
             <a
-              className="x-waffle"
+              className="x-home"
               href={hrefOf({ page: 'workspace' })}
               aria-label="Back to the workspace"
               data-tip="Back to the workspace"
             >
-              <Icon icon="waffle" />
+              <img src="/icon.svg" width="24" height="24" alt="" />
             </a>
-            <img className="x-logo" src="/icon.svg" width="24" height="24" alt="Usual Office" />
             <input
               ref={title}
               className="sheet-title"
@@ -379,6 +378,26 @@ export function SheetEditor({
                 if (e.key === 'Enter') e.currentTarget.blur();
               }}
             />
+            {/* A file on the server: Excel's cloud after the name, with a green tick once every
+                change made here has reached it. */}
+            {shared?.cloud !== undefined && state !== 'failed' && (
+              <span
+                className="x-cloud"
+                data-state={shared.cloud === 'saving' || state === 'saving' ? 'saving' : 'saved'}
+                data-tip={
+                  shared.cloud === 'saving' || state === 'saving'
+                    ? 'Saving to your account…'
+                    : 'Saved to your account'
+                }
+              >
+                <Icon
+                  icon={
+                    shared.cloud === 'saving' || state === 'saving' ? 'cloud-saving' : 'cloud-saved'
+                  }
+                  size={20}
+                />
+              </span>
+            )}
             {/* Excel shows nothing while all is saved, and a red note when it is not; screen
                 readers and tests read the status either way. */}
             <span

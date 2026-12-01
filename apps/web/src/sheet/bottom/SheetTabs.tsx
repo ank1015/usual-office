@@ -193,7 +193,11 @@ export function SheetTabs({ onDelete }: Props) {
                 openMenu(id, e.currentTarget);
               }}
             >
-              {name}
+              {/* As wide as the name in bold, whichever tab is active: opening another sheet
+                  does not move the tabs. */}
+              <span className="tab-name" data-name={name}>
+                {name}
+              </span>
               <SheetIcon name="caret" size={10} />
               {color === null ? null : <span className="tab-color" style={{ background: color }} />}
             </button>
