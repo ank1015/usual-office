@@ -15,10 +15,12 @@ list scroll independently within the editor.
 
 ### SHEETS-CHROME-002: The header
 
-The header has, from the left: a link named "Back to the workspace", Excel's app launcher (a
-waffle), which opens the workspace; the app's logo (logo A, as on the workspace page), an image
-named "Usual Office"; the text box "File name"; and the status (`role="status"`), shown as
-Excel's cloud icon. What the file name and the status do is as before.
+The header has, from the left: a link named "Back to the workspace", in the place and the
+48px square of Excel's app launcher (with its hover), showing the app's logo (logo A, as on the
+workspace page), an image named "Usual Office", which opens the workspace; the text box "File
+name"; for a file on the account, Excel's cloud icon (a green tick once every change made here
+has reached the account, a blue one while some are still to be sent); and the status
+(`role="status"`). What the file name and the status do is as before.
 
 ### SHEETS-CHROME-003: The toolbar
 

@@ -156,7 +156,7 @@ test('[SHEETS-CHROME-001] overflow scrolls the tab list, not the bottom bar or p
   await expect(first).toHaveAttribute('aria-selected', 'true');
 });
 
-test('[SHEETS-CHROME-002] the header: the app launcher back to the workspace, the logo, the name, the status', async ({
+test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, the status', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -214,8 +214,10 @@ test('[SHEETS-CHROME-002] the header: the app launcher back to the workspace, th
   const logoAt = await box(logo);
   const nameAt = await box(page.getByRole('textbox', { name: 'File name' }));
   const statusAt = await box(page.getByRole('status'));
-  expect(backAt.right).toBeLessThanOrEqual(logoAt.left);
-  expect(logoAt.right).toBeLessThanOrEqual(nameAt.left);
+  // The logo is in the link, which is where Excel's launcher is.
+  expect(logoAt.left).toBeGreaterThanOrEqual(backAt.left);
+  expect(logoAt.right).toBeLessThanOrEqual(backAt.right);
+  expect(backAt.right).toBeLessThanOrEqual(nameAt.left);
   expect(nameAt.right).toBeLessThanOrEqual(statusAt.left);
   expect(Math.max(backAt.top, nameAt.top, statusAt.top)).toBeLessThan(
     Math.min(backAt.bottom, nameAt.bottom, statusAt.bottom),
