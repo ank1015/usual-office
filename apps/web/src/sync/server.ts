@@ -138,6 +138,8 @@ export class OrderServer {
       return;
     }
     if (!device.welcomed) return;
+    // Where the device is: this stand-in for the server keeps no presence.
+    if (message.type === 'presence') return;
     const { envelope, base } = message;
     if (oldest !== undefined && newerEngine(oldest, envelope.engine)) {
       device.send({ type: 'update', engine: oldest });

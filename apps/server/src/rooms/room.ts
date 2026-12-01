@@ -342,6 +342,8 @@ export class WorkbookRoom extends DurableObject<Env> {
       return;
     }
     if (message.type === 'hello') this.#hello(ws, connection, message);
+    // Presence is not passed on yet.
+    else if (message.type === 'presence') return;
     else this.#submit(ws, connection, message, encoder.encode(text).length);
   }
 

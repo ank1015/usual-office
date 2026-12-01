@@ -16,10 +16,54 @@
 //   device is to it (`joined`): the author its changes are credited to, which the server sets on
 //   every change it places whatever the envelope said, and whether it may change the workbook.
 //
+// - Where each one is (presence) is not a change: the server keeps none of it and orders none of
+//   it. A device says where it is (`presence`) when that changes, and the server passes it on to
+//   every other device with the file open (`peer`), with who it is; it sends all of them at once
+//   to a device that joins (`peers`), and says when one goes (`peer_left`). An agent's
+//   presence is the server's own: where its tools read or write.
+//
 // Messages are JSON. This file is the only definition of them: the server (apps/server) and the
 // devices (the app) both use it.
 
-import type { Author, Envelope } from '../wasm/usual_wasm.js';
+import type { Author, Envelope, Range } from '../wasm/usual_wasm.js';
+
+/**
+ * A place in a sheet that does not depend on how it is drawn (zoom, scroll, column widths): a
+ * cell, and where in it, from its top-left corner (0) to its bottom-right (1).
+ */
+export type GridPoint = { row: number; col: number; x: number; y: number };
+
+/** Where someone is in a workbook. */
+export type Presence = {
+  /** The sheet's ID. */
+  sheet: string;
+  /** The selection: its ranges, the last the one the active cell is in. */
+  ranges: Range[];
+  active: { row: number; col: number };
+  /**
+   * The mouse over the grid, for people: absent while it is not over it. Sent at most ten
+   * times a second, and only while it moves.
+   */
+  pointer?: GridPoint | undefined;
+};
+
+/** Someone else with the file open, as the server tells of them. */
+export type Peer = {
+  /**
+   * Their connection (or, for an agent, its connection to the server's MCP): two tabs of one
+   * person are two peers with the same author, which the app shows as one.
+   */
+  id: string;
+  /** As their changes are credited: a person, a guest, or an agent for a person. */
+  author: Author;
+  kind: 'person' | 'guest' | 'agent';
+  /** Where they are; absent until they say. */
+  presence?: Presence | undefined;
+  /** What an agent did there last: read the cells, or wrote them. People have none. */
+  activity?: 'read' | 'write' | undefined;
+  /** When the server last heard from them: milliseconds since 1970. */
+  at: number;
+};
 
 /** A change as the order has placed it. */
 export type Placed = { seq: number; envelope: Envelope };
@@ -42,7 +86,9 @@ export type ClientMessage =
       unanswered?: string | undefined;
     }
   /** A change made on top of the confirmed copy at `base`. */
-  | { type: 'submit'; envelope: Envelope; base: number };
+  | { type: 'submit'; envelope: Envelope; base: number }
+  /** Where this device is now; `null`: nowhere (it closed the file's view, or went idle). */
+  | { type: 'presence'; presence: Presence | null };
 
 /** From the server to a device. */
 export type ServerMessage =
@@ -78,7 +124,13 @@ export type ServerMessage =
   /** The device's engine is older than the server accepts: update the app. */
   | { type: 'update'; engine: string }
   /** The device may not do what it asked (signed out, no access, view only). */
-  | { type: 'denied'; reason: 'signed_out' | 'no_access' | 'view_only' };
+  | { type: 'denied'; reason: 'signed_out' | 'no_access' | 'view_only' }
+  /** Everyone else with the file open, right after `welcome`. */
+  | { type: 'peers'; peers: Peer[] }
+  /** Someone else came, or moved, or (an agent) worked somewhere. */
+  | { type: 'peer'; peer: Peer }
+  /** Someone else's connection closed. */
+  | { type: 'peer_left'; id: string };
 
 /** How messages go between a device and the server: a WebSocket, or a stand-in in tests. */
 export interface Transport {
