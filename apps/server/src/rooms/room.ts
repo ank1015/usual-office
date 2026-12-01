@@ -9,9 +9,19 @@
 // the latest snapshot and the changes after it when it is first needed. The connections use the
 // WebSocket hibernation API, so a room with devices connected and nothing happening is put
 // away; each connection's identity and state are kept with it (its attachment).
+//
+// Where each one is (presence: presence.ts) is passed on, never kept in the file: a device's
+// latest is kept with its connection (its attachment), an agent's (where its tools read or
+// write, told by the MCP endpoint) in a table of its own for a minute, until the agent is gone.
 
 import { CoreError, type Envelope, type Summary, Workbook } from '@usual-office/core';
-import type { ClientMessage, Placed, ServerMessage } from '@usual-office/core/protocol';
+import type {
+  ClientMessage,
+  Peer,
+  Placed,
+  Presence,
+  ServerMessage,
+} from '@usual-office/core/protocol';
 import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from '../env.ts';
@@ -29,6 +39,16 @@ import {
   SNAPSHOT_CHANGES,
   WELCOME_CHANGES,
 } from './limits.ts';
+import {
+  AGENT_IDLE_MS,
+  keepPresence,
+  keptPresence,
+  type KeptPresence,
+  PRESENCE_BURST,
+  PRESENCE_PER_SECOND,
+  presenceOf,
+  presenceOfTouched,
+} from './presence.ts';
 
 /** Why a room closes a connection. */
 export const CLOSE = {
@@ -60,7 +80,24 @@ type Connection = {
   /** Changes it may send at once (a token bucket), as of `at`. */
   tokens: number;
   at: number;
+  /**
+   * Its ID as a peer, and when it was last heard of (joined, or said where it is). Added with
+   * presence: a connection made before has none until it is next read.
+   */
+  id: string;
+  seen: number;
+  /** Where it last said it is; none until it says, or after it says nowhere. */
+  presence?: KeptPresence | undefined;
+  /** Presence messages it may send at once, as of `presenceAt`. */
+  presenceTokens: number;
+  presenceAt: number;
 };
+
+/** An agent, as the MCP endpoint names it: its MCP connection or agent link, and its author. */
+export type Agent = { id: string; author: { id: string; name: string } };
+
+/** Where an agent is, as the MCP endpoint tells it: where its tools read or wrote. */
+export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
 
 export type Version = { seq: number; at: number; size: number };
 
@@ -111,7 +148,15 @@ function parse(text: string): ClientMessage | undefined {
   ) {
     return value as ClientMessage;
   }
+  if (value['type'] === 'presence') {
+    const presence = presenceOf(value['presence']);
+    return presence === undefined ? undefined : { type: 'presence', presence };
+  }
   return undefined;
+}
+
+function kindOf(identity: Identity): 'person' | 'guest' {
+  return identity.kind === 'account' ? 'person' : 'guest';
 }
 
 export class WorkbookRoom extends DurableObject<Env> {
@@ -152,6 +197,11 @@ export class WorkbookRoom extends DurableObject<Env> {
         PRIMARY KEY (seq, part)
       );
       ${HISTORY_TABLES}
+      CREATE TABLE IF NOT EXISTS agent_peers (
+        id TEXT PRIMARY KEY,
+        peer TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
     `);
     this.#history = new History(this.#sql, (seq) => this.#snapshotFile(seq));
     this.#readHead();
@@ -257,10 +307,11 @@ export class WorkbookRoom extends DurableObject<Env> {
 
   /**
    * Places an agent's change (phase 4's MCP endpoint, which has checked its access and set its
-   * author) at the head, as a device's on the head is, and sends it to every device. Too large
-   * a change is refused as a device's is.
+   * author) at the head, as a device's on the head is, and sends it to every device; then, for
+   * `agent`, where it wrote (its presence: `agentPresence`), so that the cells have changed when
+   * its cursor arrives. Too large a change is refused as a device's is.
    */
-  applyAsAgent(envelope: Envelope): Placement {
+  async applyAsAgent(envelope: Envelope, agent?: Agent): Promise<Placement> {
     if (this.#fileId() === undefined) {
       return { placed: false, code: 'no_file', message: 'This room has no workbook.' };
     }
@@ -274,7 +325,51 @@ export class WorkbookRoom extends DurableObject<Env> {
     const placed = this.#sql
       .exec<{ seq: number }>('SELECT seq FROM changes WHERE id = ?', envelope.id)
       .toArray()[0];
-    return placed === undefined ? this.#place(envelope) : { placed: true, seq: placed.seq };
+    if (placed !== undefined) return { placed: true, seq: placed.seq };
+    const result = this.#place(envelope);
+    if (!result.placed) return result;
+    const presence = presenceOfTouched(result.summary.touched);
+    if (agent !== undefined && presence !== undefined) {
+      await this.agentPresence({ ...agent, presence, activity: 'write' });
+    }
+    return { placed: true, seq: result.seq };
+  }
+
+  /**
+   * Where an agent is (the MCP endpoint, after its tool read the cells, or after its change was
+   * placed): sent to every device as a `peer`, and kept for joiners until the agent has made no
+   * tool call for AGENT_IDLE_MS, when it is gone (`peer_left`).
+   */
+  async agentPresence(agent: AgentPresence): Promise<void> {
+    if (this.#fileId() === undefined) return;
+    const presence = presenceOf(agent.presence);
+    if (presence === undefined || presence === null) return;
+    const now = Date.now();
+    this.#expireAgents(now);
+    const peer: Peer = {
+      id: agent.id,
+      author: { id: agent.author.id, name: agent.author.name },
+      kind: 'agent',
+      presence,
+      activity: agent.activity,
+      at: now,
+    };
+    this.#sql.exec(
+      'INSERT OR REPLACE INTO agent_peers (id, peer, at) VALUES (?, ?, ?)',
+      peer.id,
+      JSON.stringify(peer),
+      now,
+    );
+    this.#broadcast({ type: 'peer', peer });
+    await this.#expireLater();
+  }
+
+  /** Agents with no tool call for a while are gone; the next is looked at later. */
+  override async alarm(): Promise<void> {
+    if (this.#fileId() === undefined) return;
+    this.#expireAgents(Date.now());
+    const due = this.#nextExpiry();
+    if (due !== undefined) await this.ctx.storage.setAlarm(due);
   }
 
   /**
@@ -308,6 +403,7 @@ export class WorkbookRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) this.#deny(ws, 'no_access');
     this.#workbook?.free();
     this.#workbook = undefined;
+    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
 
@@ -319,13 +415,18 @@ export class WorkbookRoom extends DurableObject<Env> {
       return new Response(null, { status: 400 });
     }
     const pair = new WebSocketPair();
+    const now = Date.now();
     const connection: Connection = {
       identity,
       helloed: false,
       ready: false,
       engineOk: false,
       tokens: CHANGE_BURST,
-      at: Date.now(),
+      at: now,
+      id: crypto.randomUUID(),
+      seen: now,
+      presenceTokens: PRESENCE_BURST,
+      presenceAt: now,
     };
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(connection);
@@ -338,22 +439,31 @@ export class WorkbookRoom extends DurableObject<Env> {
     const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
     const message = parse(text);
     if (message === undefined) {
-      ws.close(CLOSE.protocol, 'Not a message of the protocol');
+      this.#close(ws, CLOSE.protocol, 'Not a message of the protocol');
       return;
     }
     if (message.type === 'hello') this.#hello(ws, connection, message);
-    // Presence is not passed on yet.
-    else if (message.type === 'presence') return;
+    else if (message.type === 'presence') this.#presence(ws, connection, message.presence);
     else this.#submit(ws, connection, message, encoder.encode(text).length);
   }
 
   override webSocketClose(ws: WebSocket, code: number, reason: string): void {
+    this.#leave(ws);
     try {
       ws.close(code, reason);
     } catch {
       // Closed already.
     }
-    // The last device gone: the workbook's memory goes too (it is built again when needed).
+    this.#lastGone(ws);
+  }
+
+  override webSocketError(ws: WebSocket): void {
+    this.#leave(ws);
+    this.#lastGone(ws);
+  }
+
+  /** The last device gone: the workbook's memory goes too (it is built again when needed). */
+  #lastGone(ws: WebSocket) {
     const open = this.ctx.getWebSockets().filter((other) => other !== ws);
     if (open.length === 0) {
       this.#workbook?.free();
@@ -362,7 +472,141 @@ export class WorkbookRoom extends DurableObject<Env> {
   }
 
   #connection(ws: WebSocket): Connection | undefined {
-    return (ws.deserializeAttachment() as Connection | null) ?? undefined;
+    const connection = (ws.deserializeAttachment() as Connection | null) ?? undefined;
+    if (connection !== undefined && typeof connection.id !== 'string') {
+      // Made before presence: given what it lacks.
+      connection.id = crypto.randomUUID();
+      connection.seen = connection.at;
+      connection.presenceTokens = PRESENCE_BURST;
+      connection.presenceAt = connection.at;
+      ws.serializeAttachment(connection);
+    }
+    return connection;
+  }
+
+  /** Closes a connection the room ends itself: the others are told it left. */
+  #close(ws: WebSocket, code: number, reason: string) {
+    this.#leave(ws);
+    try {
+      ws.close(code, reason);
+    } catch {
+      // Closed already.
+    }
+  }
+
+  /**
+   * A connection that was welcomed is gone: every other device is told (`peer_left`), once,
+   * and it is sent nothing more.
+   */
+  #leave(ws: WebSocket) {
+    const connection = this.#connection(ws);
+    if (connection?.ready !== true) return;
+    connection.ready = false;
+    try {
+      ws.serializeAttachment(connection);
+    } catch {
+      // Closed already: it is not among those sent anything.
+    }
+    this.#broadcast({ type: 'peer_left', id: connection.id }, ws);
+  }
+
+  /** Sends a message to every device welcomed but `except`. */
+  #broadcast(message: ServerMessage, except?: WebSocket) {
+    const text = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except || this.#connection(ws)?.ready !== true) continue;
+      try {
+        ws.send(text);
+      } catch {
+        // Closing.
+      }
+    }
+  }
+
+  #peerOf(connection: Connection): Peer {
+    return {
+      id: connection.id,
+      author: authorOf(connection.identity),
+      kind: kindOf(connection.identity),
+      ...(connection.presence === undefined ? {} : { presence: keptPresence(connection.presence) }),
+      at: connection.seen,
+    };
+  }
+
+  /** Everyone with the file open but `ws`: the devices welcomed, and agents not yet gone. */
+  #peers(ws: WebSocket, now: number): Peer[] {
+    const peers: Peer[] = [];
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws) continue;
+      const connection = this.#connection(other);
+      if (connection?.ready === true) peers.push(this.#peerOf(connection));
+    }
+    // Those gone are not among them, and are not news to it.
+    this.#expireAgents(now, ws);
+    for (const { peer } of this.#sql
+      .exec<{ peer: string }>('SELECT peer FROM agent_peers ORDER BY at')
+      .toArray()) {
+      peers.push(JSON.parse(peer) as Peer);
+    }
+    return peers;
+  }
+
+  /** A device says where it is: kept with it, and passed on to every other device. */
+  #presence(ws: WebSocket, connection: Connection, presence: Presence | null) {
+    if (!connection.ready) {
+      // Answered `update` to its hello, it is not among those with the file open; with no
+      // hello, it is not the protocol.
+      if (!connection.helloed) this.#close(ws, CLOSE.protocol, 'Presence before hello');
+      return;
+    }
+    const now = Date.now();
+    connection.presenceTokens = Math.min(
+      PRESENCE_BURST,
+      connection.presenceTokens + ((now - connection.presenceAt) / 1000) * PRESENCE_PER_SECOND,
+    );
+    connection.presenceAt = now;
+    if (connection.presenceTokens < 1) {
+      // Too many: dropped, the connection kept. The next one after says where it is.
+      ws.serializeAttachment(connection);
+      return;
+    }
+    connection.presenceTokens -= 1;
+    connection.presence = presence === null ? undefined : keepPresence(presence);
+    connection.seen = now;
+    ws.serializeAttachment(connection);
+    this.#broadcast({ type: 'peer', peer: this.#peerOf(connection) }, ws);
+  }
+
+  /** Agents with no tool call for AGENT_IDLE_MS are dropped, and every device told (but `except`). */
+  #expireAgents(now: number, except?: WebSocket) {
+    const gone = this.#sql
+      .exec<{ id: string }>(
+        'DELETE FROM agent_peers WHERE at <= ? RETURNING id',
+        now - AGENT_IDLE_MS,
+      )
+      .toArray();
+    for (const { id } of gone) this.#broadcast({ type: 'peer_left', id }, except);
+  }
+
+  /**
+   * When the next agent is gone, if any is and a device is there to be told; when none is,
+   * an agent is dropped when a device next joins.
+   */
+  #nextExpiry(): number | undefined {
+    const first = this.#sql
+      .exec<{ at: number | null }>('SELECT MIN(at) AS at FROM agent_peers')
+      .one().at;
+    if (first === null) return undefined;
+    const told = this.ctx.getWebSockets().some((ws) => this.#connection(ws)?.ready === true);
+    return told ? first + AGENT_IDLE_MS : undefined;
+  }
+
+  /** Makes sure the room wakes when the next agent is gone (an alarm, moved only earlier). */
+  async #expireLater() {
+    const due = this.#nextExpiry();
+    if (due === undefined) return;
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > due) await this.ctx.storage.setAlarm(due);
   }
 
   #send(ws: WebSocket, message: ServerMessage) {
@@ -375,13 +619,7 @@ export class WorkbookRoom extends DurableObject<Env> {
 
   #deny(ws: WebSocket, reason: 'no_access' | 'view_only') {
     this.#send(ws, { type: 'denied', reason });
-    if (reason === 'no_access') {
-      try {
-        ws.close(CLOSE.denied, 'No access');
-      } catch {
-        // Closed already.
-      }
-    }
+    if (reason === 'no_access') this.#close(ws, CLOSE.denied, 'No access');
   }
 
   #hello(
@@ -403,7 +641,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       return;
     }
     if (compareVersions(hello.engine, server) > 0) {
-      ws.close(CLOSE.tryLater, 'The server is being updated');
+      this.#close(ws, CLOSE.tryLater, 'The server is being updated');
       return;
     }
     connection.engineOk = true;
@@ -415,6 +653,11 @@ export class WorkbookRoom extends DurableObject<Env> {
       role: roleIn(connection.identity.role),
     });
     this.#send(ws, this.#welcome(hello.seq));
+    // Who else is here, and to them, who came.
+    const now = Date.now();
+    this.#send(ws, { type: 'peers', peers: this.#peers(ws, now) });
+    this.#broadcast({ type: 'peer', peer: this.#peerOf(connection) }, ws);
+    this.ctx.waitUntil(this.#expireLater());
   }
 
   #welcome(seq: number): ServerMessage {
@@ -453,7 +696,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       // Answered `update` to its hello, it updates before sending again; with no hello, it is
       // not the protocol.
       if (connection.helloed) this.#send(ws, { type: 'update', engine: serverEngine() });
-      else ws.close(CLOSE.protocol, 'A change before hello');
+      else this.#close(ws, CLOSE.protocol, 'A change before hello');
       return;
     }
     if (connection.identity.role === 'view') {
@@ -495,7 +738,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       return;
     }
     if (base > this.#head) {
-      ws.close(CLOSE.outOfSync, 'The copy is ahead of the order');
+      this.#close(ws, CLOSE.outOfSync, 'The copy is ahead of the order');
       return;
     }
 
@@ -512,7 +755,10 @@ export class WorkbookRoom extends DurableObject<Env> {
    * Places a change at the head: applied by the engine, kept, and sent as `change` to every
    * device said hello but `from` (which is answered by its caller). Refused, nothing changes.
    */
-  #place(credited: Envelope, from?: WebSocket): Placement {
+  #place(
+    credited: Envelope,
+    from?: WebSocket,
+  ): { placed: true; seq: number; summary: Summary } | Extract<Placement, { placed: false }> {
     const workbook = this.#loaded();
     let summary: Summary;
     try {
@@ -585,7 +831,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       this.#sinceSnapshot = { changes: 0, bytes: 0 };
     }
     this.#touch(now);
-    return { placed: true, seq };
+    return { placed: true, seq, summary };
   }
 
   /** The workbook at `head`: in memory, or built from the latest snapshot and the changes after. */

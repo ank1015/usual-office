@@ -2,10 +2,11 @@
 // in D1), and the workbooks themselves (a `WorkbookStore`: the workbook's Durable Object, or
 // memory in tests). The tools see only `WorkbookAccess`.
 
-import type { Envelope, Workbook } from '@usual-office/core';
+import type { Envelope, Range, Workbook } from '@usual-office/core';
+import type { Presence } from '@usual-office/core/protocol';
 
 import type { Env } from '../env.ts';
-import { type Actor, personOf, type Role } from './actor.ts';
+import { type Actor, authorOf, deviceOf, personOf, type Role } from './actor.ts';
 import { memoryStore } from './memory.ts';
 import { roomStore } from './room.ts';
 
@@ -24,13 +25,24 @@ export type FileEntry = {
 export type Submitted =
   { placed: true; seq: number } | { placed: false; code: string; message: string };
 
+/** An agent as those with the file open see it: its MCP connection or link, and its author. */
+export type Agent = { id: string; author: { id: string; name: string } };
+
+/** Where an agent is, for those with the file open: its room's `agentPresence`. */
+export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
+
 /** A workbook the agent may open. */
 export interface OpenWorkbook {
   readonly file: FileEntry;
   /** Reads the workbook as its order has placed it now. */
   read<T>(look: (workbook: Workbook) => T): Promise<T>;
-  /** Submits a change, at the head of the order. Only with `edit`. */
+  /**
+   * Submits a change, at the head of the order. Only with `edit`. Once placed, those with the
+   * file open are shown the agent's cursor where it wrote.
+   */
   submit(envelope: Envelope): Promise<Submitted>;
+  /** Shows those with the file open the agent's cursor where it read. */
+  readAt(sheet: string, ranges: Range[]): Promise<void>;
 }
 
 export interface WorkbookAccess {
@@ -47,7 +59,8 @@ export interface WorkbookStore {
   /** Makes a new, empty workbook for a file just added. */
   create(file: string): Promise<void>;
   read<T>(file: string, look: (workbook: Workbook) => T): Promise<T>;
-  submit(file: string, envelope: Envelope): Promise<Submitted>;
+  submit(file: string, envelope: Envelope, agent: Agent): Promise<Submitted>;
+  presence(file: string, agent: AgentPresence): Promise<void>;
 }
 
 /** The access the Worker gives its tools: memory with the test hook, else the rooms. */
@@ -65,6 +78,12 @@ function entry(row: FileRow): FileEntry {
     role: row.role,
     updatedAt: row.updated_at,
   };
+}
+
+/** The agent as those with a file open see it: as its changes are credited. */
+function agentOf(actor: Actor): Agent {
+  const author = authorOf(actor);
+  return { id: deviceOf(actor), author: { id: author.id, name: author.name } };
 }
 
 /**
@@ -148,7 +167,7 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
               message: 'This agent may only view this file.',
             };
           }
-          const submitted = await store.submit(found.id, envelope);
+          const submitted = await store.submit(found.id, envelope, agentOf(actor));
           if (submitted.placed) {
             await db
               .prepare('UPDATE files SET updated_at = ?2 WHERE id = ?1')
@@ -156,6 +175,15 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
               .run();
           }
           return submitted;
+        },
+        async readAt(sheet, ranges) {
+          const last = ranges.at(-1);
+          if (last === undefined) return;
+          await store.presence(found.id, {
+            ...agentOf(actor),
+            presence: { sheet, ranges, active: { row: last.startRow, col: last.startCol } },
+            activity: 'read',
+          });
         },
       };
     },

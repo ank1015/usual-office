@@ -119,6 +119,10 @@ claude mcp add --transport http usual-office-budget https://usualoffice.com/mcp 
 A change is one envelope, all or none; one the engine refuses, or a malformed operation, or a
 change through a view-only link, is a tool error that says why, and changes nothing.
 
+People with the file open see where the agent is (decision 0018): each tool that reads or writes
+cells (all but `list_files`, `create_file`, `list_sheets` and `operation_schema`) moves its
+cursor to the cells it read or changed, for a minute after its last tool call.
+
 **Agent links**, made by a file's owner (the Share dialog's, when it has them):
 
 | Route                          | Takes                  | Gives                                                 |

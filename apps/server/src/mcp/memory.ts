@@ -43,6 +43,8 @@ export const memoryStore: WorkbookStore = {
     book.placed.push(envelope);
     return Promise.resolve({ placed: true, seq: book.seq });
   },
+  // No device has a workbook of memory open: there is no one to tell.
+  presence: () => Promise.resolve(),
 };
 
 /** The changes placed in a file's order, for tests to see who they were credited to. */

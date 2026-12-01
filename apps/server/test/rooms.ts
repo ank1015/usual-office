@@ -1,5 +1,7 @@
 // A device for the rooms' tests: a WebSocket to a file's room, speaking the protocol
 // (packages/core/src/protocol.ts), with what it was sent kept in order to be read one by one.
+// Who else is there and where (`peers`, `peer`, `peer_left`) is kept apart, in order, read by
+// `presence()`: the other messages are read as if there were none.
 
 import { type Author, engineVersion, type Envelope, type Op, Workbook } from '@usual-office/core';
 import type { ClientMessage, ServerMessage } from '@usual-office/core/protocol';
@@ -8,10 +10,54 @@ import { post, type Server } from './worker.ts';
 
 export type Closed = { code: number; reason: string };
 
+type PresenceMessage = Extract<ServerMessage, { type: 'peers' | 'peer' | 'peer_left' }>;
+
+function isPresence(message: ServerMessage): message is PresenceMessage {
+  return message.type === 'peers' || message.type === 'peer' || message.type === 'peer_left';
+}
+
+/** Messages in the order received, read one by one. */
+class Inbox<T> {
+  readonly #queue: T[] = [];
+  #waiting: ((message: T) => void) | undefined;
+  readonly #closed: Promise<Closed>;
+
+  constructor(closed: Promise<Closed>) {
+    this.#closed = closed;
+  }
+
+  put(message: T) {
+    const waiting = this.#waiting;
+    this.#waiting = undefined;
+    if (waiting === undefined) this.#queue.push(message);
+    else waiting(message);
+  }
+
+  next(): Promise<T> {
+    const message = this.#queue.shift();
+    if (message !== undefined) return Promise.resolve(message);
+    return new Promise((resolve, reject) => {
+      this.#waiting = resolve;
+      void this.#closed.then((closed) => {
+        if (this.#waiting === resolve) {
+          reject(new Error(`Closed (${closed.code} ${closed.reason}) while waiting for a message`));
+        }
+      });
+    });
+  }
+
+  /** What has come and not been read. */
+  get waiting(): readonly T[] {
+    return this.#queue;
+  }
+}
+
 export class Device {
   readonly #ws: WebSocket;
-  readonly #inbox: ServerMessage[] = [];
-  #waiting: ((message: ServerMessage) => void) | undefined;
+  readonly #inbox: Inbox<ServerMessage>;
+  readonly #presence: Inbox<PresenceMessage>;
+  /** The type of every message received, in order, presence or not. */
+  readonly received: ServerMessage['type'][] = [];
   /** Resolves when the server closes the connection. */
   readonly closed: Promise<Closed>;
   #count = 0;
@@ -19,15 +65,16 @@ export class Device {
 
   constructor(ws: WebSocket) {
     this.#ws = ws;
-    ws.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
-      const waiting = this.#waiting;
-      this.#waiting = undefined;
-      if (waiting === undefined) this.#inbox.push(message);
-      else waiting(message);
-    });
     this.closed = new Promise((resolve) => {
       ws.addEventListener('close', (event) => resolve({ code: event.code, reason: event.reason }));
+    });
+    this.#inbox = new Inbox(this.closed);
+    this.#presence = new Inbox(this.closed);
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      this.received.push(message.type);
+      if (isPresence(message)) this.#presence.put(message);
+      else this.#inbox.put(message);
     });
   }
 
@@ -40,18 +87,25 @@ export class Device {
     this.#ws.send(JSON.stringify(message));
   }
 
-  /** The next message from the server, in the order sent. */
+  /** The next message from the server, in the order sent, but those of presence. */
   next(): Promise<ServerMessage> {
-    const message = this.#inbox.shift();
-    if (message !== undefined) return Promise.resolve(message);
-    return new Promise((resolve, reject) => {
-      this.#waiting = resolve;
-      void this.closed.then((closed) => {
-        if (this.#waiting === resolve) {
-          reject(new Error(`Closed (${closed.code} ${closed.reason}) while waiting for a message`));
-        }
-      });
-    });
+    return this.#inbox.next();
+  }
+
+  /** The next message of presence (`peers`, `peer`, `peer_left`), which must be of `type`. */
+  async presence<T extends PresenceMessage['type']>(
+    type: T,
+  ): Promise<Extract<PresenceMessage, { type: T }>> {
+    const message = await this.#presence.next();
+    if (message.type !== type) {
+      throw new Error(`Expected ${type}, got ${JSON.stringify(message).slice(0, 300)}`);
+    }
+    return message as Extract<PresenceMessage, { type: T }>;
+  }
+
+  /** Messages of presence come and not yet read. */
+  get unreadPresence(): readonly PresenceMessage[] {
+    return this.#presence.waiting;
   }
 
   /** The next message, which must be of `type`. */
