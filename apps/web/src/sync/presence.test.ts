@@ -9,7 +9,7 @@ import type {
 import { expect, test } from 'vitest';
 
 import { DeviceCopy } from './device.ts';
-import { FADE_MS, IDLE_MS, PeerStore, POINTING_MS, TAG_MS } from './peers.ts';
+import { FADE_MS, IDLE_MS, PeerStore, POINTING_MS, TAG_MS, WORK_MS } from './peers.ts';
 import {
   type Clock,
   MOST_RANGES,
@@ -187,6 +187,27 @@ test('an agent counts each thing it does, fades after a minute with nothing more
   // Long idle when joining: it is not shown, and is dropped.
   store.all([peer('mcp', claude, at(0, 0), { activity: 'read', at: clock.now() - 5 * IDLE_MS })]);
   expect(store.present).toEqual([]);
+});
+
+test("an agent's outline shows while it works, then goes; its cursor stays until it is idle", () => {
+  const { clock, advance } = fakeClock();
+  const store = new PeerStore(clock);
+  store.peer(peer('mcp', claude, at(0, 0), { activity: 'read' }));
+  expect(store.present[0]).toMatchObject({ working: true, idle: false });
+  advance(WORK_MS - 1);
+  expect(store.present[0]?.working).toBe(true);
+  advance(1);
+  // Done: the outline goes, the cursor stays.
+  expect(store.present[0]).toMatchObject({ working: false, idle: false });
+  // Its next call outlines again.
+  store.peer(peer('mcp', claude, at(0, 0), { activity: 'write' }));
+  expect(store.present[0]).toMatchObject({ working: true, activity: 'write' });
+  advance(IDLE_MS);
+  expect(store.present[0]).toMatchObject({ working: false, idle: true });
+  // A person's selection is theirs while they are there: it does not go.
+  store.peer(peer('c1', robin, at(1, 1), { at: clock.now() }));
+  advance(WORK_MS * 2);
+  expect(store.present.find((p) => p.id === 'guest:robin')?.working).toBe(true);
 });
 
 test('where this tab is: the first at once, then at most every so often, the last kept', () => {

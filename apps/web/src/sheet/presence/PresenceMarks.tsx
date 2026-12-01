@@ -105,6 +105,7 @@ function PeerMarks({ peer, pane, at }: { peer: Present; pane: Pane; at: Placed }
           key={key}
           className="presence-outline"
           data-kind={outline}
+          data-done={peer.working ? undefined : 'true'}
           style={{
             left: box.left,
             top: box.top,

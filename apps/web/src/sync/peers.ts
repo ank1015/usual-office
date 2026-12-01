@@ -20,6 +20,11 @@ export const IDLE_MS = 60_000;
 export const FADE_MS = 200;
 export const TAG_MS = 3_000;
 export const POINTING_MS = 3_000;
+/**
+ * How long an agent's outline stays after each thing it does: it shows where it works, not a
+ * selection of its own, so it goes once it is done; its cursor stays until it is idle.
+ */
+export const WORK_MS = 3_000;
 
 /** Someone else, as drawn. */
 export type Present = {
@@ -35,6 +40,11 @@ export type Present = {
   tag: boolean;
   /** Their mouse moved lately: it shows. */
   pointing: boolean;
+  /**
+   * Their selection's outline shows: a person's while they are there; an agent's for
+   * `WORK_MS` after each thing it does.
+   */
+  working: boolean;
   /** An agent's last: read the cells of its selection, or wrote them. */
   activity: 'read' | 'write' | undefined;
   /** Counts what was heard of them: a new value is news (an agent's next write flashes). */
@@ -251,6 +261,8 @@ export class PeerStore {
       later(idleAt);
       later(person.movedAt + TAG_MS);
       later(person.pointedAt + POINTING_MS);
+      const agent = person.kind === 'agent';
+      if (agent) later(person.heard + WORK_MS);
       present.push({
         id,
         author: person.author,
@@ -260,6 +272,7 @@ export class PeerStore {
         tag: !idle && now < person.movedAt + TAG_MS,
         pointing:
           !idle && person.presence.pointer !== undefined && now < person.pointedAt + POINTING_MS,
+        working: agent ? !idle && now < person.heard + WORK_MS : true,
         activity: person.activity,
         version: person.version,
       });
