@@ -5,6 +5,9 @@
 //
 // Rows and columns are as the engine numbers them, from 0, in operations; addresses (`B3`,
 // `A1:D20`) are as people write them. Tools that take addresses turn them into operations.
+//
+// Each tool that reads cells says where (`OpenWorkbook.readAt`), before it answers, for those with
+// the file open to see the agent's cursor there; a change shows it where it wrote, once placed.
 
 import { McpServer } from '@modelcontextprotocol/server';
 import {
@@ -14,6 +17,7 @@ import {
   type Envelope,
   fromA1,
   type Op,
+  type Range,
   type SheetInfo,
   toA1,
   type Value,
@@ -25,6 +29,7 @@ import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
 import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { checkOperation, OPERATION_TYPES, operationSchema } from './ops.ts';
 import { RoomsUnavailable } from './room.ts';
+import { MAX_PRESENCE_RANGES } from '../rooms/presence.ts';
 
 /** The most cells one read gives, and one set_values writes. */
 export const MAX_CELLS = 20_000;
@@ -158,6 +163,19 @@ async function change(
     );
   }
   return { applied: ops.length, version: submitted.seq };
+}
+
+/** A range of an address the engine gave (`A1:D20`, `B2`). */
+function rangeOfAddress(address: string): Range {
+  const [first = address, last = first] = address.split(':');
+  const a = fromA1(first);
+  const b = fromA1(last);
+  return {
+    startRow: Math.min(a.row, b.row),
+    startCol: Math.min(a.col, b.col),
+    endRow: Math.max(a.row, b.row),
+    endCol: Math.max(a.col, b.col),
+  };
 }
 
 const APPLY_DESCRIPTION = `Changes a workbook. The operations are applied in order as one change, all or none: it is credited to you (for the person you act for), seen live by anyone with the file open, and can be undone. If one is refused, nothing changes and the error says why.
@@ -300,7 +318,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     async (args) => {
       const workbook = await open(args.file);
       const { sheet, address } = splitAddress(args.range.trim(), args.sheet);
-      return workbook.read((book) => {
+      const { found, at } = await workbook.read((book) => {
         const info = sheetOf(book, sheet);
         const read = book.readRange(info.id, address);
         const cells = read.rows.length * (read.rows[0]?.length ?? 0);
@@ -310,11 +328,16 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
           );
         }
         return {
-          sheet: info.name,
-          range: read.address,
-          ...grids(read.rows, args.include ?? ['values', 'formulas']),
+          found: {
+            sheet: info.name,
+            range: read.address,
+            ...grids(read.rows, args.include ?? ['values', 'formulas']),
+          },
+          at: { sheet: info.id, range: read.range },
         };
       });
+      await workbook.readAt(at.sheet, [at.range]);
+      return found;
     },
   );
 
@@ -329,11 +352,26 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     },
     async ({ file, sheet }) => {
       const workbook = await open(file);
-      return workbook.read((book) =>
-        sheet === undefined
-          ? { sheets: book.sheets().map((s) => book.sheetSummary(s.id)) }
-          : book.sheetSummary(sheetOf(book, sheet).id),
-      );
+      const { summary, at } = await workbook.read((book) => {
+        // Its cursor goes to the sheet's used range: the sheet asked for, or the first visible.
+        const shown = sheetOf(book, sheet).id;
+        const used = book.sheetSummary(shown).used;
+        return {
+          summary:
+            sheet === undefined
+              ? { sheets: book.sheets().map((s) => book.sheetSummary(s.id)) }
+              : book.sheetSummary(shown),
+          at: {
+            sheet: shown,
+            range:
+              used === undefined
+                ? { startRow: 0, startCol: 0, endRow: 0, endCol: 0 }
+                : rangeOfAddress(used),
+          },
+        };
+      });
+      await workbook.readAt(at.sheet, [at.range]);
+      return summary;
     },
   );
 
@@ -368,24 +406,40 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
       const limit = args.limit ?? 100;
       const fold = (text: string) => (args.match_case === true ? text : text.toLowerCase());
       const wanted = fold(args.text);
-      return workbook.read((book) => {
+      const { found, at } = await workbook.read((book) => {
         const sheets = args.sheet === undefined ? book.sheets() : [sheetOf(book, args.sheet)];
         const matches: { sheet: string; cell: string; value: string; formula?: string }[] = [];
-        for (const sheet of sheets) {
-          for (const cell of book.cells(sheet.id)) {
-            const text = fold(args.look_in === 'formulas' ? cell.input : cell.display);
-            if (args.whole_cell === true ? text !== wanted : !text.includes(wanted)) continue;
-            if (matches.length === limit) return { matches, more: true };
-            matches.push({
-              sheet: sheet.name,
-              cell: toA1(cell.row, cell.col),
-              value: cell.display,
-              ...(cell.input.startsWith('=') ? { formula: cell.input } : {}),
-            });
+        // Its cursor: the cells found on the first sheet with any.
+        let where: { sheet: string; ranges: Range[] } | undefined;
+        const look = () => {
+          for (const sheet of sheets) {
+            for (const cell of book.cells(sheet.id)) {
+              const text = fold(args.look_in === 'formulas' ? cell.input : cell.display);
+              if (args.whole_cell === true ? text !== wanted : !text.includes(wanted)) continue;
+              if (matches.length === limit) return { matches, more: true };
+              matches.push({
+                sheet: sheet.name,
+                cell: toA1(cell.row, cell.col),
+                value: cell.display,
+                ...(cell.input.startsWith('=') ? { formula: cell.input } : {}),
+              });
+              where ??= { sheet: sheet.id, ranges: [] };
+              if (where.sheet === sheet.id && where.ranges.length < MAX_PRESENCE_RANGES) {
+                where.ranges.push({
+                  startRow: cell.row,
+                  startCol: cell.col,
+                  endRow: cell.row,
+                  endCol: cell.col,
+                });
+              }
+            }
           }
-        }
-        return { matches, more: false };
+          return { matches, more: false };
+        };
+        return { found: look(), at: where };
       });
+      if (at !== undefined) await workbook.readAt(at.sheet, at.ranges);
+      return found;
     },
   );
 
