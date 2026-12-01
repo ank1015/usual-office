@@ -14,8 +14,10 @@ import type { Placed, Transport } from '@usual-office/core/protocol';
 import { opening } from '../file/opening.ts';
 import { saveSynced, type ServerLink, type SheetFile } from '../storage.ts';
 import { DeviceCopy, type Keeper } from './device.ts';
+import { PeerStore } from './peers.ts';
+import { PresenceSender } from './presence.ts';
 import { transportFor } from './serverFiles.ts';
-import type { Sync, SyncPort, SyncState } from './session.ts';
+import type { PresenceLink, Sync, SyncPort, SyncState } from './session.ts';
 
 /** How many of the order's changes are kept after the saved copy before it is renewed. */
 const RENEW_PLACED = 500;
@@ -27,6 +29,11 @@ export type ServerSheet = SheetFile & { server: ServerLink };
 export class ServerSession implements Sync, Keeper {
   /** The workbook the editor shows: the confirmed copy, with the pending changes on it. */
   readonly view: Workbook;
+  /**
+   * Where this tab is, sent through the device once it is attached, and where the others are.
+   * Each tab of the file has its own connection, and says where it is itself.
+   */
+  readonly presence: PresenceLink;
   readonly #file: ServerSheet;
   #confirmed: Workbook | undefined;
   #seq: number;
@@ -58,6 +65,10 @@ export class ServerSession implements Sync, Keeper {
     this.#seq = file.server.seq + (file.server.placed ?? 0);
     this.#sinceCopy = held.length;
     this.#keeps = keeps;
+    this.presence = {
+      here: new PresenceSender((presence) => this.#device?.presence(presence)),
+      peers: new PeerStore(),
+    };
     this.#state = {
       role: 'device',
       saving: false,
@@ -93,9 +104,12 @@ export class ServerSession implements Sync, Keeper {
       view: port.view,
       pending: this.#pending,
       shown: port.shown,
+      peers: this.presence.peers,
       ...(this.#keeps ? { keeper: this } : {}),
     });
     this.#device = device;
+    // Said before the editor was attached.
+    device.presence(this.presence.here.current);
     device.onPlaced((seq) => {
       for (const listener of this.#placedListeners) listener(seq);
     });
@@ -163,6 +177,8 @@ export class ServerSession implements Sync, Keeper {
   }
 
   async leave(): Promise<void> {
+    this.presence.here.stop();
+    this.presence.peers.stop();
     this.#transport?.close();
     await this.#saves;
     this.#device?.dispose();

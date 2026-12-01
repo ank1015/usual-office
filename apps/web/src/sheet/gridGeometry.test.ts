@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { boundaryAt, GridAxis } from './gridGeometry.ts';
+import { boundaryAt, GridAxis, gridPointAt, pointPixels } from './gridGeometry.ts';
 
 test('a sparse axis finds mixed-size rows and boundaries far from its origin', () => {
   const axis = new GridAxis(1_048_576, 21, [
@@ -85,4 +85,56 @@ test('the nearest boundary to a point, past the frozen part scrolled', () => {
   expect(boundaryAt(axis, 150, 500, 200)).toBe(2);
   expect(boundaryAt(axis, 260, 500, 200)).toBe(8);
   expect(boundaryAt(axis, 1e9, 0, 0)).toBe(100);
+});
+
+test('a point of the grid is a cell and where in it, the same whatever the zoom, scroll and sizes', () => {
+  const rows = new GridAxis(100, 20, [[2, 40]]);
+  const cols = new GridAxis(30, 64, [
+    [1, undefined, true],
+    [3, 100],
+  ]);
+  const none = { width: 0, height: 0 };
+  // B is hidden: 64 px in is C's left edge.
+  expect(gridPointAt(rows, cols, { x: 16, y: 5 }, { x: 0, y: 0 }, none)).toEqual({
+    row: 0,
+    col: 0,
+    x: 0.25,
+    y: 0.25,
+  });
+  expect(gridPointAt(rows, cols, { x: 128 + 75, y: 40 + 30 }, { x: 0, y: 0 }, none)).toEqual({
+    row: 2,
+    col: 3,
+    x: 0.75,
+    y: 0.75,
+  });
+  // Scrolled, past the frozen part; in the frozen part, not.
+  const frozen = { width: 64, height: 20 };
+  expect(gridPointAt(rows, cols, { x: 32, y: 10 }, { x: 500, y: 500 }, frozen)).toEqual({
+    row: 0,
+    col: 0,
+    x: 0.5,
+    y: 0.5,
+  });
+  expect(gridPointAt(rows, cols, { x: 64, y: 20 }, { x: 64, y: 40 }, frozen)).toEqual({
+    row: 2,
+    col: 3,
+    x: 0,
+    y: 0.5,
+  });
+  // Past the sheet's end, or over the headers.
+  expect(gridPointAt(rows, cols, { x: 10, y: 10 }, { x: cols.total, y: 0 }, none)).toBeUndefined();
+  expect(gridPointAt(rows, cols, { x: -1, y: 10 }, { x: 0, y: 0 }, none)).toBeUndefined();
+
+  // Drawn back where it was, here with other sizes: the same place in the same cell.
+  const wider = new GridAxis(30, 80, [[3, 200]]);
+  expect(pointPixels(rows, wider, { row: 2, col: 3, x: 0.75, y: 0.75 })).toEqual({
+    x: 240 + 150,
+    y: 40 + 30,
+  });
+  // A hidden column is at its edge; a cell past the sheet's end is in its last.
+  expect(pointPixels(rows, cols, { row: 0, col: 1, x: 0.5, y: 0 })).toEqual({ x: 64, y: 0 });
+  expect(pointPixels(rows, cols, { row: 500, col: 0, x: 0, y: 1 })).toEqual({
+    x: 0,
+    y: rows.total,
+  });
 });

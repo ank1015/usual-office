@@ -22,8 +22,14 @@
 //
 // When `view` and the confirmed copy cannot be kept so (an undo refused, a change the server
 // placed refused here, a change missed), the device asks the server for its whole file again.
+//
+// Where this device is (`presence`) is sent once the server has said who else is there
+// (`peers`, after `welcome`), and again on each connection: a server that says nothing of the
+// others does not pass presence on, and may not take it. Who else is there (`peers`, `peer`, `peer_left`) goes to `Peers`, which forgets
+// them when the connection closes. Neither is a change: nothing of it touches the copies.
 
 import {
+  type Author,
   type Changed,
   CoreError,
   engineVersion,
@@ -31,7 +37,7 @@ import {
   type Op,
   Workbook,
 } from '@usual-office/core';
-import type { Placed, ServerMessage, Transport } from '@usual-office/core/protocol';
+import type { Peer, Placed, Presence, ServerMessage, Transport } from '@usual-office/core/protocol';
 
 import { cross, inPlace } from './moving.ts';
 
@@ -54,6 +60,17 @@ export interface Shown {
 export interface Keeper {
   /** `placed` went on the confirmed copy; `whole` when the copy was replaced. */
   keep(device: DeviceCopy, placed: Placed[], whole: boolean): void;
+}
+
+/** What is told of the others with the file open (`peers.ts`). */
+export interface Peers {
+  /** Who this device is to the server. */
+  joined(author: Author): void;
+  all(peers: readonly Peer[]): void;
+  peer(peer: Peer): void;
+  left(id: string): void;
+  /** The connection closed. */
+  clear(): void;
 }
 
 /** Why the device stopped: its engine must be updated, or the server denied it. */
@@ -96,6 +113,11 @@ export class DeviceCopy {
   #pending: Pending[] = [];
   #shown: Shown;
   #keeper: Keeper | undefined;
+  #peers: Peers | undefined;
+  /** Where this device is, as last said; `undefined` until said. */
+  #presence: Presence | null | undefined;
+  /** The server told of the others on this connection: it takes presence. */
+  #hearsPresence = false;
   #transport: Transport | undefined;
   #unsubscribe: (() => void)[] = [];
   #open = false;
@@ -126,6 +148,7 @@ export class DeviceCopy {
     pending?: readonly Envelope[];
     shown: Shown;
     keeper?: Keeper;
+    peers?: Peers;
   }) {
     this.file = options.file;
     this.#confirmed = options.confirmed;
@@ -133,6 +156,7 @@ export class DeviceCopy {
     this.view = options.view;
     this.#shown = options.shown;
     this.#keeper = options.keeper;
+    this.#peers = options.peers;
     const pending = options.pending ?? [];
     if (pending.length > 0) {
       // Shown as it changes: the editor may have drawn `view` already.
@@ -209,20 +233,30 @@ export class DeviceCopy {
         this.#open = status === 'open';
         this.#welcomed = false;
         this.#inFlight = undefined;
+        this.#hearsPresence = false;
         if (this.#open) this.#hello();
+        else this.#peers?.clear();
         this.#emit();
       }),
     ];
   }
 
   disconnect(): void {
+    if (this.#open) this.#peers?.clear();
     for (const stop of this.#unsubscribe) stop();
     this.#unsubscribe = [];
     this.#transport = undefined;
     this.#open = false;
     this.#welcomed = false;
+    this.#hearsPresence = false;
     this.#inFlight = undefined;
     this.#emit();
+  }
+
+  /** Where this device is now (`null`: nowhere): sent when connected, and on each connection. */
+  presence(presence: Presence | null): void {
+    this.#presence = presence;
+    this.#sendPresence();
   }
 
   /** The server's order does not have this copy (it is ahead of it): the next `hello` asks for its file. */
@@ -243,6 +277,7 @@ export class DeviceCopy {
     switch (message.type) {
       case 'joined':
         this.#role = message.role;
+        this.#peers?.joined(message.author);
         this.#send();
         break;
       case 'welcome': {
@@ -306,6 +341,20 @@ export class DeviceCopy {
         break;
       case 'denied':
         this.#stopped = message.reason;
+        break;
+      case 'peers':
+        this.#peers?.all(message.peers);
+        if (!this.#hearsPresence) {
+          this.#hearsPresence = true;
+          // A new connection: the server knows nothing of where this device is.
+          if (this.#presence !== null) this.#sendPresence();
+        }
+        break;
+      case 'peer':
+        this.#peers?.peer(message.peer);
+        break;
+      case 'peer_left':
+        this.#peers?.left(message.id);
         break;
     }
     if (this.#seq !== seq) for (const listener of this.#placedListeners) listener(this.#seq);
@@ -541,6 +590,12 @@ export class DeviceCopy {
     this.#inFlight = first.envelope.id;
     this.#unanswered = first.envelope.id;
     this.#transport?.send({ type: 'submit', envelope: first.envelope, base: this.#seq });
+  }
+
+  #sendPresence(): void {
+    if (!this.#open || !this.#hearsPresence || this.#stopped !== undefined) return;
+    if (this.#presence === undefined) return;
+    this.#transport?.send({ type: 'presence', presence: this.#presence });
   }
 
   #emit(): void {

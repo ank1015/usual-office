@@ -5,6 +5,8 @@
 import type { Envelope, Op, Workbook } from '@usual-office/core';
 
 import type { Pending, Shown } from './device.ts';
+import type { PeerStore } from './peers.ts';
+import type { PresenceSender } from './presence.ts';
 
 export type SyncState = {
   /**
@@ -43,8 +45,13 @@ export interface SyncPort {
   flushed(): Promise<void>;
 }
 
+/** A file on a server: where this tab is, told to the others, and where they are. */
+export type PresenceLink = { here: PresenceSender; peers: PeerStore };
+
 export interface Sync {
   readonly state: SyncState;
+  /** On a server: who else has the file open, and where. Absent for a file only here. */
+  readonly presence?: PresenceLink | undefined;
   subscribe(listener: () => void): () => void;
   /** The editor is there: the session starts. Returns how to stop. */
   attach(port: SyncPort): () => void;
