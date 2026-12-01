@@ -119,6 +119,15 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         before: Option<String>,
     },
+    /// Sets one of a page's bindings (decision 0024): its range, adding it when the page has no
+    /// binding of the name; no `source` takes it out.
+    SetPageBinding {
+        sheet: String,
+        name: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(type = "DataRange | null"))]
+        source: Option<crate::DataRange>,
+    },
     /// Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`
     /// for every subdomain of one; public ones only. Already allowed, nothing changes.
     AllowDomain { domain: String },
@@ -618,7 +627,8 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         text: Option<String>,
     },
-    /// Starts a comment thread at a cell, `id` its first message's and the thread's.
+    /// Starts a comment thread at a cell, or on an element of a page, `id` its first message's
+    /// and the thread's.
     AddComment {
         sheet: String,
         #[serde(deserialize_with = "whole_number")]
@@ -630,6 +640,11 @@ pub enum Op {
         text: String,
         /// Milliseconds since 1970.
         at: f64,
+        /// On a page, the element the thread is on (its `data-uid`), at row 0, column 0
+        /// (decision 0024).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        element: Option<String>,
     },
     /// Adds a reply to a thread. A resolved thread is reopened.
     ReplyComment {

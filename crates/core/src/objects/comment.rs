@@ -34,6 +34,11 @@ pub struct CommentThread {
     pub id: String,
     pub row: u32,
     pub col: u32,
+    /// On a page, the element it is on (its `data-uid`), at row 0, column 0 (decision 0024):
+    /// kept when the element is taken out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub element: Option<String>,
     pub resolved: bool,
     /// The first message, then the replies in the order they were added. Never empty.
     pub messages: Vec<Comment>,
@@ -115,10 +120,25 @@ impl Workbook {
         &mut self,
         sheet: &str,
         at: CellRef,
+        element: Option<String>,
         message: Comment,
     ) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
-        if !self.sheets[index].bounds().has(at) {
+        if let Some(element) = &element {
+            // On a page: on one of its elements, at row 0, column 0 (decision 0024). The element
+            // may be taken out later, and the thread stays: a file holds it so.
+            self.page(sheet)?;
+            if !crate::page::is_element_id(element) {
+                return Err(Error::InvalidComment(
+                    "an element's ID is 1 to 64 letters, digits, - and _",
+                ));
+            }
+            if at != CellRef::new(0, 0)? {
+                return Err(Error::InvalidComment(
+                    "a comment on an element is at row 0, column 0",
+                ));
+            }
+        } else if !self.sheets[index].bounds().has(at) {
             return Err(Error::Bounds("a comment's cell must be on the sheet"));
         }
         self.check_new_comment_id(&message.id)?;
@@ -127,6 +147,7 @@ impl Workbook {
             id: message.id.clone(),
             row: at.row,
             col: at.col,
+            element,
             resolved: false,
             messages: vec![message],
         });

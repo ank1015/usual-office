@@ -1427,6 +1427,10 @@
           "format": "uint32",
           "minimum": 0
         },
+        "element": {
+          "description": "On a page, the element it is on (its `data-uid`), at row 0, column 0 (decision 0024):\nkept when the element is taken out.",
+          "type": ["string", "null"]
+        },
         "id": {
           "type": "string"
         },
@@ -3415,6 +3419,34 @@
           "required": ["type", "sheet", "element"]
         },
         {
+          "description": "Sets one of a page's bindings (decision 0024): its range, adding it when the page has no\nbinding of the name; no `source` takes it out.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DataRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "type": {
+              "type": "string",
+              "const": "setPageBinding"
+            }
+          },
+          "required": ["type", "sheet", "name"]
+        },
+        {
           "description": "Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`\nfor every subdomain of one; public ones only. Already allowed, nothing changes.",
           "type": "object",
           "properties": {
@@ -5280,7 +5312,7 @@
           "required": ["type", "sheet", "row", "col"]
         },
         {
-          "description": "Starts a comment thread at a cell, `id` its first message's and the thread's.",
+          "description": "Starts a comment thread at a cell, or on an element of a page, `id` its first message's\nand the thread's.",
           "type": "object",
           "properties": {
             "at": {
@@ -5295,6 +5327,10 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "element": {
+              "description": "On a page, the element the thread is on (its `data-uid`), at row 0, column 0\n(decision 0024).",
+              "type": ["string", "null"]
             },
             "id": {
               "type": "string"

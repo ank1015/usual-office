@@ -356,6 +356,13 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
             m.sheet(sheet)?;
             bindings.retain_mut(|binding| m.data(&mut binding.source).is_ok());
         }
+        // A binding whose sheet is gone, or whose cells are, goes with them.
+        Op::SetPageBinding { sheet, source, .. } => {
+            m.sheet(sheet)?;
+            if let Some(source) = source {
+                m.data(source)?;
+            }
+        }
         Op::MoveSheet { sheet, to } => {
             m.sheet(sheet)?;
             m.position(sheet, to);

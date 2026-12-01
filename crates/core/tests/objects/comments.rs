@@ -11,6 +11,7 @@ fn add(row: u32, col: u32, id: &str, text: &str, at: f64) -> Op {
         author: "Ana".into(),
         text: text.into(),
         at,
+        element: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn a_thread_is_a_first_message_and_its_replies_at_a_cell() {
             id: "c1".into(),
             row: 1,
             col: 2,
+            element: None,
             resolved: false,
             messages: vec![
                 message("c1", "Ana", "Is this right?", 1000.0),
@@ -182,6 +184,7 @@ fn comments_that_are_not_valid_are_refused() {
                 author: " ".into(),
                 text: "x".into(),
                 at: 1.0,
+                element: None,
             },
             "invalid_comment",
         ),
@@ -196,6 +199,7 @@ fn comments_that_are_not_valid_are_refused() {
                 author: "a".into(),
                 text: "x".into(),
                 at: 1.0,
+                element: None,
             },
             "unknown_sheet",
         ),

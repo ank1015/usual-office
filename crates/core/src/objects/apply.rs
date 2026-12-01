@@ -25,9 +25,11 @@ impl Workbook {
                 author,
                 text,
                 at,
+                element,
             } => self.add_comment(
                 &sheet,
                 CellRef::new(row, col)?,
+                element,
                 Comment {
                     id,
                     author,

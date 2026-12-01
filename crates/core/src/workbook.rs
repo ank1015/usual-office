@@ -228,6 +228,11 @@ impl Workbook {
             | Op::RemoveElement { .. }
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }) => self.edit_page(&op),
+            Op::SetPageBinding {
+                sheet,
+                name,
+                source,
+            } => self.set_page_binding(&sheet, name, source),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
             Op::SetSheetColor { sheet, mut color } => {

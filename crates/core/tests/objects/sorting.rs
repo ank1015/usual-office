@@ -170,6 +170,7 @@ fn formats_side_borders_links_comments_and_one_row_merges_move_with_their_rows()
             author: "a".into(),
             text: "on the 1".into(),
             at: 0.0,
+            element: None,
         },
     );
     apply(&mut workbook, super::set(SHEET, 2, 3, "merged"));

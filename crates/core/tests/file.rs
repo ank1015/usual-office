@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use usual_core::file::{self, LATEST, PAGES, VALUE_FILTERS, VERSION};
+use usual_core::file::{self, LATEST, PAGES, SITES, VALUE_FILTERS, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
 /// A file as the current version writes it back: every sheet at Excel's size, whatever size the
@@ -1063,7 +1063,7 @@ fn the_v18_fixture_keeps_the_sites_its_pages_may_reach() {
         ["cdn.jsdelivr.net", "*.example.com"]
     );
     let written: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
-    assert_eq!(written["version"], LATEST);
+    assert_eq!(written["version"], SITES);
     assert_eq!(
         written["allowedDomains"],
         serde_json::json!(["cdn.jsdelivr.net", "*.example.com"])
@@ -1084,7 +1084,7 @@ fn a_workbook_is_written_at_version_18_only_while_it_allows_a_site() {
     let written = |workbook: &Workbook| {
         serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()
     };
-    assert_eq!(written(&workbook)["version"], LATEST);
+    assert_eq!(written(&workbook)["version"], SITES);
     for domain in ["cdn.jsdelivr.net", "*.example.com"] {
         workbook
             .apply(Op::RemoveDomain {
@@ -1094,4 +1094,42 @@ fn a_workbook_is_written_at_version_18_only_while_it_allows_a_site() {
     }
     assert_eq!(written(&workbook)["version"], PAGES);
     assert!(written(&workbook).get("allowedDomains").is_none());
+}
+
+#[test]
+fn the_v19_fixture_keeps_comments_on_a_page_s_elements() {
+    let fixture = include_str!("fixtures/v19.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let threads = workbook.comments("page-1").unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0].element.as_deref(), Some("u1"));
+    assert_eq!(threads[0].messages.len(), 2);
+    let written: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
+    assert_eq!(written["version"], LATEST);
+
+    // An earlier version could not hold them, nor may a page's comment be on a cell.
+    let mut earlier: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    earlier["version"] = serde_json::json!(18);
+    assert!(file::from_json(&earlier.to_string()).is_err());
+    let mut on_cell: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    on_cell["sheets"][1]["comments"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("element");
+    assert!(file::from_json(&on_cell.to_string()).is_err());
+}
+
+#[test]
+fn a_workbook_is_written_at_version_19_only_while_a_page_has_a_comment() {
+    let mut workbook = file::from_json(include_str!("fixtures/v19.json")).unwrap();
+    let version = |workbook: &Workbook| {
+        serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()["version"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(version(&workbook), u64::from(LATEST));
+    workbook
+        .apply(Op::DeleteComment { id: "pc1".into() })
+        .unwrap();
+    assert_eq!(version(&workbook), u64::from(SITES));
 }
