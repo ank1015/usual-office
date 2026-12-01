@@ -103,7 +103,12 @@ function ChoiceList({ at }: { at: CellRef }) {
           role="option"
           aria-selected={choice === current}
           data-focused={i === focused || undefined}
-          onPointerEnter={() => setFocused(i)}
+          // Only a pointer that moves takes the highlight: the browser also sends an enter when
+          // the list opens under a pointer at rest, at a moment of its own, which would undo
+          // the arrows pressed since.
+          onPointerMove={() => {
+            if (focusedNow.current !== i) setFocused(i);
+          }}
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => choose(choice)}
         >
