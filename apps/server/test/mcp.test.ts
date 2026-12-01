@@ -49,6 +49,7 @@ test('lists its tools, each with a description and its arguments', async () => {
     'apply_operations',
     'read_page',
     'write_page',
+    'render_page',
     'operation_schema',
   ]);
   for (const tool of tools) {

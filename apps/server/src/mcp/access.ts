@@ -78,7 +78,12 @@ export interface WorkbookStore {
 
 /** The access the Worker gives its tools: memory with the test hook, else the rooms. */
 export function accessFor(env: Env, db: D1Database): WorkbookAccess {
-  return serverAccess(db, env.WORKBOOKS === 'memory' ? memoryStore : roomStore(env));
+  return serverAccess(db, storeFor(env));
+}
+
+/** Where the agents' workbooks are: memory with the test hook, else the rooms. */
+export function storeFor(env: Env): WorkbookStore {
+  return env.WORKBOOKS === 'memory' ? memoryStore : roomStore(env);
 }
 
 type FileRow = { id: string; name: string; owner: string; role: Role; updated_at: number };

@@ -114,6 +114,7 @@ claude mcp add --transport http usual-office-budget https://usualoffice.com/mcp 
 | `insert_rows`      | `{file, before, count?, sheet?}` (row numbers from 1)              | `{applied, version}`                                  |
 | `delete_rows`      | `{file, from, to?, sheet?}`                                        | `{applied, version}`                                  |
 | `apply_operations` | `{file, operations}`: operations, checked against `op.schema.json` | `{applied, version}`                                  |
+| `render_page`      | `{file, page, width?}` (320 to 1920; 1280)                         | a PNG, and `{width, height, errors, timedOut}`        |
 | `operation_schema` | `{type}`                                                           | that operation's JSON Schema                          |
 
 A change is one envelope, all or none; one the engine refuses, or a malformed operation, or a
@@ -154,6 +155,26 @@ upload`, which is how CI uploads a preview.
 Signed-out use needs none of this: the rooms are reached only through the files API, which needs
 the database (step 2).
 
+## 6. Seeing pages (Browser Rendering)
+
+`render_page` (decision [0024](decisions/0024-pages-change-cells-take-comments-and-are-seen.md))
+opens the app in a browser of the server's own, Cloudflare's Browser Rendering (called Browser Run
+in newer dashboards), bound as `BROWSER` (`"browser"` in `apps/server/wrangler.jsonc`), through
+`@cloudflare/puppeteer`. Nothing is created by hand: the binding is the whole of it.
+
+1. The account needs Browser Rendering, which the Workers Free and Paid plans both have; the Free
+   plan's limits (browser time a day, browsers at once) are low, so heavy use of `render_page`
+   wants Workers Paid. `render_page` takes at most 10 pictures a minute per agent, and each closes
+   its browser when done.
+2. CI's `CLOUDFLARE_API_TOKEN` may need **Account › Browser Rendering › Edit** to deploy the
+   binding (not yet tried: add it, then check the first deploy with the binding).
+3. Set the repository variable **`BROWSER_RENDERING`** to `on`.
+
+The next deploy binds it. Without the variable there is no binding, and `render_page` says seeing
+pages isn't available. The browser opens `https://<the address the agent reached>/#/render/<key>`:
+a key good for a minute, for that page alone, read only (`render_keys` in D1, as a hash); the view
+reads the workbook from `GET /api/render/<key>`, in memory, and saves nothing.
+
 ## What CI does
 
 `apps/server/deploy-config.ts` makes `wrangler.deploy.json` from `wrangler.jsonc` and these
@@ -180,3 +201,10 @@ It runs with a local database in `apps/server/.wrangler/` and no email: the code
 answer to `POST /api/auth/start` (the browser's network panel shows it). Agents' workbooks are
 kept in its memory (`WORKBOOKS=memory`), and `/mcp` is at http://localhost:8787/mcp:
 `claude mcp add --transport http usual-office-local http://localhost:8787/mcp`.
+
+`render_page` runs locally too: wrangler runs the `browser` binding with a Chrome of its own,
+which it downloads the first time (into its cache, `~/Library/Caches/.wrangler` on a Mac,
+`~/.cache/.wrangler` on Linux, or `$XDG_CACHE_HOME/.wrangler`). With no network, the Chrome for
+Testing that Playwright installed does instead: link its `chrome-<platform>` folder as
+`<that cache>/chrome/<platform>-<version>/chrome-<platform>`, the version being miniflare's
+`BROWSER_VERSION`.

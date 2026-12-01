@@ -29,4 +29,14 @@ export interface Env {
    * memory (src/mcp/memory.ts) instead of the workbooks' Durable Objects. Never set in a deploy.
    */
   WORKBOOKS?: string;
+  /**
+   * Cloudflare's Browser Rendering, which render_page opens the app in (src/render). Absent until
+   * it is set up (docs/server.md): render_page then says it isn't available.
+   */
+  BROWSER?: Fetcher;
+  /**
+   * `stand-in` only in tests: render_page opens no browser, and gives the address it would have
+   * opened (src/render/browser.ts). Never set in a deploy.
+   */
+  RENDERING?: string;
 }

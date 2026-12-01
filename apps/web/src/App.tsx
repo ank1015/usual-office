@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { FilePage } from './file/FilePage.tsx';
+import { RenderView } from './render/RenderView.tsx';
 import { useRoute } from './route.ts';
 import { LinkPage } from './share/LinkPage.tsx';
 import { isUpgradeBlocked, subscribeToUpgrade } from './storage.ts';
@@ -21,6 +22,8 @@ export function App() {
         <Workspace blocked={blocked} />
       ) : route.page === 'link' ? (
         <LinkPage key={route.token} token={route.token} />
+      ) : route.page === 'render' ? (
+        <RenderView key={route.key} renderKey={route.key} />
       ) : (
         // Keyed, so that opening another file starts its editor afresh.
         <FilePage key={route.id} id={route.id} />

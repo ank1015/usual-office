@@ -33,6 +33,7 @@
         "wrangler",
         "@cloudflare/workers-types",
         "@cloudflare/workers-oauth-provider",
+        "@cloudflare/puppeteer",
         "@modelcontextprotocol/server",
         "@modelcontextprotocol/client",
         "@cfworker/json-schema",

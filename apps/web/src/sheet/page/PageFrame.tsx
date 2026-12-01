@@ -23,6 +23,7 @@ import { useAllowedDomains } from './allowedSites.tsx';
 import { commentOnElement, useCommentMarks } from './PageComments.tsx';
 import { pageChanged, pageRead, pageStarted } from './pageData.ts';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
+import { isPageReport, type PageReport } from './pageReport.ts';
 import { patchesBetween } from './pagePatch.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
 import {
@@ -67,8 +68,23 @@ function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange
   return { bindings, digest: JSON.stringify({ bindings, read }) };
 }
 
-export function PageFrame({ id, title, page }: { id: string; title: string; page: Page }) {
+export function PageFrame({
+  id,
+  title,
+  page,
+  onReport,
+}: {
+  id: string;
+  title: string;
+  page: Page;
+  /** What the page says of itself: what failed, its height, when it settled (render_page's). */
+  onReport?: ((report: PageReport) => void) | undefined;
+}) {
   const editor = useEditor();
+  const reportTo = useRef(onReport);
+  useEffect(() => {
+    reportTo.current = onReport;
+  });
   const { workbook, version } = editor;
   const frame = useRef<HTMLIFrameElement>(null);
   const portRef = useRef<MessagePort | null>(null);
@@ -212,6 +228,10 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     port.addEventListener('message', (event: MessageEvent<BridgeRequest>) => {
       const message = event.data;
       if (typeof message !== 'object' || message === null) return;
+      if (isPageReport(message)) {
+        reportTo.current?.(message);
+        return;
+      }
       if ((message as { kind: string }).kind === 'acted') {
         acted.current = performance.now();
         return;
