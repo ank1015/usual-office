@@ -1,11 +1,13 @@
 // Excel's Comments pane (Review › Comment › Show Comments; spec/reference/excel/78): its title and
 // ✕, a New button that writes a comment on the active cell, and the open sheet's threads by their
 // cells' places, each a card as the comment card draws it; choosing one selects its cell. With
-// none, "There are no comments in this file."
+// none, "There are no comments in this file." On a page, its threads on its elements
+// (`PageComments`, decision 0024).
 
 import type { PointerEvent } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { PageComments } from '../page/PageComments.tsx';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { Thread } from './CommentCard.tsx';
@@ -18,9 +20,16 @@ export function openCommentsPane() {
 }
 
 /** What inside a thread's card is its own control, which choosing the card leaves alone. */
-const CONTROLS = 'button, textarea, input, [role="menu"], [role="dialog"]';
+export const CONTROLS = 'button, textarea, input, [role="menu"], [role="dialog"]';
 
+/** The open tab's threads: a sheet's, or a page's. */
 function CommentsPane() {
+  const editor = useEditor();
+  const page = editor.sheets.find((s) => s.id === editor.sheet)?.kind === 'html';
+  return page ? <PageComments /> : <SheetComments />;
+}
+
+function SheetComments() {
   const editor = useEditor();
   const threads = threadsInOrder(editor);
   const { active } = editor.selection;

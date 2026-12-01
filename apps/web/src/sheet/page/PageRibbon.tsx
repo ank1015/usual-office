@@ -3,8 +3,10 @@
 // look: `PageDesign.tsx`), Code (its HTML beside it, starting it again, and the sites pages may
 // reach: decision 0023), View (the width it
 // is shown at, and full screen: the page alone over the window, not the browser's full screen,
-// which the status bar's button is) and Review (its changes and the workbook's versions).
+// which the status bar's button is) and Review (comments on its elements: decision 0024; its
+// changes and the workbook's versions).
 
+import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
 import { showChanges } from '../history/request.ts';
@@ -12,6 +14,7 @@ import { Button, Group, RibbonTab, SplitButton } from '../ribbon/controls.tsx';
 import { reportTo } from '../ribbon/FileMenu.tsx';
 import { Ribbon, type RibbonTabSpec } from '../ribbon/WorkbookRibbon.tsx';
 import { openVersionHistory } from '../versions/VersionHistory.tsx';
+import { commentOnElement } from './PageComments.tsx';
 import { PageDesign } from './PageDesign.tsx';
 import { PageHome } from './PageHome.tsx';
 import { PageInsert } from './PageInsert.tsx';
@@ -83,8 +86,22 @@ function ViewTab() {
 function ReviewTab() {
   const editor = useEditor();
   const file = useFileInfo();
+  const { edit, selected } = usePageView();
+  const chosen = edit ? selected?.id : undefined;
   return (
     <RibbonTab label="Review tools">
+      <Group name="Comments">
+        <Button
+          label="New Comment"
+          icon="review:new-comment"
+          text
+          disabled={chosen === undefined}
+          onClick={() => {
+            if (chosen !== undefined) commentOnElement(editor.sheet, chosen);
+          }}
+        />
+        <Button label="Show Comments" icon="review:show-comments" text onClick={openCommentsPane} />
+      </Group>
       <Group name="Changes">
         <SplitButton
           label="Changes and History"

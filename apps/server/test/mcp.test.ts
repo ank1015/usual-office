@@ -535,6 +535,83 @@ describe('pages', () => {
     });
     expect(await ok(agent, 'read_range', { file, range: 'A1' })).toMatchObject({ sheet: 'Sheet1' });
   });
+
+  test("an agent starts, replies to and resolves threads on a page's elements, which read_page gives", async () => {
+    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1>Revenue</h1><p>Body</p>' });
+    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({ comments: [] });
+    // Its author and time are the agent's and now, whatever it gave.
+    const before = Date.now();
+    await ok(agent, 'apply_operations', {
+      file,
+      operations: [
+        {
+          type: 'addComment',
+          sheet: 'Report',
+          row: 0,
+          col: 0,
+          element: 'u1',
+          id: 't1',
+          text: 'Too long?',
+        },
+        { type: 'replyComment', thread: 't1', id: 't2', author: 'Someone else', text: 'No', at: 0 },
+      ],
+    });
+    const read = (await ok(agent, 'read_page', { file, page: 'Report' })) as {
+      comments: { messages: { author: string; at: string }[] }[];
+    };
+    expect(read.comments).toEqual([
+      {
+        id: 't1',
+        element: 'u1',
+        resolved: false,
+        messages: [
+          {
+            id: 't1',
+            author: expect.stringContaining('sam@example.com'),
+            text: 'Too long?',
+            at: expect.any(String),
+          },
+          {
+            id: 't2',
+            author: expect.stringContaining('sam@example.com'),
+            text: 'No',
+            at: expect.any(String),
+          },
+        ],
+      },
+    ]);
+    for (const message of read.comments[0]?.messages ?? []) {
+      expect(Date.parse(message.at)).toBeGreaterThanOrEqual(before - 1000);
+    }
+    // Resolved; and a thread stays when its element is taken out.
+    await ok(agent, 'apply_operations', {
+      file,
+      operations: [
+        { type: 'resolveThread', thread: 't1', resolved: true },
+        { type: 'removeElement', sheet: 'Report', element: 'u1' },
+      ],
+    });
+    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
+      comments: [{ id: 't1', element: 'u1', resolved: true }],
+    });
+    // A comment on a page is on an element, at row 0, column 0.
+    expect(
+      await refusal(agent, 'apply_operations', {
+        file,
+        operations: [
+          {
+            type: 'addComment',
+            sheet: 'Report',
+            row: 1,
+            col: 0,
+            element: 'u2',
+            id: 't3',
+            text: 'Hi',
+          },
+        ],
+      }),
+    ).toContain('row 0, column 0');
+  });
 });
 
 test("without the test hook, the tools work on the server's workbooks, in their rooms", async () => {

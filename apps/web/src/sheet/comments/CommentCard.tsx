@@ -197,14 +197,15 @@ export function CommentCard() {
   );
 }
 
-function NewComment({
+/** A new thread: on a cell, or on a page's element (at row 0, column 0: decision 0024). */
+export function NewComment({
   editor,
   at,
   onDone,
   onCancel,
 }: {
   editor: Editor;
-  at: CellRef;
+  at: CellRef & { element?: string };
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -224,6 +225,7 @@ function NewComment({
             sheet: editor.sheet,
             row: at.row,
             col: at.col,
+            ...(at.element === undefined ? {} : { element: at.element }),
             id: crypto.randomUUID(),
             author,
             text,

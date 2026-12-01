@@ -292,3 +292,23 @@
 .comments-pane-thread[aria-current='true'] {
   border-color: var(--x-green, #0f7c41);
 }
+
+.comments-pane-new:disabled {
+  color: var(--x-text-disabled, #bdbdbd);
+  background: var(--x-surface, #fff);
+}
+
+/* A new thread, above the list. */
+.comments-pane > .comments-pane-thread {
+  width: 100%;
+}
+
+/* On a page: the element a thread is on. */
+.comments-pane-anchor {
+  margin: 0 0 8px;
+  overflow: hidden;
+  color: var(--x-text-secondary, #616161);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

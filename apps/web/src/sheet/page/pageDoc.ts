@@ -87,7 +87,9 @@ const BIND = `(function(){
  * edits its text in place (Enter keeps it, Escape does not); Delete takes the selected one out.
  * Marks drawn over the page, in a layer of their own, outline what the pointer is over, what is
  * selected and what each other person has selected. It is sent the changes to elements' attributes
- * and text, which it makes in place: the page's scripts and what they made stay.
+ * and text, which it makes in place: the page's scripts and what they made stay. In Edit mode and
+ * out of it, the layer marks each element with an open comment thread at its top right; the mark,
+ * and the selected element's Comment, open its thread (decision 0024).
  */
 const EDIT = `
   const ID = 'data-uid';
@@ -100,33 +102,40 @@ const EDIT = `
   let selected = null;
   let typing = null;
   let peers = [];
+  let commented = [];
   let layer = null;
+  let layerHost = null;
   const marks = new Map();
+  const pins = new Map();
+  const inLayer = (e) => layerHost !== null && e.target === layerHost;
   const byId = (id) => document.querySelector('[' + ID + '="' + CSS.escape(id) + '"]');
   const owner = (node) => {
     let el = node && node.nodeType === 1 ? node : node && node.parentElement;
     return el ? el.closest('[' + ID + ']') : null;
   };
+  function ensureLayer() {
+    if (layer !== null) return;
+    layerHost = document.createElement('usual-marks');
+    layerHost.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+    layer = layerHost.attachShadow({ mode: 'open' });
+    document.documentElement.append(layerHost);
+  }
   function mark(key, color, label, dashed) {
-    if (layer === null) {
-      const host = document.createElement('usual-marks');
-      host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
-      layer = host.attachShadow({ mode: 'open' });
-      document.documentElement.append(host);
-    }
+    ensureLayer();
     let box = marks.get(key);
     if (!box) {
       box = document.createElement('div');
       box.style.cssText = 'position:fixed;box-sizing:border-box;pointer-events:none;display:none;';
       const tag = document.createElement('span');
       tag.style.cssText = 'position:absolute;left:-2px;bottom:100%;padding:1px 6px;border-radius:3px 3px 0 0;font:600 11px/16px system-ui,sans-serif;color:#fff;white-space:nowrap;';
+      tag.append(document.createElement('span'));
       box.append(tag);
       layer.append(box);
       marks.set(key, box);
     }
     box.style.border = (dashed ? '1px dashed ' : '2px solid ') + color;
     const tag = box.firstChild;
-    tag.textContent = label || '';
+    tag.firstChild.textContent = label || '';
     tag.style.display = label ? 'block' : 'none';
     tag.style.background = color;
     return box;
@@ -143,6 +152,54 @@ const EDIT = `
     box.firstChild.style.bottom = r.top < 18 ? 'auto' : '100%';
     box.firstChild.style.top = r.top < 18 ? '0' : 'auto';
   }
+  // The selected element's Comment, in its label.
+  function commentAction(box) {
+    const tag = box.firstChild;
+    if (tag.childNodes.length > 1) return;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.textContent = 'Comment';
+    action.style.cssText = 'pointer-events:auto;margin:0 -4px 0 6px;padding:0 4px;border:0;border-radius:2px;background:rgba(255,255,255,.22);color:inherit;font:inherit;cursor:pointer;';
+    action.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (selected) post({ kind: 'comment', id: selected.getAttribute(ID) });
+    });
+    tag.append(action);
+  }
+  // An element's comment mark: a speech bubble, which opens its thread.
+  function pin(entry) {
+    ensureLayer();
+    let button = pins.get(entry.id);
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.style.cssText = 'position:fixed;width:20px;height:20px;padding:0;border:0;border-radius:10px 10px 10px 2px;background:#f29900;box-shadow:0 1px 3px rgba(0,0,0,.3);pointer-events:auto;cursor:pointer;display:none;';
+      button.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="display:block;margin:auto"><path d="M2 3h8M2 6h8M2 9h5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>';
+      const id = entry.id;
+      button.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        post({ kind: 'comment', id });
+      });
+      layer.append(button);
+      pins.set(entry.id, button);
+    }
+    button.setAttribute('aria-label', entry.label);
+    button.title = entry.label;
+    return button;
+  }
+  function placePin(button, el) {
+    const r = el && el.isConnected ? el.getBoundingClientRect() : null;
+    if (!r || r.bottom <= 0 || r.top >= innerHeight || (r.width === 0 && r.height === 0)) {
+      button.style.display = 'none';
+      return;
+    }
+    const width = document.documentElement.clientWidth;
+    button.style.display = 'block';
+    button.style.left = Math.max(0, Math.min(r.right - 10, width - 20)) + 'px';
+    button.style.top = Math.max(0, r.top - 10) + 'px';
+  }
   function draw() {
     const shown = new Set();
     if (editing && hovered && hovered !== selected) {
@@ -150,7 +207,9 @@ const EDIT = `
       shown.add('hover');
     }
     if (editing && selected) {
-      place(mark('selected', '#0f6cbd', selected.tagName.toLowerCase()), selected);
+      const box = mark('selected', '#0f6cbd', selected.tagName.toLowerCase());
+      commentAction(box);
+      place(box, selected);
       shown.add('selected');
     }
     for (const peer of peers) {
@@ -159,11 +218,19 @@ const EDIT = `
       shown.add(key);
     }
     for (const [key, box] of marks) if (!shown.has(key)) box.style.display = 'none';
+    const pinned = new Set();
+    for (const entry of commented) {
+      placePin(pin(entry), byId(entry.id));
+      pinned.add(entry.id);
+    }
+    for (const [id, button] of pins) {
+      if (!pinned.has(id)) { button.remove(); pins.delete(id); }
+    }
   }
   let drawing = false;
   function loop() {
     draw();
-    if (editing || peers.length > 0) requestAnimationFrame(loop);
+    if (editing || peers.length > 0 || commented.length > 0) requestAnimationFrame(loop);
     else drawing = false;
   }
   function redraw() {
@@ -220,7 +287,7 @@ const EDIT = `
     'contextmenu', 'submit', 'touchstart', 'touchend'];
   for (const type of swallowed) {
     window.addEventListener(type, (e) => {
-      if (!editing || (typing && typing.contains(e.target))) return;
+      if (!editing || inLayer(e) || (typing && typing.contains(e.target))) return;
       e.preventDefault();
       e.stopPropagation();
       if (type === 'click') {
@@ -230,7 +297,7 @@ const EDIT = `
     }, true);
   }
   window.addEventListener('dblclick', (e) => {
-    if (!editing || typing) return;
+    if (!editing || typing || inLayer(e)) return;
     e.preventDefault();
     e.stopPropagation();
     const el = owner(e.target);
@@ -292,6 +359,9 @@ const EDIT = `
       redraw();
     } else if (msg.kind === 'peers') {
       peers = msg.marks;
+      redraw();
+    } else if (msg.kind === 'comments') {
+      commented = msg.marks;
       redraw();
     }
   });

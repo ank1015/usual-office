@@ -196,6 +196,16 @@ async function change(
   return { applied: ops.length, version: submitted.seq };
 }
 
+/**
+ * A comment an agent writes is its own, written now: its author and time are the agent's and the
+ * server's, whatever it gave.
+ */
+function credited(given: Record<string, unknown>, actor: Actor): Record<string, unknown> {
+  if (given['type'] !== 'addComment' && given['type'] !== 'replyComment') return given;
+  const author = [...authorOf(actor).name].slice(0, 256).join('');
+  return { ...given, author, at: Date.now() };
+}
+
 /** The operations that edit one element of a page (decision 0022). */
 const ELEMENT_EDITS = new Set<Op['type']>([
   'setElementStyle',
@@ -230,7 +240,9 @@ It reads the workbook's sheets, never cells of its own:
 
 A binding follows its cells when rows and columns are inserted or deleted, and when its sheet is renamed; an address in a script does not. Prefer bindings.
 
-Every element shown has an ID, data-uid="…", which the page gives the elements you write without one. People edit the page as it is shown, element by element, by these IDs: when you write a page again, keep the data-uid of each element you keep, and give write_page the version read_page gave you: edits people made since you read it are then made in what you write too. To change one element and nothing else, use apply_operations: setElementStyle {sheet, element, styles: {"color": "#0f7c41", "font-size": null}}, setElementText {sheet, element, text}, setElementContent {sheet, element, html}, setElementAttribute {sheet, element, name, value}, insertElement {sheet, id (new), parent?, before?, html (one element)}, removeElement {sheet, element}, moveElement {sheet, element, parent?, before?}, setPageStyle {sheet, styles}; "sheet" is the page's name or ID, "element" the data-uid.`;
+Every element shown has an ID, data-uid="…", which the page gives the elements you write without one. People edit the page as it is shown, element by element, by these IDs: when you write a page again, keep the data-uid of each element you keep, and give write_page the version read_page gave you: edits people made since you read it are then made in what you write too. To change one element and nothing else, use apply_operations: setElementStyle {sheet, element, styles: {"color": "#0f7c41", "font-size": null}}, setElementText {sheet, element, text}, setElementContent {sheet, element, html}, setElementAttribute {sheet, element, name, value}, insertElement {sheet, id (new), parent?, before?, html (one element)}, removeElement {sheet, element}, moveElement {sheet, element, parent?, before?}, setPageStyle {sheet, styles}; "sheet" is the page's name or ID, "element" the data-uid.
+
+People comment on a page's elements; read_page gives the threads (comments), each with the element it is on (its data-uid; a thread stays when its element is taken out). Reply, resolve and start threads with apply_operations: replyComment {thread, id (new), text}, resolveThread {thread, resolved: true}, addComment {sheet, row: 0, col: 0, element, id (new), text}. Their author and time are set for you.`;
 
 /** A range of an address the engine gave (`A1:D20`, `B2`). */
 function rangeOfAddress(address: string): Range {
@@ -650,7 +662,9 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
           typeof sheet === 'string' && !sheets.some((s) => s.id === sheet)
             ? sheets.find((s) => s.name.toLowerCase() === sheet.toLowerCase())
             : undefined;
-        const checked = checkOperation(named === undefined ? given : { ...given, sheet: named.id });
+        const checked = checkOperation(
+          credited(named === undefined ? given : { ...given, sheet: named.id }, actor),
+        );
         if ('problem' in checked) {
           throw new Refusal(
             `Operation ${index + 1} of ${args.operations.length}: ${checked.problem}. Nothing was changed.`,
@@ -675,7 +689,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     {
       title: 'Read a page',
       description:
-        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, its bindings, each a name and the range of a sheet it reads, and allowedDomains, the sites the workbook lets its pages reach.',
+        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, its bindings, each a name and the range of a sheet it reads, allowedDomains, the sites the workbook lets its pages reach, and comments, the comment threads on its elements: each one\'s id, element (its data-uid), whether it is resolved, and its messages, each with its id, author, text and at (an ISO 8601 time). Reply, resolve and start threads with apply_operations: replyComment {thread, id (new), text}, resolveThread {thread, resolved: true}, addComment {sheet, row: 0, col: 0, element, id (new), text}.',
       inputSchema: z.object({
         file: fileArg,
         page: z.string().min(1).describe('The page, by its name or ID.'),
@@ -700,6 +714,17 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
             ]),
           ),
           allowedDomains: book.allowedDomains(),
+          comments: book.comments(tab.id).map((thread) => ({
+            id: thread.id,
+            element: thread.element ?? null,
+            resolved: thread.resolved,
+            messages: thread.messages.map((message) => ({
+              id: message.id,
+              author: message.author,
+              text: message.text,
+              at: new Date(message.at).toISOString(),
+            })),
+          })),
         };
       });
       await workbook.readAt(read.id, [ORIGIN]);
