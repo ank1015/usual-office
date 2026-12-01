@@ -220,11 +220,11 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
 
   /**
    * Applies operations as one change, an envelope: all, or (one refused) none. Gives back what
-   * the engine answered, or the refusal.
+   * the engine answered, or the refusal. `undo`: they are an earlier change's reverse.
    */
-  function commit(ops: Op[]): { applied: Applied } | { refused: unknown } {
+  function commit(ops: Op[], undo = false): { applied: Applied } | { refused: unknown } {
     const before = handlers.wantsBefore?.() === true ? book.toJson() : undefined;
-    const change = envelope(ops);
+    const change = envelope(ops, undo);
     let applied: Applied;
     try {
       applied = book.applyEnvelope(change);
@@ -299,7 +299,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
     if (entry === undefined) return;
-    const result = commit(entry.ops);
+    const result = commit(entry.ops, direction === 'undo');
     if ('refused' in result) {
       // What undo would put back no longer fits the workbook: the history is of no more use.
       record({ undos: [], redos: [] });
