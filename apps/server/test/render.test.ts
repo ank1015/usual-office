@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { agentLink, connect, mcpClient, ok, refusal } from './agents.ts';
 import { AGENT_ORIGIN, type Server, startServer } from './worker.ts';
 
-const HTML = '<h1>Revenue <span data-bind="revenue"></span></h1>';
+const HTML = '<h1>Revenue <span id="revenue"></span></h1>';
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 type Content = { type: string; text?: string; data?: string; mimeType?: string };
@@ -66,12 +66,7 @@ describe('with a browser', () => {
     agent = await mcpClient(server, connected.tokens.access_token);
     file = ((await ok(agent, 'create_file', { name: 'Budget' })).file as { id: string }).id;
     await ok(agent, 'set_values', { file, anchor: 'A1', values: [['Revenue', 1200]] });
-    await ok(agent, 'write_page', {
-      file,
-      page: 'Summary',
-      html: HTML,
-      bindings: { revenue: 'Sheet1!B1' },
-    });
+    await ok(agent, 'write_page', { file, page: 'Summary', html: HTML });
     page = ((await ok(agent, 'read_page', { file, page: 'Summary' })) as { id: string }).id;
   });
 
@@ -107,7 +102,7 @@ describe('with a browser', () => {
     expect(body.page).toBe(page);
     expect(body.version).toBe(2);
     using workbook = Workbook.fromJson(body.file);
-    expect(workbook.page(page).html).toContain('data-bind="revenue"');
+    expect(workbook.page(page).html).toContain('id="revenue"');
     expect(workbook.cells(workbook.sheets()[0]?.id ?? '')).toContainEqual(
       expect.objectContaining({ row: 0, col: 1, input: '1200' }),
     );

@@ -37,8 +37,11 @@ async function newPage(browser: Browser) {
 }
 
 /** Counts each click on its button into Sheet1!A1, saying how it went. */
-const COUNTER = `<button>Count</button><p id="a1" data-bind="Sheet1!A1"></p><p id="said"></p>
+const COUNTER = `<button>Count</button><p id="a1"></p><p id="said"></p>
 <script>
+usual.onChange(() => usual.getCell('Sheet1!A1').then((cell) => {
+  document.getElementById('a1').textContent = cell.display;
+}));
 document.querySelector('button').addEventListener('click', async () => {
   const [[a1]] = await usual.getRange('Sheet1!A1');
   usual.setCell('Sheet1!A1', String(Number(a1.value.value || 0) + 1)).then(
