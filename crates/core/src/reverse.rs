@@ -51,7 +51,7 @@ pub struct Applied {
 pub struct Changed {
     /// The list of sheets: one was added, removed, moved, renamed, hidden, shown or coloured.
     pub sheets: bool,
-    /// The defined names or the calculation mode.
+    /// The defined names, the calculation mode or the sites pages may reach.
     pub workbook: bool,
     /// What changed on each sheet that did, in no particular order.
     pub on: Vec<SheetChange>,
@@ -129,6 +129,7 @@ pub(crate) struct Before {
     areas: Option<Vec<Vec<Range>>>,
     names: Vec<DefinedName>,
     mode: CalculationMode,
+    domains: Vec<String>,
 }
 
 /// The smallest rectangle around two.
@@ -269,6 +270,10 @@ impl Workbook {
             observe(self, &applied);
             return Ok(vec![applied]);
         }
+        if let Some(applied) = self.apply_domains(&ops)? {
+            observe(self, &applied);
+            return Ok(vec![applied]);
+        }
         if ops.iter().any(|op| opposite(op).is_some()) {
             return match <[Op; 1]>::try_from(ops) {
                 Ok([op]) => {
@@ -337,6 +342,38 @@ impl Workbook {
         Ok(Some(Applied { reverse, changed }))
     }
 
+    /// Sites allowed and taken out (decision 0023), each reversed by its opposite when it changed
+    /// the list: undoing one then leaves the sites others allowed since. `None`, having changed
+    /// nothing, when they are not all such.
+    fn apply_domains(&mut self, ops: &[Op]) -> Result<Option<Applied>, Error> {
+        let is_domain = |op: &Op| matches!(op, Op::AllowDomain { .. } | Op::RemoveDomain { .. });
+        if ops.is_empty() || !ops.iter().all(is_domain) {
+            return Ok(None);
+        }
+        let before = self.domains.clone();
+        let mut reverse = Vec::new();
+        for op in ops {
+            let had = self.domains.clone();
+            if let Err(error) = self.apply_op(op.clone()) {
+                self.set_domains(before);
+                return Err(error);
+            }
+            let added = self.domains.iter().find(|d| !had.contains(d)).cloned();
+            let taken = had.into_iter().find(|d| !self.domains.contains(d));
+            if let Some(domain) = added {
+                reverse.push(Op::RemoveDomain { domain });
+            } else if let Some(domain) = taken {
+                reverse.push(Op::AllowDomain { domain });
+            }
+        }
+        reverse.reverse();
+        let changed = Changed {
+            workbook: self.domains != before,
+            ..Changed::default()
+        };
+        Ok(Some(Applied { reverse, changed }))
+    }
+
     /// One operation at a time, each with its own reverse.
     fn apply_each(
         &mut self,
@@ -393,6 +430,7 @@ impl Workbook {
         Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
+            domains: self.domains.clone(),
         }
     }
 
@@ -444,6 +482,7 @@ impl Workbook {
                     && restore.order.is_none()
                     && restore.names.is_none()
                     && restore.calculation_mode.is_none()
+                    && restore.domains.is_none()
                     && restore
                         .sheets
                         .iter()
@@ -480,6 +519,7 @@ impl Workbook {
             areas,
             names: self.defined_names(),
             mode: self.calculation_mode(),
+            domains: self.domains.clone(),
         }
     }
 
@@ -546,6 +586,10 @@ impl Workbook {
         }
         if self.calculation_mode() != before.mode {
             restore.calculation_mode = Some(before.mode);
+            changed.workbook = true;
+        }
+        if self.domains != before.domains {
+            restore.domains = Some(before.domains.clone());
             changed.workbook = true;
         }
         for put in &restore.put {

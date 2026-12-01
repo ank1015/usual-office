@@ -19,6 +19,8 @@ use crate::{
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
+    /// The sites its pages may reach (decision 0023), in the order they were allowed.
+    pub(crate) domains: Vec<String>,
 }
 
 /// What a tab of a workbook is (decision 0020). Every tab is a sheet of a kind, as Excel's
@@ -93,6 +95,7 @@ impl Workbook {
         Self {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
+            domains: Vec::new(),
         }
     }
 
@@ -100,6 +103,7 @@ impl Workbook {
         Self {
             sheets: Vec::new(),
             formulas: Formulas::default(),
+            domains: Vec::new(),
         }
     }
 
@@ -205,6 +209,11 @@ impl Workbook {
         match op {
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::AddTab { id, name, kind } => self.add_tab(id, name, kind),
+            Op::AllowDomain { domain } => self.allow_domain(&domain),
+            Op::RemoveDomain { domain } => {
+                self.remove_domain(&domain);
+                Ok(())
+            }
             Op::SetPage {
                 sheet,
                 html,

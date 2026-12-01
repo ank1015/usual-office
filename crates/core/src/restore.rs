@@ -50,6 +50,10 @@ pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub calculation_mode: Option<CalculationMode>,
+    /// The sites the workbook's pages may reach, all of them (decision 0023).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub domains: Option<Vec<String>>,
     /// The sheets' IDs, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -661,6 +665,9 @@ impl Workbook {
                 .map(|name| (crate::formula::name_key(&name), name))
                 .collect();
         }
+        if let Some(domains) = restore.domains {
+            self.set_domains(domains);
+        }
         if let Some(mode) = restore.calculation_mode {
             self.formulas.mode = mode;
         }
@@ -685,6 +692,13 @@ impl Workbook {
     }
 
     fn check_restore(&self, restore: &Restore) -> Result<(), Error> {
+        if let Some(domains) = &restore.domains
+            && !crate::page::is_domain_list(domains)
+        {
+            return Err(invalid(
+                "the sites to put back are not a list a workbook keeps: at most 64, each once, by name",
+            ));
+        }
         let mut ids: Vec<&str> = self.sheets.iter().map(|s| s.id.as_str()).collect();
         let mut dropped = BTreeSet::new();
         for id in &restore.drop {

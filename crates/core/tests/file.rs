@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use usual_core::file::{self, LATEST, VALUE_FILTERS, VERSION};
+use usual_core::file::{self, LATEST, PAGES, VALUE_FILTERS, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
 /// A file as the current version writes it back: every sheet at Excel's size, whatever size the
@@ -1045,11 +1045,53 @@ fn a_workbook_is_written_at_version_17_only_while_it_has_a_page() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!(version(&workbook), u64::from(LATEST));
+    assert_eq!(version(&workbook), u64::from(PAGES));
     for page in ["page-1", "page-2"] {
         workbook
             .apply(Op::RemoveSheet { sheet: page.into() })
             .unwrap();
     }
     assert_eq!(version(&workbook), u64::from(VERSION));
+}
+
+#[test]
+fn the_v18_fixture_keeps_the_sites_its_pages_may_reach() {
+    let fixture = include_str!("fixtures/v18.json");
+    let workbook = file::from_json(fixture).unwrap();
+    assert_eq!(
+        workbook.allowed_domains(),
+        ["cdn.jsdelivr.net", "*.example.com"]
+    );
+    let written: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
+    assert_eq!(written["version"], LATEST);
+    assert_eq!(
+        written["allowedDomains"],
+        serde_json::json!(["cdn.jsdelivr.net", "*.example.com"])
+    );
+
+    // An earlier version could not hold them; nor can a file hold one an operation would refuse.
+    let mut earlier: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    earlier["version"] = serde_json::json!(17);
+    assert!(file::from_json(&earlier.to_string()).is_err());
+    let mut local: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    local["allowedDomains"] = serde_json::json!(["localhost"]);
+    assert!(file::from_json(&local.to_string()).is_err());
+}
+
+#[test]
+fn a_workbook_is_written_at_version_18_only_while_it_allows_a_site() {
+    let mut workbook = file::from_json(include_str!("fixtures/v18.json")).unwrap();
+    let written = |workbook: &Workbook| {
+        serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()
+    };
+    assert_eq!(written(&workbook)["version"], LATEST);
+    for domain in ["cdn.jsdelivr.net", "*.example.com"] {
+        workbook
+            .apply(Op::RemoveDomain {
+                domain: domain.into(),
+            })
+            .unwrap();
+    }
+    assert_eq!(written(&workbook)["version"], PAGES);
+    assert!(written(&workbook).get("allowedDomains").is_none());
 }

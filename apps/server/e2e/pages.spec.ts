@@ -1,7 +1,8 @@
 // A page an agent writes (decision 0021), through the real Worker (`wrangler dev`): Claude, signed
 // in for the file's owner, writes a page reading a sheet with `write_page`; the owner, with the
 // file open, sees the new tab and the page in it at once, and what it shows change when Claude
-// changes the cells it reads.
+// changes the cells it reads. Claude then allows a site the page may reach (spec/pages/network.md,
+// PAGES-NET-005), which read_page gives and the owner's status bar shows.
 
 import { expect, type Page, test } from '@playwright/test';
 
@@ -76,4 +77,20 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
     arguments: { file, anchor: 'Sheet1!B1', values: [[1500]] },
   });
   await expect(shown.getByRole('heading')).toHaveText('Revenue 1500');
+
+  const allowed = await claude.callTool({
+    name: 'apply_operations',
+    arguments: { file, operations: [{ type: 'allowDomain', domain: 'cdn.jsdelivr.net' }] },
+  });
+  expect(allowed.isError, JSON.stringify(allowed.content)).toBeFalsy();
+  const status = page.getByRole('group', { name: 'Page status' });
+  await expect(status).toContainText('Reaches cdn.jsdelivr.net');
+  const read = await claude.callTool({ name: 'read_page', arguments: { file, page: 'Summary' } });
+  const [content] = read.content as { text: string }[];
+  expect(JSON.parse(content?.text ?? '{}')).toMatchObject({ allowedDomains: ['cdn.jsdelivr.net'] });
+  const refused = await claude.callTool({
+    name: 'apply_operations',
+    arguments: { file, operations: [{ type: 'allowDomain', domain: 'localhost' }] },
+  });
+  expect(refused.isError).toBe(true);
 });

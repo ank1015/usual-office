@@ -7,6 +7,7 @@
 
 mod edit;
 pub(crate) mod html;
+mod sites;
 
 use std::collections::BTreeSet;
 
@@ -21,6 +22,8 @@ use crate::{
 
 pub use edit::StyleChanges;
 pub(crate) use edit::{Edit, apply_onto, gone_ids, ids_in};
+pub use sites::MAX_ALLOWED_DOMAINS;
+pub(crate) use sites::is_list as is_domain_list;
 
 /// The element at `index` of `html`, as people would say it: its kind, and the start of its
 /// text, as "the heading “Quarter summary”".

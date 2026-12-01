@@ -559,6 +559,12 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.calculationMode());
   }
 
+  /** The sites the workbook's pages may reach (decision 0023), by name: `example.com`, or
+   * `*.example.com` for every subdomain of it. */
+  allowedDomains(): string[] {
+    return this.#inner.allowedDomains();
+  }
+
   /** The worksheet's saved outline groups. */
   outlineGroups(sheet: string): OutlineGroup[] {
     return call(() => this.#inner.outlineGroups(sheet));

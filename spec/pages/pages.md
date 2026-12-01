@@ -53,7 +53,8 @@ the box) makes what is in the box the page's HTML, as one change: undone as one,
 ### PAGES-TAB-005: Showing a page
 
 A page runs in a frame of its own, named by the page's name, as a browser runs a page: its styles
-and its scripts. It has no network: what is not in its HTML does not load.
+and its scripts. It reaches only the sites its workbook allows (`spec/pages/network.md`): with
+none, what is not in its HTML does not load.
 
 ### PAGES-TAB-006: What a page reads
 

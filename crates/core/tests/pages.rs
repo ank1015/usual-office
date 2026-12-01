@@ -377,3 +377,57 @@ fn a_page_written_at_the_same_time_as_an_edit_keeps_the_edit() {
     let removed = op(json!({ "type": "removeElement", "sheet": PAGE, "element": "u1" }));
     assert!(book.transform(&edit, &removed).is_empty());
 }
+
+#[test]
+fn sites_are_allowed_taken_out_and_undone_by_themselves() {
+    let mut book = book();
+    let allow = |domain: &str| op(json!({ "type": "allowDomain", "domain": domain }));
+    let applied = book.apply_with_reverse(allow("CDN.jsdelivr.net.")).unwrap();
+    assert!(applied.changed.workbook);
+    book.apply(allow("*.example.com")).unwrap();
+    book.apply(allow("cdn.jsdelivr.net")).unwrap();
+    book.apply(allow("example.com")).unwrap();
+    assert_eq!(
+        book.allowed_domains(),
+        ["cdn.jsdelivr.net", "example.com", "*.example.com"]
+    );
+    book.apply(op(
+        json!({ "type": "removeDomain", "domain": "example.com" }),
+    ))
+    .unwrap();
+
+    // Undoing the first leaves the site allowed since.
+    book.apply_ops_with_reverse(applied.reverse).unwrap();
+    assert_eq!(book.allowed_domains(), ["*.example.com"]);
+    let taken = book
+        .apply_with_reverse(op(
+            json!({ "type": "removeDomain", "domain": "*.example.com" }),
+        ))
+        .unwrap();
+    assert!(book.allowed_domains().is_empty());
+    book.apply_ops_with_reverse(taken.reverse).unwrap();
+    assert_eq!(book.allowed_domains(), ["*.example.com"]);
+
+    for refused in [
+        "localhost",
+        "printer.local",
+        "db.internal",
+        "router.lan",
+        "nas.home.arpa",
+        "192.168.1.1",
+        "[::1]",
+        "*",
+        "*.com",
+        "com",
+        "exa mple.com",
+        "https://example.com",
+    ] {
+        let error = book.apply(allow(refused)).unwrap_err();
+        assert_eq!(error.code(), "invalid_domain", "{refused}");
+    }
+    for n in 1..64 {
+        book.apply(allow(&format!("s{n}.example.org"))).unwrap();
+    }
+    let error = book.apply(allow("one-more.example.org")).unwrap_err();
+    assert_eq!(error.code(), "invalid_domain");
+}

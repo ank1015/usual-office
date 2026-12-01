@@ -78,6 +78,8 @@ pub enum Error {
     InvalidPage(&'static str),
     /// No element of the page has the ID.
     UnknownElement(String),
+    /// A site that pages may not be allowed to reach: it, and why.
+    InvalidDomain(String, &'static str),
     /// What undo would put back does not fit the workbook as it is: why is said.
     InvalidRestore(&'static str),
     /// A change's envelope is not valid: why is said.
@@ -123,6 +125,7 @@ impl Error {
             Self::NotAPage(_) => "not_a_page",
             Self::InvalidPage(_) => "invalid_page",
             Self::UnknownElement(_) => "unknown_element",
+            Self::InvalidDomain(..) => "invalid_domain",
             Self::InvalidRestore(_) => "invalid_restore",
             Self::InvalidEnvelope(_) => "invalid_envelope",
         }
@@ -145,6 +148,7 @@ impl fmt::Display for Error {
             Self::NotAGrid(name) => write!(f, "{name:?} has no cells: it is not a sheet"),
             Self::NotAPage(name) => write!(f, "{name:?} is not an HTML page"),
             Self::UnknownElement(id) => write!(f, "no element of the page has the ID {id:?}"),
+            Self::InvalidDomain(domain, why) => write!(f, "{domain:?} cannot be allowed: {why}"),
             Self::InvalidFormat(why)
             | Self::Bounds(why)
             | Self::InvalidLink(why)

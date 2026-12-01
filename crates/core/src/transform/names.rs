@@ -277,6 +277,8 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         // place. What it does to what is moved past it is in `Effect::of`.)
         Op::AddSheet { .. }
         | Op::AddTab { .. }
+        | Op::AllowDomain { .. }
+        | Op::RemoveDomain { .. }
         | Op::PasteSheet { .. }
         | Op::SetCalculationMode { .. }
         | Op::CalculateWorkbook

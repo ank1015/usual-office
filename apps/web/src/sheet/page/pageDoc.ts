@@ -1,6 +1,7 @@
 // A page's document, as its frame runs it (decision 0021): the page's own HTML, after what the
 // frame needs first. In a frame of its own (`sandbox="allow-scripts"`, no same origin), with no
-// network (the components' policy), and `window.usual`, its bridge to the workbook. Elements
+// network but the sites the workbook allows (decision 0023), and `window.usual`, its bridge to
+// the workbook. Elements
 // with `data-bind="<binding>"` show what the binding's cells show, kept up to date.
 
 import {
@@ -296,6 +297,28 @@ const EDIT = `
   });
 `;
 
+/**
+ * The frame's policy: the components' (no network), and the sites the workbook allows, over
+ * https, for scripts, styles, fonts, images, media, frames and requests (decision 0023). A site
+ * is as the engine keeps it, `example.com` or `*.example.com`: a policy's own words for both.
+ */
+export function pagePolicy(domains: readonly string[]): string {
+  if (domains.length === 0) return COMPONENT_CSP;
+  const sites = domains.map((domain) => `https://${domain}`).join(' ');
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' blob: ${sites}`,
+    `style-src 'unsafe-inline' blob: ${sites}`,
+    `img-src data: blob: ${sites}`,
+    `font-src data: blob: ${sites}`,
+    `media-src data: blob: ${sites}`,
+    `frame-src ${sites}`,
+    `connect-src ${sites}`,
+  ]
+    .join('; ')
+    .concat(';');
+}
+
 /** A whole document (`<!doctype`, `<html`, `<head` or `<body`), or a fragment of one. */
 function isDocument(html: string): boolean {
   return /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype|html|head|body)[\s>]/i.test(html);
@@ -305,10 +328,14 @@ function isDocument(html: string): boolean {
  * The page's frame's document. What comes before the page's own `<html>` the parser puts in its
  * head, first: the policy, then the bridge, before any script of the page's runs.
  */
-export function buildPageDoc(html: string, meta: PageMeta): string {
+export function buildPageDoc(
+  html: string,
+  meta: PageMeta,
+  domains: readonly string[] = [],
+): string {
   const first = [
     '<meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="${COMPONENT_CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(pagePolicy(domains))}">`,
     `<script>${bridgeShim(escapeJsonForScript(meta), EDIT)}</script>`,
     `<script>${BIND}</script>`,
   ];

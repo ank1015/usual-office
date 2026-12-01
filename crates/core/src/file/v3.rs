@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
-use super::{CellV1 as Cell, FORMAT, LATEST, VALUE_FILTERS, VERSION, empty_workbook, invalid};
+use super::{
+    CellV1 as Cell, FORMAT, LATEST, PAGES, VALUE_FILTERS, VERSION, empty_workbook, invalid,
+};
 use crate::insert::InsertObjects;
 use crate::objects::Table;
 use crate::range::Region;
@@ -91,6 +93,11 @@ pub(super) struct FileRef<'a> {
     defined_names: Vec<DefinedName>,
     #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(
+        rename = "allowedDomains",
+        skip_serializing_if = "<[String]>::is_empty"
+    )]
+    allowed_domains: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -140,8 +147,10 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if workbook.sheets.iter().any(|s| s.kind != SheetKind::Sheet) {
+            version: if !workbook.domains.is_empty() {
                 LATEST
+            } else if workbook.sheets.iter().any(|s| s.kind != SheetKind::Sheet) {
+                PAGES
             } else if workbook.sheets.iter().any(|s| s.objects.insert.is_v16()) {
                 VALUE_FILTERS
             } else {
@@ -151,6 +160,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
+            allowed_domains: &workbook.domains,
         }
     }
 }
@@ -201,6 +211,8 @@ struct FileV3 {
     defined_names: Vec<DefinedName>,
     #[serde(default, rename = "calculationMode")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(default, rename = "allowedDomains")]
+    allowed_domains: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -347,6 +359,8 @@ pub(super) enum Charts {
 }
 
 /// A file of version 3's shape: version 3, or version 4 with its charts' new fields.
+// Each part of a file in turn, read as the operations that make it.
+#[allow(clippy::too_many_lines)]
 pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error> {
     let file: FileV3 = serde_json::from_str(json).map_err(invalid)?;
     refuse_what_later_versions_add(&file)?;
@@ -442,15 +456,44 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
     }
     workbook.formulas.set_defer_recalc(false);
     workbook.formulas.rebuild(&workbook.sheets);
-    if let Some(mode) = file.calculation_mode {
-        workbook
-            .apply(Op::SetCalculationMode { mode })
-            .map_err(invalid)?;
-    }
+    workbook_wide(
+        &mut workbook,
+        file.version,
+        file.calculation_mode,
+        &file.allowed_domains,
+    )?;
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
     Ok(workbook)
+}
+
+/// What a file keeps of the workbook as a whole: its calculation mode, and the sites its pages
+/// may reach, which only version 18 and after can hold.
+fn workbook_wide(
+    workbook: &mut Workbook,
+    version: u32,
+    calculation_mode: Option<CalculationMode>,
+    domains: &[String],
+) -> Result<(), Error> {
+    if let Some(mode) = calculation_mode {
+        workbook
+            .apply(Op::SetCalculationMode { mode })
+            .map_err(invalid)?;
+    }
+    if !domains.is_empty() && version < 18 {
+        return Err(invalid(format!(
+            "a version {version} file cannot hold sites its pages may reach"
+        )));
+    }
+    for domain in domains {
+        workbook
+            .apply(Op::AllowDomain {
+                domain: domain.clone(),
+            })
+            .map_err(invalid)?;
+    }
+    Ok(())
 }
 
 // Serde's `skip_serializing_if` gives a reference.
