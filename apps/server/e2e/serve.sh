@@ -10,6 +10,9 @@ port=$1
 state=.wrangler/e2e-$port
 rm -rf "$state"
 wrangler d1 migrations apply DB --local --persist-to "$state" >/dev/null
+# render_page's browser is Playwright's Chromium, not one wrangler downloads (e2e/local-chrome.ts).
+export XDG_CACHE_HOME="$PWD/.wrangler/xdg-cache"
+node e2e/local-chrome.ts "$XDG_CACHE_HOME"
 # The Worker sees the address it is served at (not usualoffice.com, its route): OAuth's issuer is
 # that address.
 exec wrangler dev --port "$port" --persist-to "$state" --var DEV_CODES:on \
