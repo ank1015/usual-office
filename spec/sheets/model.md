@@ -119,7 +119,9 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
 
 ### SHEETS-MODEL-005: Sheets
 
-`workbook.sheets()` lists each sheet as `{ id, name, color, hidden }`: `color` its tab's colour
+`workbook.sheets()` lists each sheet as `{ id, name, kind, color, hidden }`: `kind` what the tab
+is, `'sheet'` for a grid of cells (the only kind there is yet: a workbook's tabs will be of other
+kinds too, `docs/decisions/0020-a-workbook-of-many-kinds.md`), `color` its tab's colour
 (`#rrggbb`, or `null`), `hidden` whether it is hidden.
 
 - `{ type: 'setSheetColor', sheet, color }` sets it, `null` for none.

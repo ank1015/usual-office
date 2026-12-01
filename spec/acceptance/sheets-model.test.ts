@@ -836,10 +836,25 @@ describe('[SHEETS-MODEL-004] a sheet has a size', () => {
 });
 
 describe('[SHEETS-MODEL-005] sheets', () => {
+  test('every sheet there is yet is a grid: added, copied, or opened from its file', () => {
+    using workbook = Workbook.create();
+    workbook.apply({ type: 'addSheet', id: 'sheet-2', name: 'Sheet2' });
+    workbook.apply({ type: 'duplicateSheet', sheet: 'sheet-2', id: 'sheet-3' });
+    expect(workbook.sheets().map((s) => s.kind)).toEqual(['sheet', 'sheet', 'sheet']);
+    using opened = Workbook.fromJson(workbook.toJson());
+    expect(opened.sheets().map((s) => s.kind)).toEqual(['sheet', 'sheet', 'sheet']);
+  });
+
   test('a sheet has a colour and can be hidden, but not the last shown one', () => {
     using workbook = Workbook.create();
     const sheet = first(workbook);
-    expect(workbook.sheets()[0]).toEqual({ id: sheet, name: 'Sheet1', color: null, hidden: false });
+    expect(workbook.sheets()[0]).toEqual({
+      id: sheet,
+      name: 'Sheet1',
+      kind: 'sheet',
+      color: null,
+      hidden: false,
+    });
     workbook.apply({ type: 'setSheetColor', sheet, color: '#C8571B' });
     expect(workbook.sheets()[0]).toMatchObject({ color: '#c8571b', hidden: false });
     workbook.apply({ type: 'addSheet', id: 's2', name: 'Two' });
@@ -916,6 +931,7 @@ describe('[SHEETS-MODEL-005] sheets', () => {
     expect(workbook.sheets()[1]).toEqual({
       id: 'copy',
       name: 'Copy of Sheet1 3',
+      kind: 'sheet',
       color: null,
       hidden: false,
     });
@@ -1061,8 +1077,8 @@ describe('[SHEETS-MODEL-006] kept', () => {
     );
     using opened = Workbook.fromJson(v1);
     expect(opened.sheets()).toEqual([
-      { id: 'sheet-1', name: 'Budget', color: null, hidden: false },
-      { id: 'b2c3', name: 'Notes', color: null, hidden: false },
+      { id: 'sheet-1', name: 'Budget', kind: 'sheet', color: null, hidden: false },
+      { id: 'b2c3', name: 'Notes', kind: 'sheet', color: null, hidden: false },
     ]);
     for (const id of ['sheet-1', 'b2c3']) {
       expect(opened.formats(id)).toEqual([]);

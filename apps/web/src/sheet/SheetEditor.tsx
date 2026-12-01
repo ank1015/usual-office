@@ -7,23 +7,16 @@ import { saveChanges, type SheetFile, updateFile } from '../storage.ts';
 import type { Pending } from '../sync/device.ts';
 import type { Sync, SyncState } from '../sync/session.ts';
 import { BottomBar } from './bottom/BottomBar.tsx';
-import { CommentCard } from './comments/CommentCard.tsx';
 import { type Change, type Editor, EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
-import { Grid } from './Grid.tsx';
+import { openTab } from './kinds.tsx';
 import { ChangesHost } from './history/ChangesHost.tsx';
-import { LinkLayer } from './links/LinkLayer.tsx';
-import { GridMenu } from './menu/GridMenu.tsx';
-import { NoteBoxes } from './notes/NoteBoxes.tsx';
 import { PresenceContext, useReportPresence } from './presence/presence.tsx';
-import { SheetPanels } from './SheetPanels.tsx';
-import { TablePopups } from './table/TablePopups.tsx';
 import { reportTo } from './ribbon/FileMenu.tsx';
 import { DialogHost, usePaneId } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { SearchBox } from './ribbon/SearchBox.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
-import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { showToast, Toasts } from './toast.tsx';
 import {
   VERSION_PANE,
@@ -328,6 +321,8 @@ export function SheetEditor({
       : 'saved';
 
   const update = shared?.update === true;
+  // A tab is shown as its kind is (decision 0020).
+  const tab = openTab(editor);
 
   return (
     <EditorContext value={editor}>
@@ -420,7 +415,7 @@ export function SheetEditor({
               <AccountButton afterClose={editor.focusGrid} />
             </header>
             <div className="x-ribbon-slot" inert={viewing !== undefined || readOnly}>
-              <WorkbookRibbon />
+              <tab.Ribbon />
             </div>
             <WorkbookOrVersion
               restore={(version) => {
@@ -433,16 +428,11 @@ export function SheetEditor({
                 );
               }}
             >
-              <Grid key={`${editor.sheet}:${editor.opening}`} />
-              <BottomBar />
+              <tab.Body />
+              <BottomBar status={tab.Status} />
             </WorkbookOrVersion>
-            <GridMenu />
-            <SheetPanels />
+            <tab.Over />
             <ChangesHost fileId={file.id} server={file.server} sync={sync} />
-            <CommentCard />
-            <NoteBoxes />
-            <LinkLayer />
-            <TablePopups />
             <DialogHost />
             <Toasts />
             <Tooltips />

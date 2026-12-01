@@ -11,7 +11,7 @@ import { listVersions, readVersion, type VersionInfo } from '../../storage.ts';
 import { BottomBar } from '../bottom/BottomBar.tsx';
 import { type Editor, EditorContext, useEditorState } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
-import { Grid } from '../Grid.tsx';
+import { openTab } from '../kinds.tsx';
 import { saveWorkbook } from '../ribbon/download.ts';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -259,11 +259,12 @@ function ReadOnly({ workbook }: { workbook: Workbook }) {
     const input = shown.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
     if (input) input.readOnly = true;
   });
+  const tab = openTab(editor);
   return (
     <EditorContext value={editor}>
       <div ref={shown} className="x-version-view">
-        <Grid key={`${editor.sheet}:${editor.opening}`} />
-        <BottomBar />
+        <tab.Body />
+        <BottomBar status={tab.Status} />
       </div>
     </EditorContext>
   );

@@ -276,7 +276,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     {
       title: 'List sheets',
       description:
-        "A workbook's sheets, in order: each one's ID, name, whether it is hidden, and its used range.",
+        'A workbook\'s tabs, in order: each one\'s ID, name, kind, whether it is hidden, and its used range. The kind is "sheet" for a grid of cells, the only kind yet: a workbook will hold tabs of other kinds too, which have no cells.',
       inputSchema: z.object({ file: fileArg }),
       annotations: readOnly,
     },
@@ -288,6 +288,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
           return {
             id: sheet.id,
             name: sheet.name,
+            kind: sheet.kind,
             hidden: sheet.hidden,
             ...(used === undefined ? {} : { used }),
           };
