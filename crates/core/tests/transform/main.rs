@@ -74,6 +74,9 @@ fn book() -> Workbook {
             "html": "<main><h1>Sales</h1><p data-bind=\"amounts\"></p></main>",
         "bindings": [{ "name": "amounts", "source": { "sheet": TWO, "range": area("B2:B6") } }] }),
     ));
+    ops.push(op(
+        json!({ "type": "allowDomain", "domain": "api.example.org" }),
+    ));
     for row in 1..=10 {
         ops.push(set(ONE, &format!("A{row}"), &row.to_string()));
     }
@@ -273,10 +276,12 @@ fn variant(op: &Op) -> usize {
         Op::RemoveElement { .. } => 118,
         Op::MoveElement { .. } => 119,
         Op::SetPageStyle { .. } => 120,
+        Op::AllowDomain { .. } => 121,
+        Op::RemoveDomain { .. } => 122,
     }
 }
 
-const VARIANTS: usize = 121;
+const VARIANTS: usize = 123;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -392,6 +397,8 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "moveElement", "sheet": PAGE, "element": "u3", "parent": "u1",
             "before": "u2" }),
         json!({ "type": "setPageStyle", "sheet": PAGE, "styles": { "background": "#f6f7f9" } }),
+        json!({ "type": "allowDomain", "domain": "cdn.jsdelivr.net" }),
+        json!({ "type": "removeDomain", "domain": "api.example.org" }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
         json!({ "type": "clearCells", "sheet": ONE, "ranges": [area("A3:A5"), area("C4")] }),

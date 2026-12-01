@@ -38,6 +38,8 @@ type PageView = {
   selected: Selected | undefined;
   /** An element to select, once the page has it (one just inserted). */
   choose: { id: string; count: number } | undefined;
+  /** The sites the workbook's pages may reach, open to change (decision 0023). */
+  sites: boolean;
 };
 
 const DEFAULTS: PageView = {
@@ -48,6 +50,7 @@ const DEFAULTS: PageView = {
   edit: false,
   selected: undefined,
   choose: undefined,
+  sites: false,
 };
 let view = DEFAULTS;
 const listeners = new Set<() => void>();

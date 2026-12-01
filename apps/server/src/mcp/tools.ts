@@ -222,7 +222,7 @@ function addressOf(sheet: string, range: Range): string {
 
 const PAGE_DESCRIPTION = `Writes an HTML page of the workbook, a tab of its own beside its sheets, making it when no tab has its name. People with the file open see it live, rendered across the whole page; it is one change, credited to you, and can be undone.
 
-The page runs in a sandboxed frame with no network: everything it uses is inline (<style>, <script>, images as data: URLs). Libraries from a CDN do not load. Put content in the markup and use script for behaviour, so that people can still edit it.
+The page runs in a sandboxed frame that reaches only the sites the workbook allows (read_page gives them as allowedDomains; none at first): over https, it may load scripts, styles, fonts, images, media and frames from them, and fetch from them. Anything else must be inline (<style>, <script>, images as data: URLs). To use a library from a CDN or data from an API, allow its site first, with apply_operations: allowDomain {domain: "cdn.jsdelivr.net"} (a host name, or "*.example.com" for its subdomains; not localhost, local names or IP addresses; at most 64), and removeDomain {domain} when no page needs it. People see which sites a page reaches. A site the page fetches from must allow any origin (Access-Control-Allow-Origin: *); requests carry no cookies. Put content in the markup and use script for behaviour, so that people can still edit it.
 
 It reads the workbook's sheets, never cells of its own:
 - data-bind: an element with data-bind="name" (or an address, data-bind="Sheet1!B2") shows what the binding's cells show (their formatted text), kept up to date: one cell's text; a <table>'s rows, one cell each; a <ul> or <ol>'s items; anything else, the cells' text joined by ", ".
@@ -675,7 +675,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     {
       title: 'Read a page',
       description:
-        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, and its bindings, each a name and the range of a sheet it reads.',
+        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, its bindings, each a name and the range of a sheet it reads, and allowedDomains, the sites the workbook lets its pages reach.',
       inputSchema: z.object({
         file: fileArg,
         page: z.string().min(1).describe('The page, by its name or ID.'),
@@ -699,6 +699,7 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
               addressOf(names.get(source.sheet) ?? source.sheet, source.range),
             ]),
           ),
+          allowedDomains: book.allowedDomains(),
         };
       });
       await workbook.readAt(read.id, [ORIGIN]);

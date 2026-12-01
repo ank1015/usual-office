@@ -1,6 +1,7 @@
 // A page's ribbon (decisions 0021 and 0022): Home (Edit mode, undo and redo, and the selected
 // element's look: `PageHome.tsx`), Insert (elements: `PageInsert.tsx`), Design (the page's own
-// look: `PageDesign.tsx`), Code (its HTML beside it, and starting it again), View (the width it
+// look: `PageDesign.tsx`), Code (its HTML beside it, starting it again, and the sites pages may
+// reach: decision 0023), View (the width it
 // is shown at, and full screen: the page alone over the window, not the browser's full screen,
 // which the status bar's button is) and Review (its changes and the workbook's versions).
 
@@ -30,6 +31,15 @@ function CodeTab() {
           onClick={() => setPageView({ code: !code })}
         />
         <Button label="Reload Page" icon="page:reload" text onClick={reloadPage} />
+      </Group>
+      <Group name="Network">
+        <Button
+          label="Allowed Sites"
+          icon="page:sites"
+          text
+          keywords={['network', 'domains', 'fetch', 'cdn', 'api', 'internet']}
+          onClick={() => setPageView({ sites: true })}
+        />
       </Group>
     </RibbonTab>
   );

@@ -522,6 +522,12 @@ impl Workbook {
         to_js(&self.inner.calculation_mode())
     }
 
+    /// The sites the workbook's pages may reach (decision 0023), by name.
+    #[wasm_bindgen(js_name = allowedDomains)]
+    pub fn allowed_domains(&self) -> Vec<String> {
+        self.inner.allowed_domains()
+    }
+
     /// The worksheet's row and column outline groups.
     ///
     /// # Errors

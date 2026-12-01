@@ -165,3 +165,115 @@
 .page-exit:focus-visible {
   opacity: 1;
 }
+
+/* Allowed Sites (decision 0023): the list, and a site to add. */
+.page-sites {
+  width: 420px;
+}
+
+.sheet-dialog .page-sites-none {
+  margin: 0 0 16px;
+  color: var(--x-text-secondary, #616161);
+  font-size: 13px;
+}
+
+.page-sites-list {
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  list-style: none;
+}
+
+.page-sites-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+}
+
+.page-sites-list li + li {
+  border-top: 1px solid var(--x-stroke);
+}
+
+.sheet-dialog.page-sites .page-sites-list button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--x-icon);
+}
+
+.sheet-dialog.page-sites .page-sites-list button:hover {
+  background: var(--x-hover);
+}
+
+.page-sites-add {
+  display: flex;
+  gap: 8px;
+}
+
+.page-sites-add input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  color: var(--x-text);
+  font: inherit;
+}
+
+.page-sites-add input:focus {
+  border-color: var(--x-green);
+  outline: none;
+}
+
+.page-sites-add input[aria-invalid='true'] {
+  border-color: #c50f1f;
+}
+
+.sheet-dialog.page-sites .page-sites-add button {
+  min-width: 64px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.sheet-dialog.page-sites .page-sites-add button:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.sheet-dialog.page-sites .page-sites-add button:disabled {
+  color: var(--x-disabled);
+}
+
+.sheet-dialog .page-sites-error {
+  margin: 8px 0 0;
+  color: #c50f1f;
+  font-size: 12px;
+}
+
+.x-bar-button.page-reaches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}

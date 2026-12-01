@@ -17,6 +17,7 @@ import {
 } from '../component/bridge.ts';
 import { useEditor } from '../editor.tsx';
 import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
+import { useAllowedDomains } from './allowedSites.tsx';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
 import { patchesBetween } from './pagePatch.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
@@ -79,7 +80,9 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
   // and text is made in it in place (decision 0022); anything else starts it again, from `base`.
   const [base, setBase] = useState(page.html);
   const shownHtml = useRef(page.html);
-  const doc = useMemo(() => buildPageDoc(base, meta), [base, meta]);
+  // The sites it may reach are in its policy: changing them starts it again (decision 0023).
+  const domains = useAllowedDomains();
+  const doc = useMemo(() => buildPageDoc(base, meta, domains), [base, meta, domains]);
   const { edit, choose } = usePageView();
 
   // The page starts once its frame has its size, as a page's scripts read it when they start

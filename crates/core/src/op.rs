@@ -119,6 +119,11 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         before: Option<String>,
     },
+    /// Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`
+    /// for every subdomain of one; public ones only. Already allowed, nothing changes.
+    AllowDomain { domain: String },
+    /// Stops the workbook's pages reaching a site. Not allowed, nothing changes.
+    RemoveDomain { domain: String },
     /// Sets properties of the page's own style (its body's), as `setElementStyle` does.
     SetPageStyle {
         sheet: String,

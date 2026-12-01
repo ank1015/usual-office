@@ -124,6 +124,7 @@ fn rich() -> Workbook {
         json!({"type": "hideSheet", "sheet": "hidden"}),
         json!({"type": "addTab", "id": "page", "name": "Page1", "kind": "html"}),
         json!({"type": "setPage", "sheet": "page", "html": "<main><h1 data-bind=\"first\"></h1><p class='x'>Two &amp; three</p></main>", "bindings": [{"name": "first", "source": {"sheet": S, "range": r(0, 0, 5, 1)}}]}),
+        json!({"type": "allowDomain", "domain": "api.example.org"}),
     ]);
     apply_all(&mut workbook, ops);
     workbook
@@ -313,6 +314,8 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "removeElement", "sheet": "page", "element": "u3"}),
         json!({"type": "moveElement", "sheet": "page", "element": "u3", "before": "u2"}),
         json!({"type": "setPageStyle", "sheet": "page", "styles": {"background": "#f6f7f9"}}),
+        json!({"type": "allowDomain", "domain": "cdn.jsdelivr.net"}),
+        json!({"type": "removeDomain", "domain": "api.example.org"}),
         json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
         json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
     ];

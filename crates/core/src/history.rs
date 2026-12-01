@@ -1141,6 +1141,14 @@ impl Workbook {
                     was.map_or_else(|| clip(id), |n| clip(&n.name))
                 ))]
             }
+            Op::AllowDomain { domain } => vec![book(&format!(
+                "Let pages reach {}",
+                clip(&domain.trim().to_ascii_lowercase())
+            ))],
+            Op::RemoveDomain { domain } => vec![book(&format!(
+                "Stopped pages reaching {}",
+                clip(&domain.trim().to_ascii_lowercase())
+            ))],
             Op::SetCalculationMode { mode } => {
                 vec![book(&format!("Set calculation to {}", mode_name(*mode)))]
             }

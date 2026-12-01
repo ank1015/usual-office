@@ -3415,6 +3415,34 @@
           "required": ["type", "sheet", "element"]
         },
         {
+          "description": "Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`\nfor every subdomain of one; public ones only. Already allowed, nothing changes.",
+          "type": "object",
+          "properties": {
+            "domain": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "allowDomain"
+            }
+          },
+          "required": ["type", "domain"]
+        },
+        {
+          "description": "Stops the workbook's pages reaching a site. Not allowed, nothing changes.",
+          "type": "object",
+          "properties": {
+            "domain": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeDomain"
+            }
+          },
+          "required": ["type", "domain"]
+        },
+        {
           "description": "Sets properties of the page's own style (its body's), as `setElementStyle` does.",
           "type": "object",
           "properties": {
@@ -5699,6 +5727,13 @@
                   "type": "null"
                 }
               ]
+            },
+            "domains": {
+              "description": "The sites the workbook's pages may reach, all of them (decision 0023).",
+              "type": ["array", "null"],
+              "items": {
+                "type": "string"
+              }
             },
             "drop": {
               "description": "The sheets (by ID) the change added, which go.",
