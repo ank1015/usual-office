@@ -35,9 +35,12 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
   const email = `pages-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  // Typed once the grid is there, and has the keyboard.
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Revenue');
   await page.keyboard.press('Tab');
   await page.keyboard.type('1200\n');
+  await expect(cell(page, 'B1')).toHaveText('1200');
   await expect(page.getByRole('status').first()).toHaveText('All changes saved');
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
   await signIn(page, email);
