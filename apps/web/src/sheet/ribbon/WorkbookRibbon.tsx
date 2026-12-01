@@ -1,4 +1,4 @@
-// The tab row (File, Home, Insert, Page Layout, Formulas, Data) and the ribbon's card under it,
+// The tab row (File, Home, Insert, Page Layout, Formulas, Data, Review) and the ribbon's card under it,
 // as Excel for the web's simplified ribbon. Every tab's controls stay mounted, the tabs not shown
 // hidden, so that the search finds every command (see `commands.ts`). A tab is added here.
 
@@ -15,6 +15,7 @@ import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
 import { InsertRibbon } from './InsertRibbon.tsx';
 import { LayoutRibbon } from './LayoutRibbon.tsx';
+import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 /** The tabs, in order, and what each shows. */
@@ -24,6 +25,7 @@ const TABS = [
   { name: 'Page Layout', Commands: LayoutRibbon },
   { name: 'Formulas', Commands: FormulasRibbon },
   { name: 'Data', Commands: DataRibbon },
+  { name: 'Review', Commands: ReviewRibbon },
 ] as const;
 
 export function WorkbookRibbon() {
