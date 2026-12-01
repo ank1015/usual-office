@@ -1,10 +1,9 @@
 // Show Changes and Version History of a file on the server, in the app served by the real Worker
-// (`wrangler dev`): its room, its versions and live editing are the server's. Its history
-// (GET /api/files/:id/history) is a made-up one, served here, so that what the pane shows of
-// every kind of change, page by page, is known.
+// (`wrangler dev`): its room, its history (GET /api/files/:id/history), its versions and live
+// editing are the server's, and the changes listed are those made here, by the owner in the app
+// and by a guest in another browser.
 
-import type { HistoryEntry, HistoryPage, SummaryItem } from '@usual-office/core/history';
-import { type Browser, expect, type Page, type Route, test } from '@playwright/test';
+import { type Browser, expect, type Page, test } from '@playwright/test';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 
@@ -93,227 +92,154 @@ function cards(page: Page) {
   return changesPane(page).getByRole('list', { name: 'Changes' }).getByRole('listitem');
 }
 
-const SHEET = 'sheet-1';
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
-/** A made-up history, served for every file, and the queries it was asked. */
-function fakeHistory(owner: string) {
-  const sam = { id: 'acct-owner', name: owner };
-  const robin = { id: 'guest:robin', name: 'Robin' };
-  const claude = { id: 'agent:c1', name: `Claude (for ${owner})` };
-  const now = Date.now();
-  const entries: HistoryEntry[] = [];
-  for (let seq = 1; seq <= 119; seq++) {
-    const author = seq % 3 === 0 ? robin : seq % 5 === 0 ? claude : sam;
-    // The first ten, a month and more ago.
-    const at = seq <= 10 ? now - 40 * DAY : now - (130 - seq) * MINUTE;
-    const items: SummaryItem[] =
-      seq % 4 === 0
-        ? [{ kind: 'other', sheet: SHEET, sheetName: 'Sheet1', text: `Merged A${seq}:C${seq}` }]
-        : [
-            {
-              kind: 'cells',
-              sheet: SHEET,
-              sheetName: 'Sheet1',
-              range: `B${seq}`,
-              count: 1,
-              cells: [
-                {
-                  address: `B${seq}`,
-                  before: { input: '', display: '' },
-                  after: { input: `value ${seq}`, display: `value ${seq}` },
-                },
-              ],
-            },
-          ];
-    entries.unshift({ seq, id: `e${seq}`, at, author, items });
+/** Chooses in the pane's filter menu, then in each submenu after it. */
+async function filter(page: Page, ...path: string[]) {
+  await changesPane(page).getByRole('button', { name: 'Filter changes' }).click();
+  for (const name of path) {
+    const menu = page.locator('[popover]:popover-open').last();
+    await menu
+      .getByRole('menuitem', { name, exact: true })
+      .or(menu.getByRole('menuitemradio', { name, exact: true }))
+      .click();
   }
-  entries.unshift({
-    seq: 120,
-    id: 'e120',
-    at: now - MINUTE,
-    author: claude,
-    items: [
-      {
-        kind: 'cells',
-        sheet: SHEET,
-        sheetName: 'Sheet1',
-        range: 'B2:D9',
-        count: 25,
-        cells: Array.from({ length: 20 }, (_, i) => ({
-          address: `B${i + 2}`,
-          before: { input: String(i), display: String(i) },
-          after: { input: `=${i}*2`, display: String(i * 2) },
-        })),
-      },
-    ],
-  });
-  const state = { entries, asked: [] as URLSearchParams[], status: 200 };
-  const serve = async (route: Route) => {
-    const url = new URL(route.request().url());
-    const params = url.searchParams;
-    state.asked.push(params);
-    if (state.status !== 200) {
-      return route.fulfill({ status: state.status, json: { error: 'signed_out' } });
-    }
-    const before = Number(params.get('before') ?? Infinity);
-    const limit = Number(params.get('limit') ?? 50);
-    const sheet = params.get('sheet');
-    const range = params.get('range');
-    const matching = state.entries.filter(
-      (e) =>
-        e.seq < before &&
-        (sheet === null || e.items.some((i) => i.sheet === sheet)) &&
-        (range === null || e.items.some((i) => i.kind === 'cells' && i.range === range)),
-    );
-    const page: HistoryPage = {
-      head: state.entries[0]?.seq ?? 0,
-      entries: matching.slice(0, limit),
-      more: matching.length > limit,
-    };
-    return route.fulfill({ json: page });
-  };
-  return { state, serve, sam, robin, claude };
 }
 
-test('Show Changes lists the changes newest first, page by page, filtered, and live', async ({
+/** Closes the filter menu and its submenu, a level at a time. */
+async function closeMenus(page: Page) {
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[popover]:popover-open')).toHaveCount(0);
+}
+
+function scope(page: Page) {
+  return changesPane(page).locator('.x-changes-scope');
+}
+
+/** Turns the file's link on, to edit, and gives its address. */
+async function editLink(page: Page) {
+  await page.getByRole('button', { name: 'Share' }).click();
+  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
+  const link = share.getByRole('switch', { name: 'Anyone with the link' });
+  await link.click();
+  await expect(link).toBeChecked();
+  await share.getByRole('button', { name: 'Copy link' }).click();
+  const url = await share.getByRole('textbox', { name: 'Link' }).inputValue();
+  await page.keyboard.press('Escape');
+  await expect(share).toBeHidden();
+  return url;
+}
+
+test('Show Changes lists what was done, newest first, filtered, and live from others', async ({
   page,
+  browser,
 }) => {
   const email = `changes-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const history = fakeHistory(email);
-  await page.route('**/api/files/*/history*', history.serve);
   await serverFile(page, email);
-  await showChanges(page);
+  await goTo(page, 'B2');
+  await page.keyboard.type('one\n');
+  await goTo(page, 'B3');
+  await page.keyboard.type('=B2&" more"\n');
+  await cell(page, 'A1').click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: 'Insert 1 row above', exact: true })
+    .click();
+  await expect(cell(page, 'A2')).toHaveText('Start');
+  // Undone: listed as an undo.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(cell(page, 'A1')).toHaveText('Start');
+  await saved(page);
 
+  await showChanges(page);
   const pane = changesPane(page);
   await expect(pane.getByRole('heading', { name: 'Changes' })).toBeVisible();
   await expect(pane.getByRole('button', { name: 'More options' })).toBeVisible();
-  await expect(pane.getByRole('button', { name: 'Filter changes' })).toBeVisible();
-  await expect(pane).toContainText('This workbook');
-
-  // The newest: an agent's edit of many cells, each new value and old, then how many more.
-  const newest = cards(page).first();
-  await expect(newest).toContainText(`Claude (for ${email})`);
-  await expect(newest).toContainText('Edited Sheet1 B2:D9');
-  await expect(newest.locator('[data-value="new"]').first()).toHaveText('0');
-  await expect(newest.locator('[data-value="new"]').nth(3)).toHaveText('6');
-  await expect(newest.locator('[data-value="old"]').nth(3)).toHaveText('3');
-  await expect(newest).toContainText('and 5 more cells');
-  // Then a merge in words, the sheet and range bold.
-  await expect(cards(page).nth(4)).toContainText('Merged Sheet1 A116:C116');
-  await expect(cards(page).nth(4).locator('strong')).toHaveText(['Sheet1', 'A116:C116']);
-  await expect(cards(page).nth(1)).toContainText('Edited Sheet1 B119');
-  await expect(cards(page)).toHaveCount(50);
-  expect(history.state.asked[0]?.get('limit')).toBe('50');
-
-  // More as it scrolls, until there are no more.
-  await scrollToEnd(page);
-  await expect(cards(page)).toHaveCount(100);
-  await scrollToEnd(page);
-  await expect(cards(page)).toHaveCount(120);
+  await expect(scope(page)).toHaveText('This workbook');
+  await expect(cards(page)).toHaveCount(4);
+  await expect(cards(page).nth(0)).toContainText('Undid a change');
+  await expect(cards(page).nth(0)).toContainText('Deleted 1 row at row 1');
+  await expect(cards(page).nth(1)).toContainText('Inserted 1 row at row 1');
+  // A formula: what it showed, the old value empty.
+  const formula = cards(page).nth(2);
+  await expect(formula).toContainText(email);
+  await expect(formula).toContainText('Edited Sheet1 B3');
+  await expect(formula.locator('strong')).toHaveText(['Sheet1', 'B3']);
+  await expect(formula.locator('[data-value="new"]')).toHaveText('one more');
+  await expect(formula.locator('[data-value="old"]')).toHaveText('');
+  await expect(cards(page).nth(3)).toContainText('Edited Sheet1 B2');
   await expect(pane).toContainText("We didn't find any more changes.");
-  expect(history.state.asked.map((p) => p.get('before'))).toEqual([null, '71', '21']);
 
   // A card selects where its change was.
-  await cards(page).first().click();
-  await expect(cell(page, 'D9')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('B2:D9');
+  await cards(page).nth(3).click();
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('B2');
 
-  // Filtered by sheet: asked of the server.
-  const filter = async (...path: string[]) => {
-    await pane.getByRole('button', { name: 'Filter changes' }).click();
-    for (const name of path) {
-      await page
-        .locator('[popover]:popover-open')
-        .last()
-        .getByRole('menuitem', { name, exact: true })
-        .or(
-          page
-            .locator('[popover]:popover-open')
-            .last()
-            .getByRole('menuitemradio', { name, exact: true }),
-        )
-        .click();
-    }
-  };
-  await filter('Sheet', 'Sheet1');
-  await expect(pane.locator('.x-changes-scope')).toHaveText('Sheet1');
-  await expect.poll(() => history.state.asked.at(-1)?.get('sheet')).toBe(SHEET);
-  await expect(cards(page)).toHaveCount(50);
+  // A guest edits in another browser: their change comes on top, theirs.
+  const url = await editLink(page);
+  const guest = await newPage(browser);
+  await guest.page.goto(url);
+  const open = guest.page.getByRole('dialog', { name: 'Open a shared file' });
+  await open.getByRole('textbox', { name: 'Your name' }).fill('Robin');
+  await open.getByRole('button', { name: 'Open' }).click();
+  await expect(cell(guest.page, 'A1')).toHaveText('Start');
+  await goTo(guest.page, 'D5');
+  await guest.page.keyboard.type('theirs\n');
+  await expect(cards(page).first()).toContainText('Robin');
+  await expect(cards(page).first()).toContainText('Edited Sheet1 D5');
+  await expect(cards(page).first().locator('[data-value="new"]')).toHaveText('theirs');
+  await expect(cards(page)).toHaveCount(5);
+  // And one's own, as the room places it.
+  await goTo(page, 'C7');
+  await page.keyboard.type('mine\n');
+  await expect(cards(page).first()).toContainText('Edited Sheet1 C7');
+  await expect(cards(page).first()).toContainText(email);
+  await guest.context.close();
 
-  // A range typed in Range ›, on the sheet open.
-  await pane.getByRole('button', { name: 'Filter changes' }).click();
-  await page.getByRole('menuitem', { name: 'Range', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Range' }).fill('B2:D9');
+  // Filters: a range (asked of the server), an editor, agents (among those fetched).
+  await filter(page, 'Range');
+  await page.getByRole('textbox', { name: 'Range' }).fill('B2');
   await page.keyboard.press('Enter');
-  await expect(pane.locator('.x-changes-scope')).toHaveText('Sheet1!B2:D9');
-  await expect.poll(() => history.state.asked.at(-1)?.get('range')).toBe('B2:D9');
+  await expect(scope(page)).toHaveText('Sheet1!B2');
   await expect(cards(page)).toHaveCount(1);
-  await expect(pane).toContainText("We didn't find any more changes.");
-
-  // Clear all: the workbook again. Then editors, agents and the date choose among those fetched.
+  await expect(cards(page).first()).toContainText('Edited Sheet1 B2');
+  await filter(page, 'Sheet', 'Sheet1');
+  await expect(scope(page)).toHaveText('Sheet1');
+  await expect(cards(page)).toHaveCount(6);
+  await filter(page, 'Editor', 'Robin');
+  await closeMenus(page);
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page).first()).toContainText('Robin');
+  await filter(page, 'Editor', 'Robin');
+  await closeMenus(page);
+  await filter(page, 'Edited by agents');
+  await expect(cards(page)).toHaveCount(0);
+  await expect(pane).toContainText("We didn't find any changes.");
+  await filter(page, 'Date', 'Today');
+  await filter(page, 'Edited by agents');
+  await expect(cards(page)).toHaveCount(6);
   await pane.getByRole('button', { name: 'Filter changes' }).click();
   await page.getByRole('button', { name: 'Clear all' }).click();
-  await expect(pane.locator('.x-changes-scope')).toHaveText('This workbook');
-  await expect(cards(page)).toHaveCount(50);
-  await filter('Edited by agents');
-  for (const card of await cards(page).all()) await expect(card).toContainText('Claude (for');
-  await filter('Edited by agents');
-  // An editor's item keeps the menu open, to choose more: Escape closes it, a level at a time.
-  const closeMenus = async () => {
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('[popover]:popover-open')).toHaveCount(0);
-  };
-  await filter('Editor', 'Robin');
-  await closeMenus();
-  await expect(cards(page).first()).toContainText('Robin');
-  for (const card of await cards(page).all()) await expect(card).toContainText('Robin');
-  await filter('Editor', 'Robin');
-  await closeMenus();
-  await filter('Date', 'Last 7 days');
-  // Every change but the ten of a month ago, fetched until one older than the week came.
-  await expect(cards(page)).toHaveCount(50);
-  await scrollToEnd(page);
-  await expect(cards(page)).toHaveCount(100);
-  await scrollToEnd(page);
-  await expect(cards(page)).toHaveCount(110);
-  await expect(pane).toContainText("We didn't find any more changes.");
-  await filter('Date', 'Any time');
-
-  // Live: a change placed while it is open comes on top, fetched once the room placed it.
-  history.state.entries.unshift({
-    seq: 121,
-    id: 'e121',
-    at: Date.now(),
-    author: history.sam,
-    items: [
-      {
-        kind: 'cells',
-        sheet: SHEET,
-        sheetName: 'Sheet1',
-        range: 'C5',
-        count: 1,
-        cells: [
-          {
-            address: 'C5',
-            before: { input: '', display: '' },
-            after: { input: 'live', display: 'live' },
-          },
-        ],
-      },
-    ],
-  });
-  await goTo(page, 'C5');
-  await page.keyboard.type('live\n');
-  await expect(cards(page).first()).toContainText('Edited Sheet1 C5');
-  await expect(cards(page).first().locator('[data-value="new"]')).toHaveText('live');
-  await expect(cards(page).first()).toContainText(email);
+  await expect(scope(page)).toHaveText('This workbook');
 
   // ✕ closes it.
   await pane.getByRole('button', { name: 'Close' }).click();
   await expect(pane).toBeHidden();
+});
+
+test('Show Changes fetches older changes, 50 at a time, as it scrolls', async ({ page }) => {
+  const email = `pages-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await serverFile(page, email);
+  await goTo(page, 'B1');
+  for (let i = 1; i <= 55; i++) await page.keyboard.type(`${i}\n`);
+  await expect(cell(page, 'B55')).toHaveText('55');
+  await saved(page);
+  await showChanges(page);
+  await expect(cards(page)).toHaveCount(50);
+  await expect(cards(page).first()).toContainText('Edited Sheet1 B55');
+  await scrollToEnd(page);
+  await expect(cards(page)).toHaveCount(55);
+  await expect(cards(page).last()).toContainText('Edited Sheet1 B1');
+  await expect(changesPane(page)).toContainText("We didn't find any more changes.");
 });
 
 test('Show Changes says only that changes are shown for files on the account', async ({ page }) => {
@@ -326,29 +252,30 @@ test('Show Changes says only that changes are shown for files on the account', a
   );
 });
 
-test('Show Changes says in one line when signed out or offline', async ({ page }) => {
+test('Show Changes says in one line when offline or signed out', async ({ page }) => {
   const email = `changes-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const history = fakeHistory(email);
-  await page.route('**/api/files/*/history*', history.serve);
   await serverFile(page, email);
-  // Signed out, as the server says.
-  history.state.status = 401;
+  await goTo(page, 'B2');
+  await page.keyboard.type('one\n');
+  await saved(page);
+
+  // Offline; back online, it shows them.
+  await page.context().setOffline(true);
+  await showChanges(page);
+  await expect(changesPane(page).locator('.x-pane-body')).toHaveText(
+    "This workbookYou're offline. Changes show when you're back online.",
+  );
+  await page.context().setOffline(false);
+  await expect(cards(page)).toHaveCount(1);
+
+  // Signed out (the session gone), as the server says.
+  await changesPane(page).getByRole('button', { name: 'Close' }).click();
+  await page.context().clearCookies();
   await showChanges(page);
   await expect(changesPane(page).locator('.x-pane-body')).toHaveText(
     'This workbookSign in to see the changes to this file.',
   );
   await expect(cards(page)).toHaveCount(0);
-
-  // Offline; back online, it shows them.
-  history.state.status = 200;
-  await page.context().setOffline(true);
-  await changesPane(page).getByRole('button', { name: 'Close' }).click();
-  await showChanges(page);
-  await expect(changesPane(page)).toContainText(
-    "You're offline. Changes show when you're back online.",
-  );
-  await page.context().setOffline(false);
-  await expect(cards(page)).toHaveCount(50);
 });
 
 function versionsPane(page: Page) {
@@ -365,8 +292,6 @@ test("Version History lists the server's versions; restoring one is a change for
   browser,
 }) => {
   const email = `versions-${crypto.randomUUID().slice(0, 8)}@example.com`;
-  const history = fakeHistory(email);
-  await page.route('**/api/files/*/history*', history.serve);
   await serverFile(page, email);
   await goTo(page, 'A1');
   await page.keyboard.type('Changed\n');
@@ -374,7 +299,6 @@ test("Version History lists the server's versions; restoring one is a change for
 
   // Another of the owner's browsers has it open too.
   const other = await newPage(browser);
-  await other.page.route('**/api/files/*/history*', history.serve);
   await other.page.goto('/');
   await signIn(other.page, email);
   await other.page
@@ -391,9 +315,7 @@ test("Version History lists the server's versions; restoring one is a change for
   await expect(current).toContainText('Current Version');
   await expect(current).toHaveAttribute('aria-current', 'true');
   // Its editors, from the history.
-  await expect(current.getByLabel('Edited by')).toContainText(email);
-  await expect(current.getByLabel('Edited by')).toContainText('Robin');
-  await expect(current.getByLabel('Edited by')).toContainText(`Claude (for ${email})`);
+  await expect(current.getByLabel('Edited by')).toHaveText(email);
   // The version kept when it was backed up.
   const first = pane.getByRole('button', { name: /^Version of / });
   await expect(first).toHaveCount(1);
@@ -408,6 +330,11 @@ test("Version History lists the server's versions; restoring one is a change for
   await expect(cell(page, 'A1')).toHaveText('Start');
   await expect(cell(other.page, 'A1')).toHaveText('Start');
   await saved(page);
+  // Listed as a restore.
+  await showChanges(page);
+  await expect(cards(page).first()).toContainText('Restored a previous version');
+  await expect(cards(page).first()).toContainText(email);
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(cell(page, 'A1')).toHaveText('Changed');
   await expect(cell(other.page, 'A1')).toHaveText('Changed');
@@ -421,6 +348,10 @@ test('someone who may only view a file looks at its versions, and cannot restore
   const email = `owner-${crypto.randomUUID().slice(0, 8)}@example.com`;
   const viewerEmail = `viewer-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await serverFile(page, email);
+  // Changed since it was backed up: the backup is an earlier version.
+  await goTo(page, 'A1');
+  await page.keyboard.type('Changed\n');
+  await saved(page);
   await page.getByRole('button', { name: 'Share' }).click();
   const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
   await share.getByRole('textbox', { name: 'Add people by email' }).fill(viewerEmail);
@@ -436,7 +367,7 @@ test('someone who may only view a file looks at its versions, and cannot restore
     .getByRole('list', { name: 'On your account' })
     .getByRole('button', { name: 'Untitled spreadsheet' })
     .click();
-  await expect(cell(viewer.page, 'A1')).toHaveText('Start');
+  await expect(cell(viewer.page, 'A1')).toHaveText('Changed');
   await openVersionHistory(viewer.page);
   await versionsPane(viewer.page)
     .getByRole('button', { name: /^Version of / })
@@ -445,5 +376,12 @@ test('someone who may only view a file looks at its versions, and cannot restore
   await expect(bar).toContainText("You're viewing a previous version.");
   await expect(bar.getByRole('button', { name: 'Download' })).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+  await expect(cell(viewer.page, 'A1')).toHaveText('Start');
+  // And sees its changes.
+  await bar.getByRole('button', { name: 'Back' }).click();
+  await showChanges(viewer.page);
+  await expect(cards(viewer.page)).toHaveCount(1);
+  await expect(cards(viewer.page).first()).toContainText(`${email}`);
+  await expect(cards(viewer.page).first()).toContainText('Edited Sheet1 A1');
   await viewer.context.close();
 });
