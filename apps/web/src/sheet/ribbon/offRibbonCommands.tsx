@@ -1,17 +1,14 @@
 // The commands the search box finds that are on none of our tabs: the File menu's, and those of
-// Excel's tabs the editor leaves out (View: Freeze Panes, Gridlines, Zoom; Review: New Comment,
-// Workbook Statistics; Insert's Link, until that tab has it). Registered as the tabs' controls
+// Excel's tabs the editor leaves out (View: Freeze Panes, Gridlines, Zoom; Insert's Link, until
+// that tab has it). Registered as the tabs' controls
 // register theirs (`commands.ts`), but run where they are, with no tab shown.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
-import { insertComment } from '../comments/threads.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { setViewOptions, useViewOptions } from '../viewOptions.ts';
 import { type Command, registerCommand } from './commands.ts';
 import { useFileMenu } from './FileMenu.tsx';
-import { openDialog } from './hosts.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
 import type { MenuEntry } from './menu.tsx';
 
@@ -116,23 +113,6 @@ export function useOffRibbonCommands() {
       label: 'Zoom',
       icon: 'file:zoom',
       entries: () => zoomEntries(editor),
-      offRibbon: true,
-    },
-    {
-      tab: 'Review',
-      group: 'Comments',
-      label: 'New Comment',
-      icon: 'file:new-comment',
-      shortcut: 'mod+alt+m',
-      run: () => insertComment(editor),
-      offRibbon: true,
-    },
-    {
-      tab: 'Review',
-      group: 'Statistics',
-      label: 'Workbook Statistics',
-      icon: 'file:statistics',
-      run: () => openDialog((close) => <WorkbookStatistics close={close} />),
       offRibbon: true,
     },
     {
