@@ -50,8 +50,11 @@ function counted(): number {
   return count;
 }
 
-/** One change of this device's, made now. */
-export function envelope(ops: Op[]): Envelope {
+/**
+ * One change of this device's, made now. `undo` says it is the reverse of an earlier one, applied
+ * by undo, so that a file's history marks it.
+ */
+export function envelope(ops: Op[], undo = false): Envelope {
   return {
     id: crypto.randomUUID(),
     device: thisDevice().id,
@@ -60,5 +63,6 @@ export function envelope(ops: Op[]): Envelope {
     author: LOCAL_AUTHOR,
     engine: engineVersion(),
     ops,
+    ...(undo ? { undo } : {}),
   };
 }
