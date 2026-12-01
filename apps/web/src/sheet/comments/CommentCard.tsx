@@ -2,7 +2,8 @@
 // initials, name and time; the thread's ✓ (Resolve thread) and ⋯; a reply box whose send and ✕
 // buttons sit inside it. It shows the thread of the cell hovered, or else
 // of the active cell; Insert comment opens it on the active cell to write a new thread, or a
-// reply to the cell's open one. Escape closes it and gives the keyboard back to the cells.
+// reply to the cell's open one. Escape closes it and gives the keyboard back to the cells. While
+// the Comments pane is open, the threads are there: the card shows only for writing a new one.
 
 import { type CellRef, type CommentThread, fromA1, toA1 } from '@usual-office/core';
 import {
@@ -17,8 +18,10 @@ import {
 import { type Editor, useEditor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import { RibbonDialog } from '../ribbon/controls.tsx';
+import { usePaneId } from '../ribbon/hosts.tsx';
 import { IS_MAC } from '../ribbon/menu.tsx';
 import { currentAuthor } from './author.ts';
+import { COMMENTS_PANE } from './navigate.ts';
 import { closeCommentRequest, openThreadAt, threadsOf, useCommentRequest } from './threads.ts';
 import { commentTime } from './time.ts';
 import './comments.css';
@@ -74,6 +77,7 @@ export function CommentCard() {
   const { active } = editor.selection;
   const request = useCommentRequest();
   const threads = threadsOf(editor);
+  const inPane = usePaneId() === COMMENTS_PANE;
   const card = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<CellRef>();
   // The cell whose card has the keyboard: it stays while the keyboard is in it.
@@ -125,11 +129,11 @@ export function CommentCard() {
   const requested = request?.selection === editor.selection ? request : undefined;
   const hasThread = (at: CellRef | undefined) =>
     at !== undefined && openThreadAt(threads, at.row, at.col) !== undefined;
-  const target: CellRef | undefined =
-    requested ??
+  const shown = (): CellRef | undefined =>
     (hasThread(pinned) ? pinned : undefined) ??
     (hasThread(hover) ? hover : undefined) ??
     (hasThread(active) && dismissed !== editor.selection ? active : undefined);
+  const target: CellRef | undefined = requested ?? (inPane ? undefined : shown());
   const thread = target && openThreadAt(threads, target.row, target.col);
 
   useLayoutEffect(() => {
@@ -232,7 +236,7 @@ function NewComment({
   );
 }
 
-function Thread({
+export function Thread({
   editor,
   thread,
   focusReply,
