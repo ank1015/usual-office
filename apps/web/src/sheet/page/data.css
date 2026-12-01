@@ -1,0 +1,123 @@
+/* A page's Data pane (DataPane.tsx), beside the page as its code is. */
+
+.x-pane.page-data {
+  flex-basis: 340px;
+}
+
+.page-data section + section {
+  margin-top: 16px;
+}
+
+.page-data h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.page-data .x-pane-empty {
+  margin: 0 0 8px;
+}
+
+.page-data ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.page-data input {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  color: var(--x-text);
+  font: inherit;
+}
+
+.page-data input:focus {
+  border-color: var(--x-green);
+  outline: none;
+}
+
+.page-data-bindings li,
+.page-data-add {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 24px 32px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.page-data-add {
+  grid-template-columns: 1fr 1.4fr 62px;
+}
+
+.page-data-add button {
+  height: 28px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.page-data-add button:disabled {
+  color: var(--x-disabled);
+}
+
+.page-data-count {
+  color: var(--x-text-2);
+  text-align: center;
+}
+
+.page-data-error {
+  margin: 4px 0 0;
+  color: #c50f1f;
+  font-size: 12px;
+}
+
+.page-data-elements button {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+}
+
+.page-data-elements button:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.page-data-tag,
+.page-data-bind,
+.page-data-seen li {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+}
+
+.page-data-tag {
+  color: var(--x-text-2);
+}
+
+.page-data-shows {
+  overflow: hidden;
+  color: var(--x-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-data-elements button[data-nothing] .page-data-shows {
+  color: #c50f1f;
+}
+
+.page-data-seen li {
+  padding: 2px 6px;
+}

@@ -1,8 +1,9 @@
 // A page, running in its frame (decision 0021): it reads the workbook's sheets through
 // `window.usual`, over a port of its own, and is sent what its bindings and the ranges it read
-// show each time they change. Changing cells from a page comes later: it is refused. In Edit mode
-// (decision 0022) it says what is selected, and the edits made in it, which are applied here; the
-// changes to its HTML are made in it in place where they can be.
+// show each time they change. It changes cells only while the person viewing it has just clicked
+// or typed in it (decision 0024: `pageWrites.ts`), and says what it read and changed for the Data
+// pane (`pageData.ts`). In Edit mode (decision 0022) it says what is selected, and the edits made
+// in it, which are applied here; the changes to its HTML are made in it in place where they can be.
 
 import type { DataRange, Page, Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -10,18 +11,31 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   type BridgeRequest,
   type CellSnapshot,
+  createRateLimiter,
   type HostMessage,
   readCellByAddress,
   readDataRange,
-  resolveRangeAddress,
 } from '../component/bridge.ts';
 import { useEditor } from '../editor.tsx';
+import { useViewOnly } from '../history/openFile.ts';
 import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
 import { useAllowedDomains } from './allowedSites.tsx';
 import { commentOnElement, useCommentMarks } from './PageComments.tsx';
+import { pageChanged, pageRead, pageStarted } from './pageData.ts';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
 import { patchesBetween } from './pagePatch.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
+import {
+  actingIn,
+  isWrite,
+  namedRange,
+  type PageRequest,
+  type PageWrite,
+  refusal,
+  TOO_FAST,
+  WRITES_PER_SECOND,
+  writeOps,
+} from './pageWrites.ts';
 
 /** What the page sends in Edit mode (decision 0022). */
 type FromPage =
@@ -53,16 +67,6 @@ function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange
   return { bindings, digest: JSON.stringify({ bindings, read }) };
 }
 
-const NOT_YET = "A page can't change cells yet.";
-
-/** An address a page reads names its sheet: a page has no cells of its own. */
-function named(address: string): string {
-  if (!address.includes('!')) {
-    throw new Error(`Name the sheet, as in Sheet1!${address}: a page has no cells`);
-  }
-  return address;
-}
-
 export function PageFrame({ id, title, page }: { id: string; title: string; page: Page }) {
   const editor = useEditor();
   const { workbook, version } = editor;
@@ -70,10 +74,14 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
   const portRef = useRef<MessagePort | null>(null);
   const watched = useRef(new Map<string, DataRange>());
   const sent = useRef<string | undefined>(undefined);
-  const latest = useRef({ editor, page, id });
+  const viewOnly = useViewOnly();
+  const latest = useRef({ editor, page, id, viewOnly });
   useEffect(() => {
-    latest.current = { editor, page, id };
+    latest.current = { editor, page, id, viewOnly };
   });
+  const limit = useRef(createRateLimiter(WRITES_PER_SECOND, 1000));
+  // When the person last acted in the page, as its frame says (decision 0024).
+  const acted = useRef(-Infinity);
 
   const meta = useMemo<PageMeta>(
     () => ({ id, title, kind: 'page', bindings: (page.bindings ?? []).map((b) => b.name) }),
@@ -85,6 +93,14 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
   const shownHtml = useRef(page.html);
   // The sites it may reach are in its policy: changing them starts it again (decision 0023).
   const domains = useAllowedDomains();
+  // Started again for its bindings' names or its sites, it starts as the page is now: with the
+  // elements a binding's renaming changed in place, say.
+  const startedFor = JSON.stringify([meta, domains]);
+  const [started, setStarted] = useState(startedFor);
+  if (started !== startedFor) {
+    setStarted(startedFor);
+    setBase(page.html);
+  }
   const doc = useMemo(() => buildPageDoc(base, meta, domains), [base, meta, domains]);
   const { edit, choose } = usePageView();
 
@@ -175,12 +191,31 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     if (window == null) return;
     portRef.current?.close();
     watched.current.clear();
+    pageStarted(latest.current.id);
+    acted.current = -Infinity;
+    /** A change the page asks for: one change, the person's, made only as they act. */
+    const write = (request: PageWrite) => {
+      const { editor: now, page: current, id: tab, viewOnly: only } = latest.current;
+      const acting = actingIn(frame.current, acted.current);
+      const why = refusal({ edit: pageView().edit, viewOnly: only, acting });
+      if (why !== undefined) throw new Error(why);
+      if (!limit.current()) throw new Error(TOO_FAST);
+      const { ops, changed } = writeOps(now, current.bindings ?? [], request);
+      // Refused, the engine's reason is shown under the sheet, as a typed change's is.
+      if (!now.apply(ops)) throw new Error('The workbook refused the change');
+      pageChanged(tab, changed);
+      return true;
+    };
     const channel = new MessageChannel();
     const port = channel.port1;
     portRef.current = port;
     port.addEventListener('message', (event: MessageEvent<BridgeRequest>) => {
       const message = event.data;
       if (typeof message !== 'object' || message === null) return;
+      if ((message as { kind: string }).kind === 'acted') {
+        acted.current = performance.now();
+        return;
+      }
       // Escape in the page: at full screen, back to the editor.
       if (message.kind === 'blur') setPageView({ full: false });
       const edited = message as unknown as FromPage;
@@ -216,35 +251,39 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
       if (message.kind !== 'request') return;
       const reply = (result: { ok: true; value: unknown } | { ok: false; error: string }) =>
         port.postMessage({ kind: 'response', id: message.id, ...result } satisfies HostMessage);
-      const { editor: now, page: current } = latest.current;
+      const { editor: now, page: current, id: tab } = latest.current;
       // An address names its sheet: a page has no cells of its own.
       const host = { workbook: now.workbook, sheet: '', sheets: now.sheets };
+      const request = message as PageRequest;
       try {
+        if (isWrite(request)) {
+          reply({ ok: true, value: write(request) });
+          return;
+        }
         switch (message.method) {
           case 'getBinding': {
             const binding = (current.bindings ?? []).find((b) => b.name === message.name);
             if (binding === undefined) throw new Error(`No binding is named "${message.name}"`);
             reply({ ok: true, value: readDataRange(now.workbook, binding.source) });
+            pageRead(tab, binding.source, binding.name);
             return;
           }
           case 'getCell': {
-            const { snapshot: cell, source } = readCellByAddress(host, named(message.address));
+            namedRange(host, message.address);
+            const { snapshot: cell, source } = readCellByAddress(host, message.address);
             watched.current.set(JSON.stringify(source), source);
             reply({ ok: true, value: cell });
+            pageRead(tab, source);
             return;
           }
           case 'getRange': {
-            const source = resolveRangeAddress(host, named(message.address));
+            const source = namedRange(host, message.address);
             const cells = readDataRange(now.workbook, source);
             watched.current.set(JSON.stringify(source), source);
             reply({ ok: true, value: cells });
+            pageRead(tab, source);
             return;
           }
-          case 'setCell':
-          case 'setCells':
-          case 'clearRange':
-            reply({ ok: false, error: NOT_YET });
-            return;
         }
       } catch (error) {
         reply({ ok: false, error: error instanceof Error ? error.message : String(error) });

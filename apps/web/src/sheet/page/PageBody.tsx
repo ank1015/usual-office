@@ -10,6 +10,8 @@ import { TaskPaneHost } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { AllowedSitesDialog } from './allowedSites.tsx';
 import { CodePane } from './CodePane.tsx';
+import { DataPane } from './DataPane.tsx';
+import { useDataPane } from './pageData.ts';
 import { PageFrame } from './PageFrame.tsx';
 import { DEVICE_WIDTHS, setPageView, usePageView } from './pageView.ts';
 import './page.css';
@@ -28,6 +30,7 @@ export function PageBody() {
   const editor = useEditor();
   const { workbook, sheet, sheets, version } = editor;
   const { device, code, full, reloads, sites } = usePageView();
+  const data = useDataPane().open;
   const tab = sheets.find((s) => s.id === sheet);
   const page = useMemo(() => readPage(workbook, sheet, version), [workbook, sheet, version]);
 
@@ -89,6 +92,7 @@ export function PageBody() {
         )}
       </div>
       {code && !full && <CodePane key={sheet} id={sheet} page={page} />}
+      {data && !full && <DataPane key={sheet} id={sheet} page={page} />}
       {!full && <TaskPaneHost />}
       {sites && <AllowedSitesDialog />}
       {full && (
