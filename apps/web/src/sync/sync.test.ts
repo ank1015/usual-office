@@ -604,3 +604,18 @@ test('a device that may only view sends nothing', () => {
   expect(a.link?.toServer).toEqual([]);
   expect(order.head()).toBe(0);
 });
+
+test("a device is told of each change the order placed, its own and others', with its seq", () => {
+  const { a, b, settle } = pair();
+  const told: number[] = [];
+  const stop = a.copy.onPlaced((seq) => told.push(seq));
+  a.make([{ type: 'setCell', sheet: ONE, row: 0, col: 0, input: 'mine' }]);
+  settle();
+  b.make([{ type: 'setCell', sheet: ONE, row: 1, col: 0, input: 'theirs' }]);
+  settle();
+  expect(told).toEqual([1, 2]);
+  stop();
+  b.make([{ type: 'setCell', sheet: ONE, row: 2, col: 0, input: 'unheard' }]);
+  settle();
+  expect(told).toEqual([1, 2]);
+});
