@@ -77,11 +77,18 @@ import type {
   Envelope,
   RangeRead,
   SheetSummary,
+  Summarized,
 } from '../wasm/usual_wasm.js';
 
 export type {
   Applied,
   Author,
+  CellChange,
+  CellShown,
+  Summarized,
+  Summary,
+  SummaryItem,
+  Touched,
   AxisRun,
   AxisSpan,
   AxisState,
@@ -376,6 +383,15 @@ export class Workbook implements Disposable {
    */
   applyEnvelope(envelope: Envelope): Applied {
     return call(() => this.#inner.applyEnvelope(envelope));
+  }
+
+  /**
+   * Applies a change as `applyEnvelope` does, and says what it did: the items a file's history
+   * lists for it (`@usual-office/core/history`), where it was made (the sheets and the ranges of
+   * cells, as they were placed then), and whether it was an undo or restored a version.
+   */
+  applyEnvelopeSummarized(envelope: Envelope): Summarized {
+    return call(() => this.#inner.applyEnvelopeSummarized(envelope));
   }
 
   /**

@@ -642,7 +642,7 @@ impl Workbook {
         self.formulas.tick(&self.sheets, clock)
     }
 
-    fn view(&self, place: Place, input: &str) -> CellView {
+    pub(crate) fn view(&self, place: Place, input: &str) -> CellView {
         self.shown(place, input, self.formulas.value(place, input))
     }
 

@@ -73,6 +73,26 @@ impl Workbook {
         Ok(to_js(&self.inner.apply_envelope(envelope).map_err(error)?)?)
     }
 
+    /// Applies a change as `applyEnvelope` does, and says what it did: what a file's history
+    /// lists for it, and where it was made.
+    ///
+    /// # Errors
+    ///
+    /// Why the change was refused, or that it is not an envelope.
+    #[wasm_bindgen(js_name = applyEnvelopeSummarized, unchecked_return_type = "Summarized")]
+    pub fn apply_envelope_summarized(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Envelope")] envelope: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let envelope: Envelope = serde_wasm_bindgen::from_value(envelope)?;
+        Ok(to_js(
+            &self
+                .inner
+                .apply_envelope_summarized(envelope)
+                .map_err(error)?,
+        )?)
+    }
+
     /// A range's values, inputs and formats by its address (`A1:D20`), on a sheet given by its
     /// ID or name.
     ///
