@@ -1,5 +1,5 @@
 // The grid's right-click menu, opened where the pointer was. Its items come from the features
-// that do them (clipboardItems, rowColumnItems, insertItems).
+// that do them (clipboardItems, rowColumnItems, insertItems, reviewItems).
 
 import { useLayoutEffect, useRef, useState } from 'react';
 
@@ -10,6 +10,7 @@ import { MenuDivider } from '../toolbar/tools.tsx';
 import { clearFormattingItems, clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
 import type { MenuEntry } from './entries.ts';
 import { insertItems } from './insertItems.ts';
+import { reviewItems } from './reviewItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
 
@@ -190,6 +191,7 @@ export function GridMenu() {
     rowColumnItems(editor),
     sortItems(editor),
     insertItems(editor),
+    reviewItems(editor),
     clearFormattingItems(editor),
   ];
   return (
