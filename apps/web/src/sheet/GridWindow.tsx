@@ -22,6 +22,7 @@ import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
 import { isFormula } from './formula/tokens.ts';
+import { NoteMarks } from './notes/NoteMarks.tsx';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
 import { GridGuides } from './GridGuides.tsx';
 import {
@@ -62,10 +63,6 @@ function readPictures(workbook: Workbook, sheet: string, _version: number) {
     }
   }
   return result;
-}
-
-function readNotes(workbook: Workbook, sheet: string, _version: number) {
-  return new Map(workbook.notes(sheet).map((note) => [cellKey(note.row, note.col), note.text]));
 }
 
 /** A row drawn in a pane: `top` is where it is in that pane. */
@@ -165,7 +162,6 @@ export function GridWindow({
     () => readPictures(workbook, sheet, version),
     [workbook, sheet, version],
   );
-  const notes = useMemo(() => readNotes(workbook, sheet, version), [workbook, sheet, version]);
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
@@ -213,7 +209,6 @@ export function GridWindow({
     rows,
     cols,
     pictures,
-    notes,
     ranges,
     active,
     cellAt,
@@ -365,7 +360,6 @@ type PaneProps = {
   rows: GridAxis;
   cols: GridAxis;
   pictures: Map<string, Extract<DrawingContent, { type: 'picture' }>>;
-  notes: Map<string, string>;
   ranges: Range[];
   active: { row: number; col: number };
   cellAt: (row: number, col: number) => CellView | undefined;
@@ -411,7 +405,6 @@ function GridPane({
   rows,
   cols,
   pictures,
-  notes,
   ranges,
   active,
   cellAt,
@@ -477,7 +470,6 @@ function GridPane({
             const format = effectiveCellFormat(formatAt(row, col), condition);
             const look = cellLook(format, value, text);
             const picture = pictures.get(key);
-            const note = notes.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
             const maxWidth =
@@ -547,9 +539,6 @@ function GridPane({
                     {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
                   </span>
                 ) : null}
-                {note ? (
-                  <span className="cell-note-mark" title={note} aria-label={`Note: ${note}`} />
-                ) : null}
                 {table?.extra}
                 <FillHandleMark fill={fill} row={row} col={col} />
               </div>
@@ -581,6 +570,7 @@ function GridPane({
       ) : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
+      <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
     </div>
   );
 }

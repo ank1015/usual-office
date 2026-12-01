@@ -13,6 +13,7 @@ import { FileInfoContext } from './fileInfo.ts';
 import { Grid } from './Grid.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
+import { NoteBoxes } from './notes/NoteBoxes.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
 import { reportTo } from './ribbon/FileMenu.tsx';
@@ -432,6 +433,7 @@ export function SheetEditor({
           <GridMenu />
           <SheetPanels />
           <CommentCard />
+          <NoteBoxes />
           <LinkLayer />
           <TablePopups />
           <DialogHost />
