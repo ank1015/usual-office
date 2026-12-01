@@ -56,4 +56,9 @@ export interface Sync {
   saved(seq: number): void;
   /** The file is closed: once its saves are done, the session ends. */
   leave(): Promise<void>;
+  /**
+   * On a server: calls `listener` each time this tab learns that the room placed changes, its
+   * own or others', with the newest's `seq`. Returns how to stop.
+   */
+  onPlaced?(listener: (seq: number) => void): () => void;
 }

@@ -112,6 +112,7 @@ export class DeviceCopy {
   #role: 'edit' | 'view' | undefined;
   #status: DeviceStatus = { connected: false, role: undefined, pending: 0, stopped: undefined };
   #listeners = new Set<() => void>();
+  #placedListeners = new Set<(seq: number) => void>();
 
   /**
    * `confirmed` is the workbook at `seq`, and `view` another copy of it (it is changed in
@@ -181,6 +182,15 @@ export class DeviceCopy {
     return () => this.#listeners.delete(listener);
   };
 
+  /**
+   * Calls `listener` with the confirmed copy's new `seq` each time the order's changes (this
+   * device's own or others') went on it: what shows a file's history as it grows.
+   */
+  onPlaced(listener: (seq: number) => void): () => void {
+    this.#placedListeners.add(listener);
+    return () => this.#placedListeners.delete(listener);
+  }
+
   /** A change made on `view` (applied, with what undoes it): it is sent when it can be. */
   made(envelope: Envelope, reverse: Op[]): void {
     this.#pending.push({ envelope, reverse });
@@ -229,6 +239,7 @@ export class DeviceCopy {
   /** A message from the server. */
   receive(message: ServerMessage): void {
     if (this.#stopped !== undefined) return;
+    const seq = this.#seq;
     switch (message.type) {
       case 'joined':
         this.#role = message.role;
@@ -297,6 +308,7 @@ export class DeviceCopy {
         this.#stopped = message.reason;
         break;
     }
+    if (this.#seq !== seq) for (const listener of this.#placedListeners) listener(this.#seq);
     this.#emit();
   }
 
