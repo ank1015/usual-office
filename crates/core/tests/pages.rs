@@ -16,7 +16,27 @@ fn range(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> serde_js
     json!({ "startRow": start_row, "startCol": start_col, "endRow": end_row, "endCol": end_col })
 }
 
-/// A workbook with a sheet of figures (A1:B3) and a page reading B1:B3 as `figures`.
+/// A change of these operations.
+fn envelope(ops: Vec<Op>) -> Envelope {
+    Envelope {
+        id: "e1".into(),
+        device: "d".into(),
+        count: 0,
+        time: Clock {
+            unix_ms: 0.0,
+            utc_offset_minutes: 0.0,
+        },
+        author: Author {
+            id: "a".into(),
+            name: "Ann".into(),
+        },
+        engine: ENGINE_VERSION.into(),
+        ops,
+        undo: false,
+    }
+}
+
+/// A workbook with a sheet of figures (A1:B3) and a page.
 fn book() -> Workbook {
     let mut book = Workbook::new();
     for (row, (label, value)) in [("Revenue", "1200"), ("Costs", "400"), ("Profit", "=B1-B2")]
@@ -39,8 +59,7 @@ fn book() -> Workbook {
     ))
     .unwrap();
     book.apply(op(json!({ "type": "setPage", "sheet": PAGE,
-        "html": "<h1>Figures</h1><p data-bind=\"figures\"></p>",
-        "bindings": [{ "name": "figures", "source": { "sheet": SHEET, "range": range(0, 1, 2, 1) } }] })))
+        "html": "<h1>Figures</h1><p class=\"figures\"></p>" })))
         .unwrap();
     book
 }
@@ -55,9 +74,8 @@ fn a_page_is_a_tab_with_its_html_and_no_cells() {
     // Its elements have IDs (decision 0022).
     assert_eq!(
         page.html,
-        "<h1 data-uid=\"u1\">Figures</h1><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+        "<h1 data-uid=\"u1\">Figures</h1><p data-uid=\"u2\" class=\"figures\"></p>"
     );
-    assert_eq!(page.bindings[0].name, "figures");
     assert!(book.cells(PAGE).unwrap().is_empty());
     // A new page is empty.
     let mut more = book.clone();
@@ -66,7 +84,6 @@ fn a_page_is_a_tab_with_its_html_and_no_cells() {
     ))
     .unwrap();
     assert_eq!(more.page("page-2").unwrap().html, "");
-    assert!(more.page("page-2").unwrap().bindings.is_empty());
     // A sheet added as a tab is a sheet.
     more.apply(op(
         json!({ "type": "addTab", "id": "sheet-2", "name": "Sheet2", "kind": "sheet" }),
@@ -93,32 +110,13 @@ fn what_is_done_to_cells_is_refused_on_a_page() {
         assert_eq!(error.code(), "not_a_grid", "{refused}");
         assert_eq!(book, before);
     }
-    // A page's content is set only on a page, and reads only sheets.
+    // A page's content is set only on a page.
     let error = book
         .apply(op(
             json!({ "type": "setPage", "sheet": SHEET, "html": "<p></p>" }),
         ))
         .unwrap_err();
     assert_eq!(error.code(), "not_a_page");
-    let error = book
-        .apply(op(json!({ "type": "setPage", "sheet": PAGE, "html": "",
-            "bindings": [{ "name": "self", "source": { "sheet": PAGE, "range": range(0, 0, 0, 0) } }] })))
-        .unwrap_err();
-    assert_eq!(error.code(), "not_a_grid");
-    for bindings in [
-        json!([{ "name": "9lives", "source": { "sheet": SHEET, "range": range(0, 0, 0, 0) } }]),
-        json!([
-            { "name": "a", "source": { "sheet": SHEET, "range": range(0, 0, 0, 0) } },
-            { "name": "a", "source": { "sheet": SHEET, "range": range(1, 0, 1, 0) } }
-        ]),
-    ] {
-        let error = book
-            .apply(op(
-                json!({ "type": "setPage", "sheet": PAGE, "html": "", "bindings": bindings }),
-            ))
-            .unwrap_err();
-        assert_eq!(error.code(), "invalid_page");
-    }
     let error = book
         .apply(op(json!({ "type": "setPage", "sheet": PAGE,
             "html": "x".repeat(usual_core::MAX_PAGE_HTML_BYTES + 1) })))
@@ -147,25 +145,48 @@ fn a_formula_that_names_a_page_gives_ref() {
 }
 
 #[test]
-fn a_page_s_bindings_follow_their_cells_and_go_with_their_sheet() {
+fn bindings_made_before_they_were_taken_out_are_dropped_as_they_are_read() {
+    // A page written whole with bindings (decision 0026): its HTML is kept, its bindings
+    // dropped, whatever they named.
     let mut book = book();
-    book.apply(op(
-        json!({ "type": "insertRows", "sheet": SHEET, "at": 0, "count": 2 }),
-    ))
-    .unwrap();
-    let binding = &book.page(PAGE).unwrap().bindings[0];
-    assert_eq!(
-        serde_json::to_value(binding.source.range).unwrap(),
-        range(2, 1, 4, 1)
-    );
-    // Its sheet removed (another sheet kept), the binding goes; the page stays.
-    book.apply(op(
-        json!({ "type": "addSheet", "id": "sheet-2", "name": "Sheet2" }),
-    ))
-    .unwrap();
-    book.apply(op(json!({ "type": "removeSheet", "sheet": SHEET })))
+    book.apply(op(json!({ "type": "setPage", "sheet": PAGE, "html": "<p>Again</p>",
+        "bindings": [{ "name": "figures", "source": { "sheet": "gone", "range": range(0, 1, 2, 1) } }] })))
         .unwrap();
-    assert!(book.page(PAGE).unwrap().bindings.is_empty());
+    assert_eq!(
+        book.page(PAGE).unwrap().html,
+        "<p data-uid=\"u1\">Again</p>"
+    );
+    // A page's content kept with its bindings, as an undo kept from then puts it back.
+    let kept: usual_core::Page = serde_json::from_value(json!({ "html": "<p>Kept</p>",
+        "bindings": [{ "name": "figures", "source": { "sheet": SHEET, "range": range(0, 1, 2, 1) } }] }))
+        .unwrap();
+    assert_eq!(kept.html, "<p>Kept</p>");
+    assert_eq!(
+        serde_json::to_value(&kept).unwrap(),
+        json!({ "html": "<p>Kept</p>" })
+    );
+    assert!(serde_json::from_value::<usual_core::Page>(json!({ "html": "", "other": 1 })).is_err());
+    // A binding set on its own changes nothing, is said as nothing, and has nothing to undo.
+    let before = book.clone();
+    let summarized = book
+        .apply_envelope_summarized(envelope(vec![op(json!({ "type": "setPageBinding",
+            "sheet": PAGE, "name": "profit",
+            "source": { "sheet": SHEET, "range": range(2, 1, 2, 1) } }))]))
+        .unwrap();
+    assert_eq!(book, before);
+    assert!(summarized.applied.reverse.is_empty());
+    assert!(summarized.summary.items.is_empty());
+    book.apply(op(
+        json!({ "type": "setPageBinding", "sheet": "gone", "name": "x", "source": null }),
+    ))
+    .unwrap();
+    assert_eq!(book, before);
+    // Moved past another change, it goes; another moved past it is as it was.
+    let binding =
+        op(json!({ "type": "setPageBinding", "sheet": PAGE, "name": "x", "source": null }));
+    let past = op(json!({ "type": "insertRows", "sheet": SHEET, "at": 0, "count": 2 }));
+    assert!(book.transform(&binding, &past).is_empty());
+    assert_eq!(book.transform(&past, &binding), std::slice::from_ref(&past));
 }
 
 #[test]
@@ -228,23 +249,10 @@ fn the_last_visible_tab_may_be_a_page() {
 fn changes_to_a_page_are_said_as_a_page_s() {
     let book = book();
     let said = |ops: Vec<Op>| {
-        let envelope = Envelope {
-            id: "e1".into(),
-            device: "d".into(),
-            count: 0,
-            time: Clock {
-                unix_ms: 0.0,
-                utc_offset_minutes: 0.0,
-            },
-            author: Author {
-                id: "a".into(),
-                name: "Ann".into(),
-            },
-            engine: ENGINE_VERSION.into(),
-            ops,
-            undo: false,
-        };
-        let summarized = book.clone().apply_envelope_summarized(envelope).unwrap();
+        let summarized = book
+            .clone()
+            .apply_envelope_summarized(envelope(ops))
+            .unwrap();
         summarized
             .summary
             .items
@@ -290,7 +298,7 @@ fn an_element_is_edited_and_undone_by_itself() {
         .unwrap();
     assert_eq!(
         html(&book),
-        "<h1 data-uid=\"u1\" style=\"color: #0f7c41; font-size: 32px\">Figures</h1><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+        "<h1 data-uid=\"u1\" style=\"color: #0f7c41; font-size: 32px\">Figures</h1><p data-uid=\"u2\" class=\"figures\"></p>"
     );
     // Undone by its element's tag put back, not the page.
     assert!(matches!(
@@ -323,7 +331,7 @@ fn elements_are_inserted_moved_and_removed() {
     .unwrap();
     assert_eq!(
         html(&book),
-        "<section data-uid=\"k1\"><h2 data-uid=\"k1-1\">More</h2><h1 data-uid=\"u1\">Figures</h1></section><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+        "<section data-uid=\"k1\"><h2 data-uid=\"k1-1\">More</h2><h1 data-uid=\"u1\">Figures</h1></section><p data-uid=\"u2\" class=\"figures\"></p>"
     );
     let before = book.clone();
     let applied = book
@@ -331,7 +339,7 @@ fn elements_are_inserted_moved_and_removed() {
             json!({ "type": "removeElement", "sheet": PAGE, "element": "k1" }),
         ))
         .unwrap();
-    assert_eq!(html(&book), "<p data-uid=\"u2\" data-bind=\"figures\"></p>");
+    assert_eq!(html(&book), "<p data-uid=\"u2\" class=\"figures\"></p>");
     book.apply_ops_with_reverse(applied.reverse).unwrap();
     assert_eq!(html(&book), html(&before));
     for refused in [
@@ -430,60 +438,6 @@ fn sites_are_allowed_taken_out_and_undone_by_themselves() {
     }
     let error = book.apply(allow("one-more.example.org")).unwrap_err();
     assert_eq!(error.code(), "invalid_domain");
-}
-
-#[test]
-fn a_binding_is_set_changed_and_taken_out_by_itself() {
-    let mut book = book();
-    let set = |name: &str, source: serde_json::Value| {
-        op(json!({ "type": "setPageBinding", "sheet": PAGE, "name": name, "source": source }))
-    };
-    let applied = book
-        .apply_with_reverse(set(
-            "profit",
-            json!({ "sheet": SHEET, "range": range(2, 1, 2, 1) }),
-        ))
-        .unwrap();
-    let names = |book: &Workbook| {
-        book.page(PAGE)
-            .unwrap()
-            .bindings
-            .iter()
-            .map(|b| b.name.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(names(&book), ["figures", "profit"]);
-    // Set again, its range changes where it is.
-    book.apply(set(
-        "figures",
-        json!({ "sheet": SHEET, "range": range(0, 1, 1, 1) }),
-    ))
-    .unwrap();
-    assert_eq!(names(&book), ["figures", "profit"]);
-    assert_eq!(book.page(PAGE).unwrap().bindings[0].source.range.end_row, 1);
-    book.apply(set("figures", serde_json::Value::Null)).unwrap();
-    assert_eq!(names(&book), ["profit"]);
-    // Undoing the add takes out only what it added, whatever changed since.
-    assert!(matches!(
-        applied.reverse.as_slice(),
-        [Op::SetPageBinding { source: None, .. }]
-    ));
-    book.apply_ops_with_reverse(applied.reverse).unwrap();
-    assert!(names(&book).is_empty());
-
-    for refused in [
-        set("figures", serde_json::Value::Null),
-        set(
-            "1bad",
-            json!({ "sheet": SHEET, "range": range(0, 0, 0, 0) }),
-        ),
-        set(
-            "onpage",
-            json!({ "sheet": PAGE, "range": range(0, 0, 0, 0) }),
-        ),
-    ] {
-        assert!(book.clone().apply(refused.clone()).is_err(), "{refused:?}");
-    }
 }
 
 #[test]

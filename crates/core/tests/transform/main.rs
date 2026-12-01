@@ -65,15 +65,12 @@ fn book() -> Workbook {
         ops.push(set(TWO, &format!("A{}", row + 2), name));
         ops.push(set(TWO, &format!("B{}", row + 2), &amount.to_string()));
     }
-    // A page, reading the amounts.
+    // A page.
     ops.push(op(
         json!({ "type": "addTab", "id": PAGE, "name": "Report", "kind": "html" }),
     ));
-    ops.push(op(
-        json!({ "type": "setPage", "sheet": PAGE,
-            "html": "<main><h1>Sales</h1><p data-bind=\"amounts\"></p></main>",
-        "bindings": [{ "name": "amounts", "source": { "sheet": TWO, "range": area("B2:B6") } }] }),
-    ));
+    ops.push(op(json!({ "type": "setPage", "sheet": PAGE,
+            "html": "<main><h1>Sales</h1><p class=\"amounts\"></p></main>" })));
     ops.push(op(
         json!({ "type": "allowDomain", "domain": "api.example.org" }),
     ));
@@ -118,9 +115,7 @@ fn book() -> Workbook {
                 "width": 100, "height": 100 } }),
             json!({ "type": "setComponent", "sheet": ONE, "component": { "id": "k1",
                 "title": "KPI", "placement": { "type": "inRange", "range": area("N2:O4") },
-                "html": "<p>hi</p>",
-                "bindings": [{ "name": "data", "source": { "sheet": TWO,
-                    "range": area("A1:B6") } }] } }),
+                "html": "<p>hi</p>" } }),
             json!({ "type": "setConditionalRule", "sheet": ONE, "rule": { "id": "cr1",
                 "ranges": [area("A1:A20")], "anchor": at("A1"),
                 "effect": { "type": "condition",
@@ -278,11 +273,12 @@ fn variant(op: &Op) -> usize {
         Op::SetPageStyle { .. } => 120,
         Op::AllowDomain { .. } => 121,
         Op::RemoveDomain { .. } => 122,
-        Op::SetPageBinding { .. } => 123,
+        // Made before decision 0026, read and never made: it has no sample.
+        Op::SetPageBinding {} => unreachable!("a page's binding is never made"),
     }
 }
 
-const VARIANTS: usize = 124;
+const VARIANTS: usize = 123;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -380,8 +376,7 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "setCell", "sheet": ONE, "row": 5, "col": 2, "input": "=A6+Data!B3" }),
         json!({ "type": "addSheet", "id": "sheet-3", "name": "More" }),
         json!({ "type": "addTab", "id": "page-2", "name": "Notes", "kind": "html" }),
-        json!({ "type": "setPage", "sheet": PAGE, "html": "<h1>Sales</h1>",
-            "bindings": [{ "name": "first", "source": { "sheet": TWO, "range": area("B2:B3") } }] }),
+        json!({ "type": "setPage", "sheet": PAGE, "html": "<h1>Sales</h1>" }),
         // The page's elements: main u1, its heading u2 and paragraph u3.
         json!({ "type": "setElementStyle", "sheet": PAGE, "element": "u2",
             "styles": { "color": "#c8571b", "margin": null } }),
@@ -399,8 +394,6 @@ fn samples(book: &Workbook) -> Vec<Op> {
             "before": "u2" }),
         json!({ "type": "setPageStyle", "sheet": PAGE, "styles": { "background": "#f6f7f9" } }),
         json!({ "type": "allowDomain", "domain": "cdn.jsdelivr.net" }),
-        json!({ "type": "setPageBinding", "sheet": PAGE, "name": "totals",
-            "source": { "sheet": TWO, "range": area("B2:B3") } }),
         json!({ "type": "removeDomain", "domain": "api.example.org" }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
@@ -754,7 +747,6 @@ fn differs_by_design(op: &Op, change: &Op) -> bool {
                 | O::RemoveElement { .. }
                 | O::MoveElement { .. }
                 | O::SetPageStyle { .. }
-                | O::SetPageBinding { .. }
         )
     };
     if page_op(op) && matches!(change, O::SetPage { .. }) {

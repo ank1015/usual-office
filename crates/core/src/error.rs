@@ -67,14 +67,14 @@ pub enum Error {
     DataValidationFailed,
     /// A chart's spec, anchor or size is not valid: why is said.
     InvalidChart(&'static str),
-    /// A component's title, placement, HTML, bindings, libraries or fallback is not valid: why is said.
+    /// A component's title, placement, HTML, libraries or fallback is not valid: why is said.
     InvalidComponent(&'static str),
     /// An operation on cells, rows, columns or what sits on them names a tab with none: the
     /// tab's name.
     NotAGrid(String),
     /// A page's content is set on a tab that is not a page: the tab's name.
     NotAPage(String),
-    /// A page's HTML or bindings are not valid: why is said.
+    /// A page's HTML is not valid: why is said.
     InvalidPage(&'static str),
     /// No element of the page has the ID.
     UnknownElement(String),

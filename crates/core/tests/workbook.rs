@@ -1604,15 +1604,8 @@ fn structural_validation_changes_rewrite_qualified_references() {
 
 fn refused_component_operations(sheet: &str) -> Vec<Op> {
     use usual_core::{
-        Component, ComponentBinding, ComponentFallback, ComponentImage, ComponentPlacement,
-        DataRange, ImageFormat, MAX_COMPONENT_HTML_BYTES,
-    };
-    let binding = |name: &str, target: &str, r: usual_core::Range| ComponentBinding {
-        name: name.into(),
-        source: DataRange {
-            sheet: target.into(),
-            range: r,
-        },
+        Component, ComponentFallback, ComponentImage, ComponentPlacement, ImageFormat,
+        MAX_COMPONENT_HTML_BYTES,
     };
     let base = |id: &str| Component {
         id: id.into(),
@@ -1621,7 +1614,6 @@ fn refused_component_operations(sheet: &str) -> Vec<Op> {
             range: region(0, 0, 2, 2),
         },
         html: "<p>hi</p>".into(),
-        bindings: Vec::new(),
         libs: Vec::new(),
         fallback: None,
     };
@@ -1653,21 +1645,6 @@ fn refused_component_operations(sheet: &str) -> Vec<Op> {
         }),
         set_comp(Component {
             html: "a".repeat(MAX_COMPONENT_HTML_BYTES + 1),
-            ..base("c1")
-        }),
-        set_comp(Component {
-            bindings: vec![binding("1bad", sheet, region(0, 0, 0, 0))],
-            ..base("c1")
-        }),
-        set_comp(Component {
-            bindings: vec![
-                binding("sales", sheet, region(0, 0, 0, 0)),
-                binding("sales", sheet, region(1, 0, 1, 0)),
-            ],
-            ..base("c1")
-        }),
-        set_comp(Component {
-            bindings: vec![binding("sales", "no-sheet", region(0, 0, 0, 0))],
             ..base("c1")
         }),
         set_comp(Component {
@@ -1703,17 +1680,8 @@ fn refused_component_operations(sheet: &str) -> Vec<Op> {
     ]
 }
 
-fn sample_component(s1: &str) -> usual_core::Component {
-    use usual_core::{
-        Component, ComponentBinding, ComponentFallback, ComponentPlacement, DataRange,
-    };
-    let bind = |name: &str, sheet: &str, range| ComponentBinding {
-        name: name.into(),
-        source: DataRange {
-            sheet: sheet.into(),
-            range,
-        },
-    };
+fn sample_component() -> usual_core::Component {
+    use usual_core::{Component, ComponentFallback, ComponentPlacement};
     Component {
         id: "dash-1".into(),
         title: "Dashboard".into(),
@@ -1721,10 +1689,6 @@ fn sample_component(s1: &str) -> usual_core::Component {
             range: region(2, 2, 5, 5),
         },
         html: "<div>hello</div>".into(),
-        bindings: vec![
-            bind("local", s1, region(1, 0, 3, 1)),
-            bind("remote", "s2", region(0, 0, 2, 2)),
-        ],
         libs: vec!["d3".into()],
         fallback: Some(ComponentFallback {
             alt_text: "Dashboard fallback".into(),
@@ -1745,7 +1709,7 @@ fn components_follow_row_moves_and_updates() {
             name: "Data".into(),
         })
         .unwrap();
-    let comp = sample_component(&s1);
+    let comp = sample_component();
     workbook
         .apply(Op::SetComponent {
             sheet: s1.clone(),
@@ -1777,8 +1741,6 @@ fn components_follow_row_moves_and_updates() {
             range: region(4, 2, 7, 5)
         }
     );
-    assert_eq!(items[0].bindings[0].source.range, region(3, 0, 5, 1));
-    assert_eq!(items[0].bindings[1].source.range, region(0, 0, 2, 2));
 
     workbook
         .apply(Op::MoveComponent {
@@ -1818,8 +1780,7 @@ fn rows_or_columns_that_would_push_a_component_off_the_sheet_are_refused() {
 
     let mut workbook = Workbook::new();
     let s1 = first_sheet(&workbook);
-    let mut component = sample_component(&s1);
-    component.bindings.clear();
+    let mut component = sample_component();
     component.placement = ComponentPlacement::InRange {
         range: region(MAX_ROWS - 3, MAX_COLS - 3, MAX_ROWS - 1, MAX_COLS - 1),
     };
@@ -1862,6 +1823,26 @@ fn rows_or_columns_that_would_push_a_component_off_the_sheet_are_refused() {
 }
 
 #[test]
+fn a_component_s_bindings_made_before_they_were_taken_out_are_dropped_as_it_is_read() {
+    // Decision 0026: a change kept from before then still applies, without its bindings.
+    let mut workbook = Workbook::new();
+    let s1 = first_sheet(&workbook);
+    let stored: Op = serde_json::from_value(serde_json::json!({ "type": "setComponent",
+        "sheet": s1, "component": { "id": "k1", "title": "Card",
+            "placement": { "type": "inRange",
+                "range": { "startRow": 0, "startCol": 0, "endRow": 2, "endCol": 2 } },
+            "html": "<p>hi</p>",
+            "bindings": [{ "name": "data", "source": { "sheet": "gone",
+                "range": { "startRow": 0, "startCol": 0, "endRow": 5, "endCol": 1 } } }] } }))
+    .unwrap();
+    workbook.apply(stored).unwrap();
+    let component = &workbook.components(&s1).unwrap()[0];
+    assert_eq!(component.html, "<p>hi</p>");
+    let written = serde_json::to_value(component).unwrap();
+    assert!(written.get("bindings").is_none(), "{written}");
+}
+
+#[test]
 fn components_follow_sheet_duplication_and_removal() {
     let mut workbook = Workbook::new();
     let s1 = first_sheet(&workbook);
@@ -1872,7 +1853,7 @@ fn components_follow_sheet_duplication_and_removal() {
         },
         Op::SetComponent {
             sheet: s1.clone(),
-            component: sample_component(&s1),
+            component: sample_component(),
         },
         Op::DuplicateSheet {
             sheet: s1.clone(),
@@ -1884,12 +1865,11 @@ fn components_follow_sheet_duplication_and_removal() {
     let copied = workbook.components("s1-copy").unwrap();
     assert_eq!(copied.len(), 1);
     assert_ne!(copied[0].id, "dash-1");
-    assert_eq!(copied[0].bindings[0].source.sheet, "s1-copy");
-    assert_eq!(copied[0].bindings[1].source.sheet, "s2");
 
     workbook
-        .apply(Op::RemoveSheet { sheet: "s2".into() })
+        .apply(Op::RemoveSheet {
+            sheet: "s1-copy".into(),
+        })
         .unwrap();
-    assert_eq!(workbook.components(&s1).unwrap()[0].bindings.len(), 1);
-    assert_eq!(workbook.components("s1-copy").unwrap()[0].bindings.len(), 1);
+    assert_eq!(workbook.components(&s1).unwrap().len(), 1);
 }

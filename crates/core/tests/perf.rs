@@ -7,9 +7,8 @@ use std::time::Instant;
 
 use usual_core::file;
 use usual_core::{
-    Border, BorderPatch, BorderStyle, CellFormat, Change, Component, ComponentBinding,
-    ComponentPlacement, DataRange, FormatPatch, NumberFormat, NumberFormatKind, Op, Range,
-    Workbook,
+    Border, BorderPatch, BorderStyle, CellFormat, Change, Component, ComponentPlacement,
+    FormatPatch, NumberFormat, NumberFormatKind, Op, Range, Workbook,
 };
 
 fn measure<T>(name: &str, f: impl FnOnce() -> T) -> T {
@@ -93,13 +92,6 @@ fn build_rich_workbook(rows: u32) -> (Workbook, String) {
                 range: rect(0, 5, 5, 8),
             },
             html: "<div>ok</div>".into(),
-            bindings: vec![ComponentBinding {
-                name: "data".into(),
-                source: DataRange {
-                    sheet: sheet.clone(),
-                    range: rect(0, 0, 10, 3),
-                },
-            }],
             libs: Vec::new(),
             fallback: None,
         },

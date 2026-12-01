@@ -51,15 +51,10 @@ pub enum Op {
         name: String,
         kind: crate::SheetKind,
     },
-    /// Makes a page's content this: its HTML and the ranges of sheets it reads. Every element
-    /// shown as itself is given an ID where it has none (`data-uid`, decision 0022).
-    SetPage {
-        sheet: String,
-        html: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        bindings: Vec<crate::ComponentBinding>,
-    },
+    /// Makes a page's content this HTML. Every element shown as itself is given an ID where it
+    /// has none (`data-uid`, decision 0022).
+    // The `bindings` of one made before decision 0026 are ignored as it is read.
+    SetPage { sheet: String, html: String },
     /// Sets properties of an element's `style` (a value), or takes them out (`null`).
     SetElementStyle {
         sheet: String,
@@ -119,15 +114,12 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         before: Option<String>,
     },
-    /// Sets one of a page's bindings (decision 0024): its range, adding it when the page has no
-    /// binding of the name; no `source` takes it out.
-    SetPageBinding {
-        sheet: String,
-        name: String,
-        #[serde(default)]
-        #[cfg_attr(feature = "tsify", tsify(type = "DataRange | null"))]
-        source: Option<crate::DataRange>,
-    },
+    /// Set one of a page's bindings, before decision 0026 took them out. Kept only so that a
+    /// change made before then still reads: it changes nothing, and is never made, nor written
+    /// (what it held is ignored).
+    #[serde(skip_serializing)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    SetPageBinding {},
     /// Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`
     /// for every subdomain of one; public ones only. Already allowed, nothing changes.
     AllowDomain { domain: String },
@@ -317,7 +309,7 @@ pub enum Op {
     RemoveSlicer { sheet: String, id: String },
     /// Adds or updates a range-bound HTML/JS component on the sheet.
     SetComponent { sheet: String, component: Component },
-    /// Moves or resizes a component to a new cell range, keeping its code and bindings.
+    /// Moves or resizes a component to a new cell range, keeping its code.
     MoveComponent {
         sheet: String,
         id: String,

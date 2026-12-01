@@ -1,23 +1,20 @@
-//! A page: a tab of the workbook that is a web page of its own, its HTML (with its styles and
-//! scripts) and the ranges of the workbook's sheets it reads, by name (decision 0021).
+//! A page: a tab of the workbook that is a web page of its own, its HTML with its styles and
+//! scripts (decision 0021).
 //!
-//! A page has no cells (decision 0020): what it shows of the workbook, it reads from sheets.
-//! Its bindings name a sheet by its ID and a range in it, and follow rows and columns inserted
-//! and deleted there, as a component's do.
+//! A page has no cells (decision 0020): what it shows of the workbook, its scripts read from
+//! sheets, by the cells' addresses (decision 0026).
 
 mod edit;
 pub(crate) mod html;
 mod sites;
-
-use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
 use crate::sheet::Sheet;
 use crate::transform::names::{self, Kept, Kind, On, Paste, Places};
 use crate::{
-    CellRef, ChartAnchor, ClipboardRange, ClipboardValidation, ComponentBinding, DataAxis,
-    DataRange, DataValidation, Error, Op, PivotTable, Range, Restore, SheetKind, Slicer, Workbook,
+    CellRef, ChartAnchor, ClipboardRange, ClipboardValidation, DataAxis, DataRange, DataValidation,
+    Error, Op, PivotTable, Range, Restore, SheetKind, Slicer, Workbook,
 };
 
 pub use edit::StyleChanges;
@@ -85,49 +82,36 @@ pub(crate) const ID: &str = "data-uid";
 
 /// The most a page's HTML holds, in UTF-8 bytes (1 MiB).
 pub const MAX_PAGE_HTML_BYTES: usize = 1024 * 1024;
-/// The most bindings one page has.
-pub const MAX_PAGE_BINDINGS: usize = 256;
 
 /// A page's content.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", from = "PageRead")]
 pub struct Page {
     /// The whole page: a document (`<!doctype html>…`) or a fragment, with its `<style>` and
     /// `<script>`s. Run in a frame of its own, with no network.
     pub html: String,
-    /// Named ranges of the workbook's sheets it reads (`data-bind="name"`, `usual.binding(…)`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub bindings: Vec<ComponentBinding>,
 }
 
-impl Page {
-    fn check(&self, workbook: &Workbook) -> Result<(), Error> {
-        if self.html.len() > MAX_PAGE_HTML_BYTES {
-            return Err(Error::InvalidPage("a page's HTML must fit in 1 MiB"));
-        }
-        if self.bindings.len() > MAX_PAGE_BINDINGS {
-            return Err(Error::InvalidPage("a page can have at most 256 bindings"));
-        }
-        let mut seen = BTreeSet::new();
-        for binding in &self.bindings {
-            if !crate::insert::component::is_valid_binding_name(&binding.name) {
-                return Err(Error::InvalidPage(
-                    "a binding's name is 1 to 64 letters, digits and _, not starting with a digit",
-                ));
-            }
-            if !seen.insert(binding.name.as_str()) {
-                return Err(Error::InvalidPage("two of a page's bindings have one name"));
-            }
-            let target = workbook.grid(&binding.source.sheet)?;
-            binding.source.range.check()?;
-            if !target.bounds().contains(binding.source.range) {
-                return Err(Error::Bounds("a page binding's range is outside its sheet"));
-            }
-        }
-        Ok(())
+// A page as it is read: as it is written, or as a file or change made before decision 0026
+// has it, with its bindings, which are dropped.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PageRead {
+    /// The whole page: a document (`<!doctype html>…`) or a fragment, with its `<style>` and
+    /// `<script>`s. Run in a frame of its own, with no network.
+    html: String,
+    /// The named ranges a page kept before decision 0026: read, and dropped.
+    #[serde(default, rename = "bindings")]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    _bindings: serde::de::IgnoredAny,
+}
+
+impl From<PageRead> for Page {
+    fn from(page: PageRead) -> Self {
+        Self { html: page.html }
     }
 }
 
@@ -149,45 +133,20 @@ impl Workbook {
     }
 
     /// Makes a page's content this.
-    pub(crate) fn set_page(&mut self, sheet: &str, page: Page) -> Result<(), Error> {
+    pub(crate) fn set_page(&mut self, sheet: &str, html: &str) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
         if self.sheets[index].kind != SheetKind::Html {
             return Err(Error::NotAPage(self.sheets[index].name.clone()));
         }
-        page.check(self)?;
-        // Every element shown as itself has an ID (decision 0022).
-        let html = edit::numbered(&page.html);
         if html.len() > MAX_PAGE_HTML_BYTES {
             return Err(Error::InvalidPage("a page's HTML must fit in 1 MiB"));
         }
-        self.sheets[index].page = Some(Page { html, ..page });
-        Ok(())
-    }
-
-    /// Sets one of a page's bindings, adding it after the others, or (no `source`) takes it out
-    /// (decision 0024).
-    pub(crate) fn set_page_binding(
-        &mut self,
-        sheet: &str,
-        name: String,
-        source: Option<crate::DataRange>,
-    ) -> Result<(), Error> {
-        let mut page = self.page(sheet)?;
-        if let Some(source) = source {
-            match page.bindings.iter_mut().find(|b| b.name == name) {
-                Some(binding) => binding.source = source,
-                None => page.bindings.push(ComponentBinding { name, source }),
-            }
-        } else {
-            let before = page.bindings.len();
-            page.bindings.retain(|b| b.name != name);
-            if page.bindings.len() == before {
-                return Err(Error::InvalidPage("the page has no binding of that name"));
-            }
+        // Every element shown as itself has an ID (decision 0022).
+        let html = edit::numbered(html);
+        if html.len() > MAX_PAGE_HTML_BYTES {
+            return Err(Error::InvalidPage("a page's HTML must fit in 1 MiB"));
         }
-        page.check(self)?;
-        let index = self.sheet_index(sheet)?;
-        self.sheets[index].page = Some(page);
+        self.sheets[index].page = Some(Page { html });
         Ok(())
     }
 
@@ -210,42 +169,9 @@ impl Workbook {
     /// The operation that undoes an edit to an element exactly, made before it: `None` when
     /// it is undone by putting the page back whole.
     pub(crate) fn page_inverse(&self, op: &Op) -> Option<Op> {
-        if let Op::SetPageBinding {
-            sheet,
-            name,
-            source,
-        } = op
-        {
-            return self.binding_inverse(sheet, name, source.as_ref());
-        }
         let (sheet, edit) = Edit::of(op)?;
         let page = self.sheet(sheet).ok()?.page.as_ref()?;
         edit::inverse(sheet, &page.html, edit)
-    }
-
-    /// What undoes setting a binding exactly: its range put back, or, added, taken out. Taking
-    /// one out is undone so only when it is the last (adding it puts it last).
-    fn binding_inverse(
-        &self,
-        sheet: &str,
-        name: &str,
-        source: Option<&crate::DataRange>,
-    ) -> Option<Op> {
-        let page = self.sheet(sheet).ok()?.page.as_ref()?;
-        let at = page.bindings.iter().position(|b| b.name == name);
-        let back = |source| Op::SetPageBinding {
-            sheet: sheet.to_owned(),
-            name: name.to_owned(),
-            source,
-        };
-        match (at, source) {
-            (Some(i), Some(_)) => Some(back(Some(page.bindings[i].source.clone()))),
-            (None, Some(_)) => Some(back(None)),
-            (Some(i), None) if i + 1 == page.bindings.len() => {
-                Some(back(Some(page.bindings[i].source.clone())))
-            }
-            _ => None,
-        }
     }
 
     /// A page's content.
@@ -286,7 +212,7 @@ impl Workbook {
             | Op::RemoveElement { .. }
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }
-            | Op::SetPageBinding { .. }
+            | Op::SetPageBinding {}
             | Op::AddComment {
                 element: Some(_), ..
             }
@@ -312,25 +238,6 @@ impl Workbook {
             }
         }
         Ok(())
-    }
-
-    /// Every page binding to sheet `id`, edited: moved, or (`None`) gone.
-    pub(crate) fn edit_page_bindings(&mut self, id: &str, edit: &impl Fn(Range) -> Option<Range>) {
-        for tab in &mut self.sheets {
-            let Some(page) = &mut tab.page else { continue };
-            page.bindings.retain_mut(|binding| {
-                if binding.source.sheet != id {
-                    return true;
-                }
-                match edit(binding.source.range) {
-                    Some(range) => {
-                        binding.source.range = range;
-                        true
-                    }
-                    None => false,
-                }
-            });
-        }
     }
 }
 

@@ -104,7 +104,7 @@ pub(crate) trait Places {
     fn deletion(&mut self, on: On, axis: DataAxis, whole: bool, range: &mut Range) -> Kept;
     /// Rows (or columns) of a table, taken out.
     fn table_lines(&mut self, table: &str, axis: DataAxis, start: &mut u32, end: &mut u32) -> Kept;
-    /// Cells on a sheet named by ID (a chart's data, a component's binding).
+    /// Cells on a sheet named by ID (a chart's data).
     fn data(&mut self, data: &mut DataRange) -> Kept;
     /// A cell's formula, whose unqualified references are to the sheet `home`.
     fn formula(&mut self, home: On, text: &mut String);
@@ -274,7 +274,8 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
     use DataAxis::{Columns, Rows};
     match op {
         // Nothing on a sheet that is there now. (A whole file replaces everything: it names no
-        // place. What it does to what is moved past it is in `Effect::of`.)
+        // place. What it does to what is moved past it is in `Effect::of`. A page's binding,
+        // made before decision 0026, changes nothing.)
         Op::AddSheet { .. }
         | Op::AddTab { .. }
         | Op::AllowDomain { .. }
@@ -282,6 +283,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::PasteSheet { .. }
         | Op::SetCalculationMode { .. }
         | Op::CalculateWorkbook
+        | Op::SetPageBinding {}
         | Op::ReplaceWorkbook { .. } => {}
         Op::Restore(restore) => m.restore(restore)?,
         // The sheet, and nothing in it.
@@ -301,9 +303,8 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::HideSheet { sheet }
         | Op::ShowSheet { sheet }
         | Op::DuplicateSheet { sheet, .. }
-        | Op::SetPageStyle { sheet, .. } => m.sheet(sheet)?,
-        // The page, and the ranges of sheets it reads, which follow their rows and columns: one
-        // whose cells are gone is dropped, as a component's is.
+        | Op::SetPageStyle { sheet, .. }
+        | Op::SetPage { sheet, .. } => m.sheet(sheet)?,
         // An element of a page, and those it goes in or before: one it goes before that is gone,
         // it goes at the end of where it goes instead.
         Op::SetElementStyle { sheet, element, .. }
@@ -348,19 +349,6 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
                 .is_some_and(|b| m.object(Kind::Element, Some(sheet), b).is_err())
             {
                 *before = None;
-            }
-        }
-        Op::SetPage {
-            sheet, bindings, ..
-        } => {
-            m.sheet(sheet)?;
-            bindings.retain_mut(|binding| m.data(&mut binding.source).is_ok());
-        }
-        // A binding whose sheet is gone, or whose cells are, goes with them.
-        Op::SetPageBinding { sheet, source, .. } => {
-            m.sheet(sheet)?;
-            if let Some(source) = source {
-                m.data(source)?;
             }
         }
         Op::MoveSheet { sheet, to } => {
@@ -537,9 +525,6 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         Op::SetComponent { sheet, component } => {
             m.sheet(sheet)?;
             component_range(m, On::Sheet(sheet), &mut component.placement)?;
-            component
-                .bindings
-                .retain_mut(|binding| m.data(&mut binding.source).is_ok());
         }
         Op::MoveComponent {
             sheet,

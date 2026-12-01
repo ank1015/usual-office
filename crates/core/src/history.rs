@@ -606,27 +606,6 @@ impl Workbook {
                 format!("Changed the look of the page {}", name(sheet)),
                 None,
             )],
-            Op::SetPageBinding {
-                sheet,
-                name: binding,
-                source,
-            } => vec![words(
-                sheet,
-                if source.is_some() {
-                    format!(
-                        "Set the binding {} of the page {}",
-                        clip(binding),
-                        name(sheet)
-                    )
-                } else {
-                    format!(
-                        "Took the binding {} out of the page {}",
-                        clip(binding),
-                        name(sheet)
-                    )
-                },
-                None,
-            )],
             Op::RenameSheet { sheet, name: new } => vec![words(
                 sheet,
                 format!(
@@ -1175,9 +1154,11 @@ impl Workbook {
             }
             // Working formulas out again changes no file, and every sheet is already as large as
             // Excel's.
-            Op::CalculateWorkbook | Op::CalculateSheet { .. } | Op::SetSheetSize { .. } => {
-                Vec::new()
-            }
+            // A binding of a page, made before decision 0026, changes nothing.
+            Op::CalculateWorkbook
+            | Op::CalculateSheet { .. }
+            | Op::SetSheetSize { .. }
+            | Op::SetPageBinding {} => Vec::new(),
             Op::SortData { sheet, range, .. } | Op::SortRange { sheet, range, .. } => {
                 vec![cells(
                     sheet,

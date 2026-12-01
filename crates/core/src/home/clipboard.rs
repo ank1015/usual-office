@@ -460,7 +460,6 @@ impl Workbook {
         for other in &self.sheets {
             if other.id != id {
                 source.forget_chart_ranges(&other.id);
-                source.forget_component_bindings(&other.id);
             }
         }
         source.refresh_pivot_sources();
