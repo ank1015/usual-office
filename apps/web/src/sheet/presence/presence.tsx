@@ -31,15 +31,21 @@ export function usePeers(): Present[] {
 }
 
 /** Tells the others where this tab is: its sheet and selection, and when it is away. */
-export function useReportPresence(link: PresenceLink | undefined, editor: Editor): void {
+export function useReportPresence(
+  link: PresenceLink | undefined,
+  editor: Editor,
+  element?: string | undefined,
+): void {
   const { sheet, selection } = editor;
   useEffect(() => {
     link?.here.where({
       sheet,
       ranges: [...selection.prior, selection.last],
       active: selection.active,
+      // On a page, the element selected in Edit mode (decision 0022).
+      ...(element === undefined ? {} : { element }),
     });
-  }, [link, sheet, selection]);
+  }, [link, sheet, selection, element]);
   useEffect(() => {
     if (link === undefined) return;
     const { here } = link;

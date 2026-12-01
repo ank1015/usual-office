@@ -69,14 +69,26 @@ test('[PAGES-TAB-002] a new page is empty, its code a click away', async ({ page
   await expect(page.getByRole('complementary', { name: 'Code' })).toBeVisible();
 });
 
-test("[PAGES-TAB-003] a page's ribbon is Code, View and Review", async ({ page }) => {
+test("[PAGES-TAB-003] a page's ribbon is Home, Insert, Design, Code, View and Review", async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await addPage(page);
-  await expect(ribbon(page).getByRole('tab')).toHaveText(['Code', 'View', 'Review']);
-  await expect(ribbon(page).getByRole('tab', { name: 'Code' })).toHaveAttribute(
+  await expect(ribbon(page).getByRole('tab')).toHaveText([
+    'Home',
+    'Insert',
+    'Design',
+    'Code',
+    'View',
+    'Review',
+  ]);
+  await expect(ribbon(page).getByRole('tab', { name: 'Home' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Redo' })).toBeVisible();
+  await ribbon(page).getByRole('tab', { name: 'Code' }).click();
   const edit = page.getByRole('tabpanel').getByRole('button', { name: 'Edit HTML' });
   await edit.click();
   await expect(edit).toHaveAttribute('aria-pressed', 'true');
@@ -116,7 +128,8 @@ test('[PAGES-TAB-004] its code is applied as one change, and reverted', async ({
   await expect(shown(page, 'Page1').getByRole('heading', { name: 'First' })).toBeVisible();
   await box.fill('<h1>Second</h1>');
   await code.getByRole('button', { name: 'Revert' }).click();
-  await expect(box).toHaveValue('<h1>First</h1>');
+  // As the page is: its elements given IDs (spec/pages/editing.md, PAGES-EDIT-001).
+  await expect(box).toHaveValue('<h1 data-uid="u1">First</h1>');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByText('This page is empty.')).toBeVisible();
   await expect(box).toHaveValue('');

@@ -10,7 +10,7 @@ import { BottomBar } from './bottom/BottomBar.tsx';
 import { type Change, type Editor, EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
 import { openTab } from './kinds.tsx';
-import { resetPageView } from './page/pageView.ts';
+import { resetPageView, usePageView } from './page/pageView.ts';
 import { ChangesHost } from './history/ChangesHost.tsx';
 import { PresenceContext, useReportPresence } from './presence/presence.tsx';
 import { reportTo } from './ribbon/FileMenu.tsx';
@@ -242,7 +242,9 @@ export function SheetEditor({
     const input = shell.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
     if (input) input.readOnly = readOnly;
   });
-  useReportPresence(sync?.presence, editor);
+  const { selected } = usePageView();
+  const onPage = editor.sheets.find((s) => s.id === editor.sheet)?.kind === 'html';
+  useReportPresence(sync?.presence, editor, onPage ? selected?.id : undefined);
   const live = useRef(editor);
   useLayoutEffect(() => {
     live.current = editor;

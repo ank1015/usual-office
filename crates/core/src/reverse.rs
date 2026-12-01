@@ -265,6 +265,10 @@ impl Workbook {
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
     ) -> Result<Vec<Applied>, Error> {
+        if let Some(applied) = self.apply_page_edits(&ops)? {
+            observe(self, &applied);
+            return Ok(vec![applied]);
+        }
         if ops.iter().any(|op| opposite(op).is_some()) {
             return match <[Op; 1]>::try_from(ops) {
                 Ok([op]) => {
@@ -295,6 +299,42 @@ impl Workbook {
         };
         observe(self, &applied);
         Ok(vec![applied])
+    }
+
+    /// Edits to elements of pages, each reversed by the edit that puts back what it changed
+    /// (decision 0022), not by its page put back whole: undoing it then changes only that
+    /// element, whatever else changed on the page since. `None`, having changed nothing, when
+    /// they are not all such edits or one has no such reverse.
+    fn apply_page_edits(&mut self, ops: &[Op]) -> Result<Option<Applied>, Error> {
+        if ops.is_empty() || !ops.iter().all(|op| crate::page::Edit::of(op).is_some()) {
+            return Ok(None);
+        }
+        let mut reverse = Vec::with_capacity(ops.len());
+        let undo = |book: &mut Self, reverse: &[Op]| {
+            for op in reverse.iter().rev() {
+                let undone = book.apply_op(op.clone());
+                debug_assert!(undone.is_ok(), "undoing a refused change: {undone:?}");
+            }
+        };
+        for op in ops {
+            let Some(back) = self.page_inverse(op) else {
+                undo(self, &reverse);
+                return Ok(None);
+            };
+            if let Err(error) = self.apply_op(op.clone()) {
+                undo(self, &reverse);
+                return Err(error);
+            }
+            reverse.push(back);
+        }
+        let mut changed = Changed::default();
+        for op in ops {
+            if let Some((sheet, _)) = crate::page::Edit::of(op) {
+                changed.sheet(sheet).parts = vec!["page".to_owned()];
+            }
+        }
+        reverse.reverse();
+        Ok(Some(Applied { reverse, changed }))
     }
 
     /// One operation at a time, each with its own reverse.

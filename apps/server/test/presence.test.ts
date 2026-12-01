@@ -88,6 +88,19 @@ describe('devices', () => {
     expect(a.unreadPresence).toEqual([]);
   });
 
+  test('on a page, the element selected is passed on (decision 0022)', async () => {
+    const file = await upload(server, sam);
+    const a = await join(file, sam);
+    const b = await join(file, sam, [a]);
+    a.send({ type: 'presence', presence: { ...at(0, 0), element: 'u12' } });
+    expect((await b.presence('peer')).peer.presence).toEqual({ ...at(0, 0), element: 'u12' });
+    // Kept for one who joins after.
+    const c = await Device.open(server, file, sam);
+    await c.hello(file);
+    const { peers } = await c.presence('peers');
+    expect(peers.some((p) => p.presence?.element === 'u12')).toBe(true);
+  });
+
   test("a device that joins is sent everyone else's (`peers`), and the others are told of it", async () => {
     const { file, devices } = await room(2);
     const [a, b] = devices as [Device, Device];
@@ -175,6 +188,9 @@ describe('devices', () => {
       { ...at(0, 0), active: { row: 0, col: '0' } },
       { ...at(0, 0), pointer: { row: 0, col: 0, x: 1.5, y: 0 } },
       { ...at(0, 0), pointer: { row: 0, col: 0, x: 0.5 } },
+      { ...at(0, 0), element: '' },
+      { ...at(0, 0), element: 'has space' },
+      { ...at(0, 0), element: 7 },
     ];
     for (const presence of junk) {
       const device = await Device.open(server, file, sam);

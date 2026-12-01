@@ -4,7 +4,7 @@
 
 import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
-import type { WorkbookStore } from './access.ts';
+import { MAX_SINCE, type WorkbookStore } from './access.ts';
 
 type Book = { workbook: Workbook; seq: number; placed: Envelope[] };
 
@@ -27,7 +27,11 @@ export const memoryStore: WorkbookStore = {
     return Promise.resolve();
   },
   read(file, look) {
-    return Promise.resolve(look(bookOf(file).workbook));
+    const book = bookOf(file);
+    return Promise.resolve(look(book.workbook, book.seq));
+  },
+  since(file, version) {
+    return Promise.resolve(bookOf(file).placed.slice(version, version + MAX_SINCE));
   },
   submit(file, envelope) {
     const book = bookOf(file);

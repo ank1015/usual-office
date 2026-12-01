@@ -472,17 +472,45 @@ describe('pages', () => {
       ['Sheet1', 'sheet'],
       ['Report', 'html'],
     ]);
+    // Its elements given IDs (decision 0022).
     expect(await ok(agent, 'read_page', { file, page: 'report' })).toMatchObject({
       page: 'Report',
-      html,
+      html: '<h1 data-uid="u1">Revenue <span data-uid="u2" data-bind="revenue"></span></h1>',
       bindings: { revenue: 'Sheet1!B1', figures: 'Sheet1!A1:B2' },
     });
     // Written again without bindings, it keeps them; its bindings follow rows inserted.
     await ok(agent, 'write_page', { file, page: 'Report', html: '<p data-bind="revenue"></p>' });
     await ok(agent, 'insert_rows', { file, before: 1 });
     expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
-      html: '<p data-bind="revenue"></p>',
+      html: '<p data-uid="u1" data-bind="revenue"></p>',
       bindings: { revenue: 'Sheet1!B2', figures: 'Sheet1!A2:B3' },
+    });
+  });
+
+  test('a page written from a version keeps the edits made to its elements since', async () => {
+    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1>Revenue</h1><p>Old</p>' });
+    const read = (await ok(agent, 'read_page', { file, page: 'Report' })) as { version: number };
+    // Someone styles the heading meanwhile.
+    await ok(agent, 'apply_operations', {
+      file,
+      operations: [
+        { type: 'setElementStyle', sheet: 'Report', element: 'u1', styles: { color: '#0f7c41' } },
+      ],
+    });
+    // Written from what was read: the heading keeps its ID, and the style made since.
+    await ok(agent, 'write_page', {
+      file,
+      page: 'Report',
+      version: read.version,
+      html: '<h1 data-uid="u1">Revenue</h1><p data-uid="u2">New</p>',
+    });
+    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
+      html: '<h1 data-uid="u1" style="color: #0f7c41">Revenue</h1><p data-uid="u2">New</p>',
+    });
+    // Written without the version, it is the page as given.
+    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1 data-uid="u1">Revenue</h1>' });
+    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
+      html: '<h1 data-uid="u1">Revenue</h1>',
     });
   });
 

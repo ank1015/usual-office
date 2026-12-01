@@ -68,7 +68,7 @@ function rangeOf(value: unknown): Range | undefined {
 export function presenceOf(value: unknown): Presence | null | undefined {
   if (value === null) return null;
   if (!isRecord(value)) return undefined;
-  const { sheet, ranges, pointer } = value;
+  const { sheet, ranges, pointer, element } = value;
   if (typeof sheet !== 'string' || sheet.length === 0 || sheet.length > MAX_SHEET_ID) {
     return undefined;
   }
@@ -91,6 +91,11 @@ export function presenceOf(value: unknown): Presence | null | undefined {
     if (!isFraction(x) || !isFraction(y)) return undefined;
     presence.pointer = { ...cell, x, y };
   }
+  if (element !== undefined) {
+    // An element's ID, as a page gives them (decision 0022).
+    if (typeof element !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(element)) return undefined;
+    presence.element = element;
+  }
   return presence;
 }
 
@@ -104,6 +109,8 @@ export type KeptPresence = {
   r: number[];
   a: [number, number];
   p?: [number, number, number, number];
+  /** The element selected, on a page. */
+  e?: string;
 };
 
 export function keepPresence(presence: Presence): KeptPresence {
@@ -114,10 +121,11 @@ export function keepPresence(presence: Presence): KeptPresence {
   };
   const { pointer } = presence;
   if (pointer !== undefined) kept.p = [pointer.row, pointer.col, pointer.x, pointer.y];
+  if (presence.element !== undefined) kept.e = presence.element;
   return kept;
 }
 
-export function keptPresence({ s, r, a, p }: KeptPresence): Presence {
+export function keptPresence({ s, r, a, p, e }: KeptPresence): Presence {
   const ranges: Range[] = [];
   for (let i = 0; i + 3 < r.length; i += 4) {
     ranges.push({
@@ -129,6 +137,7 @@ export function keptPresence({ s, r, a, p }: KeptPresence): Presence {
   }
   const presence: Presence = { sheet: s, ranges, active: { row: a[0], col: a[1] } };
   if (p !== undefined) presence.pointer = { row: p[0], col: p[1], x: p[2], y: p[3] };
+  if (e !== undefined) presence.element = e;
   return presence;
 }
 

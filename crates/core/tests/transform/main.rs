@@ -70,7 +70,8 @@ fn book() -> Workbook {
         json!({ "type": "addTab", "id": PAGE, "name": "Report", "kind": "html" }),
     ));
     ops.push(op(
-        json!({ "type": "setPage", "sheet": PAGE, "html": "<p data-bind=\"amounts\"></p>",
+        json!({ "type": "setPage", "sheet": PAGE,
+            "html": "<main><h1>Sales</h1><p data-bind=\"amounts\"></p></main>",
         "bindings": [{ "name": "amounts", "source": { "sheet": TWO, "range": area("B2:B6") } }] }),
     ));
     for row in 1..=10 {
@@ -263,10 +264,19 @@ fn variant(op: &Op) -> usize {
         Op::ReplaceWorkbook { .. } => 109,
         Op::AddTab { .. } => 110,
         Op::SetPage { .. } => 111,
+        Op::SetElementStyle { .. } => 112,
+        Op::SetElementText { .. } => 113,
+        Op::SetElementContent { .. } => 114,
+        Op::SetElementAttribute { .. } => 115,
+        Op::SetElementTag { .. } => 116,
+        Op::InsertElement { .. } => 117,
+        Op::RemoveElement { .. } => 118,
+        Op::MoveElement { .. } => 119,
+        Op::SetPageStyle { .. } => 120,
     }
 }
 
-const VARIANTS: usize = 112;
+const VARIANTS: usize = 121;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -366,6 +376,22 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "addTab", "id": "page-2", "name": "Notes", "kind": "html" }),
         json!({ "type": "setPage", "sheet": PAGE, "html": "<h1>Sales</h1>",
             "bindings": [{ "name": "first", "source": { "sheet": TWO, "range": area("B2:B3") } }] }),
+        // The page's elements: main u1, its heading u2 and paragraph u3.
+        json!({ "type": "setElementStyle", "sheet": PAGE, "element": "u2",
+            "styles": { "color": "#c8571b", "margin": null } }),
+        json!({ "type": "setElementText", "sheet": PAGE, "element": "u2", "text": "Revenue" }),
+        json!({ "type": "setElementContent", "sheet": PAGE, "element": "u1",
+            "html": "<h2>All</h2><p data-uid=\"u3\">Kept</p>" }),
+        json!({ "type": "setElementAttribute", "sheet": PAGE, "element": "u3", "name": "title",
+            "value": "Amounts" }),
+        json!({ "type": "setElementTag", "sheet": PAGE, "element": "u2",
+            "tag": "<h1 data-uid=\"u2\" class=\"big\">" }),
+        json!({ "type": "insertElement", "sheet": PAGE, "id": "k1", "parent": "u1",
+            "before": "u3", "html": "<p>New</p>" }),
+        json!({ "type": "removeElement", "sheet": PAGE, "element": "u3" }),
+        json!({ "type": "moveElement", "sheet": PAGE, "element": "u3", "parent": "u1",
+            "before": "u2" }),
+        json!({ "type": "setPageStyle", "sheet": PAGE, "styles": { "background": "#f6f7f9" } }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
         json!({ "type": "clearCells", "sheet": ONE, "ranges": [area("A3:A5"), area("C4")] }),
@@ -523,6 +549,12 @@ fn samples(book: &Workbook) -> Vec<Op> {
 /// The structural changes, each valid on [`book`], that the samples are moved past.
 fn changes() -> Vec<Op> {
     [
+        // On the page: its heading taken out, and the page written again by another.
+        json!({ "type": "removeElement", "sheet": PAGE, "element": "u2" }),
+        json!({ "type": "setPage", "sheet": PAGE,
+            "html": "<main data-uid=\"u1\"><p data-uid=\"u3\">Rewritten</p><p>More</p></main>" }),
+        json!({ "type": "setElementStyle", "sheet": PAGE, "element": "u3",
+            "styles": { "font-weight": "700" } }),
         json!({ "type": "insertRows", "sheet": ONE, "at": 0, "count": 2 }),
         json!({ "type": "insertRows", "sheet": ONE, "at": 4, "count": 3 }),
         json!({ "type": "deleteRows", "sheet": ONE, "start": 0, "end": 0 }),
@@ -696,6 +728,36 @@ fn deletes(op: &Op) -> bool {
 /// first does, by design (each is said in `docs/decisions/0011-moving-a-change-past-another.md`).
 fn differs_by_design(op: &Op, change: &Op) -> bool {
     use Op as O;
+    // A page written whole keeps an edit to it it did not see, and of two pages written, the one
+    // placed later is kept; two attributes added to one element at once are written in the order
+    // they are placed (docs/decisions/0022-editing-pages-as-shown.md).
+    let page_op = |op: &Op| {
+        matches!(
+            op,
+            O::SetPage { .. }
+                | O::SetElementStyle { .. }
+                | O::SetElementText { .. }
+                | O::SetElementContent { .. }
+                | O::SetElementAttribute { .. }
+                | O::SetElementTag { .. }
+                | O::InsertElement { .. }
+                | O::RemoveElement { .. }
+                | O::MoveElement { .. }
+                | O::SetPageStyle { .. }
+        )
+    };
+    if page_op(op) && matches!(change, O::SetPage { .. }) {
+        return true;
+    }
+    if matches!(
+        op,
+        O::SetElementAttribute { .. } | O::SetElementStyle { .. }
+    ) && matches!(
+        change,
+        O::SetElementAttribute { .. } | O::SetElementStyle { .. }
+    ) {
+        return true;
+    }
     match op {
         // A copy of a sheet is of the sheet as it is when it is made; a workbook replaced
         // replaces what was done before it too.

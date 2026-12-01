@@ -52,7 +52,11 @@ fn a_page_is_a_tab_with_its_html_and_no_cells() {
     assert_eq!(tabs[1].kind, SheetKind::Html);
     assert_eq!(tabs[1].name, "Report");
     let page = book.page(PAGE).unwrap();
-    assert_eq!(page.html, "<h1>Figures</h1><p data-bind=\"figures\"></p>");
+    // Its elements have IDs (decision 0022).
+    assert_eq!(
+        page.html,
+        "<h1 data-uid=\"u1\">Figures</h1><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+    );
     assert_eq!(page.bindings[0].name, "figures");
     assert!(book.cells(PAGE).unwrap().is_empty());
     // A new page is empty.
@@ -269,4 +273,107 @@ fn changes_to_a_page_are_said_as_a_page_s() {
         )]),
         ["Renamed the page Report to Sum"]
     );
+}
+
+fn html(book: &Workbook) -> String {
+    book.page(PAGE).unwrap().html
+}
+
+#[test]
+fn an_element_is_edited_and_undone_by_itself() {
+    let mut book = book();
+    let applied = book
+        .apply_with_reverse(op(
+            json!({ "type": "setElementStyle", "sheet": PAGE, "element": "u1",
+            "styles": { "color": "#0f7c41", "font-size": "32px" } }),
+        ))
+        .unwrap();
+    assert_eq!(
+        html(&book),
+        "<h1 data-uid=\"u1\" style=\"color: #0f7c41; font-size: 32px\">Figures</h1><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+    );
+    // Undone by its element's tag put back, not the page.
+    assert!(matches!(
+        applied.reverse.as_slice(),
+        [Op::SetElementTag { .. }]
+    ));
+    // An agent writes the page again, keeping the heading; undoing the style then changes only
+    // the heading of the agent's page.
+    book.apply(op(json!({ "type": "setPage", "sheet": PAGE,
+        "html": "<h1 data-uid=\"u1\" style=\"color: #0f7c41; font-size: 32px\">Figures</h1><p>New</p>" })))
+        .unwrap();
+    book.apply_ops_with_reverse(applied.reverse).unwrap();
+    assert_eq!(
+        html(&book),
+        "<h1 data-uid=\"u1\">Figures</h1><p data-uid=\"u2\">New</p>"
+    );
+}
+
+#[test]
+fn elements_are_inserted_moved_and_removed() {
+    let mut book = book();
+    book.apply(op(
+        json!({ "type": "insertElement", "sheet": PAGE, "id": "k1", "before": "u2",
+        "html": "<section><h2>More</h2></section>" }),
+    ))
+    .unwrap();
+    book.apply(op(
+        json!({ "type": "moveElement", "sheet": PAGE, "element": "u1", "parent": "k1" }),
+    ))
+    .unwrap();
+    assert_eq!(
+        html(&book),
+        "<section data-uid=\"k1\"><h2 data-uid=\"k1-1\">More</h2><h1 data-uid=\"u1\">Figures</h1></section><p data-uid=\"u2\" data-bind=\"figures\"></p>"
+    );
+    let before = book.clone();
+    let applied = book
+        .apply_with_reverse(op(
+            json!({ "type": "removeElement", "sheet": PAGE, "element": "k1" }),
+        ))
+        .unwrap();
+    assert_eq!(html(&book), "<p data-uid=\"u2\" data-bind=\"figures\"></p>");
+    book.apply_ops_with_reverse(applied.reverse).unwrap();
+    assert_eq!(html(&book), html(&before));
+    for refused in [
+        json!({ "type": "setElementText", "sheet": PAGE, "element": "nope", "text": "x" }),
+        json!({ "type": "setElementAttribute", "sheet": PAGE, "element": "u2", "name": "data-uid", "value": "x" }),
+        json!({ "type": "setElementStyle", "sheet": PAGE, "element": "u2", "styles": { "color": "red; x" } }),
+        json!({ "type": "insertElement", "sheet": PAGE, "id": "u2", "html": "<p></p>" }),
+        json!({ "type": "setElementStyle", "sheet": SHEET, "element": "u1", "styles": {} }),
+    ] {
+        assert!(
+            book.clone().apply(op(refused.clone())).is_err(),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn a_page_written_at_the_same_time_as_an_edit_keeps_the_edit() {
+    let book = book();
+    let edit =
+        op(json!({ "type": "setElementText", "sheet": PAGE, "element": "u1", "text": "Revenue" }));
+    let written = op(json!({ "type": "setPage", "sheet": PAGE,
+        "html": "<h1 data-uid=\"u1\">Figures</h1><p data-uid=\"u2\">Rewritten</p>" }));
+    // The edit placed first: the page, moved past it, has it too.
+    let moved = book.transform(&written, &edit);
+    let mut after = book.clone();
+    after.apply(edit.clone()).unwrap();
+    for op in moved {
+        after.apply(op).unwrap();
+    }
+    assert_eq!(
+        html(&after),
+        "<h1 data-uid=\"u1\">Revenue</h1><p data-uid=\"u2\">Rewritten</p>"
+    );
+    // The page placed first: the edit is made in it, its element there.
+    let mut other = book.clone();
+    other.apply(written.clone()).unwrap();
+    for op in book.transform(&edit, &written) {
+        other.apply(op).unwrap();
+    }
+    assert_eq!(html(&other), html(&after));
+    // An edit to an element removed at the same time is dropped.
+    let removed = op(json!({ "type": "removeElement", "sheet": PAGE, "element": "u1" }));
+    assert!(book.transform(&edit, &removed).is_empty());
 }

@@ -9,7 +9,7 @@ import {
   MAX_WORKBOOK_BYTES,
   SNAPSHOT_CHANGES,
 } from '../src/rooms/limits.ts';
-import { Workbook } from '@usual-office/core';
+import { engineVersion, Workbook } from '@usual-office/core';
 import {
   change as offlineChange,
   Device,
@@ -100,9 +100,9 @@ describe('hello', () => {
     const { file } = await room(0);
     const device = await Device.open(server, file, sam);
     device.send({ type: 'hello', file, seq: 0, engine: '0.0.9' });
-    expect(await device.next()).toEqual({ type: 'update', engine: '0.2.0' });
+    expect(await device.next()).toEqual({ type: 'update', engine: engineVersion() });
     device.submit(device.envelope([setCell(0, 0, 'x')]), 0);
-    expect(await device.next()).toEqual({ type: 'update', engine: '0.2.0' });
+    expect(await device.next()).toEqual({ type: 'update', engine: engineVersion() });
   });
 
   test('a newer engine than the server is asked to come back later', async () => {

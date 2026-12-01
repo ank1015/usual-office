@@ -123,7 +123,7 @@ fn rich() -> Workbook {
         json!({"type": "setCell", "sheet": "hidden", "row": 0, "col": 0, "input": "secret"}),
         json!({"type": "hideSheet", "sheet": "hidden"}),
         json!({"type": "addTab", "id": "page", "name": "Page1", "kind": "html"}),
-        json!({"type": "setPage", "sheet": "page", "html": "<h1 data-bind=\"first\"></h1>", "bindings": [{"name": "first", "source": {"sheet": S, "range": r(0, 0, 5, 1)}}]}),
+        json!({"type": "setPage", "sheet": "page", "html": "<main><h1 data-bind=\"first\"></h1><p class='x'>Two &amp; three</p></main>", "bindings": [{"name": "first", "source": {"sheet": S, "range": r(0, 0, 5, 1)}}]}),
     ]);
     apply_all(&mut workbook, ops);
     workbook
@@ -304,6 +304,15 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "setPage", "sheet": "page", "html": "<p>Changed</p>"}),
         json!({"type": "removeSheet", "sheet": "page"}),
         json!({"type": "duplicateSheet", "sheet": "page", "id": "page-copy"}),
+        json!({"type": "setElementStyle", "sheet": "page", "element": "u2", "styles": {"color": "#c8571b", "font-size": "32px"}}),
+        json!({"type": "setElementText", "sheet": "page", "element": "u3", "text": "Four < five"}),
+        json!({"type": "setElementContent", "sheet": "page", "element": "u1", "html": "<h2>All</h2>"}),
+        json!({"type": "setElementAttribute", "sheet": "page", "element": "u3", "name": "class", "value": null}),
+        json!({"type": "setElementTag", "sheet": "page", "element": "u2", "tag": "<h1 data-uid='u2' data-bind=\"first\" class=\"big\">"}),
+        json!({"type": "insertElement", "sheet": "page", "id": "k9", "parent": "u1", "before": "u3", "html": "<img src=\"data:image/gif;base64,R0lGOD\" alt=\"Logo\">"}),
+        json!({"type": "removeElement", "sheet": "page", "element": "u3"}),
+        json!({"type": "moveElement", "sheet": "page", "element": "u3", "before": "u2"}),
+        json!({"type": "setPageStyle", "sheet": "page", "styles": {"background": "#f6f7f9"}}),
         json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
         json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
     ];

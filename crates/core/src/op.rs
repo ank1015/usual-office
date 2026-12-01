@@ -51,13 +51,79 @@ pub enum Op {
         name: String,
         kind: crate::SheetKind,
     },
-    /// Makes a page's content this: its HTML and the ranges of sheets it reads.
+    /// Makes a page's content this: its HTML and the ranges of sheets it reads. Every element
+    /// shown as itself is given an ID where it has none (`data-uid`, decision 0022).
     SetPage {
         sheet: String,
         html: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         bindings: Vec<crate::ComponentBinding>,
+    },
+    /// Sets properties of an element's `style` (a value), or takes them out (`null`).
+    SetElementStyle {
+        sheet: String,
+        element: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string | null>"))]
+        styles: crate::StyleChanges,
+    },
+    /// Makes the text of an element that holds no elements this.
+    SetElementText {
+        sheet: String,
+        element: String,
+        text: String,
+    },
+    /// Makes an element's content (what is between its tags) this HTML.
+    SetElementContent {
+        sheet: String,
+        element: String,
+        html: String,
+    },
+    /// Sets an attribute of an element, or takes it out (`null`); not its ID.
+    SetElementAttribute {
+        sheet: String,
+        element: String,
+        name: String,
+        value: Option<String>,
+    },
+    /// Puts back an element's start tag as it was written: what undo does after its style or
+    /// an attribute changed.
+    SetElementTag {
+        sheet: String,
+        element: String,
+        tag: String,
+    },
+    /// Adds one element, of its HTML, with the ID given (those in it numbered from it): before
+    /// `before`, or at the end of `parent`, or of the page's body.
+    InsertElement {
+        sheet: String,
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        parent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        before: Option<String>,
+        html: String,
+    },
+    /// Takes an element, and all in it, out of the page.
+    RemoveElement { sheet: String, element: String },
+    /// Moves an element: before `before`, or to the end of `parent`, or of the page's body.
+    MoveElement {
+        sheet: String,
+        element: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        parent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        before: Option<String>,
+    },
+    /// Sets properties of the page's own style (its body's), as `setElementStyle` does.
+    SetPageStyle {
+        sheet: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string | null>"))]
+        styles: crate::StyleChanges,
     },
     /// Renames a sheet.
     RenameSheet { sheet: String, name: String },

@@ -519,8 +519,10 @@ export function ComboBox({
       e.preventDefault();
       discard.current = e.key === 'Escape';
       state.close();
-      // Leaving the box commits what was typed (see `leave`).
+      // Leaving the box commits what was typed (see `leave`). A tab with no cells (a page's)
+      // has nothing to take the keyboard: the box is left all the same.
       focusGrid();
+      if (document.activeElement === e.currentTarget) e.currentTarget.blur();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (box.current) state.show(box.current);

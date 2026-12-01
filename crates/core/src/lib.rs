@@ -66,7 +66,7 @@ pub use objects::{
     TableView, Trendline, TrendlineKind,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
-pub use page::{MAX_PAGE_BINDINGS, MAX_PAGE_HTML_BYTES, Page};
+pub use page::{MAX_PAGE_BINDINGS, MAX_PAGE_HTML_BYTES, Page, StyleChanges};
 pub use page_layout::*;
 pub use range::{Range, Region};
 pub use read::{

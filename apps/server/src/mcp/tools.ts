@@ -196,6 +196,19 @@ async function change(
   return { applied: ops.length, version: submitted.seq };
 }
 
+/** The operations that edit one element of a page (decision 0022). */
+const ELEMENT_EDITS = new Set<Op['type']>([
+  'setElementStyle',
+  'setElementText',
+  'setElementContent',
+  'setElementAttribute',
+  'setElementTag',
+  'insertElement',
+  'removeElement',
+  'moveElement',
+  'setPageStyle',
+]);
+
 /** The top-left cell, as a range: where an agent reading a page is shown, as it has no cells. */
 const ORIGIN: Range = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
 
@@ -215,7 +228,9 @@ It reads the workbook's sheets, never cells of its own:
 - data-bind: an element with data-bind="name" (or an address, data-bind="Sheet1!B2") shows what the binding's cells show (their formatted text), kept up to date: one cell's text; a <table>'s rows, one cell each; a <ul> or <ol>'s items; anything else, the cells' text joined by ", ".
 - window.usual, in scripts: usual.getBinding(name), usual.getRange("Sheet1!A1:C9") and usual.getCell("Sheet1!B2") give promises of the cells (rows of { address, input, display, value }; value is {type, value}); usual.onChange(fn) calls fn({ version, bindings }) now and each time what the page reads changes, bindings by name. An address always names its sheet. Pages cannot change cells yet.
 
-A binding follows its cells when rows and columns are inserted or deleted, and when its sheet is renamed; an address in a script does not. Prefer bindings.`;
+A binding follows its cells when rows and columns are inserted or deleted, and when its sheet is renamed; an address in a script does not. Prefer bindings.
+
+Every element shown has an ID, data-uid="…", which the page gives the elements you write without one. People edit the page as it is shown, element by element, by these IDs: when you write a page again, keep the data-uid of each element you keep, and give write_page the version read_page gave you: edits people made since you read it are then made in what you write too. To change one element and nothing else, use apply_operations: setElementStyle {sheet, element, styles: {"color": "#0f7c41", "font-size": null}}, setElementText {sheet, element, text}, setElementContent {sheet, element, html}, setElementAttribute {sheet, element, name, value}, insertElement {sheet, id (new), parent?, before?, html (one element)}, removeElement {sheet, element}, moveElement {sheet, element, parent?, before?}, setPageStyle {sheet, styles}; "sheet" is the page's name or ID, "element" the data-uid.`;
 
 /** A range of an address the engine gave (`A1:D20`, `B2`). */
 function rangeOfAddress(address: string): Range {
@@ -669,13 +684,14 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
     },
     async (args) => {
       const workbook = await open(args.file);
-      const read = await workbook.read((book) => {
+      const read = await workbook.read((book, version) => {
         const tab = pageOf(book, args.page);
         const { html, bindings = [] } = book.page(tab.id);
         const names = new Map(book.sheets().map((s) => [s.id, s.name]));
         return {
           id: tab.id,
           page: tab.name,
+          version,
           html,
           bindings: Object.fromEntries(
             bindings.map(({ name, source }) => [
@@ -716,11 +732,21 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
           .describe(
             'Names for ranges of sheets the page reads, as {"revenue": "Sheet1!B2", "sales": "Data!A1:D20"}. Without it, the page keeps the bindings it has.',
           ),
+        version: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            'The version read_page gave when you read the page this HTML is made from: edits people made to its elements since are made in what you write too, instead of being lost.',
+          ),
       }),
       annotations: changes,
     },
     async (args) => {
       const workbook = await open(args.file);
+      // What changed since the agent read the page: edits made to its elements meanwhile.
+      const since = args.version === undefined ? [] : await workbook.since(args.version);
       const ops = await workbook.read((book): Op[] => {
         const found = tabNamed(book, args.page);
         if (found !== undefined && found.kind !== 'html') {
@@ -746,11 +772,23 @@ export function mcpServer(db: D1Database, access: WorkbookAccess, actor: Actor):
                   source: { sheet: sheetOf(book, sheet).id, range: rangeOfAddress(cells) },
                 };
               });
+        // With each edit to this page's elements made since the agent read it (decision 0022).
+        // Nothing else: the bindings are of the workbook as it is now.
+        let written: Op = { type: 'setPage', sheet: id, html: args.html, bindings };
+        if (found !== undefined) {
+          for (const placed of since) {
+            for (const past of placed.ops) {
+              if (ELEMENT_EDITS.has(past.type) && 'sheet' in past && past.sheet === id) {
+                written = book.transform(written, past)[0] ?? written;
+              }
+            }
+          }
+        }
         return [
           ...(found === undefined
             ? [{ type: 'addTab', id, name: args.page, kind: 'html' } satisfies Op]
             : []),
-          { type: 'setPage', sheet: id, html: args.html, bindings },
+          written,
         ];
       });
       return change(db, actor, workbook, ops);

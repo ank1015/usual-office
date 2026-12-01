@@ -19,7 +19,13 @@ export const IDLE_MS = 60_000;
 export const MOST_RANGES = 50;
 
 /** Where in the workbook: the sheet, its selection and the active cell. */
-export type Where = { sheet: string; ranges: Range[]; active: { row: number; col: number } };
+export type Where = {
+  sheet: string;
+  ranges: Range[];
+  active: { row: number; col: number };
+  /** On a page, the element selected (decision 0022). */
+  element?: string | undefined;
+};
 
 /** The clock, so that tests can give their own. */
 export type Clock = {

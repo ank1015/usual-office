@@ -71,12 +71,230 @@ const BIND = `(function(){
     shown = change.bindings;
     bindAll();
   });
+  // Elements changed in place (Edit mode) show what they are bound to again.
+  window.addEventListener('usual:patched', bindAll);
   new MutationObserver((records) => {
     const added = records.some((record) => [...record.addedNodes].some((node) =>
       node.nodeType === 1 && (node.matches('[data-bind]') || node.querySelector('[data-bind]'))));
     if (added) bindAll();
   }).observe(document, { childList: true, subtree: true });
 })();`;
+
+/**
+ * Edit mode, inside the bridge (decision 0022). While it is on, a click selects the element with
+ * an ID it is in, instead of acting on the page; a double click on one with no elements in it
+ * edits its text in place (Enter keeps it, Escape does not); Delete takes the selected one out.
+ * Marks drawn over the page, in a layer of their own, outline what the pointer is over, what is
+ * selected and what each other person has selected. It is sent the changes to elements' attributes
+ * and text, which it makes in place: the page's scripts and what they made stay.
+ */
+const EDIT = `
+  const ID = 'data-uid';
+  const STYLES = ['color', 'background-color', 'font-family', 'font-size', 'font-weight',
+    'font-style', 'text-decoration-line', 'text-align', 'padding-top', 'padding-right',
+    'padding-bottom', 'padding-left', 'margin-top', 'margin-bottom', 'border-radius',
+    'border-top-width', 'border-top-color', 'width', 'max-width'];
+  let editing = false;
+  let hovered = null;
+  let selected = null;
+  let typing = null;
+  let peers = [];
+  let layer = null;
+  const marks = new Map();
+  const byId = (id) => document.querySelector('[' + ID + '="' + CSS.escape(id) + '"]');
+  const owner = (node) => {
+    let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    return el ? el.closest('[' + ID + ']') : null;
+  };
+  function mark(key, color, label, dashed) {
+    if (layer === null) {
+      const host = document.createElement('usual-marks');
+      host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+      layer = host.attachShadow({ mode: 'open' });
+      document.documentElement.append(host);
+    }
+    let box = marks.get(key);
+    if (!box) {
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;box-sizing:border-box;pointer-events:none;display:none;';
+      const tag = document.createElement('span');
+      tag.style.cssText = 'position:absolute;left:-2px;bottom:100%;padding:1px 6px;border-radius:3px 3px 0 0;font:600 11px/16px system-ui,sans-serif;color:#fff;white-space:nowrap;';
+      box.append(tag);
+      layer.append(box);
+      marks.set(key, box);
+    }
+    box.style.border = (dashed ? '1px dashed ' : '2px solid ') + color;
+    const tag = box.firstChild;
+    tag.textContent = label || '';
+    tag.style.display = label ? 'block' : 'none';
+    tag.style.background = color;
+    return box;
+  }
+  function place(box, el) {
+    if (!el || !el.isConnected) { box.style.display = 'none'; return; }
+    const r = el.getBoundingClientRect();
+    box.style.display = 'block';
+    box.style.left = r.left + 'px';
+    box.style.top = r.top + 'px';
+    box.style.width = Math.max(r.width, 2) + 'px';
+    box.style.height = Math.max(r.height, 2) + 'px';
+    // A label that would be off the top goes inside.
+    box.firstChild.style.bottom = r.top < 18 ? 'auto' : '100%';
+    box.firstChild.style.top = r.top < 18 ? '0' : 'auto';
+  }
+  function draw() {
+    const shown = new Set();
+    if (editing && hovered && hovered !== selected) {
+      place(mark('hover', '#2b88d8', '', true), hovered);
+      shown.add('hover');
+    }
+    if (editing && selected) {
+      place(mark('selected', '#0f6cbd', selected.tagName.toLowerCase()), selected);
+      shown.add('selected');
+    }
+    for (const peer of peers) {
+      const key = 'peer:' + peer.who;
+      place(mark(key, peer.color, peer.name), byId(peer.id));
+      shown.add(key);
+    }
+    for (const [key, box] of marks) if (!shown.has(key)) box.style.display = 'none';
+  }
+  let drawing = false;
+  function loop() {
+    draw();
+    if (editing || peers.length > 0) requestAnimationFrame(loop);
+    else drawing = false;
+  }
+  function redraw() {
+    if (!drawing) { drawing = true; requestAnimationFrame(loop); }
+  }
+  function describe(el) {
+    if (!el) return null;
+    const computed = getComputedStyle(el);
+    const styles = {};
+    for (const name of STYLES) styles[name] = computed.getPropertyValue(name);
+    const parent = el.parentElement ? el.parentElement.closest('[' + ID + ']') : null;
+    let next = el.nextElementSibling;
+    while (next && !next.hasAttribute(ID)) next = next.nextElementSibling;
+    return {
+      id: el.getAttribute(ID),
+      tag: el.tagName.toLowerCase(),
+      text: el.children.length === 0 ? el.textContent : null,
+      styles,
+      parent: parent ? parent.getAttribute(ID) : null,
+      next: next ? next.getAttribute(ID) : null,
+    };
+  }
+  function select(el) {
+    selected = el;
+    post({ kind: 'selected', selected: describe(el) });
+    redraw();
+  }
+  function stopTyping(keep) {
+    const el = typing;
+    if (!el) return;
+    typing = null;
+    el.removeAttribute('contenteditable');
+    if (keep && el.textContent !== el.dataset.usualWas) {
+      post({ kind: 'text', id: el.getAttribute(ID), text: el.textContent });
+    } else {
+      el.textContent = el.dataset.usualWas;
+    }
+    delete el.dataset.usualWas;
+  }
+  function startTyping(el) {
+    if (el.children.length > 0) return;
+    typing = el;
+    el.dataset.usualWas = el.textContent;
+    el.setAttribute('contenteditable', 'plaintext-only');
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const chosen = getSelection();
+    chosen.removeAllRanges();
+    chosen.addRange(range);
+    el.addEventListener('blur', () => stopTyping(true), { once: true });
+  }
+  const swallowed = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick',
+    'contextmenu', 'submit', 'touchstart', 'touchend'];
+  for (const type of swallowed) {
+    window.addEventListener(type, (e) => {
+      if (!editing || (typing && typing.contains(e.target))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (type === 'click') {
+        const el = owner(e.target);
+        if (el && el !== selected) select(el);
+      }
+    }, true);
+  }
+  window.addEventListener('dblclick', (e) => {
+    if (!editing || typing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = owner(e.target);
+    if (el) { if (el !== selected) select(el); startTyping(el); }
+  }, true);
+  window.addEventListener('mousemove', (e) => {
+    if (!editing) return;
+    const el = owner(e.target);
+    if (el !== hovered) { hovered = el; redraw(); }
+  }, true);
+  document.addEventListener('mouseleave', () => { hovered = null; redraw(); });
+  window.addEventListener('keydown', (e) => {
+    if (!editing) return;
+    if (typing) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); typing.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopTyping(false); }
+      return;
+    }
+    if (!selected) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ kind: 'delete', id: selected.getAttribute(ID) });
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      select(null);
+    }
+  }, true);
+  window.addEventListener('scroll', redraw, true);
+  window.addEventListener('resize', redraw);
+  onHost((msg) => {
+    if (msg.kind === 'edit') {
+      editing = msg.on;
+      if (!editing) { stopTyping(true); hovered = null; if (selected) select(null); }
+      document.documentElement.style.cursor = editing ? 'default' : '';
+      redraw();
+    } else if (msg.kind === 'select') {
+      const el = msg.id === null ? null : byId(msg.id);
+      if (el && msg.reveal) el.scrollIntoView({ block: 'nearest' });
+      select(el);
+    } else if (msg.kind === 'patch') {
+      for (const change of msg.changes) {
+        const el = byId(change.id);
+        if (!el || el === typing) continue;
+        for (const attribute of [...el.attributes]) {
+          if (attribute.name !== ID && !(attribute.name in change.attributes)) el.removeAttribute(attribute.name);
+        }
+        for (const [name, value] of Object.entries(change.attributes)) {
+          if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+        }
+        if (change.text !== undefined && el.textContent !== change.text) el.textContent = change.text;
+      }
+      window.dispatchEvent(new Event('usual:patched'));
+      if (selected) {
+        if (!selected.isConnected) select(null);
+        else post({ kind: 'selected', selected: describe(selected) });
+      }
+      redraw();
+    } else if (msg.kind === 'peers') {
+      peers = msg.marks;
+      redraw();
+    }
+  });
+`;
 
 /** A whole document (`<!doctype`, `<html`, `<head` or `<body`), or a fragment of one. */
 function isDocument(html: string): boolean {
@@ -91,7 +309,7 @@ export function buildPageDoc(html: string, meta: PageMeta): string {
   const first = [
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${COMPONENT_CSP}">`,
-    `<script>${bridgeShim(escapeJsonForScript(meta))}</script>`,
+    `<script>${bridgeShim(escapeJsonForScript(meta), EDIT)}</script>`,
     `<script>${BIND}</script>`,
   ];
   if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(meta.title)}</title>`);

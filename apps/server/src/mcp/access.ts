@@ -36,11 +36,16 @@ export type Agent = {
 /** Where an agent is, for those with the file open: its room's `agentPresence`. */
 export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
 
+/** The most changes `since` gives: a page written after more is written as it is given. */
+export const MAX_SINCE = 1000;
+
 /** A workbook the agent may open. */
 export interface OpenWorkbook {
   readonly file: FileEntry;
-  /** Reads the workbook as its order has placed it now. */
-  read<T>(look: (workbook: Workbook) => T): Promise<T>;
+  /** Reads the workbook as its order has placed it now, with its version (changes placed). */
+  read<T>(look: (workbook: Workbook, version: number) => T): Promise<T>;
+  /** The changes placed after `version`, in order, at most `MAX_SINCE`. */
+  since(version: number): Promise<Envelope[]>;
   /**
    * Submits a change, at the head of the order. Only with `edit`. Once placed, those with the
    * file open are shown the agent's cursor where it wrote.
@@ -63,8 +68,11 @@ export interface WorkbookAccess {
 export interface WorkbookStore {
   /** Makes a new, empty workbook for a file just added. */
   create(file: string): Promise<void>;
-  read<T>(file: string, look: (workbook: Workbook) => T): Promise<T>;
+  /** Reads the workbook as placed now, with how many changes are placed (its version). */
+  read<T>(file: string, look: (workbook: Workbook, version: number) => T): Promise<T>;
   submit(file: string, envelope: Envelope, agent: Agent): Promise<Submitted>;
+  /** The changes placed after `version`, in order: at most `MAX_SINCE`, the first ones. */
+  since(file: string, version: number): Promise<Envelope[]>;
   presence(file: string, agent: AgentPresence): Promise<void>;
 }
 
@@ -168,6 +176,7 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
       return {
         file: found,
         read: (look) => store.read(found.id, look),
+        since: (version) => store.since(found.id, version),
         async submit(envelope) {
           if (found.role !== 'edit') {
             return {

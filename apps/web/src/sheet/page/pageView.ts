@@ -1,6 +1,7 @@
 // How this person views a page, not what the file holds: the width it is shown at, whether its
-// code is open beside it, whether it fills the window alone (`full`, View's Full Screen), and how
-// many times it was reloaded (its frame starts again on each).
+// code is open beside it, whether it fills the window alone (`full`, View's Full Screen), how
+// many times it was reloaded (its frame starts again on each), and Edit mode with what is
+// selected in it.
 
 import { useSyncExternalStore } from 'react';
 
@@ -13,9 +14,41 @@ export const DEVICE_WIDTHS: Record<Device, number | undefined> = {
   phone: 390,
 };
 
-type PageView = { device: Device; code: boolean; full: boolean; reloads: number };
+/** The element selected in Edit mode, as the page shows it (decision 0022). */
+export type Selected = {
+  id: string;
+  /** Lowercased. */
+  tag: string;
+  /** Its text, when it holds no elements (and so can be edited in place); else `null`. */
+  text: string | null;
+  /** Its computed style, for the ribbon to show: `color`, `font-size`, `text-align`… */
+  styles: Record<string, string>;
+  /** The element with an ID it is in, and the next one beside it: where to insert after it. */
+  parent: string | null;
+  next: string | null;
+};
 
-const DEFAULTS: PageView = { device: 'desktop', code: false, full: false, reloads: 0 };
+type PageView = {
+  device: Device;
+  code: boolean;
+  full: boolean;
+  reloads: number;
+  /** Edit mode: a click selects an element instead of acting on the page. */
+  edit: boolean;
+  selected: Selected | undefined;
+  /** An element to select, once the page has it (one just inserted). */
+  choose: { id: string; count: number } | undefined;
+};
+
+const DEFAULTS: PageView = {
+  device: 'desktop',
+  code: false,
+  full: false,
+  reloads: 0,
+  edit: false,
+  selected: undefined,
+  choose: undefined,
+};
 let view = DEFAULTS;
 const listeners = new Set<() => void>();
 
@@ -27,6 +60,15 @@ function subscribe(listener: () => void) {
 export function setPageView(next: Partial<PageView>) {
   view = { ...view, ...next };
   for (const listener of listeners) listener();
+}
+
+/** Selects an element of the page once it is there: one just inserted, say. */
+export function chooseElement(id: string) {
+  setPageView({ choose: { id, count: (view.choose?.count ?? 0) + 1 } });
+}
+
+export function pageView(): PageView {
+  return view;
 }
 
 export function reloadPage() {

@@ -1,7 +1,8 @@
-// A page's ribbon (decision 0021): Code (its HTML beside it, undo and redo, and starting it
-// again), View (the width it is shown at, and full screen: the page alone over the window, not
-// the browser's full screen, which the status bar's button is) and Review (its changes and the
-// workbook's versions). Editing it as it is shown comes with the next kinds of tab.
+// A page's ribbon (decisions 0021 and 0022): Home (Edit mode, undo and redo, and the selected
+// element's look: `PageHome.tsx`), Insert (elements: `PageInsert.tsx`), Design (the page's own
+// look: `PageDesign.tsx`), Code (its HTML beside it, and starting it again), View (the width it
+// is shown at, and full screen: the page alone over the window, not the browser's full screen,
+// which the status bar's button is) and Review (its changes and the workbook's versions).
 
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
@@ -10,29 +11,15 @@ import { Button, Group, RibbonTab, SplitButton } from '../ribbon/controls.tsx';
 import { reportTo } from '../ribbon/FileMenu.tsx';
 import { Ribbon, type RibbonTabSpec } from '../ribbon/WorkbookRibbon.tsx';
 import { openVersionHistory } from '../versions/VersionHistory.tsx';
+import { PageDesign } from './PageDesign.tsx';
+import { PageHome } from './PageHome.tsx';
+import { PageInsert } from './PageInsert.tsx';
 import { type Device, reloadPage, setPageView, usePageView } from './pageView.ts';
 
 function CodeTab() {
-  const editor = useEditor();
   const { code } = usePageView();
   return (
     <RibbonTab label="Code tools">
-      <Group name="Undo">
-        <Button
-          label="Undo"
-          icon="undo"
-          shortcut="mod+z"
-          disabled={!editor.canUndo}
-          onClick={editor.undo}
-        />
-        <Button
-          label="Redo"
-          icon="redo"
-          shortcut="mod+y"
-          disabled={!editor.canRedo}
-          onClick={editor.redo}
-        />
-      </Group>
       <Group name="Code">
         <Button
           label="Edit HTML"
@@ -121,6 +108,9 @@ function ReviewTab() {
 }
 
 const TABS: readonly RibbonTabSpec[] = [
+  { name: 'Home', Commands: PageHome },
+  { name: 'Insert', Commands: PageInsert },
+  { name: 'Design', Commands: PageDesign },
   { name: 'Code', Commands: CodeTab },
   { name: 'View', Commands: ViewTab },
   { name: 'Review', Commands: ReviewTab },

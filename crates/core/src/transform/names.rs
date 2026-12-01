@@ -32,6 +32,8 @@ pub(crate) enum Kind {
     ConditionalRule,
     Outline,
     DefinedName,
+    /// An element of a page, by its ID (decision 0022).
+    Element,
 }
 
 /// The sheet a place is on: the one the operation names, or that of an object it names.
@@ -296,9 +298,56 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::SetSheetColor { sheet, .. }
         | Op::HideSheet { sheet }
         | Op::ShowSheet { sheet }
-        | Op::DuplicateSheet { sheet, .. } => m.sheet(sheet)?,
+        | Op::DuplicateSheet { sheet, .. }
+        | Op::SetPageStyle { sheet, .. } => m.sheet(sheet)?,
         // The page, and the ranges of sheets it reads, which follow their rows and columns: one
         // whose cells are gone is dropped, as a component's is.
+        // An element of a page, and those it goes in or before: one it goes before that is gone,
+        // it goes at the end of where it goes instead.
+        Op::SetElementStyle { sheet, element, .. }
+        | Op::SetElementText { sheet, element, .. }
+        | Op::SetElementContent { sheet, element, .. }
+        | Op::SetElementAttribute { sheet, element, .. }
+        | Op::SetElementTag { sheet, element, .. }
+        | Op::RemoveElement { sheet, element } => {
+            m.sheet(sheet)?;
+            m.object(Kind::Element, Some(sheet), element)?;
+        }
+        Op::InsertElement {
+            sheet,
+            parent,
+            before,
+            ..
+        } => {
+            m.sheet(sheet)?;
+            if let Some(parent) = parent {
+                m.object(Kind::Element, Some(sheet), parent)?;
+            }
+            if before
+                .as_deref()
+                .is_some_and(|b| m.object(Kind::Element, Some(sheet), b).is_err())
+            {
+                *before = None;
+            }
+        }
+        Op::MoveElement {
+            sheet,
+            element,
+            parent,
+            before,
+        } => {
+            m.sheet(sheet)?;
+            m.object(Kind::Element, Some(sheet), element)?;
+            if let Some(parent) = parent {
+                m.object(Kind::Element, Some(sheet), parent)?;
+            }
+            if before
+                .as_deref()
+                .is_some_and(|b| m.object(Kind::Element, Some(sheet), b).is_err())
+            {
+                *before = None;
+            }
+        }
         Op::SetPage {
             sheet, bindings, ..
         } => {

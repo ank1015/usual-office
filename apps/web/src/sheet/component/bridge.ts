@@ -153,10 +153,15 @@ export function buildSrcDoc(
 
 /**
  * The script that gives a sandboxed frame `window.usual`, its bridge to the workbook over the
- * port the host transfers to it (`usual:init`). `initialMeta` is JSON for `usual.meta`.
+ * port the host transfers to it (`usual:init`). `initialMeta` is JSON for `usual.meta`; `extra`
+ * runs inside it, after it, with `post(message)` to the host and `onHost(fn)` for the host's
+ * other messages.
  */
-export function bridgeShim(initialMeta: string): string {
+export function bridgeShim(initialMeta: string, extra = ''): string {
   return `(function(){
+  // What the host sends that is not the bridge's own: for \`extra\`, with \`post\`.
+  const fromHost = new Set();
+  const onHost = (fn) => fromHost.add(fn);
   let port = null;
   let nextId = 1;
   const pending = new Map();
@@ -197,6 +202,10 @@ export function bridgeShim(initialMeta: string): string {
         }
       } else if (msg.kind === 'meta') {
         currentMeta = msg.meta;
+      } else {
+        for (const fn of fromHost) {
+          try { fn(msg); } catch (err) { reportError(err); }
+        }
       }
     };
     while (queue.length > 0) port.postMessage(queue.shift());
@@ -251,6 +260,7 @@ export function bridgeShim(initialMeta: string): string {
     reportError,
   };
   Object.defineProperty(window, 'usual', { value: Object.freeze(api), writable: false });
+  ${extra}
 })();`;
 }
 
