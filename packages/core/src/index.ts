@@ -56,6 +56,7 @@ import type {
   ChartPreset,
   Component,
   Drawing,
+  Page,
   InsertChartData,
   PivotData,
   PivotTable,
@@ -216,6 +217,7 @@ export type {
   Component,
   ComponentBinding,
   ComponentFallback,
+  Page,
   ComponentImage,
   ComponentPlacement,
   Drawing,
@@ -515,6 +517,11 @@ export class Workbook implements Disposable {
   /** The sheet's HTML/JS components in stacking order. */
   components(sheet: string): Component[] {
     return call(() => this.#inner.components(sheet));
+  }
+
+  /** A page's content: its HTML and the ranges of sheets it reads (decision 0021). */
+  page(sheet: string): Page {
+    return call(() => this.#inner.page(sheet));
   }
 
   /** The sheet's pivot table definitions. */

@@ -69,6 +69,13 @@ pub enum Error {
     InvalidChart(&'static str),
     /// A component's title, placement, HTML, bindings, libraries or fallback is not valid: why is said.
     InvalidComponent(&'static str),
+    /// An operation on cells, rows, columns or what sits on them names a tab with none: the
+    /// tab's name.
+    NotAGrid(String),
+    /// A page's content is set on a tab that is not a page: the tab's name.
+    NotAPage(String),
+    /// A page's HTML or bindings are not valid: why is said.
+    InvalidPage(&'static str),
     /// What undo would put back does not fit the workbook as it is: why is said.
     InvalidRestore(&'static str),
     /// A change's envelope is not valid: why is said.
@@ -110,6 +117,9 @@ impl Error {
             Self::DataValidationFailed => "data_validation_failed",
             Self::InvalidChart(_) => "invalid_chart",
             Self::InvalidComponent(_) => "invalid_component",
+            Self::NotAGrid(_) => "not_a_grid",
+            Self::NotAPage(_) => "not_a_page",
+            Self::InvalidPage(_) => "invalid_page",
             Self::InvalidRestore(_) => "invalid_restore",
             Self::InvalidEnvelope(_) => "invalid_envelope",
         }
@@ -129,6 +139,8 @@ impl fmt::Display for Error {
                 write!(f, "{name:?} is not a sheet name: {reason}")
             }
             Self::LastVisibleSheet => write!(f, "a workbook keeps at least one visible sheet"),
+            Self::NotAGrid(name) => write!(f, "{name:?} has no cells: it is not a sheet"),
+            Self::NotAPage(name) => write!(f, "{name:?} is not an HTML page"),
             Self::InvalidFormat(why)
             | Self::Bounds(why)
             | Self::InvalidLink(why)
@@ -140,6 +152,7 @@ impl fmt::Display for Error {
             | Self::InvalidData(why)
             | Self::InvalidChart(why)
             | Self::InvalidComponent(why)
+            | Self::InvalidPage(why)
             | Self::InvalidRestore(why)
             | Self::InvalidEnvelope(why) => f.write_str(why),
             Self::DataValidationFailed => {

@@ -17,6 +17,8 @@ pub(crate) struct Sheet {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) kind: SheetKind,
+    /// A page's content: `Some` for a page, and only for one.
+    pub(crate) page: Option<crate::page::Page>,
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
     pub(crate) cells: BTreeMap<CellRef, String>,
@@ -39,6 +41,7 @@ impl Sheet {
             id,
             name,
             kind: SheetKind::Sheet,
+            page: None,
             color: None,
             hidden: false,
             cells: BTreeMap::new(),

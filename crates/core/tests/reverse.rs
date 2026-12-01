@@ -122,6 +122,8 @@ fn rich() -> Workbook {
         json!({"type": "addSheet", "id": "hidden", "name": "Hidden"}),
         json!({"type": "setCell", "sheet": "hidden", "row": 0, "col": 0, "input": "secret"}),
         json!({"type": "hideSheet", "sheet": "hidden"}),
+        json!({"type": "addTab", "id": "page", "name": "Page1", "kind": "html"}),
+        json!({"type": "setPage", "sheet": "page", "html": "<h1 data-bind=\"first\"></h1>", "bindings": [{"name": "first", "source": {"sheet": S, "range": r(0, 0, 5, 1)}}]}),
     ]);
     apply_all(&mut workbook, ops);
     workbook
@@ -298,6 +300,11 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "updateChart", "chart": "ch1", "spec": {"kind": "bar", "title": "Fruit", "series": [{"range": {"sheet": S, "range": r(1, 1, 5, 1)}, "rightAxis": false}]}}),
         json!({"type": "moveChart", "chart": "ch1", "anchor": anchor, "width": 310, "height": 210}),
         json!({"type": "removeChart", "chart": "ch1"}),
+        json!({"type": "addTab", "id": "notes", "name": "Notes", "kind": "html"}),
+        json!({"type": "setPage", "sheet": "page", "html": "<p>Changed</p>"}),
+        json!({"type": "removeSheet", "sheet": "page"}),
+        json!({"type": "duplicateSheet", "sheet": "page", "id": "page-copy"}),
+        json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
         json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
     ];
     let mut samples: Vec<Vec<Op>> = singles.into_iter().map(|value| vec![op(value)]).collect();
@@ -480,7 +487,7 @@ fn a_refused_restore_changes_nothing() {
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"formats": {"removed": [r(90, 0, 90, 0)], "added": []}}}]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"cells": [{"row": 0, "col": 0, "input": " "}]}}]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"name": "List"}}]}),
-        json!({"type": "restore", "drop": [S, "report", "list"]}),
+        json!({"type": "restore", "drop": [S, "report", "list", "page"]}),
         json!({"type": "restore", "order": [S]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"charts": {"order": ["nope"], "items": []}}}]}),
         json!({"type": "restore", "put": [{"id": S, "at": 0, "parts": {"name": "Again"}}]}),

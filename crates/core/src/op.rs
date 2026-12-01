@@ -44,6 +44,21 @@ pub enum Op {
     },
     /// Adds a sheet after the last.
     AddSheet { id: String, name: String },
+    /// Adds a tab of a kind after the last: a sheet as `addSheet` does, or an empty page
+    /// (decision 0020).
+    AddTab {
+        id: String,
+        name: String,
+        kind: crate::SheetKind,
+    },
+    /// Makes a page's content this: its HTML and the ranges of sheets it reads.
+    SetPage {
+        sheet: String,
+        html: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        bindings: Vec<crate::ComponentBinding>,
+    },
     /// Renames a sheet.
     RenameSheet { sheet: String, name: String },
     /// Removes a sheet and its contents, unless it is the only visible sheet.

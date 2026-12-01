@@ -141,7 +141,7 @@ fn range_in_bounds(range: Range, bounds: Range) -> bool {
     })
 }
 
-fn is_valid_binding_name(name: &str) -> bool {
+pub(crate) fn is_valid_binding_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -338,6 +338,7 @@ impl Workbook {
     }
 
     fn edit_component_bindings(&mut self, id: &str, edit: impl Fn(Range) -> Option<Range>) {
+        self.edit_page_bindings(id, &edit);
         for sheet in &mut self.sheets {
             for component in &mut sheet.objects.insert.components {
                 component.bindings.retain_mut(|binding| {

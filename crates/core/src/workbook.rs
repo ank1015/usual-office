@@ -32,6 +32,8 @@ pub enum SheetKind {
     /// A grid of cells.
     #[default]
     Sheet,
+    /// A web page of its own: HTML, with its styles and scripts (decision 0021).
+    Html,
 }
 
 /// A sheet, as it is listed.
@@ -117,6 +119,7 @@ impl Workbook {
     /// Applies an operation, as [`Workbook::apply`] does: what everything inside the engine
     /// calls.
     pub(crate) fn apply_op(&mut self, op: Op) -> Result<(), Error> {
+        self.check_grids(&op)?;
         match op {
             Op::SetCell {
                 sheet,
@@ -192,7 +195,21 @@ impl Workbook {
                 self.sheet(&sheet)?;
                 Sheet::resize(rows, columns)
             }
+            op => self.apply_tab(op),
+        }
+    }
+
+    /// The operations on tabs themselves: adding, naming, colouring, hiding, moving, copying
+    /// and removing them, and a page's content.
+    fn apply_tab(&mut self, op: Op) -> Result<(), Error> {
+        match op {
             Op::AddSheet { id, name } => self.add_sheet(id, name),
+            Op::AddTab { id, name, kind } => self.add_tab(id, name, kind),
+            Op::SetPage {
+                sheet,
+                html,
+                bindings,
+            } => self.set_page(&sheet, crate::Page { html, bindings }),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
             Op::SetSheetColor { sheet, mut color } => {
@@ -440,7 +457,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn add_sheet(&mut self, id: String, name: String) -> Result<(), Error> {
+    pub(crate) fn add_sheet(&mut self, id: String, name: String) -> Result<(), Error> {
         self.check_new_id(&id)?;
         self.check_sheet_name(&name, None)?;
         self.sheets.push(Sheet::new(id, name));

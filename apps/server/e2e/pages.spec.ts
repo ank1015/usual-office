@@ -1,0 +1,76 @@
+// A page an agent writes (decision 0021), through the real Worker (`wrangler dev`): Claude, signed
+// in for the file's owner, writes a page reading a sheet with `write_page`; the owner, with the
+// file open, sees the new tab and the page in it at once, and what it shows change when Claude
+// changes the cells it reads.
+
+import { expect, type Page, test } from '@playwright/test';
+
+import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+
+test.use({ viewport: { width: 1512, height: 806 } });
+
+/** Signs in through the dialog, with the code the test hook gives. */
+async function signIn(page: Page, email: string) {
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in' });
+  await dialog.getByRole('textbox', { name: 'Email' }).fill(email);
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/auth/start')),
+    dialog.getByRole('button', { name: 'Next' }).click(),
+  ]);
+  const { code } = (await response.json()) as { code: string };
+  const enter = page.getByRole('dialog', { name: 'Enter code' });
+  await enter.getByRole('textbox', { name: /^Code sent to/ }).fill(code);
+  await enter.getByRole('button', { name: 'Sign in' }).click();
+  await expect(enter).toBeHidden();
+}
+
+const cell = (page: Page, address: string) =>
+  page.getByRole('gridcell', { name: address, exact: true });
+
+test('a page Claude writes is shown live, and follows the cells it reads', async ({
+  page,
+  baseURL,
+}) => {
+  const email = `pages-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await page.keyboard.type('Revenue');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('1200\n');
+  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await signIn(page, email);
+  const backup = page.getByRole('dialog', { name: 'Back up your files' });
+  await backup.getByRole('button', { name: 'Back up' }).click();
+  await expect(backup).toBeHidden();
+  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await expect(cell(page, 'B1')).toHaveText('1200');
+
+  const files = await page.request.get('/api/files');
+  const { files: list } = (await files.json()) as { files: { id: string }[] };
+  const file = list[0]?.id;
+  const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
+  const wrote = await claude.callTool({
+    name: 'write_page',
+    arguments: {
+      file,
+      page: 'Summary',
+      html: '<h1>Revenue <span data-bind="revenue"></span></h1>',
+      bindings: { revenue: 'Sheet1!B1' },
+    },
+  });
+  expect(wrote.isError).toBeFalsy();
+
+  const tab = page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab', { name: 'Summary' });
+  await expect(tab).toBeVisible();
+  await tab.click({ position: { x: 24, y: 8 } });
+  const shown = page.frameLocator('iframe[title="Summary"]');
+  await expect(shown.getByRole('heading')).toHaveText('Revenue 1200');
+
+  await claude.callTool({
+    name: 'set_values',
+    arguments: { file, anchor: 'Sheet1!B1', values: [[1500]] },
+  });
+  await expect(shown.getByRole('heading')).toHaveText('Revenue 1500');
+});

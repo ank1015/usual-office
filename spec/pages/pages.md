@@ -1,0 +1,65 @@
+# Pages: HTML artifacts
+
+A workbook's tabs are of kinds (`docs/decisions/0020-a-workbook-of-many-kinds.md`): sheets, and
+HTML artifacts, called pages here: a web page of the workbook's own, HTML with its styles and
+scripts, shown across the whole editor in place of the grid. A page has no cells: what it shows
+of the workbook it reads from sheets (`docs/decisions/0021-html-pages.md`). This is the first of
+three steps: editing a page as it is shown, and a page changing cells, come with the next.
+
+Stored data: file format
+
+### PAGES-TAB-001: Adding a page
+
+After "Add sheet", a button named "More to add" opens a menu named "Add" with "Sheet" and
+"HTML artifact". "Sheet" adds a sheet, as "Add sheet" does. "HTML artifact" adds a page after the
+last tab, named `Page<N>` with the smallest N no tab's name has (compared without case), and opens
+it. A page's tab is named as a sheet's is, and shows a page icon before its name. A page is
+renamed, moved, coloured, hidden, copied and deleted as a sheet is, from its tab.
+
+### PAGES-TAB-002: An empty page
+
+A new page is empty: its tab shows "This page is empty." and a button "Edit HTML", which opens
+its code (PAGES-TAB-004).
+
+### PAGES-TAB-003: A page's ribbon
+
+While a page is open, the ribbon has File, then the tabs "Code", "View" and "Review" (tab list
+"Workbook commands"), "Code" chosen:
+
+- Code: "Undo" and "Redo" (as Home's), "Edit HTML" (pressed while its code is open; pressing it
+  again closes it) and "Reload Page" (the page starts again, its scripts with it).
+- View: "Desktop", "Tablet" and "Phone", one pressed (Desktop as a workbook opens): the page is
+  shown as wide as the tab, 768 pixels or 390 pixels wide, centred; and "Full Screen".
+- Review: "Changes and History", with "Show Changes" and "Version History", as a sheet's.
+
+Ctrl+Z and Ctrl+Y (⌘ on a Mac) undo and redo on a page's tab, but in its code.
+
+### PAGES-TAB-004: Its code
+
+"Edit HTML" opens a pane named "Code" beside the page, with a text box named "Page HTML" holding
+the page's HTML, and "Revert" and "Apply", enabled once it is edited. "Apply" (or Ctrl+Enter in
+the box) makes what is in the box the page's HTML, as one change: undone as one, shown at once.
+"Revert" puts the box back as the page is. "Close code" closes the pane.
+
+### PAGES-TAB-005: Showing a page
+
+A page runs in a frame of its own, named by the page's name, as a browser runs a page: its styles
+and its scripts. It has no network: what is not in its HTML does not load.
+
+### PAGES-TAB-006: What a page reads
+
+A page reads the workbook's sheets, as they are now, and again each time they change:
+
+- An element with `data-bind="Sheet1!B2"` (an address naming its sheet) shows the text its cell
+  shows; of a range, a `<table>` shows a row for each of its rows, a cell for each of its cells,
+  a list an item for each cell, and anything else its cells' texts joined by ", ".
+- An element with `data-bind="name"` shows the page's binding of that name: a range kept with
+  the page, which follows its cells when rows or columns are inserted or deleted.
+- In its scripts, `window.usual`: `getCell(address)`, `getRange(address)` and `getBinding(name)`
+  give a promise of the cells (rows of `{ address, input, display, value }`); `onChange(fn)` calls
+  `fn` now and after each change to what it reads. An address that names no sheet is refused.
+  Changing cells is refused.
+
+### PAGES-TAB-007: Kept
+
+A page is kept with the workbook: reopened, the workbook has it, as it was.

@@ -47,6 +47,8 @@ test('lists its tools, each with a description and its arguments', async () => {
     'insert_rows',
     'delete_rows',
     'apply_operations',
+    'read_page',
+    'write_page',
     'operation_schema',
   ]);
   for (const tool of tools) {
@@ -438,6 +440,72 @@ describe('changing', () => {
   test('arguments that do not fit a tool are refused', async () => {
     const result = await call(agent, 'set_values', { file, anchor: 'A1', values: 'x' });
     expect(result.error).toBe(true);
+  });
+});
+
+describe('pages', () => {
+  beforeEach(async () => {
+    await ok(agent, 'set_values', {
+      file,
+      anchor: 'A1',
+      values: [
+        ['Revenue', 1200],
+        ['Costs', 400],
+      ],
+    });
+  });
+
+  test('write_page makes a page reading a sheet, which list_sheets and read_page give', async () => {
+    const html = '<h1>Revenue <span data-bind="revenue"></span></h1>';
+    expect(
+      await ok(agent, 'write_page', {
+        file,
+        page: 'Report',
+        html,
+        bindings: { revenue: 'Sheet1!B1', figures: 'Sheet1!A1:B2' },
+      }),
+    ).toMatchObject({ applied: 2 });
+    const { sheets } = (await ok(agent, 'list_sheets', { file })) as {
+      sheets: { name: string; kind: string }[];
+    };
+    expect(sheets.map(({ name, kind }) => [name, kind])).toEqual([
+      ['Sheet1', 'sheet'],
+      ['Report', 'html'],
+    ]);
+    expect(await ok(agent, 'read_page', { file, page: 'report' })).toMatchObject({
+      page: 'Report',
+      html,
+      bindings: { revenue: 'Sheet1!B1', figures: 'Sheet1!A1:B2' },
+    });
+    // Written again without bindings, it keeps them; its bindings follow rows inserted.
+    await ok(agent, 'write_page', { file, page: 'Report', html: '<p data-bind="revenue"></p>' });
+    await ok(agent, 'insert_rows', { file, before: 1 });
+    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
+      html: '<p data-bind="revenue"></p>',
+      bindings: { revenue: 'Sheet1!B2', figures: 'Sheet1!A2:B3' },
+    });
+  });
+
+  test('a page has no cells, and a sheet is no page: each tool says which to use', async () => {
+    await ok(agent, 'write_page', { file, page: 'Report', html: '<p>Hi</p>' });
+    expect(await refusal(agent, 'read_range', { file, range: 'Report!A1' })).toContain('read_page');
+    expect(
+      await refusal(agent, 'set_values', { file, sheet: 'Report', anchor: 'A1', values: [['x']] }),
+    ).toContain('has no cells');
+    expect(await refusal(agent, 'read_page', { file, page: 'Sheet1' })).toContain('read_range');
+    expect(await refusal(agent, 'write_page', { file, page: 'Sheet1', html: '' })).toContain(
+      'not an HTML page',
+    );
+    expect(
+      await refusal(agent, 'write_page', { file, page: 'Other', html: '', bindings: { a: 'B2' } }),
+    ).toContain('Sheet1!B2');
+    expect(await refusal(agent, 'read_page', { file, page: 'Nope' })).toContain('"Report"');
+    // Without a sheet named, the cell tools use the first sheet, not a page before it.
+    await ok(agent, 'apply_operations', {
+      file,
+      operations: [{ type: 'moveSheet', sheet: 'Report', to: 0 }],
+    });
+    expect(await ok(agent, 'read_range', { file, range: 'A1' })).toMatchObject({ sheet: 'Sheet1' });
   });
 });
 

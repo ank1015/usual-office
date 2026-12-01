@@ -175,6 +175,14 @@ pub struct SheetParts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub components: Option<ListRestore<Component>>,
+    /// What a tab put back is, when it is not a sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub kind: Option<crate::SheetKind>,
+    /// A page's content, all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub page: Option<crate::Page>,
 }
 
 /// A cell's input, `null` when it was empty.
@@ -372,6 +380,17 @@ impl SheetParts {
         check_list(&objects.insert.pivots, self.pivots.as_ref())?;
         check_list(&objects.insert.slicers, self.slicers.as_ref())?;
         check_list(&objects.insert.components, self.components.as_ref())?;
+        if let Some(page) = &self.page {
+            if self.kind.unwrap_or(sheet.kind) != crate::SheetKind::Html {
+                return Err(invalid("a page's content is put back into a page"));
+            }
+            if page.html.len() > crate::MAX_PAGE_HTML_BYTES {
+                return Err(Error::InvalidPage("a page's HTML must fit in 1 MiB"));
+            }
+        }
+        if self.kind == Some(crate::SheetKind::Html) && self.page.is_none() {
+            return Err(invalid("a page put back needs its content"));
+        }
         Ok(())
     }
 
@@ -471,6 +490,12 @@ impl SheetParts {
         put_list(&mut objects.insert.pivots, self.pivots);
         put_list(&mut objects.insert.slicers, self.slicers);
         put_list(&mut objects.insert.components, self.components);
+        if let Some(kind) = self.kind {
+            sheet.kind = kind;
+        }
+        if let Some(page) = self.page {
+            sheet.page = Some(page);
+        }
         cells
     }
 }

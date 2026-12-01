@@ -8,6 +8,7 @@ use usual_core::{CellRef, Op, Workbook};
 
 const ONE: &str = "sheet-1";
 const TWO: &str = "sheet-2";
+const PAGE: &str = "page-1";
 
 /// An operation from its JSON, as the app sends it.
 fn op(value: Json) -> Op {
@@ -64,6 +65,14 @@ fn book() -> Workbook {
         ops.push(set(TWO, &format!("A{}", row + 2), name));
         ops.push(set(TWO, &format!("B{}", row + 2), &amount.to_string()));
     }
+    // A page, reading the amounts.
+    ops.push(op(
+        json!({ "type": "addTab", "id": PAGE, "name": "Report", "kind": "html" }),
+    ));
+    ops.push(op(
+        json!({ "type": "setPage", "sheet": PAGE, "html": "<p data-bind=\"amounts\"></p>",
+        "bindings": [{ "name": "amounts", "source": { "sheet": TWO, "range": area("B2:B6") } }] }),
+    ));
     for row in 1..=10 {
         ops.push(set(ONE, &format!("A{row}"), &row.to_string()));
     }
@@ -252,10 +261,12 @@ fn variant(op: &Op) -> usize {
         Op::RemoveChart { .. } => 107,
         Op::Restore(_) => 108,
         Op::ReplaceWorkbook { .. } => 109,
+        Op::AddTab { .. } => 110,
+        Op::SetPage { .. } => 111,
     }
 }
 
-const VARIANTS: usize = 110;
+const VARIANTS: usize = 112;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -352,6 +363,9 @@ fn samples(book: &Workbook) -> Vec<Op> {
     let mut samples: Vec<Op> = [
         json!({ "type": "setCell", "sheet": ONE, "row": 5, "col": 2, "input": "=A6+Data!B3" }),
         json!({ "type": "addSheet", "id": "sheet-3", "name": "More" }),
+        json!({ "type": "addTab", "id": "page-2", "name": "Notes", "kind": "html" }),
+        json!({ "type": "setPage", "sheet": PAGE, "html": "<h1>Sales</h1>",
+            "bindings": [{ "name": "first", "source": { "sheet": TWO, "range": area("B2:B3") } }] }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
         json!({ "type": "clearCells", "sheet": ONE, "ranges": [area("A3:A5"), area("C4")] }),

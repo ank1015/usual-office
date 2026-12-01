@@ -86,7 +86,7 @@ export function dataUrlForImage(image: ComponentImage): string {
   return `data:image/${IMAGE_MIME[image.format]};base64,${image.bytes}`;
 }
 
-function escapeJsonForScript(value: unknown): string {
+export function escapeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e')
@@ -95,7 +95,7 @@ function escapeJsonForScript(value: unknown): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-function escapeHtmlAttr(value: string): string {
+export function escapeHtmlAttr(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
@@ -123,7 +123,40 @@ export function buildSrcDoc(
     },
   );
   const title = escapeHtmlAttr(component.title);
-  const shim = `(function(){
+  const shim = bridgeShim(initialMeta);
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${COMPONENT_CSP}">
+<title>${title}</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    font-size: 13px;
+    color: #242424;
+    background: #ffffff;
+    overflow: auto;
+  }
+</style>
+<script>${shim}</script>
+</head>
+<body>${component.html}</body>
+</html>`;
+}
+
+/**
+ * The script that gives a sandboxed frame `window.usual`, its bridge to the workbook over the
+ * port the host transfers to it (`usual:init`). `initialMeta` is JSON for `usual.meta`.
+ */
+export function bridgeShim(initialMeta: string): string {
+  return `(function(){
   let port = null;
   let nextId = 1;
   const pending = new Map();
@@ -219,31 +252,6 @@ export function buildSrcDoc(
   };
   Object.defineProperty(window, 'usual', { value: Object.freeze(api), writable: false });
 })();`;
-
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${COMPONENT_CSP}">
-<title>${title}</title>
-<style>
-  *, *::before, *::after { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-    font-size: 13px;
-    color: #242424;
-    background: #ffffff;
-    overflow: auto;
-  }
-</style>
-<script>${shim}</script>
-</head>
-<body>${component.html}</body>
-</html>`;
 }
 
 type WorkbookHost = {

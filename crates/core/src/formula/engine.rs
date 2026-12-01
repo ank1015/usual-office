@@ -999,7 +999,7 @@ impl Book<'_> {
         let name = name.to_lowercase();
         self.sheets
             .iter()
-            .position(|s| s.name.to_lowercase() == name)
+            .position(|s| s.kind == crate::SheetKind::Sheet && s.name.to_lowercase() == name)
     }
 }
 

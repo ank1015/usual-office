@@ -594,6 +594,7 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
     kind(parts.pivots.is_some(), "pivots");
     kind(parts.slicers.is_some(), "slicers");
     kind(parts.components.is_some(), "components");
+    kind(parts.page.is_some(), "page");
     changed.merge(Changed {
         on: vec![SheetChange {
             sheet: sheet.to_owned(),
@@ -643,6 +644,7 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
         id: sheet.id.clone(),
         name: sheet.name.clone(),
         kind: sheet.kind,
+        page: sheet.page.clone(),
         color: sheet.color.clone(),
         hidden: sheet.hidden,
         cells: within(&sheet.cells, area),
@@ -841,6 +843,9 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
         pivots: list_diff(&a.insert.pivots, &b.insert.pivots),
         slicers: list_diff(&a.insert.slicers, &b.insert.slicers),
         components: list_diff(&a.insert.components, &b.insert.components),
+        // A tab's kind does not change; a page's content does.
+        kind: None,
+        page: (was.page != now.page).then(|| was.page.clone()).flatten(),
     }
 }
 
@@ -850,5 +855,7 @@ fn whole(sheet: &Sheet) -> SheetParts {
     let mut parts = sheet_diff(sheet, &empty, None);
     parts.name = Some(sheet.name.clone());
     parts.hidden = Some(sheet.hidden);
+    parts.kind = (sheet.kind != crate::SheetKind::Sheet).then_some(sheet.kind);
+    parts.page.clone_from(&sheet.page);
     parts
 }

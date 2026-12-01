@@ -477,6 +477,11 @@ impl Workbook {
     #[allow(clippy::too_many_lines)]
     fn pieces(&self, op: &Op) -> Vec<Piece> {
         let name = |sheet: &str| self.name_of(sheet);
+        // What a tab is called, by its kind.
+        let noun = |sheet: &str| match self.sheet(sheet).map(|s| s.kind) {
+            Ok(crate::SheetKind::Html) => "page",
+            _ => "sheet",
+        };
         let at = |sheet: &str, range: Range| format!("{} {}", name(sheet), range_a1(range));
         let words = |sheet: &str, text: String, range: Option<Range>| Piece::Words {
             sheet: Some(sheet.to_owned()),
@@ -514,14 +519,32 @@ impl Workbook {
                 format!("Inserted the sheet {}", clip(name)),
                 Some(WHOLE),
             )],
+            Op::AddTab { id, name, kind } => vec![words(
+                id,
+                match kind {
+                    crate::SheetKind::Sheet => format!("Inserted the sheet {}", clip(name)),
+                    crate::SheetKind::Html => format!("Inserted the page {}", clip(name)),
+                },
+                Some(WHOLE),
+            )],
+            Op::SetPage { sheet, .. } => vec![words(
+                sheet,
+                format!("Changed the page {}", name(sheet)),
+                None,
+            )],
             Op::RenameSheet { sheet, name: new } => vec![words(
                 sheet,
-                format!("Renamed the sheet {} to {}", name(sheet), clip(new)),
+                format!(
+                    "Renamed the {} {} to {}",
+                    noun(sheet),
+                    name(sheet),
+                    clip(new)
+                ),
                 None,
             )],
             Op::RemoveSheet { sheet } => vec![words(
                 sheet,
-                format!("Deleted the sheet {}", name(sheet)),
+                format!("Deleted the {} {}", noun(sheet), name(sheet)),
                 Some(WHOLE),
             )],
             Op::ClearCells { sheet, ranges } => ranges
@@ -1605,6 +1628,7 @@ impl Workbook {
                 (parts.pivots.is_some(), "PivotTables"),
                 (parts.slicers.is_some(), "slicers"),
                 (parts.components.is_some(), "components"),
+                (parts.page.is_some(), "the page"),
             ];
             let kinds: Vec<&str> = others
                 .iter()

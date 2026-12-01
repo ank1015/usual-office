@@ -100,9 +100,9 @@ describe('hello', () => {
     const { file } = await room(0);
     const device = await Device.open(server, file, sam);
     device.send({ type: 'hello', file, seq: 0, engine: '0.0.9' });
-    expect(await device.next()).toEqual({ type: 'update', engine: '0.1.0' });
+    expect(await device.next()).toEqual({ type: 'update', engine: '0.2.0' });
     device.submit(device.envelope([setCell(0, 0, 'x')]), 0);
-    expect(await device.next()).toEqual({ type: 'update', engine: '0.1.0' });
+    expect(await device.next()).toEqual({ type: 'update', engine: '0.2.0' });
   });
 
   test('a newer engine than the server is asked to come back later', async () => {

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
-use super::{CellV1 as Cell, FORMAT, LATEST, VERSION, empty_workbook, invalid};
+use super::{CellV1 as Cell, FORMAT, LATEST, VALUE_FILTERS, VERSION, empty_workbook, invalid};
 use crate::insert::InsertObjects;
 use crate::objects::Table;
 use crate::range::Region;
@@ -15,7 +15,7 @@ use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellLink, CellNote, CellRef, Chart, CommentThread,
     ConditionalRule, DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup,
-    PageLayout, PrintTitles, Range, SheetLayout, Workbook,
+    Page, PageLayout, PrintTitles, Range, SheetKind, SheetLayout, Workbook,
 };
 
 #[derive(Serialize)]
@@ -97,6 +97,10 @@ pub(super) struct FileRef<'a> {
 struct SheetRef<'a> {
     id: &'a str,
     name: &'a str,
+    #[serde(skip_serializing_if = "is_sheet")]
+    kind: SheetKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: &'a Option<Page>,
     color: &'a Option<String>,
     hidden: bool,
     layout: SheetLayout,
@@ -136,8 +140,10 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if workbook.sheets.iter().any(|s| s.objects.insert.is_v16()) {
+            version: if workbook.sheets.iter().any(|s| s.kind != SheetKind::Sheet) {
                 LATEST
+            } else if workbook.sheets.iter().any(|s| s.objects.insert.is_v16()) {
+                VALUE_FILTERS
             } else {
                 VERSION
             },
@@ -155,6 +161,8 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
         Self {
             id: &sheet.id,
             name: &sheet.name,
+            kind: sheet.kind,
+            page: &sheet.page,
             color: &sheet.color,
             hidden: sheet.hidden,
             layout: sheet.manual_layout(),
@@ -200,6 +208,10 @@ struct FileV3 {
 struct SheetV3 {
     id: String,
     name: String,
+    #[serde(default)]
+    kind: SheetKind,
+    #[serde(default)]
+    page: Option<Page>,
     color: Option<String>,
     hidden: bool,
     layout: SheetLayout,
@@ -343,7 +355,15 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
     let mut data = Vec::new();
+    let mut pages = Vec::new();
     for mut sheet in file.sheets {
+        if sheet.kind != SheetKind::Sheet {
+            pages.push(read_tab(&mut workbook, file.version, sheet, &mut hidden)?);
+            continue;
+        }
+        if sheet.page.is_some() {
+            return Err(invalid("a sheet has a page's content"));
+        }
         if file.version < 6 && sheet.has_home_state() {
             return Err(invalid(format!(
                 "a version {} file cannot hold Home formatting",
@@ -376,6 +396,16 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
         read_objects(&mut workbook, &id, extra, charts)?;
     }
     read_insert(&mut workbook, insert)?;
+    // With every sheet in, as a page reads from any.
+    for (sheet, page) in pages {
+        workbook
+            .apply(Op::SetPage {
+                sheet,
+                html: page.html,
+                bindings: page.bindings,
+            })
+            .map_err(invalid)?;
+    }
     for (sheet, state) in data {
         for group in state.outlines {
             workbook
@@ -421,6 +451,69 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
     Ok(workbook)
+}
+
+// Serde's `skip_serializing_if` gives a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_sheet(kind: &SheetKind) -> bool {
+    *kind == SheetKind::Sheet
+}
+
+/// A tab of another kind than a sheet: added, with its colour, and its content to be set once
+/// every sheet it may read is in. What a sheet holds must be empty in it.
+fn read_tab(
+    workbook: &mut Workbook,
+    version: u32,
+    tab: SheetV3,
+    hidden: &mut Vec<String>,
+) -> Result<(String, Page), Error> {
+    if version < 17 {
+        return Err(invalid(format!(
+            "a version {version} file cannot hold a tab that is not a sheet"
+        )));
+    }
+    let empty = tab.cells.is_empty()
+        && tab.formats.is_empty()
+        && tab.horizontal.is_empty()
+        && tab.vertical.is_empty()
+        && tab.merges.is_empty()
+        && tab.links.is_empty()
+        && tab.comments.is_empty()
+        && tab.notes.is_empty()
+        && tab.conditional_rules.is_empty()
+        && tab.filter.is_none()
+        && tab.tables.is_empty()
+        && tab.charts.is_empty()
+        && tab.insert.is_empty()
+        && tab.page_layout.is_none()
+        && tab.data.is_none()
+        && tab.layout == Sheet::new(String::new(), String::new()).manual_layout();
+    if !empty {
+        return Err(invalid(format!(
+            "{:?} is not a sheet, but holds cells",
+            tab.name
+        )));
+    }
+    let page = tab
+        .page
+        .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?;
+    workbook
+        .apply(Op::AddTab {
+            id: tab.id.clone(),
+            name: tab.name,
+            kind: tab.kind,
+        })
+        .map_err(invalid)?;
+    workbook
+        .apply(Op::SetSheetColor {
+            sheet: tab.id.clone(),
+            color: tab.color,
+        })
+        .map_err(invalid)?;
+    if tab.hidden {
+        hidden.push(tab.id.clone());
+    }
+    Ok((tab.id, page))
 }
 
 /// Refuses a file that holds what only a later version than its own writes.

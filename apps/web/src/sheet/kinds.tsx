@@ -12,6 +12,9 @@ import { Grid } from './Grid.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { NoteBoxes } from './notes/NoteBoxes.tsx';
+import { PageBody } from './page/PageBody.tsx';
+import { PageRibbon } from './page/PageRibbon.tsx';
+import { PageStatus } from './page/PageStatus.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
@@ -54,6 +57,13 @@ export const TAB_VIEWS: Record<SheetKind, TabView> = {
     Body: SheetBody,
     Status: () => <StatusBar />,
     Over: SheetOver,
+  },
+  // A page (decision 0021): over it only the panes and dialogs every tab has.
+  html: {
+    Ribbon: () => <PageRibbon />,
+    Body: () => <PageBody />,
+    Status: () => <PageStatus />,
+    Over: () => null,
   },
 };
 

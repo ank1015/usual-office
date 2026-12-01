@@ -20,7 +20,7 @@
 //! restore, which names parts of sheets exactly as they were, is moved by applying it and the
 //! change to copies (`restore.rs`).
 
-mod names;
+pub(crate) mod names;
 mod paste;
 mod restore;
 
@@ -705,10 +705,28 @@ impl Places for Mover<'_> {
         }
     }
 
-    fn position(&mut self, to: &mut u32) {
-        let after = match self.effect {
-            Effect::RemoveSheet { count, .. } => count.saturating_sub(1),
-            Effect::Gone { count, .. } => count,
+    fn position(&mut self, sheet: &str, to: &mut u32) {
+        let after = match &self.effect {
+            Effect::RemoveSheet {
+                sheet: removed,
+                count,
+                ..
+            } => {
+                // It meant to be where it is once moved, among the others: one place earlier
+                // when the sheet removed would have been before it then.
+                let place = |id: &str| self.book.sheets.iter().position(|s| s.id == id);
+                if let (Some(moving), Some(gone), Ok(at)) =
+                    (place(sheet), place(removed), usize::try_from(*to))
+                {
+                    let gone = gone - usize::from(gone > moving);
+                    let gone = gone + usize::from(gone >= at);
+                    if gone < at {
+                        *to -= 1;
+                    }
+                }
+                count.saturating_sub(1)
+            }
+            Effect::Gone { count, .. } => *count,
             _ => return,
         };
         let last = u32::try_from(after.saturating_sub(1)).unwrap_or(u32::MAX);
@@ -1160,7 +1178,7 @@ impl Places for Replace {
         Ok(())
     }
     fn home(&mut self, _: &mut String) {}
-    fn position(&mut self, _: &mut u32) {}
+    fn position(&mut self, _: &str, _: &mut u32) {}
     fn object(&mut self, _: Kind, _: Option<&str>, _: &str) -> Kept {
         Ok(())
     }

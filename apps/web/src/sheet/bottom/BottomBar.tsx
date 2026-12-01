@@ -5,6 +5,7 @@ import { type ComponentType, useState } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { AllSheets } from './AllSheets.tsx';
 import { DeleteSheetDialog } from './DeleteSheetDialog.tsx';
@@ -26,14 +27,29 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
   const editor = useEditor();
   const { workbook, error } = editor;
   const [deleting, setDeleting] = useState<string>();
+  const adding = useDropdown();
 
   const visible = editor.sheets.filter((sheet) => !sheet.hidden);
   const active = visible.findIndex((sheet) => sheet.id === editor.sheet);
-  function addSheet() {
+  /** `<base><N>`, with the smallest N no tab's name has (compared without case). */
+  function nextName(base: string) {
     const names = new Set(workbook.sheets().map(({ name }) => name.toLowerCase()));
     let n = 1;
-    while (names.has(`sheet${n}`)) n++;
-    editor.apply({ type: 'addSheet', id: crypto.randomUUID(), name: `Sheet${n}` });
+    while (names.has(`${base.toLowerCase()}${n}`)) n++;
+    return `${base}${n}`;
+  }
+
+  function addSheet() {
+    editor.apply({ type: 'addSheet', id: crypto.randomUUID(), name: nextName('Sheet') });
+  }
+
+  function addPage() {
+    editor.apply({
+      type: 'addTab',
+      id: crypto.randomUUID(),
+      name: nextName('Page'),
+      kind: 'html',
+    });
   }
 
   return (
@@ -80,6 +96,31 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
         >
           <Icon icon="add" size={16} />
         </button>
+        <button
+          type="button"
+          className="x-bar-button x-add-more"
+          aria-label="More to add"
+          aria-haspopup="menu"
+          aria-expanded={adding.open}
+          data-tip="Add a sheet or an HTML artifact"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+          }}
+          onClick={(e) => adding.toggle(e.currentTarget)}
+        >
+          <Icon icon="chevron-down" size={12} />
+        </button>
+        <Dropdown state={adding} label="Add">
+          {() => (
+            <MenuEntries
+              entries={[
+                { label: 'Sheet', run: addSheet },
+                { label: 'HTML artifact', icon: 'page:page', run: addPage },
+              ]}
+            />
+          )}
+        </Dropdown>
       </div>
       <Status />
       {deleting === undefined ? null : (

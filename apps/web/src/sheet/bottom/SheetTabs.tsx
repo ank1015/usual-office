@@ -2,6 +2,7 @@ import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 
 
 import { useEditor } from '../editor.tsx';
 import { TabDots } from '../presence/TabDots.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { TabMenu, type TabMenuTarget } from './TabMenu.tsx';
 
@@ -134,7 +135,7 @@ export function SheetTabs({ onDelete }: Props) {
   return (
     <>
       <div ref={strip} className="sheet-tabs" role="tablist" aria-label="Sheets">
-        {shown.map(({ id, name, color }) =>
+        {shown.map(({ id, name, kind, color }) =>
           id === renaming ? (
             <input
               key={id}
@@ -196,6 +197,11 @@ export function SheetTabs({ onDelete }: Props) {
             >
               {/* As wide as the name in bold, whichever tab is active: opening another sheet
                   does not move the tabs. */}
+              {kind === 'html' && (
+                <span className="tab-kind">
+                  <Icon icon="page:page" size={16} />
+                </span>
+              )}
               <span className="tab-name" data-name={name}>
                 {name}
               </span>
