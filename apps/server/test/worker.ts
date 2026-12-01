@@ -30,6 +30,8 @@ export type Server = {
   hibernate: (fileId: string) => Promise<void>;
   /** A file's room, called as the Worker calls it (RPC). */
   room: (fileId: string) => Promise<Room>;
+  /** Runs SQL in a file's room's storage: to see what it keeps, or to make it as an older one. */
+  roomSql: (fileId: string, query: string) => Promise<Record<string, unknown>[]>;
 };
 
 /**
@@ -160,6 +162,10 @@ export async function startServer({
     },
     hibernate: (fileId) =>
       worker.evictDurableObject('ROOMS', { name: fileId, webSockets: 'hibernate' }),
+    async roomSql(fileId, query) {
+      const storage = await worker.getDurableObjectStorage('ROOMS', { name: fileId });
+      return storage.exec(query);
+    },
   };
 }
 

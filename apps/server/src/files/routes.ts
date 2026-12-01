@@ -7,6 +7,7 @@
 //   POST /api/files/:id/delete             owner: the file and its room go
 //   GET  /api/files/:id/versions           its kept copies (snapshots), newest first
 //   GET  /api/files/:id/versions/:seq      one, with its file
+//   GET  /api/files/:id/history            what its changes did, newest first (core/history.ts)
 //   GET  /api/files/:id/socket             the room's WebSocket (protocol.ts)
 //   GET  /api/files/:id/sharing            who has access, and (for the owner) its link
 //   POST /api/files/:id/invite             {email, role}: owner
@@ -22,6 +23,7 @@ import type { Env } from '../env.ts';
 import { clientAddress, cookie, json, readBody, refuseOtherOrigins } from '../http.ts';
 import { overLimit } from '../rateLimit.ts';
 import { type Audience, IDENTITY_HEADER, type Role } from '../rooms/identity.ts';
+import type { HistoryQuery } from '../rooms/history.ts';
 import { MAX_WORKBOOK_BYTES } from '../rooms/limits.ts';
 import { CLOSE } from '../rooms/room.ts';
 import { type Account, guestCookieName, identityFor, roleOf, signedIn } from './access.ts';
@@ -41,7 +43,8 @@ export type FilesError =
   | 'too_large'
   | 'too_many_files'
   | 'too_many_requests'
-  | 'upgrade_required';
+  | 'upgrade_required'
+  | 'unavailable';
 
 function refuse(status: number, error: FilesError, headers: HeadersInit = {}): Response {
   return json({ error }, status, headers);
@@ -71,6 +74,7 @@ const ROUTES: [method: 'GET' | 'POST', pattern: RegExp, run: Handler][] = [
   ['POST', /^\/api\/files\/([^/]+)\/delete$/, remove],
   ['GET', /^\/api\/files\/([^/]+)\/versions$/, versions],
   ['GET', /^\/api\/files\/([^/]+)\/versions\/(\d+)$/, version],
+  ['GET', /^\/api\/files\/([^/]+)\/history$/, history],
   ['GET', /^\/api\/files\/([^/]+)\/socket$/, socket],
   ['GET', /^\/api\/files\/([^/]+)\/sharing$/, sharing],
   ['POST', /^\/api\/files\/([^/]+)\/invite$/, invite],
@@ -317,6 +321,110 @@ async function version(context: Context): Promise<Response> {
   if (found instanceof Response) return found;
   const kept = await roomOf(context.env, found.fileId).version(Number(context.params[1]));
   return kept === undefined ? refuse(404, 'not_found') : json({ version: kept });
+}
+
+/** A history page's entries, unless asked for fewer, and at most. */
+const HISTORY_PAGE = 50;
+const MAX_HISTORY_PAGE = 200;
+/**
+ * The most times a request asks the room for history while it works out what older changes did
+ * (each a part of it, see src/rooms/history.ts); past it, 503: asked again, it goes on.
+ */
+const HISTORY_STEPS = 40;
+
+/** A count in a query: a whole number from 1, or undefined when it is not one. */
+function countOf(text: string | null): number | undefined {
+  if (text === null || !/^[1-9]\d{0,15}$/.test(text)) return undefined;
+  const n = Number(text);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+const MAX_ROWS = 1_048_576;
+const MAX_COLS = 16_384;
+
+function columnOf(letters: string): number {
+  let n = 0;
+  for (const c of letters.toUpperCase()) n = n * 26 + (c.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+/** A corner of a range's address: a cell (`B2`), a column (`B`) or a row (`2`). */
+function cornerOf(part: string): { col: number | undefined; row: number | undefined } | undefined {
+  const match = /^([a-z]{1,3})?(\d{1,7})?$/i.exec(part);
+  if (match === null || (match[1] === undefined && match[2] === undefined)) return undefined;
+  return {
+    col: match[1] === undefined ? undefined : columnOf(match[1]),
+    row: match[2] === undefined ? undefined : Number(match[2]) - 1,
+  };
+}
+
+/** A range's address (`B2`, `A1:D30`, `A:C`, `2:4`, with `$` or not), or undefined. */
+export function rangeOf(address: string): HistoryQuery['range'] {
+  const plain = address.replaceAll('$', '').trim();
+  const [first = '', last = first, extra] = plain.split(':');
+  if (extra !== undefined || first === '') return undefined;
+  const a = cornerOf(first);
+  const b = cornerOf(last);
+  if (a === undefined || b === undefined) return undefined;
+  // Both corners are cells, or both columns (`A:C`), or both rows (`2:4`).
+  if ((a.col === undefined) !== (b.col === undefined)) return undefined;
+  if ((a.row === undefined) !== (b.row === undefined)) return undefined;
+  if (a.col === undefined && !plain.includes(':')) return undefined;
+  if (a.row === undefined && !plain.includes(':')) return undefined;
+  const startRow = Math.min(a.row ?? 0, b.row ?? 0);
+  const endRow = a.row === undefined ? MAX_ROWS - 1 : Math.max(a.row, b.row ?? a.row);
+  const startCol = Math.min(a.col ?? 0, b.col ?? 0);
+  const endCol = a.col === undefined ? MAX_COLS - 1 : Math.max(a.col, b.col ?? a.col);
+  if (startRow < 0 || endRow >= MAX_ROWS || endCol >= MAX_COLS) return undefined;
+  return { startRow, startCol, endRow, endCol };
+}
+
+/** What a history request asks, or undefined when it is not one. */
+function historyQueryOf(url: URL): HistoryQuery | undefined {
+  const params = url.searchParams;
+  const before = params.get('before');
+  const limit = params.get('limit');
+  const sheet = params.get('sheet');
+  const range = params.get('range');
+  const query: HistoryQuery = { limit: HISTORY_PAGE };
+  if (before !== null) {
+    query.before = countOf(before);
+    if (query.before === undefined) return undefined;
+  }
+  if (limit !== null) {
+    const n = countOf(limit);
+    if (n === undefined) return undefined;
+    query.limit = Math.min(n, MAX_HISTORY_PAGE);
+  }
+  if (sheet !== null) {
+    if (sheet === '' || sheet.length > 256) return undefined;
+    query.sheet = sheet;
+  }
+  if (range !== null) {
+    if (sheet === null) return undefined;
+    query.range = rangeOf(range);
+    if (query.range === undefined) return undefined;
+  }
+  return query;
+}
+
+/**
+ * The file's history (packages/core/src/history.ts), for anyone who may open it: the account
+ * with access, or a guest of its link.
+ */
+async function history({ request, env, db, params }: Context): Promise<Response> {
+  const fileId = params[0] ?? '';
+  const identity = await identityFor(request, db, fileId);
+  if (identity === 'signed_out') return refuse(401, 'signed_out');
+  if (identity === 'no_access') return refuse(404, 'not_found');
+  const query = historyQueryOf(new URL(request.url));
+  if (query === undefined) return refuse(400, 'invalid_request');
+  const room = roomOf(env, fileId);
+  for (let step = 0; step < HISTORY_STEPS; step++) {
+    const answer = await room.history(query);
+    if ('page' in answer) return json(answer.page);
+  }
+  return refuse(503, 'unavailable', { 'Retry-After': '1' });
 }
 
 // ---- The room's WebSocket ----
