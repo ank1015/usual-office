@@ -235,3 +235,15 @@
 .x-changes-sentinel {
   height: 1px;
 }
+
+/* Many cells: one line each, its address, then the new value and the old. */
+.x-change-cell[data-many] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.x-change-cell[data-many] .x-change-address {
+  min-width: 28px;
+}
