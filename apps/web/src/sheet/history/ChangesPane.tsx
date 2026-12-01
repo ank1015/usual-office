@@ -206,7 +206,11 @@ function ChangeCard({ entry, now }: { entry: HistoryEntry; now: number }) {
           return (
             <span key={`cells${i}`} className="x-change-cells">
               {cells.map((cell) => (
-                <span key={cell.address} className="x-change-cell">
+                <span
+                  key={cell.address}
+                  className="x-change-cell"
+                  data-many={item.count > 1 || undefined}
+                >
                   {item.count > 1 ? <span className="x-change-address">{cell.address}</span> : null}
                   <span className="x-change-value" data-value="new">
                     {shownValue(cell.after)}
