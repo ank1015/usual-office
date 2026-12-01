@@ -16,10 +16,11 @@ import { useEditor } from '../editor.tsx';
 import { type GridAxis, pointPixels } from '../gridGeometry.ts';
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
 import { cellArea, contains } from '../gridSelection.ts';
-import { colorOf } from '../history/people.ts';
+import { ClaudeMark } from '../history/AuthorBadge.tsx';
+import { isClaude } from '../history/people.ts';
 import { useGlide } from './glide.ts';
 import { useHovered } from './hover.ts';
-import { shortName, usePeers } from './presence.tsx';
+import { peerColor, shortName, usePeers } from './presence.tsx';
 import './presence.css';
 
 /** Room above a cell for its name tag: nearer the top of the view, the tag hangs inside it. */
@@ -68,7 +69,7 @@ function PeerMarks({ peer, pane, at }: { peer: Present; pane: Pane; at: Placed }
   const { view } = useEditor();
   const hovered = useHovered();
   const { rows, cols, own } = pane;
-  const color = colorOf(peer.author);
+  const color = peerColor(peer.author);
   const agent = peer.kind === 'agent';
   const { presence } = peer;
   const style = { '--peer': color } as CSSProperties;
@@ -137,6 +138,7 @@ function PeerMarks({ peer, pane, at }: { peer: Present; pane: Pane; at: Placed }
           pane={pane}
           at={at}
           name={shortName(peer.author)}
+          claude={isClaude(peer.author)}
           shown={agent ? !peer.idle : peer.pointing}
           mode={agent ? 'ease' : 'spring'}
         />
@@ -189,6 +191,7 @@ function Pointer({
   pane,
   at,
   name,
+  claude,
   shown,
   mode,
 }: {
@@ -196,6 +199,8 @@ function Pointer({
   pane: Pane;
   at: Placed;
   name: string;
+  /** Claude's name carries its mark. */
+  claude: boolean;
   shown: boolean;
   mode: 'spring' | 'ease';
 }) {
@@ -212,7 +217,10 @@ function Pointer({
       <svg width="13" height="19" viewBox="0 0 13 19">
         <path d="M1 1 L1 15.5 L4.6 12.3 L7.1 17.9 L9.6 16.8 L7.1 11.3 L11.9 11.3 Z" />
       </svg>
-      <span className="presence-pointer-name">{name}</span>
+      <span className="presence-pointer-name" data-claude={claude ? 'true' : undefined}>
+        {claude ? <ClaudeMark size={12} /> : null}
+        {name}
+      </span>
     </div>
   );
 }
