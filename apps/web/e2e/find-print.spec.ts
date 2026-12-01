@@ -172,7 +172,8 @@ test('replace all is one change, undone as one', async ({ page }) => {
 test('find and replace searches a specific range, or every sheet', async ({ page }) => {
   await newSpreadsheet(page);
   await column(page, ['x', 'x', 'x']);
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('textbox', { name: 'Name box' }).fill('B5');
   await page.keyboard.press('Enter');
@@ -250,7 +251,8 @@ test('the print view previews the pages, and Print prints the cells as they look
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 
   // Its keys open it too; an empty sheet has nothing to print.
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await page.keyboard.press('ControlOrMeta+p');
   await expect(view.getByText("We didn't find anything to print.")).toBeVisible();
   await expect(view.getByRole('button', { name: 'Print', exact: true })).toBeDisabled();

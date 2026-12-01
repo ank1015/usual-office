@@ -307,7 +307,8 @@ test.describe('the print view', () => {
     await newSpreadsheet(page);
     await typeAt(page, 'A1', 'one');
     await typeAt(page, 'C3', 'corner');
-    await page.getByRole('button', { name: 'Add sheet' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
     await typeAt(page, 'A1', 'two');
     await page.getByRole('tab', { name: 'Sheet1' }).click();
     await select(page, 'C3');

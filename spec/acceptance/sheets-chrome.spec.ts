@@ -12,7 +12,7 @@ const grid = (page: Page) => page.getByRole('grid', { name: 'Sheet' });
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting', exact: true });
 const backLink = (page: Page) =>
   page.getByRole('link', { name: 'Back to the workspace', exact: true });
-const addSheet = (page: Page) => page.getByRole('button', { name: 'Add sheet', exact: true });
+const addSheet = (page: Page) => page.getByRole('button', { name: 'Add', exact: true });
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets', exact: true });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });
 const cellInput = (page: Page) => page.getByRole('textbox', { name: 'Cell input', exact: true });
@@ -128,6 +128,7 @@ test('[SHEETS-CHROME-001] overflow scrolls the tab list, not the bottom bar or p
   // labels and tab padding take more room than the bottom bar has at 800 CSS pixels.
   for (let n = 2; n <= 20; n++) {
     await add.click();
+    await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
     await expect(list.getByRole('tab', { name: `Sheet${n}`, exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -146,7 +147,7 @@ test('[SHEETS-CHROME-001] overflow scrolls the tab list, not the bottom bar or p
   await expect(first).toBeInViewport({ ratio: 1 });
   await expect(last).not.toBeInViewport({ ratio: 1 });
   // The tab contents move, but neither the bar's controls nor the page move with them.
-  expect(await box(add), 'Add sheet stays fixed while the tabs scroll').toEqual(addBefore);
+  expect(await box(add), 'Add stays fixed while the tabs scroll').toEqual(addBefore);
   await expect(add).toBeInViewport({ ratio: 1 });
   expect(await box(list)).toEqual(listBefore);
   expect(await box(grid(page))).toEqual(gridBefore);
@@ -372,9 +373,7 @@ test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input'
   await expect(cellInput(page)).toHaveValue('=6*2');
 });
 
-test('[SHEETS-CHROME-006] the sheet bar: All sheets, the tabs, then Add sheet', async ({
-  page,
-}) => {
+test('[SHEETS-CHROME-006] the sheet bar: All sheets, the tabs, then Add', async ({ page }) => {
   await newSpreadsheet(page);
   const list = tabs(page);
   const sheet = await box(grid(page));
@@ -389,9 +388,10 @@ test('[SHEETS-CHROME-006] the sheet bar: All sheets, the tabs, then Add sheet', 
   expect(Math.max(add.top, allAt.top, tabsAt.top)).toBeLessThan(
     Math.min(add.bottom, allAt.bottom, tabsAt.bottom),
   );
-  // Add sheet is after the tab list, not in it.
-  await expect(list.getByRole('button', { name: 'Add sheet' })).toHaveCount(0);
+  // Add is after the tab list, not in it.
+  await expect(list.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
   await addSheet(page).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   // Sheet1 already exists, so SHEETS-TABS-002 requires Sheet2, appended and opened.
   await expect(list.getByRole('tab')).toHaveText(['Sheet1', 'Sheet2']);
   await expect(list.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');

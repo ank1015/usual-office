@@ -1,5 +1,6 @@
 // How this person views a page, not what the file holds: the width it is shown at, whether its
-// code is open beside it, and how many times it was reloaded (its frame starts again on each).
+// code is open beside it, whether it fills the window alone (`full`, View's Full Screen), and how
+// many times it was reloaded (its frame starts again on each).
 
 import { useSyncExternalStore } from 'react';
 
@@ -12,9 +13,9 @@ export const DEVICE_WIDTHS: Record<Device, number | undefined> = {
   phone: 390,
 };
 
-type PageView = { device: Device; code: boolean; reloads: number };
+type PageView = { device: Device; code: boolean; full: boolean; reloads: number };
 
-const DEFAULTS: PageView = { device: 'desktop', code: false, reloads: 0 };
+const DEFAULTS: PageView = { device: 'desktop', code: false, full: false, reloads: 0 };
 let view = DEFAULTS;
 const listeners = new Set<() => void>();
 

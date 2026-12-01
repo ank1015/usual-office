@@ -46,7 +46,7 @@ When the selected cell changes, the name box holds the new one's address. What t
 ### SHEETS-CHROME-006: The bottom bar
 
 Below the grid: previous and next sheet navigation, "All sheets", the tab list "Sheets"
-(`spec/sheets/tabs.md`), and "Add sheet", after the tabs, which does what SHEETS-TABS-002 says.
+(`spec/sheets/tabs.md`), and "Add", after the tabs, which does what SHEETS-TABS-002 says.
 The status bar sits below this strip.
 
 ### SHEETS-CHROME-007: The cells' text

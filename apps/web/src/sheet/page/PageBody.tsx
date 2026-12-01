@@ -1,11 +1,13 @@
 // A page's tab: the page, as wide as the device it is viewed as, and its code beside it when
-// open. A page with nothing in it says so, with its code a click away.
+// open; at full screen, the page alone over the whole window, with ✕ to come back. A page with
+// nothing in it says so, with its code a click away.
 
 import type { Page, Workbook } from '@usual-office/core';
 import { useEffect, useMemo } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { TaskPaneHost } from '../ribbon/hosts.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
 import { CodePane } from './CodePane.tsx';
 import { PageFrame } from './PageFrame.tsx';
 import { DEVICE_WIDTHS, setPageView, usePageView } from './pageView.ts';
@@ -24,7 +26,7 @@ function readPage(workbook: Workbook, sheet: string, _version: number): Page | u
 export function PageBody() {
   const editor = useEditor();
   const { workbook, sheet, sheets, version } = editor;
-  const { device, code, reloads } = usePageView();
+  const { device, code, full, reloads } = usePageView();
   const tab = sheets.find((s) => s.id === sheet);
   const page = useMemo(() => readPage(workbook, sheet, version), [workbook, sheet, version]);
 
@@ -43,10 +45,30 @@ export function PageBody() {
     return () => window.removeEventListener('keydown', onKey);
   }, [editor]);
 
+  // Full screen: Escape leaves it (the page's frame says so for an Escape in it), and so does
+  // leaving the page's tab.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setPageView({ full: false });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
+  useEffect(() => () => setPageView({ full: false }), []);
+
   if (page === undefined || tab === undefined) return null;
   const width = DEVICE_WIDTHS[device];
+  // The same elements either way, so that the page is not started again.
   return (
-    <div className="page-tab" role="region" aria-label={`Page ${tab.name}`}>
+    <div
+      className="page-tab"
+      data-full={full || undefined}
+      role="region"
+      aria-label={`Page ${tab.name}`}
+    >
       <div className="page-stage" data-device={device}>
         {page.html.trim() === '' ? (
           <div className="page-empty">
@@ -65,8 +87,19 @@ export function PageBody() {
           </div>
         )}
       </div>
-      {code && <CodePane key={sheet} id={sheet} page={page} />}
-      <TaskPaneHost />
+      {code && !full && <CodePane key={sheet} id={sheet} page={page} />}
+      {!full && <TaskPaneHost />}
+      {full && (
+        <button
+          type="button"
+          className="page-exit"
+          aria-label="Exit full screen"
+          data-tip="Exit full screen (Esc)"
+          onClick={() => setPageView({ full: false })}
+        >
+          <Icon icon="dismiss" size={20} />
+        </button>
+      )}
     </div>
   );
 }

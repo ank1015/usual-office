@@ -454,7 +454,8 @@ test('Convert All Notes takes every sheet’s notes', async ({ page }) => {
   await newSpreadsheet(page);
   await openReview(page);
   await note(page, 'B2', 'On the first sheet');
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
   await note(page, 'C3', 'On the second sheet');
   await choose(page, 'Notes options', 'Convert All Notes');

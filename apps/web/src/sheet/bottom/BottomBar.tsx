@@ -1,7 +1,7 @@
 // The sheet bar (‹ › to scroll the tabs, ☰ all sheets, the tabs, + add a sheet), the
 // workbook's, and under it the open tab's status bar (decision 0020).
 
-import { type ComponentType, useState } from 'react';
+import { type ComponentType, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -28,6 +28,7 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
   const { workbook, error } = editor;
   const [deleting, setDeleting] = useState<string>();
   const adding = useDropdown();
+  const openAfterRename = useRef(false);
 
   const visible = editor.sheets.filter((sheet) => !sheet.hidden);
   const active = visible.findIndex((sheet) => sheet.id === editor.sheet);
@@ -77,45 +78,45 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
         </button>
         <AllSheets />
         <SheetTabs onDelete={setDeleting} />
-        {/* Taking the focus on press finishes a rename before the sheet is added. */}
+        {/* The menu opens on the click: a popover opened on the press closes as the press is let
+            go, outside it. A rename under way finishes on the press, and its box leaving moves
+            this button, away from where the press is let go: the menu then opens just after. */}
         <button
           type="button"
           className="x-bar-button"
-          aria-label="Add sheet"
-          data-tip="Add sheet"
-          // On the press: a rename under way finishes first (its box leaving moves this button).
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-            addSheet();
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) addSheet();
-          }}
-        >
-          <Icon icon="add" size={16} />
-        </button>
-        <button
-          type="button"
-          className="x-bar-button x-add-more"
-          aria-label="More to add"
+          aria-label="Add"
           aria-haspopup="menu"
           aria-expanded={adding.open}
           data-tip="Add a sheet or an HTML artifact"
           onPointerDown={(e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
-            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            const renaming = document.activeElement;
+            if (!(renaming instanceof HTMLInputElement)) return;
+            renaming.blur();
+            const button = e.currentTarget;
+            openAfterRename.current = true;
+            window.addEventListener(
+              'pointerup',
+              () =>
+                setTimeout(() => {
+                  openAfterRename.current = false;
+                  adding.show(button);
+                }),
+              { once: true },
+            );
           }}
-          onClick={(e) => adding.toggle(e.currentTarget)}
+          onClick={(e) => {
+            if (!openAfterRename.current) adding.toggle(e.currentTarget);
+          }}
         >
-          <Icon icon="chevron-down" size={12} />
+          <Icon icon="add" size={16} />
         </button>
         <Dropdown state={adding} label="Add">
           {() => (
             <MenuEntries
               entries={[
-                { label: 'Sheet', run: addSheet },
+                { label: 'Sheet', icon: 'page:sheet', run: addSheet },
                 { label: 'HTML artifact', icon: 'page:page', run: addPage },
               ]}
             />

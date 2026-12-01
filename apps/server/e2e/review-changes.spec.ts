@@ -397,7 +397,8 @@ test('a change on another sheet opens it without the pane starting over; a long 
   await goTo(page, 'G1:G12');
   await page.keyboard.press('Delete');
   await expect(cell(page, 'G12')).toHaveText('');
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await page.keyboard.type('Elsewhere\n');
   await saved(page);
   await page.getByRole('tab', { name: 'Sheet1', exact: true }).click();

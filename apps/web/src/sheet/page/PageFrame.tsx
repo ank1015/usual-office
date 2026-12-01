@@ -15,6 +15,7 @@ import {
 } from '../component/bridge.ts';
 import { useEditor } from '../editor.tsx';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
+import { setPageView } from './pageView.ts';
 
 /** What the page's bindings show, and a digest of those and of the ranges it read. */
 function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange>) {
@@ -96,6 +97,8 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     port.addEventListener('message', (event: MessageEvent<BridgeRequest>) => {
       const message = event.data;
       if (typeof message !== 'object' || message === null) return;
+      // Escape in the page: at full screen, back to the editor.
+      if (message.kind === 'blur') setPageView({ full: false });
       if (message.kind !== 'request') return;
       const reply = (result: { ok: true; value: unknown } | { ok: false; error: string }) =>
         port.postMessage({ kind: 'response', id: message.id, ...result } satisfies HostMessage);

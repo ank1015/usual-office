@@ -199,11 +199,9 @@ export function SheetTabs({ onDelete }: Props) {
             >
               {/* As wide as the name in bold, whichever tab is active: opening another sheet
                   does not move the tabs. */}
-              {kind === 'html' && (
-                <span className="tab-kind">
-                  <Icon icon="page:page" size={16} />
-                </span>
-              )}
+              <span className="tab-kind">
+                <Icon icon={kind === 'html' ? 'page:page' : 'page:sheet'} size={16} />
+              </span>
               <span className="tab-name" data-name={name}>
                 {name}
               </span>

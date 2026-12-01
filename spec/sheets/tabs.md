@@ -2,7 +2,7 @@
 
 A workbook has sheets; a spreadsheet's editor shows one at a time. Tabs below the grid list
 them, open them, add them and rename them. The mock is `spec/mocks/sheet-tabs.html`; where the
-tabs and "Add sheet" sit in the bottom bar is `spec/mocks/sheet-editor.html`'s.
+tabs and "Add" sit in the bottom bar is `spec/mocks/sheet-editor.html`'s.
 
 Not asked for here: removing sheets, moving them, colouring tabs.
 
@@ -14,9 +14,11 @@ one tab, "Sheet1", selected.
 
 ### SHEETS-TABS-002: Adding a sheet
 
-A button named "Add sheet", before the tabs (`spec/sheets/chrome.md`, SHEETS-CHROME-006), adds
+A button named "Add", after the tabs (`spec/sheets/chrome.md`, SHEETS-CHROME-006), opens a menu
+named "Add" with "Sheet" and "HTML artifact" (`spec/pages/pages.md`, PAGES-TAB-001). "Sheet" adds
 a sheet after the last one, named `Sheet<N>` with the smallest N, from 1, that no sheet's name
-has (names are compared without case), and opens it.
+has (names are compared without case), and opens it. Each tab shows the icon of its kind before
+its name: a grid for a sheet.
 
 ### SHEETS-TABS-003: Opening a sheet
 

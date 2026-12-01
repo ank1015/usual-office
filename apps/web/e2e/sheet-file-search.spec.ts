@@ -175,7 +175,8 @@ test.describe('the search box', () => {
   test('finds cells in the workbook and goes to the one chosen', async ({ page }) => {
     await newSpreadsheet(page);
     await page.keyboard.type('Apples\nPears\n');
-    await page.getByRole('button', { name: 'Add sheet' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute(
       'aria-selected',
       'true',

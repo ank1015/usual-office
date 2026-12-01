@@ -130,3 +130,38 @@
   margin-right: 4px;
   vertical-align: -3px;
 }
+
+/* Full screen: the page alone, over the whole window; ✕ at the top right comes back. */
+.page-tab[data-full] {
+  position: fixed;
+  z-index: 900;
+  inset: 0;
+}
+
+.page-tab[data-full] .page-stage {
+  border-top: 0;
+}
+
+.page-exit {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 8%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+  color: var(--x-text, #242424);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity var(--x-fast, 120ms) ease;
+}
+
+.page-exit:hover,
+.page-exit:focus-visible {
+  opacity: 1;
+}

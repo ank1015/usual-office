@@ -21,7 +21,8 @@ function cell(page: Page, address: string) {
 }
 
 async function addSheet(page: Page) {
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
 }
 
 async function rename(page: Page, from: string, to: string) {
@@ -42,7 +43,7 @@ test('[SHEETS-TABS-001] a new spreadsheet has one tab, Sheet1, selected', async 
   await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('[SHEETS-TABS-002] Add sheet adds the next free SheetN after the last, and opens it', async ({
+test('[SHEETS-TABS-002] Add, Sheet adds the next free SheetN after the last, and opens it', async ({
   page,
 }) => {
   await newSpreadsheet(page);
