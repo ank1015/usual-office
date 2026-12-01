@@ -725,6 +725,21 @@
   touch-action: none;
 }
 
+.sheet-tabs .tab-name {
+  display: inline-grid;
+  white-space: nowrap;
+}
+
+/* The name in bold, unseen and unread, under the name: it keeps the tab's width. */
+.sheet-tabs .tab-name::after {
+  grid-area: 1 / 1;
+  height: 0;
+  overflow: hidden;
+  font-weight: 700;
+  visibility: hidden;
+  content: attr(data-name) / '';
+}
+
 .sheet-tabs .tab-color {
   position: absolute;
   right: 8px;
@@ -1116,7 +1131,10 @@
   display: inline-block;
   width: 0;
   height: 1.2em;
-  margin-right: -1px;
+  /* A pixel clear of the letter before it, as a native caret is: touching the last letter's
+     edge, it is lost in it. It takes no room: the text does not move. */
+  margin-right: -2px;
+  margin-left: 1px;
   border-left: 1px solid #000;
   vertical-align: text-bottom;
   /* Shown at once after each move, then blinking. */

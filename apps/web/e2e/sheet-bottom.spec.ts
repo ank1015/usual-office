@@ -149,8 +149,8 @@ test('Change color colours the tab; Reset clears it', async ({ page }) => {
   await newSpreadsheet(page);
   const colorOf = () =>
     tab(page, 'Sheet1').evaluate((t) => {
-      const chip = Array.from(t.children).find((c) => c instanceof HTMLSpanElement);
-      return chip === undefined ? null : getComputedStyle(chip).backgroundColor;
+      const chip = t.querySelector('.tab-color');
+      return chip === null ? null : getComputedStyle(chip).backgroundColor;
     });
   expect(await colorOf()).toBeNull();
 
@@ -386,4 +386,24 @@ test('Alt+↓ / Alt+↑ and Ctrl+Shift+PageDown / PageUp go to the next and prev
   await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.type('first\n');
   await expect(cell(page, 'A1')).toHaveText('first');
+});
+
+test('opening another sheet moves no tab: each is as wide active as not', async ({ page }) => {
+  await newSpreadsheet(page);
+  await sheets(page, 3);
+  const boxes = async () =>
+    Promise.all(
+      ['Sheet1', 'Sheet2', 'Sheet3'].map(
+        async (name) =>
+          (await tab(page, name).boundingBox()) ?? { x: Number.NaN, width: Number.NaN },
+      ),
+    );
+  const before = await boxes();
+  await tab(page, 'Sheet1').click();
+  await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
+  const after = await boxes();
+  for (const [i, box] of before.entries()) {
+    expect(after[i]?.x).toBeCloseTo(box.x, 1);
+    expect(after[i]?.width).toBeCloseTo(box.width, 1);
+  }
 });

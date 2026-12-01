@@ -66,6 +66,9 @@ test('a file backed up on signing in is shared by a link and opened without an a
   // The owner turns the link on and copies it.
   await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
   await expect(cell(page, 'A1')).toHaveText('Budget');
+  // On the account: Excel's cloud after the name, with its tick once all is there.
+  await expect(page.locator('.x-cloud')).toHaveAttribute('data-state', 'saved');
+  await expect(page.locator('.x-cloud')).toHaveAttribute('data-tip', 'Saved to your account');
   await page.getByRole('button', { name: 'Share' }).click();
   const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
   await expect(share.getByRole('list', { name: 'People with access' })).toContainText(email);

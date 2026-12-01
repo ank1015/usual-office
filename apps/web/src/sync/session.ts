@@ -20,6 +20,11 @@ export type SyncState = {
   update: boolean;
   /** It may only be looked at: shared with this person to view. */
   readOnly: boolean;
+  /**
+   * A file on the server: whether its changes made here have all reached it (`saved`) or some
+   * are still to be sent (`saving`, also while offline). Absent for a file only in this browser.
+   */
+  cloud?: 'saved' | 'saving' | undefined;
 };
 
 /** What a session needs of the editor. */

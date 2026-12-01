@@ -31,7 +31,14 @@ test.describe('at 1512 × 806', () => {
 
   test('the parts are where Excel has them', async ({ page }) => {
     await newSpreadsheet(page);
-    await at(page.getByRole('link', { name: 'Back to the workspace' }), { x: 0, y: 0, height: 48 });
+    // The app's logo, where Excel has its app launcher.
+    const home = page.getByRole('link', { name: 'Back to the workspace' });
+    await at(home, { x: 0, y: 0, width: 48, height: 48 });
+    await expect(home.locator('img[src="/icon.svg"]')).toBeVisible();
+    await home.hover();
+    await expect(home).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // A file only in this browser has no cloud.
+    await expect(page.locator('.x-cloud')).toHaveCount(0);
     await at(page.getByRole('search', { name: 'Search' }), {
       x: 531,
       y: 8,

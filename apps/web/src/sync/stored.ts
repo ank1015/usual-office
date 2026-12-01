@@ -63,6 +63,7 @@ export class ServerSession implements Sync, Keeper {
       failed: false,
       update: false,
       readOnly: file.server.role === 'view',
+      cloud: changes.length > held.length ? 'saving' : 'saved',
     };
   }
 
@@ -90,8 +91,9 @@ export class ServerSession implements Sync, Keeper {
     });
     this.#device = device;
     device.subscribe(() => {
-      const { role, stopped } = device.status;
+      const { role, stopped, pending } = device.status;
       this.#set({
+        cloud: pending > 0 ? 'saving' : 'saved',
         update: stopped === 'update',
         readOnly:
           role === undefined
@@ -165,7 +167,8 @@ export class ServerSession implements Sync, Keeper {
       state.saving === this.#state.saving &&
       state.failed === this.#state.failed &&
       state.update === this.#state.update &&
-      state.readOnly === this.#state.readOnly
+      state.readOnly === this.#state.readOnly &&
+      state.cloud === this.#state.cloud
     ) {
       return;
     }

@@ -393,7 +393,10 @@ test('typed in the cell, the caret shows in the cell where it is; typed in the b
   // At the end of the text, then where the arrows put it.
   const left = async () => (await caret.boundingBox())?.x ?? Number.NaN;
   const box = await text.boundingBox();
-  expect(Math.abs((await left()) - ((box?.x ?? 0) + (box?.width ?? 0)))).toBeLessThan(1.5);
+  const end = (box?.x ?? 0) + (box?.width ?? 0);
+  expect(Math.abs((await left()) - end)).toBeLessThan(1.5);
+  // Clear of the last letter, or it is lost in it.
+  expect(await left()).toBeGreaterThanOrEqual(end + 0.5);
   await page.keyboard.press('Enter');
   await cell(page, 'A1').click();
   await page.keyboard.press('F2');
