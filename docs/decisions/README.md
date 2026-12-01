@@ -20,6 +20,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0013 | [A file's room, and sharing it](0013-rooms-and-sharing.md)                                                              |
 | 0014 | [Agents sign in with OAuth 2.1 on the Worker, or hold an agent link](0014-agents-signing-in.md)                         |
 | 0015 | [Tabs share a file through the one that holds the order; how a device keeps its copy](0015-tabs-and-the-device-copy.md) |
+| 0016 | [A file's history: what each change did, said by the engine, kept by its room](0016-change-history.md)                  |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
