@@ -36,10 +36,8 @@ secrets: a database's ID is not one), set:
 | `D1_PREVIEW_DATABASE_ID` | The `database_id` of `usual-office-preview`, for previews. Without it, none. |
 
 The next deploy applies the migrations (`apps/server/migrations/`) to the database, then
-deploys the Worker bound to it. Previews never use production's database: without
-`D1_PREVIEW_DATABASE_ID` they have no API. Every pull request's migrations are applied to the
-preview database, so a migration that is changed or dropped before it reaches `main` stays
-there: recreate the preview database to clear it.
+deploys the Worker bound to it. Pull requests have no preview for now (decision 0017), so the
+preview database and KV are unused.
 
 ## 3. Sending the codes
 
