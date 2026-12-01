@@ -32,7 +32,17 @@ export type FeedOptions = {
   /** Entries a page: 50, as the pane shows them. */
   limit?: number;
   fetcher?: typeof fetch;
+  /** Waits so many milliseconds: a timer, or a test's. */
+  wait?: (ms: number) => Promise<void>;
 };
+
+/**
+ * How many times a fetch is asked again while the server works out what older changes did (503
+ * with Retry-After, decision 0016), before it is shown as unavailable.
+ */
+const BUSY_TRIES = 30;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class ChangesFeed {
   readonly #file: string;
@@ -134,9 +144,15 @@ export class ChangesFeed {
 
   /** A page, or undefined when the feed was started again or stopped since `generation`. */
   async #fetch(before: number | undefined, generation: number) {
-    const { sheet, range, limit = 50, fetcher } = this.#options;
-    const answer = await fetchHistory(this.#file, { before, limit, sheet, range }, fetcher);
-    return generation === this.#generation ? answer : undefined;
+    const { sheet, range, limit = 50, fetcher, wait = sleep } = this.#options;
+    for (let tries = 1; ; tries++) {
+      const answer = await fetchHistory(this.#file, { before, limit, sheet, range }, fetcher);
+      if (generation !== this.#generation) return undefined;
+      // The server is working out what older changes did: asked again quietly, as it says.
+      if (answer.ok || answer.retryAfter === undefined || tries >= BUSY_TRIES) return answer;
+      await wait(answer.retryAfter * 1000);
+      if (generation !== this.#generation) return undefined;
+    }
   }
 
   #run(task: (generation: number) => Promise<void>): Promise<void> {

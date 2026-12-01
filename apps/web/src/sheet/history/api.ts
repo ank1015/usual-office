@@ -7,7 +7,10 @@ import type { HistoryEntry, HistoryPage } from '@usual-office/core/history';
 /** Why the server did not answer: signed out, not one's file, offline, or anything else. */
 export type Problem = 'signed_out' | 'no_access' | 'offline' | 'unavailable';
 
-export type Answer<T> = { ok: true; value: T } | { ok: false; problem: Problem };
+export type Answer<T> =
+  | { ok: true; value: T }
+  /** `retryAfter`: busy, ask again after so many seconds (the server's `Retry-After`). */
+  | { ok: false; problem: Problem; retryAfter?: number };
 
 type Fetch = typeof fetch;
 
@@ -28,7 +31,12 @@ export async function getJson<T>(path: string, fetcher: Fetch = fetch): Promise<
   if (response.status === 401) return { ok: false, problem: 'signed_out' };
   if (response.status === 403 || response.status === 404)
     return { ok: false, problem: 'no_access' };
-  if (!response.ok) return { ok: false, problem: 'unavailable' };
+  if (!response.ok) {
+    const after = Number(response.headers.get('Retry-After') ?? Number.NaN);
+    return response.status === 503 && Number.isFinite(after) && after >= 0
+      ? { ok: false, problem: 'unavailable', retryAfter: after }
+      : { ok: false, problem: 'unavailable' };
+  }
   return { ok: true, value: (await response.json()) as T };
 }
 

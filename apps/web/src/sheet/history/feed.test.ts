@@ -112,3 +112,37 @@ test('offline, or not the API answering, is offline; stopped, answers are droppe
   await starting;
   expect(stopped.state.loading).toBe(true);
 });
+
+test('while the server works out older changes (503, Retry-After), it asks again quietly', async () => {
+  const { state, fetcher } = server(3);
+  let busy = 2;
+  const waits: number[] = [];
+  const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (busy > 0) {
+      busy -= 1;
+      return new Response(JSON.stringify({ error: 'unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
+      });
+    }
+    return fetcher(input, init);
+  }) as typeof fetch;
+  const feed = new ChangesFeed('f1', {
+    fetcher: slow,
+    wait: async (ms) => {
+      waits.push(ms);
+      // Still loading, with no problem shown, while it waits.
+      expect(feed.state).toMatchObject({ loading: true, problem: undefined });
+    },
+  });
+  await feed.start();
+  expect(waits).toEqual([1000, 1000]);
+  expect(seqs(feed)).toEqual([3, 2, 1]);
+  expect(state.asked).toHaveLength(1);
+
+  // Busy for longer than it waits: unavailable, shown.
+  busy = 100;
+  const tired = new ChangesFeed('f1', { fetcher: slow, wait: async () => undefined });
+  await tired.start();
+  expect(tired.state.problem).toBe('unavailable');
+});
