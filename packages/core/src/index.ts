@@ -215,7 +215,6 @@ export type {
   ChartOptions,
   ChartPreset,
   Component,
-  ComponentBinding,
   ComponentFallback,
   Page,
   ComponentImage,

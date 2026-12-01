@@ -251,6 +251,5 @@ impl Workbook {
         sheet.objects = objects;
         let id = sheet.id.clone();
         self.move_chart_ranges(&id, change);
-        self.move_component_bindings(&id, change);
     }
 }

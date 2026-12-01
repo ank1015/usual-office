@@ -17,8 +17,8 @@ pub use chart::{
     ParetoPoint, WaterfallPoint, insert_chart_catalog,
 };
 pub use component::{
-    Component, ComponentBinding, ComponentFallback, ComponentImage, ComponentPlacement,
-    MAX_COMPONENT_BINDINGS, MAX_COMPONENT_HTML_BYTES, MAX_COMPONENT_LIBS, MAX_COMPONENT_TITLE_LEN,
+    Component, ComponentFallback, ComponentImage, ComponentPlacement, MAX_COMPONENT_HTML_BYTES,
+    MAX_COMPONENT_LIBS, MAX_COMPONENT_TITLE_LEN,
 };
 pub(crate) use drawing::shift_anchor;
 pub use drawing::{
@@ -380,11 +380,6 @@ impl Workbook {
             component.id = claim("component", &component.id, &|insert, id| {
                 insert.components.iter().any(|c| c.id == id)
             })?;
-            for binding in &mut component.bindings {
-                if binding.source.sheet == source.id {
-                    copy.clone_into(&mut binding.source.sheet);
-                }
-            }
         }
         Ok(())
     }

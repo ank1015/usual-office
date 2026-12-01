@@ -92,7 +92,6 @@ test('components round-trip through wasm, move, update fallback, and refuse inva
       title: 'Sales Card',
       placement: { type: 'inRange', range: range(0, 3, 4, 6) },
       html: '<div id="out"></div>',
-      bindings: [{ name: 'metrics', source: { sheet, range: range(0, 0, 1, 1) } }],
       fallback: { altText: 'Sales summary', image: { format: 'png', bytes: png } },
     },
   });

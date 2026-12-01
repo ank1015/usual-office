@@ -422,7 +422,6 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
             .apply(Op::SetPage {
                 sheet: sheet.clone(),
                 html: page.html,
-                bindings: page.bindings,
             })
             .map_err(invalid)?;
         // On its elements, which the page has now.

@@ -53,8 +53,11 @@ impl Workbook {
     /// own pending ones. Only ties depend on it: of two insertions at the same place, the
     /// later in the order goes after (below, right of) the earlier.
     pub fn transform_ordered(&self, op: &Op, past: &Op, past_first: bool) -> Vec<Op> {
-        // What a restore puts back was of the workbook that is replaced.
-        if let (Op::Restore(_), Op::ReplaceWorkbook { .. }) = (op, past) {
+        // What a restore puts back was of the workbook that is replaced. A binding of a page,
+        // made before decision 0026, changes nothing, so it goes.
+        if let (Op::Restore(_), Op::ReplaceWorkbook { .. }) | (Op::SetPageBinding {}, _) =
+            (op, past)
+        {
             return Vec::new();
         }
         if let Op::RemoveTable { table } = past
@@ -66,15 +69,10 @@ impl Workbook {
         // (decision 0022): an agent writing a page does not undo a change it did not see.
         if let Some((edited, edit)) = crate::page::Edit::of(past) {
             match op {
-                Op::SetPage {
-                    sheet,
-                    html,
-                    bindings,
-                } if sheet == edited => {
+                Op::SetPage { sheet, html } if sheet == edited => {
                     return vec![Op::SetPage {
                         sheet: sheet.clone(),
                         html: crate::page::apply_onto(html, edit),
-                        bindings: bindings.clone(),
                     }];
                 }
                 Op::SetElementContent {

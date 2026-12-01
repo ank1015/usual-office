@@ -822,7 +822,7 @@ fn the_v14_fixture_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
 }
 
 #[test]
-fn the_v15_fixture_keeps_components_bindings_and_fallback_on_a_sheet_of_excel_s_size() {
+fn the_v15_fixture_keeps_components_and_fallback_on_a_sheet_of_excel_s_size() {
     use usual_core::{ComponentPlacement, ImageFormat, Range};
 
     let fixture = include_str!("fixtures/v15.json");
@@ -843,8 +843,6 @@ fn the_v15_fixture_keeps_components_bindings_and_fallback_on_a_sheet_of_excel_s_
             }
         }
     );
-    assert_eq!(component.bindings.len(), 1);
-    assert_eq!(component.bindings[0].name, "metrics");
     let fallback = component.fallback.as_ref().unwrap();
     assert_eq!(fallback.alt_text, "Revenue KPI summary card");
     let image = fallback.image.as_ref().unwrap();
@@ -858,10 +856,16 @@ fn the_v15_fixture_keeps_components_bindings_and_fallback_on_a_sheet_of_excel_s_
     );
     assert_eq!((layout.rows[0].row, layout.rows[0].end), (0, Some(5)));
 
+    // Saved as it was, but for its bindings (decision 0026).
     let saved = file::to_json(&workbook);
+    let mut expected: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    expected["sheets"][0]["insert"]["components"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("bindings");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
-        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+        expected
     );
     assert_eq!(file::from_json(&saved).unwrap(), workbook);
 
@@ -985,7 +989,7 @@ fn a_file_reads_back_as_the_workbook_that_wrote_it() {
 }
 
 #[test]
-fn the_v17_fixture_keeps_its_pages_bindings_colour_and_hidden_page() {
+fn the_v17_fixture_keeps_its_pages_colour_and_hidden_page() {
     use usual_core::SheetKind;
 
     let fixture = include_str!("fixtures/v17.json");
@@ -1006,12 +1010,16 @@ fn the_v17_fixture_keeps_its_pages_bindings_colour_and_hidden_page() {
     assert_eq!(tabs[1].color.as_deref(), Some("#c8571b"));
     let page = workbook.page("page-1").unwrap();
     assert!(page.html.contains("data-bind=\"revenue\""));
-    assert_eq!(page.bindings.len(), 2);
     assert_eq!(workbook.page("page-2").unwrap().html, "");
 
-    // Saved as it was, but for the IDs its elements are given as it is opened (decision 0022).
+    // Saved as it was, but for the IDs its elements are given as it is opened (decision 0022)
+    // and the bindings it no longer has (decision 0026).
     let saved = file::to_json(&workbook);
     let mut expected: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    expected["sheets"][1]["page"]
+        .as_object_mut()
+        .unwrap()
+        .remove("bindings");
     expected["sheets"][1]["page"]["html"] = serde_json::json!(
         "<!doctype html>\n<style>h1 { font: 600 24px Inter, sans-serif; }</style>\n<h1 data-uid=\"u1\">Revenue <span data-uid=\"u2\" data-bind=\"revenue\"></span></h1>\n<script>usual.binding('figures').then((r) => console.log(r.values));</script>\n"
     );
@@ -1035,6 +1043,23 @@ fn the_v17_fixture_keeps_its_pages_bindings_colour_and_hidden_page() {
     let mut paged: serde_json::Value = serde_json::from_str(fixture).unwrap();
     paged["sheets"][0]["page"] = serde_json::json!({ "html": "" });
     assert!(file::from_json(&paged.to_string()).is_err());
+}
+
+#[test]
+fn the_bindings_of_pages_and_components_of_every_version_are_dropped_as_it_opens() {
+    // Decision 0026: the file opens as it was, but for its bindings, which are not written again.
+    for fixture in [
+        include_str!("fixtures/v15.json"),
+        include_str!("fixtures/v17.json"),
+        include_str!("fixtures/v18.json"),
+        include_str!("fixtures/v19.json"),
+    ] {
+        assert!(fixture.contains("\"bindings\""));
+        let workbook = file::from_json(fixture).unwrap();
+        let written = file::to_json(&workbook);
+        assert!(!written.contains("\"bindings\""), "{written}");
+        assert_eq!(file::from_json(&written).unwrap(), workbook);
+    }
 }
 
 #[test]

@@ -68,15 +68,9 @@
       "required": ["type", "id", "name", "kind"]
     },
     {
-      "description": "Makes a page's content this: its HTML and the ranges of sheets it reads. Every element\nshown as itself is given an ID where it has none (`data-uid`, decision 0022).",
+      "description": "Makes a page's content this HTML. Every element shown as itself is given an ID where it\nhas none (`data-uid`, decision 0022).",
       "type": "object",
       "properties": {
-        "bindings": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ComponentBinding"
-          }
-        },
         "html": {
           "type": "string"
         },
@@ -261,34 +255,6 @@
         }
       },
       "required": ["type", "sheet", "element"]
-    },
-    {
-      "description": "Sets one of a page's bindings (decision 0024): its range, adding it when the page has no\nbinding of the name; no `source` takes it out.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "sheet": {
-          "type": "string"
-        },
-        "source": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DataRange"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "type": {
-          "type": "string",
-          "const": "setPageBinding"
-        }
-      },
-      "required": ["type", "sheet", "name"]
     },
     {
       "description": "Lets the workbook's pages reach a site (decision 0023): a host name, or `*.example.com`\nfor every subdomain of one; public ones only. Already allowed, nothing changes.",
@@ -1093,7 +1059,7 @@
       "required": ["type", "sheet", "component"]
     },
     {
-      "description": "Moves or resizes a component to a new cell range, keeping its code and bindings.",
+      "description": "Moves or resizes a component to a new cell range, keeping its code.",
       "type": "object",
       "properties": {
         "id": {
@@ -4053,13 +4019,6 @@
     "Component": {
       "type": "object",
       "properties": {
-        "bindings": {
-          "description": "Named cell/range bindings rewritten automatically when rows or columns shift.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ComponentBinding"
-          }
-        },
         "fallback": {
           "description": "Optional fallback text and/or snapshot image for print, export, and hibernation.",
           "anyOf": [
@@ -4072,7 +4031,7 @@
           ]
         },
         "html": {
-          "description": "Self-contained HTML/CSS/JS fragment run inside a sandboxed iframe.",
+          "description": "Self-contained HTML/CSS/JS fragment run inside a sandboxed iframe. It reads cells by\ntheir address (decision 0026).",
           "type": "string"
         },
         "id": {
@@ -4095,19 +4054,6 @@
       },
       "additionalProperties": false,
       "required": ["id", "title", "placement", "html"]
-    },
-    "ComponentBinding": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "source": {
-          "$ref": "#/$defs/DataRange"
-        }
-      },
-      "additionalProperties": false,
-      "required": ["name", "source"]
     },
     "ComponentFallback": {
       "type": "object",
@@ -5783,13 +5729,6 @@
       "description": "A page's content.",
       "type": "object",
       "properties": {
-        "bindings": {
-          "description": "Named ranges of the workbook's sheets it reads (`data-bind=\"name\"`, `usual.binding(…)`).",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ComponentBinding"
-          }
-        },
         "html": {
           "description": "The whole page: a document (`<!doctype html>…`) or a fragment, with its `<style>` and\n`<script>`s. Run in a frame of its own, with no network.",
           "type": "string"

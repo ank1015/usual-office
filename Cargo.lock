@@ -278,7 +278,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "usual-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "schemars",
  "serde",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "usual-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde-wasm-bindgen",

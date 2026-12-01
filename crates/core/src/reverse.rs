@@ -311,10 +311,7 @@ impl Workbook {
     /// element, whatever else changed on the page since. `None`, having changed nothing, when
     /// they are not all such edits or one has no such reverse.
     fn apply_page_edits(&mut self, ops: &[Op]) -> Result<Option<Applied>, Error> {
-        let page_op = |op: &Op| {
-            crate::page::Edit::of(op).is_some() || matches!(op, Op::SetPageBinding { .. })
-        };
-        if ops.is_empty() || !ops.iter().all(page_op) {
+        if ops.is_empty() || !ops.iter().all(|op| crate::page::Edit::of(op).is_some()) {
             return Ok(None);
         }
         let mut reverse = Vec::with_capacity(ops.len());
@@ -337,11 +334,7 @@ impl Workbook {
         }
         let mut changed = Changed::default();
         for op in ops {
-            let sheet = match op {
-                Op::SetPageBinding { sheet, .. } => Some(sheet.as_str()),
-                op => crate::page::Edit::of(op).map(|(sheet, _)| sheet),
-            };
-            if let Some(sheet) = sheet {
+            if let Some((sheet, _)) = crate::page::Edit::of(op) {
                 changed.sheet(sheet).parts = vec!["page".to_owned()];
             }
         }

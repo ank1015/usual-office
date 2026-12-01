@@ -214,11 +214,7 @@ impl Workbook {
                 self.remove_domain(&domain);
                 Ok(())
             }
-            Op::SetPage {
-                sheet,
-                html,
-                bindings,
-            } => self.set_page(&sheet, crate::Page { html, bindings }),
+            Op::SetPage { sheet, html } => self.set_page(&sheet, &html),
             op @ (Op::SetElementStyle { .. }
             | Op::SetElementText { .. }
             | Op::SetElementContent { .. }
@@ -228,11 +224,8 @@ impl Workbook {
             | Op::RemoveElement { .. }
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }) => self.edit_page(&op),
-            Op::SetPageBinding {
-                sheet,
-                name,
-                source,
-            } => self.set_page_binding(&sheet, name, source),
+            // Made before decision 0026: it changes nothing.
+            Op::SetPageBinding {} => Ok(()),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
             Op::SetSheetColor { sheet, mut color } => {
@@ -534,7 +527,6 @@ impl Workbook {
         );
         self.refresh_pivot_sources();
         self.forget_chart_ranges(id);
-        self.forget_component_bindings(id);
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
     }
