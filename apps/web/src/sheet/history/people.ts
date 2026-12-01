@@ -7,8 +7,12 @@ import type { Author } from '@usual-office/core';
 
 import { initialsOf } from '../../account/initials.ts';
 
-/** Office's colours for people's initials. */
-const COLORS = ['#c4314b', '#0f6cbd', '#8764b8', '#0f7c41', '#ca5010', '#038387', '#4f6bed'];
+/**
+ * Office's colours for people's initials. Not Excel's green, which is this person's own
+ * selection, nor its orange, too near Claude's (`CLAUDE_COLOR`): the others' cursors must not be
+ * taken for either.
+ */
+const COLORS = ['#c4314b', '#0f6cbd', '#8764b8', '#038387', '#4f6bed'];
 
 /** The colour of a person's badge, picked by who they are (not their name, which may change). */
 export function colorOf(author: Author): string {
