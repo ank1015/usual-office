@@ -18,6 +18,7 @@ import {
 import { useEditor } from '../editor.tsx';
 import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
 import { useAllowedDomains } from './allowedSites.tsx';
+import { commentOnElement, useCommentMarks } from './PageComments.tsx';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
 import { patchesBetween } from './pagePatch.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
@@ -27,6 +28,8 @@ type FromPage =
   | { kind: 'selected'; selected: Selected | null }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'delete'; id: string }
+  /** A comment mark, or the selected element's Comment, clicked (decision 0024). */
+  | { kind: 'comment'; id: string }
   | { kind: 'other' };
 
 /** What the page's bindings show, and a digest of those and of the ranges it read. */
@@ -135,6 +138,14 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     portRef.current?.postMessage({ kind: 'peers', marks });
   }, [marks]);
 
+  // The elements with open comment threads: marked at their top right (decision 0024).
+  const commentMarks = useCommentMarks(id, page.html);
+  const sentComments = useRef(commentMarks);
+  useEffect(() => {
+    sentComments.current = commentMarks;
+    portRef.current?.postMessage({ kind: 'comments', marks: commentMarks });
+  }, [commentMarks]);
+
   useEffect(() => {
     if (choose !== undefined)
       portRef.current?.postMessage({ kind: 'select', id: choose.id, reveal: true });
@@ -175,6 +186,10 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
       const edited = message as unknown as FromPage;
       if (edited.kind === 'selected') {
         setPageView({ selected: edited.selected ?? undefined });
+        return;
+      }
+      if (edited.kind === 'comment') {
+        commentOnElement(latest.current.id, edited.id);
         return;
       }
       if (edited.kind === 'text') {
@@ -239,6 +254,7 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     window.postMessage({ type: 'usual:init' }, '*', [channel.port2]);
     port.postMessage({ kind: 'edit', on: pageView().edit });
     port.postMessage({ kind: 'peers', marks: sentMarks.current });
+    port.postMessage({ kind: 'comments', marks: sentComments.current });
     // An element to select that the page started again for (one just inserted): it is here now.
     const chosen = pageView().choose;
     if (chosen !== undefined) port.postMessage({ kind: 'select', id: chosen.id, reveal: true });
