@@ -21,6 +21,9 @@ React, on the engine (`@usual-office/core`). It runs entirely in the browser and
 - **The app changes a document only by applying operations** to the engine, in an envelope
   (`src/sheet/changes.ts`), then saves the envelope. It never builds or edits a document's
   JSON itself. Undo applies the reverse the engine gave back, as an envelope of its own.
+- **The open tab is shown as its kind is** (`src/sheet/kinds.tsx`, decision 0020): its ribbon,
+  body, status bar and what opens over it. What is the file's (its name, saving, sharing,
+  versions, the tab bar, the panes) is `SheetEditor`'s, for every kind.
 - **Everything a person can use has a role and a name** (a label, `aria-label`): that is how the
   tests, screen readers and agents driving a browser find it.
 - **The keyboard goes to one input** in the sheet (the formula bar's), which keeps the focus.

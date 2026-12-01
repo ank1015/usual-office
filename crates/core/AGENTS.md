@@ -19,6 +19,8 @@ tested natively (`cargo test -p usual-core`), and knows nothing of browsers.
   saved as an Excel file. Say so where a limit is defined.
 - **Errors**: one variant per reason, with a `code()` that never changes once shipped (the app
   and other programs match on it) and a message for people.
+- **A tab is a sheet of a kind** (`SheetKind`, decision 0020): every tab of a workbook, of any
+  kind, is in `Workbook.sheets`, in the order the tab bar shows. Only a `sheet` has cells.
 - **Types the app sees** derive `Serialize`, `Deserialize` and, under the `tsify` feature,
   `tsify::Tsify`: that is how TypeScript gets them. Field names are camelCase on the wire.
 

@@ -21,6 +21,19 @@ pub struct Workbook {
     pub(crate) formulas: Formulas,
 }
 
+/// What a tab of a workbook is (decision 0020). Every tab is a sheet of a kind, as Excel's
+/// chart sheets are sheets: one order, one set of names, the same operations to rename, move,
+/// colour, hide and remove it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum SheetKind {
+    /// A grid of cells.
+    #[default]
+    Sheet,
+}
+
 /// A sheet, as it is listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -28,6 +41,8 @@ pub struct Workbook {
 pub struct SheetInfo {
     pub id: String,
     pub name: String,
+    /// What it is: a grid (`sheet`), or a tab of another kind.
+    pub kind: SheetKind,
     #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
     pub color: Option<String>,
     pub hidden: bool,
@@ -559,6 +574,7 @@ impl Workbook {
             .map(|s| SheetInfo {
                 id: s.id.clone(),
                 name: s.name.clone(),
+                kind: s.kind,
                 color: s.color.clone(),
                 hidden: s.hidden,
             })

@@ -75,4 +75,4 @@ pub use restore::{
     CellInput, CellText, ListRestore, RegionsRestore, Restore, SheetParts, SheetPut, SheetRestore,
 };
 pub use reverse::{Applied, Changed, SheetChange};
-pub use workbook::{CellView, SheetInfo, Workbook};
+pub use workbook::{CellView, SheetInfo, SheetKind, Workbook};

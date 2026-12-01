@@ -642,6 +642,7 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
     Sheet {
         id: sheet.id.clone(),
         name: sheet.name.clone(),
+        kind: sheet.kind,
         color: sheet.color.clone(),
         hidden: sheet.hidden,
         cells: within(&sheet.cells, area),

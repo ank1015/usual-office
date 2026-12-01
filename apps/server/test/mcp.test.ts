@@ -168,9 +168,9 @@ describe('reading', () => {
     });
   });
 
-  test('list_sheets gives the sheets, with their used ranges', async () => {
+  test('list_sheets gives the tabs, each with its kind, and a grid with its used range', async () => {
     expect(await ok(agent, 'list_sheets', { file })).toEqual({
-      sheets: [{ id: 'sheet-1', name: 'Sheet1', hidden: false, used: 'A1:D5' }],
+      sheets: [{ id: 'sheet-1', name: 'Sheet1', kind: 'sheet', hidden: false, used: 'A1:D5' }],
     });
   });
 

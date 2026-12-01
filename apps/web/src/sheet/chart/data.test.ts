@@ -1,4 +1,4 @@
-import { Workbook } from '@usual-office/core';
+import { type SheetInfo, Workbook } from '@usual-office/core';
 import { expect, test } from 'vitest';
 
 import { CellFormats } from '../sheetData.ts';
@@ -131,9 +131,9 @@ test('a spec is cut again a new way, keeping its series colours', () => {
 });
 
 test('ranges are written and read as people type them', () => {
-  const sheets = [
-    { id: sheet, name: 'Sheet1', color: null, hidden: false },
-    { id: 'sheet-2', name: 'My data', color: null, hidden: false },
+  const sheets: SheetInfo[] = [
+    { id: sheet, name: 'Sheet1', kind: 'sheet', color: null, hidden: false },
+    { id: 'sheet-2', name: 'My data', kind: 'sheet', color: null, hidden: false },
   ];
   expect(rangeText({ sheet, range: range(0, 1, 9, 1) }, sheets, sheet)).toBe('B1:B10');
   expect(rangeText({ sheet: 'sheet-2', range: range(0, 0, 0, 0) }, sheets, sheet)).toBe(

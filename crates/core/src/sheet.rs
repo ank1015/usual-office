@@ -9,13 +9,14 @@ use crate::objects::Objects;
 use crate::range::Regions;
 use crate::{
     Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
-    FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, PageLayout, Range, SheetLayout,
+    FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, PageLayout, Range, SheetKind, SheetLayout,
 };
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Sheet {
     pub(crate) id: String,
     pub(crate) name: String,
+    pub(crate) kind: SheetKind,
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
     pub(crate) cells: BTreeMap<CellRef, String>,
@@ -37,6 +38,7 @@ impl Sheet {
         Self {
             id,
             name,
+            kind: SheetKind::Sheet,
             color: None,
             hidden: false,
             cells: BTreeMap::new(),

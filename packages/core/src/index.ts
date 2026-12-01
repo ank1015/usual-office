@@ -191,6 +191,7 @@ export type {
   SeriesData,
   SeriesKind,
   SheetInfo,
+  SheetKind,
   SheetLayout,
   Shown,
   SortKey,
