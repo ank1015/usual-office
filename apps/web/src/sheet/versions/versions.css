@@ -98,3 +98,40 @@
 .x-version-view {
   display: contents;
 }
+
+/* A server file's versions (Excel's 79): the date and time, "Current Version", the editors. */
+.x-server-version {
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.x-server-version-time {
+  font-size: 15px;
+}
+
+.x-server-version-current {
+  font-size: 12px;
+}
+
+.x-version-editors {
+  display: grid;
+  gap: 2px;
+}
+
+.x-version-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.x-version-square {
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
