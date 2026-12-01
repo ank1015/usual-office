@@ -66,13 +66,13 @@ jobs:
   deploy:
     name: Deploy
     needs: check
-    # Not for a pull request from a fork, which is not given the secrets.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # Only main is deployed. Pull requests have no preview (decision 0017): a Worker with Durable
+    # Objects gets no preview address from Cloudflare.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -99,7 +99,7 @@ jobs:
           path: packages/core/wasm/
       # The database's migrations first, then the code that uses them.
       - name: Production
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'push'
+        if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: apps/server
         env:
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
@@ -111,27 +111,6 @@ jobs:
             pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.json
           fi
           pnpm exec wrangler deploy --config wrangler.deploy.json
-      # Previews use a database of their own, never production's.
-      - name: Preview
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'pull_request'
-        working-directory: apps/server
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          D1_DATABASE_ID: ${{ vars.D1_PREVIEW_DATABASE_ID }}
-          D1_DATABASE_NAME: usual-office-preview
-          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
-          OAUTH_KV_ID: ${{ vars.OAUTH_PREVIEW_KV_ID }}
-        run: |
-          node deploy-config.ts
-          if [ -n "$D1_DATABASE_ID" ]; then
-            pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.json
-          fi
-          pnpm exec wrangler versions upload --config wrangler.deploy.json --preview-alias "pr-$PR" | tee upload.log
-          url=$(grep -o "https://pr-$PR-[^ ]*workers.dev" upload.log | head -1)
-          [ -n "$url" ] || { echo "No preview address in wrangler's output." >&2; exit 1; }
-          gh pr comment "$PR" --edit-last --create-if-none \
-            --body "Preview of $(git rev-parse --short "$GITHUB_SHA"): $url"
       - name: Not deployed
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: echo "No CLOUDFLARE_API_TOKEN secret, so nothing is deployed."

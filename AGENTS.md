@@ -123,8 +123,8 @@ pull request, and leave it as it is.
   important is "Decisions made": what the task left open and you settled.
 - One spec change per pull request, and nothing it does not ask for. How large that is, is
   the spec's to keep in check: the spec writer cuts work into small spec changes.
-- `pnpm check:full` passes before you open it. CI runs it again, and deploys a preview of the
-  app, whose address it posts on the pull request.
+- `pnpm check:full` passes before you open it. CI runs it again; it deploys only `main`
+  (decision 0017: no previews for now).
 
 ## Decisions
 
