@@ -128,17 +128,6 @@
 .grid-cell .cell-condition-icon[data-index='4'] {
   color: #367454;
 }
-.grid-cell .cell-note-mark {
-  position: absolute;
-  right: 0;
-  top: 0;
-  width: 7px;
-  height: 7px;
-  padding: 0;
-  background: #8056ae;
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
-  z-index: 2;
-}
 .grid-standalone-checkbox {
   display: grid;
   place-items: center;
