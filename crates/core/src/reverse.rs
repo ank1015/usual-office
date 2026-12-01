@@ -162,7 +162,7 @@ fn single(row: u32, col: u32) -> Range {
 }
 
 /// The opposite of an operation that moves cells, which reverses it but for what it removed.
-fn opposite(op: &Op) -> Option<Op> {
+pub(crate) fn opposite(op: &Op) -> Option<Op> {
     let span = |start: u32, end: u32| end.checked_sub(start).map(|n| n + 1);
     Some(match op {
         Op::InsertRows { sheet, at, count } => Op::DeleteRows {
@@ -253,10 +253,26 @@ impl Workbook {
     ///
     /// Why an operation was refused: then none of them is applied.
     pub fn apply_ops_with_reverse(&mut self, ops: Vec<Op>) -> Result<Applied, Error> {
+        Ok(joined(self.apply_in_parts(ops, &mut |_, _| {})?))
+    }
+
+    /// Applies operations as one change, as [`Workbook::apply_ops_with_reverse`] does, and gives
+    /// back what each part of it reverses and changed: one part for all of them, or, when one
+    /// of them moves cells (and there are several), one part for each, in order. `observe` is
+    /// shown the workbook as each part leaves it (when one is refused after, none is kept).
+    pub(crate) fn apply_in_parts(
+        &mut self,
+        ops: Vec<Op>,
+        observe: &mut dyn FnMut(&Workbook, &Applied),
+    ) -> Result<Vec<Applied>, Error> {
         if ops.iter().any(|op| opposite(op).is_some()) {
             return match <[Op; 1]>::try_from(ops) {
-                Ok([op]) => self.apply_moving(op),
-                Err(ops) => self.apply_each(ops),
+                Ok([op]) => {
+                    let applied = self.apply_moving(op)?;
+                    observe(self, &applied);
+                    Ok(vec![applied])
+                }
+                Err(ops) => self.apply_each(ops, observe),
             };
         }
         let mut scope = Scope::Cells(Vec::new());
@@ -273,18 +289,24 @@ impl Workbook {
             }
         }
         let (restore, changed) = self.since(&before);
-        Ok(Applied {
+        let applied = Applied {
             reverse: reverse_of(restore),
             changed,
-        })
+        };
+        observe(self, &applied);
+        Ok(vec![applied])
     }
 
     /// One operation at a time, each with its own reverse.
-    fn apply_each(&mut self, ops: Vec<Op>) -> Result<Applied, Error> {
+    fn apply_each(
+        &mut self,
+        ops: Vec<Op>,
+        observe: &mut dyn FnMut(&Workbook, &Applied),
+    ) -> Result<Vec<Applied>, Error> {
         let mut done: Vec<Applied> = Vec::new();
         for op in ops {
-            match self.apply_ops_with_reverse(vec![op]) {
-                Ok(applied) => done.push(applied),
+            match self.apply_in_parts(vec![op], observe) {
+                Ok(applied) => done.push(joined(applied)),
                 Err(error) => {
                     for applied in done.into_iter().rev() {
                         for op in applied.reverse {
@@ -296,19 +318,14 @@ impl Workbook {
                 }
             }
         }
-        let mut all = Applied::default();
-        for applied in done.into_iter().rev() {
-            all.reverse.extend(applied.reverse);
-            all.changed.merge(applied.changed);
-        }
-        Ok(all)
+        Ok(done)
     }
 
     /// Rows, columns or cells inserted or deleted: reversed by the opposite operation, then a
     /// restore of what that does not bring back, found by applying it to a copy.
     fn apply_moving(&mut self, op: Op) -> Result<Applied, Error> {
         let Some(back) = opposite(&op) else {
-            return self.apply_each(vec![op]);
+            return self.apply_each(vec![op], &mut |_, _| {}).map(joined);
         };
         let before = self.keep(&Scope::All);
         self.apply_op(op)?;
@@ -499,6 +516,19 @@ impl Workbook {
         }
         (restore, changed)
     }
+}
+
+/// The parts of a change as one: their reverses, last first, and all they changed.
+pub(crate) fn joined(mut parts: Vec<Applied>) -> Applied {
+    if parts.len() == 1 {
+        return parts.pop().expect("one part");
+    }
+    let mut all = Applied::default();
+    for applied in parts.into_iter().rev() {
+        all.reverse.extend(applied.reverse);
+        all.changed.merge(applied.changed);
+    }
+    all
 }
 
 pub(crate) fn reverse_of(restore: Restore) -> Vec<Op> {

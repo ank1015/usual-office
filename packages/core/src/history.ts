@@ -12,44 +12,17 @@
 // only those that changed a cell in it, by the cells' places when the change was made. Undo and
 // restoring a version are changes too, and are listed.
 //
-// This file is the only definition of these types: the server (apps/server) and the app both
-// use them.
+// This file is the only definition of these types (the items' come from the engine, which works
+// them out): the server (apps/server) and the app both use them.
 
-import type { Author } from '../wasm/usual_wasm.js';
+import type { Author, SummaryItem } from '../wasm/usual_wasm.js';
 
-/** One cell a change set, before and after. */
-export type CellChange = {
-  /** Its address when the change was made, as `B2`. */
-  address: string;
-  /** What was typed in it (a formula as written), and what it showed; "" for empty. */
-  before: { input: string; display: string };
-  after: { input: string; display: string };
-};
-
-/** What a change did, in parts: most changes have one. */
-export type SummaryItem =
-  /** Cells whose inputs changed: typed, cleared, pasted, filled, sorted… */
-  | {
-      kind: 'cells';
-      sheet: string;
-      /** The sheet's name when the change was made. */
-      sheetName: string;
-      /** The range the changed cells are in, as `A1:D30` (one cell: `B2`). */
-      range: string;
-      /** How many cells changed. */
-      count: number;
-      /** The changed cells, in reading order, at most 20: the rest are counted only. */
-      cells: CellChange[];
-    }
-  /** Anything else, said in words, as Excel's Show Changes does. */
-  | {
-      kind: 'other';
-      /** The sheet it was on, if one. */
-      sheet?: string | undefined;
-      sheetName?: string | undefined;
-      /** As "Inserted 3 rows at row 5", "Formatted A1:D1", "Renamed the sheet to Data". */
-      text: string;
-    };
+/**
+ * What a change did, in parts, and one cell a change set, before and after: the engine's types
+ * (`crates/core/src/history.rs`, which says each field), as it works them out when the room places
+ * a change. Their shape is as this file had it written out before they were the engine's.
+ */
+export type { CellChange, CellShown, SummaryItem } from '../wasm/usual_wasm.js';
 
 export type HistoryEntry = {
   seq: number;

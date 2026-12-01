@@ -58,6 +58,7 @@ open, as for none; 403 for a role that may not):
 | `POST /api/files/:id/delete`        |                                     | `{ok}`. Owner. The room's storage goes too.                  |
 | `GET /api/files/:id/versions`       |                                     | `{versions}`: `{seq, at, size}`, newest first.               |
 | `GET /api/files/:id/versions/:seq`  |                                     | `{version}`: `{seq, at, file}`.                              |
+| `GET /api/files/:id/history`        | `?before&limit&sheet&range`; guests | A `HistoryPage` (`packages/core/src/history.ts`). 400, 503.  |
 | `GET /api/files/:id/socket`         | WebSocket; the cookie, or a guest's | The room (`packages/core/src/protocol.ts`).                  |
 | `GET /api/files/:id/sharing`        |                                     | `{owner, people, link?}`: `link` for the owner only.         |
 | `POST /api/files/:id/invite`        | `{email, role}`                     | The sharing. Owner.                                          |
@@ -68,8 +69,9 @@ open, as for none; 403 for a role that may not):
 | `POST /api/links/open` (no account) | `{token, name}`                     | `{file, role, author}` and the guest's cookie. 404, 429.     |
 
 A room's RPC, for the Worker (by file ID, `env.ROOMS`): `create(fileId, content, changes)`,
-`versions()`, `version(seq)`, `head()`, `snapshot()` (the workbook's file at the head, for an
-agent to read), `applyAsAgent(envelope)` (placed at the head and sent to every device, after the
+`versions()`, `version(seq)`, `history(query)` (a page, or `pending` once it worked out what some
+older changes did: asked again until it gives one), `head()`, `snapshot()` (the workbook's file at
+the head, for an agent to read), `applyAsAgent(envelope)` (placed at the head and sent to every device, after the
 Worker checked access and set the author: `{placed, seq}` or `{placed: false, code, message}`),
 `setAccess(audience, role)` and `destroy()`.
 

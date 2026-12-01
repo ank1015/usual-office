@@ -119,7 +119,9 @@ How the open points were settled: [0013](../decisions/0013-rooms-and-sharing.md)
       edits, off until the owner turns it on, opened without an account under a typed name (a
       guest). The owner can stop either, and the room closes the connections it was for.
 - [ ] **Live.** Others' cursors and selections, by name and color; comments credited to accounts
-      or names; who changed a cell, in its history.
+      or names; who changed a cell, in its history. Built: the history, from the room
+      (`GET /api/files/:id/history`: what each change did, by whom, for a sheet or a range;
+      [0016](../decisions/0016-change-history.md)).
 - [x] **Limits.** Size of a file (10 MB) and of a change (1 MB), changes per second per
       connection, files per account (1000). Storage per account: still open.
 - [ ] **Checked by:** browser tests with two browsers and the real Worker running locally

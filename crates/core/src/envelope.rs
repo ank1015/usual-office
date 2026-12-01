@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::reverse::joined;
 use crate::{Applied, Clock, Error, Op, Workbook};
 
 /// The engine's version, which every envelope it makes carries.
@@ -28,6 +29,12 @@ pub struct Envelope {
     /// The version of the engine that made it.
     pub engine: String,
     pub ops: Vec<Op>,
+    /// Made by undo: the reverse of an earlier change, applied as a change of its own. Said so
+    /// that a file's history can mark it; left out of every other change (and of those made
+    /// before it was said).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub undo: bool,
 }
 
 /// Who made a change.
@@ -76,12 +83,23 @@ impl Workbook {
     ///
     /// Why the envelope or one of its operations was refused.
     pub fn apply_envelope(&mut self, envelope: Envelope) -> Result<Applied, Error> {
+        self.apply_envelope_in_parts(envelope, &mut |_, _| {})
+            .map(joined)
+    }
+
+    /// Applies a change as [`Workbook::apply_envelope`] does, giving back each of its parts
+    /// (see `apply_in_parts`), each shown to `observe` as it leaves the workbook.
+    pub(crate) fn apply_envelope_in_parts(
+        &mut self,
+        envelope: Envelope,
+        observe: &mut dyn FnMut(&Workbook, &Applied),
+    ) -> Result<Vec<Applied>, Error> {
         envelope.check()?;
         let clock = self.formulas.clock();
         self.formulas.keep_clock(Some(envelope.time));
         // The random functions start from the change itself, as they do on every copy.
         self.formulas.reseed(fnv1a(&envelope.id));
-        let applied = self.apply_ops_with_reverse(envelope.ops);
+        let applied = self.apply_in_parts(envelope.ops, observe);
         if applied.is_err() {
             self.formulas.keep_clock(clock);
         }

@@ -35,6 +35,10 @@
     "time": {
       "description": "When it was made: the time `TODAY`, `NOW` and the random functions see when it is\napplied, wherever it is.",
       "$ref": "#/$defs/Clock"
+    },
+    "undo": {
+      "description": "Made by undo: the reverse of an earlier change, applied as a change of its own. Said so\nthat a file's history can mark it; left out of every other change (and of those made\nbefore it was said).",
+      "type": "boolean"
     }
   },
   "additionalProperties": false,

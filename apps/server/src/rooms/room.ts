@@ -5,17 +5,18 @@
 //
 // Kept in the object's SQLite storage: the changes, numbered from 1 (`seq`), and a copy of the
 // workbook (a snapshot) at 0 and every SNAPSHOT_CHANGES or SNAPSHOT_BYTES of changes, which are
-// the file's versions. The workbook itself is in memory only while the room is awake, built from
+// the file's versions; and what each change did, its history (history.ts). The workbook itself is in memory only while the room is awake, built from
 // the latest snapshot and the changes after it when it is first needed. The connections use the
 // WebSocket hibernation API, so a room with devices connected and nothing happening is put
 // away; each connection's identity and state are kept with it (its attachment).
 
-import { CoreError, type Envelope, Workbook } from '@usual-office/core';
+import { CoreError, type Envelope, type Summary, Workbook } from '@usual-office/core';
 import type { ClientMessage, Placed, ServerMessage } from '@usual-office/core/protocol';
 import { DurableObject } from 'cloudflare:workers';
 
 import type { Env } from '../env.ts';
 import { compareVersions, loadEngine, OLDEST_ENGINE, serverEngine } from './engine.ts';
+import { History, HISTORY_TABLES, type HistoryQuery, type HistoryStep } from './history.ts';
 import { type Audience, authorOf, IDENTITY_HEADER, type Identity, type Role } from './identity.ts';
 import {
   CHANGE_BURST,
@@ -125,6 +126,7 @@ export class WorkbookRoom extends DurableObject<Env> {
   #unmeasured = 0;
   #size = 0;
   #touched = 0;
+  readonly #history: History;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -149,7 +151,9 @@ export class WorkbookRoom extends DurableObject<Env> {
         text TEXT NOT NULL,
         PRIMARY KEY (seq, part)
       );
+      ${HISTORY_TABLES}
     `);
+    this.#history = new History(this.#sql, (seq) => this.#snapshotFile(seq));
     this.#readHead();
   }
 
@@ -229,6 +233,16 @@ export class WorkbookRoom extends DurableObject<Env> {
       .exec<{ at: number }>('SELECT at FROM snapshots WHERE seq = ?', seq)
       .toArray()[0];
     return row === undefined ? undefined : { seq, at: row.at, file: this.#snapshotFile(seq) };
+  }
+
+  /**
+   * A page of the file's history, newest first; or `pending` when it worked out what older
+   * changes did first, and is to be asked again (each call does a bounded part of that).
+   */
+  history(query: HistoryQuery): HistoryStep {
+    if (this.#fileId() === undefined) return { page: { head: 0, entries: [], more: false } };
+    loadEngine();
+    return this.#history.page(query, this.#head);
   }
 
   /** The change last placed. */
@@ -498,8 +512,9 @@ export class WorkbookRoom extends DurableObject<Env> {
    */
   #place(credited: Envelope, from?: WebSocket): Placement {
     const workbook = this.#loaded();
+    let summary: Summary;
     try {
-      workbook.applyEnvelope(credited);
+      summary = workbook.applyEnvelopeSummarized(credited).summary;
     } catch (error) {
       if (error instanceof CoreError) {
         return { placed: false, code: error.code, message: error.message };
@@ -540,6 +555,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       text,
       now,
     );
+    this.#history.keep(seq, credited, now, summary);
     this.#head = seq;
     this.#sinceSnapshot.changes++;
     this.#sinceSnapshot.bytes += text.length;
