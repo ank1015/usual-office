@@ -4,8 +4,7 @@
 
 import type { CSSProperties } from 'react';
 
-import { colorOf } from '../history/people.ts';
-import { usePeers } from './presence.tsx';
+import { peerColor, usePeers } from './presence.tsx';
 import './presence.css';
 
 const MOST = 3;
@@ -24,7 +23,7 @@ export function TabDots({ sheet }: { sheet: string }) {
           key={peer.id}
           className="presence-dot"
           data-idle={peer.idle ? 'true' : undefined}
-          style={{ '--peer': colorOf(peer.author) } as CSSProperties}
+          style={{ '--peer': peerColor(peer.author) } as CSSProperties}
         />
       ))}
       {around > MOST ? <span className="presence-more">+{around - (MOST - 1)}</span> : null}

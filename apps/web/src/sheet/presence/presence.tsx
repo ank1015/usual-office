@@ -8,6 +8,8 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from 'reac
 import type { Present } from '../../sync/peers.ts';
 import type { PresenceLink } from '../../sync/session.ts';
 import type { Editor } from '../editor.tsx';
+import { CLAUDE_COLOR } from '../history/AuthorBadge.tsx';
+import { colorOf, isClaude, shortNameOf } from '../history/people.ts';
 
 export const PresenceContext = createContext<PresenceLink | undefined>(undefined);
 
@@ -54,13 +56,17 @@ export function useReportPresence(link: PresenceLink | undefined, editor: Editor
 }
 
 /**
- * The name shown by someone's marks: short, as a tag has room for. An account's is its
- * address's name ("sam" of sam@example.com); an agent's, without whom it is for ("Claude").
+ * The name shown by someone's marks: short, as a tag has room for. An agent's as Show Changes
+ * shows it ("Claude"); an account's, its address's name ("sam" of sam@example.com).
  */
 export function shortName(author: Author): string {
-  const name = author.name.trim();
-  if (/^\S+@\S+$/.test(name)) return name.slice(0, name.indexOf('@'));
-  return name.replace(/\s*\(.*\)\s*$/, '') || name;
+  const name = shortNameOf(author).trim();
+  return /^\S+@\S+$/.test(name) ? name.slice(0, name.indexOf('@')) : name;
+}
+
+/** Someone's colour, the same as everywhere: Claude's own for Claude. */
+export function peerColor(author: Author): string {
+  return isClaude(author) ? CLAUDE_COLOR : colorOf(author);
 }
 
 /** Whether things should glide and flash, or only appear. */
