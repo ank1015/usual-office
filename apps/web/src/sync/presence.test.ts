@@ -192,8 +192,9 @@ test('an agent counts each thing it does, fades after a minute with nothing more
 test("an agent's outline shows while it works, then goes; its cursor stays until it is idle", () => {
   const { clock, advance } = fakeClock();
   const store = new PeerStore(clock);
-  store.peer(peer('mcp', claude, at(0, 0), { activity: 'read' }));
-  expect(store.present[0]).toMatchObject({ working: true, idle: false });
+  store.peer(peer('mcp', claude, at(0, 0), { activity: 'read', brand: 'claude' }));
+  // Claude's for sure, as the server says: drawn with its mark and colour.
+  expect(store.present[0]).toMatchObject({ working: true, idle: false, brand: 'claude' });
   advance(WORK_MS - 1);
   expect(store.present[0]?.working).toBe(true);
   advance(1);

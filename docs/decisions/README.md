@@ -23,6 +23,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0016 | [A file's history: what each change did, said by the engine, kept by its room](0016-change-history.md)                  |
 | 0017 | [No preview per pull request, for now](0017-no-pull-request-previews.md)                                                |
 | 0018 | [Presence: where each one is, passed on by the room, kept by none](0018-presence.md)                                    |
+| 0019 | [Claude's and ChatGPT's marks, only for the real ones](0019-agent-brands.md)                                            |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A

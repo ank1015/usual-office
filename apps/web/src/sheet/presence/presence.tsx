@@ -2,14 +2,15 @@
 // where this tab is, told as it changes, and the others as the grid and the tabs draw them. A
 // file only in this browser has nobody else: there is no link, and nothing is drawn or sent.
 
+import type { AgentBrand } from '@usual-office/core/protocol';
 import type { Author } from '@usual-office/core';
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 
 import type { Present } from '../../sync/peers.ts';
 import type { PresenceLink } from '../../sync/session.ts';
 import type { Editor } from '../editor.tsx';
-import { CLAUDE_COLOR } from '../history/AuthorBadge.tsx';
-import { colorOf, isClaude, shortNameOf } from '../history/people.ts';
+import { BRANDS } from '../history/AuthorBadge.tsx';
+import { colorOf, shortNameOf } from '../history/people.ts';
 
 export const PresenceContext = createContext<PresenceLink | undefined>(undefined);
 
@@ -64,9 +65,9 @@ export function shortName(author: Author): string {
   return /^\S+@\S+$/.test(name) ? name.slice(0, name.indexOf('@')) : name;
 }
 
-/** Someone's colour, the same as everywhere: Claude's own for Claude. */
-export function peerColor(author: Author): string {
-  return isClaude(author) ? CLAUDE_COLOR : colorOf(author);
+/** Someone's colour, the same as everywhere: Claude's or ChatGPT's own for them. */
+export function peerColor(author: Author, brand?: AgentBrand | undefined): string {
+  return brand === undefined ? colorOf(author) : BRANDS[brand].color;
 }
 
 /** Whether things should glide and flash, or only appear. */

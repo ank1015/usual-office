@@ -8,7 +8,7 @@
 // None of it takes the mouse, nor is read out: it is a picture of where the others are.
 
 import type { Range } from '@usual-office/core';
-import type { GridPoint } from '@usual-office/core/protocol';
+import type { AgentBrand, GridPoint } from '@usual-office/core/protocol';
 import { type CSSProperties, useRef } from 'react';
 
 import type { Present } from '../../sync/peers.ts';
@@ -16,8 +16,7 @@ import { useEditor } from '../editor.tsx';
 import { type GridAxis, pointPixels } from '../gridGeometry.ts';
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
 import { cellArea, contains } from '../gridSelection.ts';
-import { ClaudeMark } from '../history/AuthorBadge.tsx';
-import { isClaude } from '../history/people.ts';
+import { BrandMark } from '../history/AuthorBadge.tsx';
 import { useGlide } from './glide.ts';
 import { useHovered } from './hover.ts';
 import { peerColor, shortName, usePeers } from './presence.tsx';
@@ -69,7 +68,7 @@ function PeerMarks({ peer, pane, at }: { peer: Present; pane: Pane; at: Placed }
   const { view } = useEditor();
   const hovered = useHovered();
   const { rows, cols, own } = pane;
-  const color = peerColor(peer.author);
+  const color = peerColor(peer.author, peer.brand);
   const agent = peer.kind === 'agent';
   const { presence } = peer;
   const style = { '--peer': color } as CSSProperties;
@@ -139,7 +138,7 @@ function PeerMarks({ peer, pane, at }: { peer: Present; pane: Pane; at: Placed }
           pane={pane}
           at={at}
           name={shortName(peer.author)}
-          claude={isClaude(peer.author)}
+          brand={peer.brand}
           shown={agent ? !peer.idle : peer.pointing}
           mode={agent ? 'ease' : 'spring'}
         />
@@ -192,7 +191,7 @@ function Pointer({
   pane,
   at,
   name,
-  claude,
+  brand,
   shown,
   mode,
 }: {
@@ -200,8 +199,8 @@ function Pointer({
   pane: Pane;
   at: Placed;
   name: string;
-  /** Claude's name carries its mark. */
-  claude: boolean;
+  /** Claude's or ChatGPT's name carries its mark. */
+  brand: AgentBrand | undefined;
   shown: boolean;
   mode: 'spring' | 'ease';
 }) {
@@ -218,8 +217,8 @@ function Pointer({
       <svg width="13" height="19" viewBox="0 0 13 19">
         <path d="M1 1 L1 15.5 L4.6 12.3 L7.1 17.9 L9.6 16.8 L7.1 11.3 L11.9 11.3 Z" />
       </svg>
-      <span className="presence-pointer-name" data-claude={claude ? 'true' : undefined}>
-        {claude ? <ClaudeMark size={12} /> : null}
+      <span className="presence-pointer-name" data-brand={brand}>
+        {brand === undefined ? null : <BrandMark brand={brand} size={12} />}
         {name}
       </span>
     </div>

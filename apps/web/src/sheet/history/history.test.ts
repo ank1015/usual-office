@@ -16,14 +16,7 @@ import {
   textOf,
   versionTime,
 } from './format.ts';
-import {
-  colorOf,
-  initialsOfAuthor,
-  isAgent,
-  isClaude,
-  shortNameOf,
-  uniqueAuthors,
-} from './people.ts';
+import { colorOf, initialsOfAuthor, isAgent, shortNameOf, uniqueAuthors } from './people.ts';
 
 const options = { locale: 'en-US', timeZone: 'UTC' };
 // Tuesday, December 1, 2026, 15:00 UTC.
@@ -243,15 +236,14 @@ describe('words', () => {
 });
 
 describe('people', () => {
-  test("Claude is an agent whose client is named Claude; a person named Claude isn't", () => {
-    expect(isClaude(claude)).toBe(true);
-    expect(isClaude({ id: 'link:l1', name: 'Claude (for sam.lee@example.com)' })).toBe(true);
-    expect(isClaude({ id: 'agent:c2', name: 'Cursor (for sam.lee@example.com)' })).toBe(false);
-    expect(isClaude({ id: 'guest:2', name: 'Claude' })).toBe(false);
-    expect(isClaude({ id: 'acct-claude', name: 'claude@example.com' })).toBe(false);
-    // A card names Claude alone; its credit says for whom.
+  test('a card names an agent alone, its credit saying for whom', () => {
     expect(shortNameOf(claude)).toBe('Claude');
+    expect(shortNameOf({ id: 'link:l1', name: 'ChatGPT (for sam.lee@example.com)' })).toBe(
+      'ChatGPT',
+    );
+    // People are named in full.
     expect(shortNameOf(sam)).toBe('sam.lee@example.com');
+    expect(shortNameOf({ id: 'guest:2', name: 'Claude (for nobody)' })).toBe('Claude (for nobody)');
   });
 
   test("initials come from an address, a name's words, or an agent's name", () => {

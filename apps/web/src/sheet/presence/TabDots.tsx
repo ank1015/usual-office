@@ -23,7 +23,7 @@ export function TabDots({ sheet }: { sheet: string }) {
           key={peer.id}
           className="presence-dot"
           data-idle={peer.idle ? 'true' : undefined}
-          style={{ '--peer': peerColor(peer.author) } as CSSProperties}
+          style={{ '--peer': peerColor(peer.author, peer.brand) } as CSSProperties}
         />
       ))}
       {around > MOST ? <span className="presence-more">+{around - (MOST - 1)}</span> : null}

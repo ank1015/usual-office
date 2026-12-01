@@ -47,6 +47,13 @@ export type Presence = {
   pointer?: GridPoint | undefined;
 };
 
+/**
+ * An agent whose app the server knows for sure: Claude on claude.ai, ChatGPT on chatgpt.com —
+ * signed in through OAuth with its code sent to that site (decision 0019). The app shows their
+ * own mark for these only; any other agent, whatever it calls itself, shows as itself.
+ */
+export type AgentBrand = 'claude' | 'chatgpt';
+
 /** Someone else with the file open, as the server tells of them. */
 export type Peer = {
   /**
@@ -59,6 +66,8 @@ export type Peer = {
   kind: 'person' | 'guest' | 'agent';
   /** Where they are; absent until they say. */
   presence?: Presence | undefined;
+  /** An agent the server knows to be Claude's or ChatGPT's. */
+  brand?: AgentBrand | undefined;
   /** What an agent did there last: read the cells, or wrote them. People have none. */
   activity?: 'read' | 'write' | undefined;
   /** When the server last heard from them: milliseconds since 1970. */

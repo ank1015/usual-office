@@ -16,6 +16,7 @@
 // them out): the server (apps/server) and the app both use them.
 
 import type { Author, SummaryItem } from '../wasm/usual_wasm.js';
+import type { AgentBrand } from './protocol.ts';
 
 /**
  * What a change did, in parts, and one cell a change set, before and after: the engine's types
@@ -32,6 +33,8 @@ export type HistoryEntry = {
   at: number;
   /** Who it is credited to: a person, a guest, or an agent for a person. */
   author: Author;
+  /** The agent's, when the server knows it to be Claude or ChatGPT (`AgentBrand`). */
+  brand?: AgentBrand | undefined;
   items: SummaryItem[];
   /** It undid an earlier change (by its reverses), or restored a version. */
   undo?: boolean | undefined;

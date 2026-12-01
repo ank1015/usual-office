@@ -3,6 +3,7 @@
 // agent link, which reaches one file, to view or edit.
 
 import type { Author } from '@usual-office/core';
+import type { AgentBrand } from '@usual-office/core/protocol';
 
 import { sha256Hex } from '../crypto.ts';
 
@@ -16,6 +17,8 @@ export type Actor =
       connection: string;
       /** The client's name, as it registered or its metadata document says ("Claude"). */
       client: string;
+      /** Claude's or ChatGPT's for sure (src/oauth/brand.ts), or neither. */
+      brand?: AgentBrand | undefined;
       account: Person;
     }
   | {
@@ -74,7 +77,7 @@ export async function actorOfLink(db: D1Database, token: string): Promise<Actor 
 export async function actorOfConnection(db: D1Database, id: string): Promise<Actor | undefined> {
   const row = await db
     .prepare(
-      `SELECT agent_connections.id, agent_connections.client_name,
+      `SELECT agent_connections.id, agent_connections.client_name, agent_connections.brand,
               agent_connections.last_used_at, accounts.id AS account_id, accounts.email
        FROM agent_connections JOIN accounts ON accounts.id = agent_connections.account_id
        WHERE agent_connections.id = ?1`,
@@ -83,6 +86,7 @@ export async function actorOfConnection(db: D1Database, id: string): Promise<Act
     .first<{
       id: string;
       client_name: string;
+      brand: AgentBrand | null;
       last_used_at: number | null;
       account_id: string;
       email: string;
@@ -93,6 +97,7 @@ export async function actorOfConnection(db: D1Database, id: string): Promise<Act
     kind: 'person',
     connection: row.id,
     client: row.client_name,
+    ...(row.brand === null ? {} : { brand: row.brand }),
     account: { id: row.account_id, email: row.email },
   };
 }

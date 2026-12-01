@@ -166,9 +166,9 @@
   font-weight: 600;
 }
 
-/* Claude's badge: its mark, on a light ground. */
-.x-change-badge[data-claude] {
-  background: #f5ede8;
+/* Claude's or ChatGPT's badge: its own mark on a light ground (its colour is set inline). */
+.x-change-badge[data-brand] {
+  overflow: hidden;
 }
 
 .x-change-who {

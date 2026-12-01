@@ -6,6 +6,7 @@
 // The provider's grants and tokens are in KV, which is read from a copy near each request and
 // can lag. So the row here is what says an agent may act: every request to /mcp checks it.
 
+import type { AgentBrand } from '@usual-office/core/protocol';
 import type { Env } from '../env.ts';
 import { failure, json, readBody } from '../http.ts';
 import { type GrantProps, serversFor } from './server.ts';
@@ -22,14 +23,16 @@ export async function addConnection(
   accountId: string,
   clientId: string,
   clientName: string,
+  /** Claude's or ChatGPT's for sure (`brand.ts`), or neither. */
+  brand: AgentBrand | undefined,
 ): Promise<GrantProps> {
   const id = crypto.randomUUID();
   const insert = db
     .prepare(
-      `INSERT INTO agent_connections (id, account_id, client_id, client_name, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5)`,
+      `INSERT INTO agent_connections (id, account_id, client_id, client_name, created_at, brand)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
     )
-    .bind(id, accountId, clientId, clientName.slice(0, 200), Date.now());
+    .bind(id, accountId, clientId, clientName.slice(0, 200), Date.now(), brand ?? null);
   // The provider revokes a registered client's earlier grants for the person when it makes the
   // new one (not a metadata document client's, which may be another device's): so go their rows.
   const replaced = isMetadataDocument(clientId)

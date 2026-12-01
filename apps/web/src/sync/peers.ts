@@ -12,7 +12,7 @@
 //   fade, then goes. An agent has no tab to close: it goes once idle and faded.
 
 import type { Author } from '@usual-office/core';
-import type { Peer, Presence } from '@usual-office/core/protocol';
+import type { AgentBrand, Peer, Presence } from '@usual-office/core/protocol';
 
 import type { Clock } from './presence.ts';
 
@@ -47,6 +47,8 @@ export type Present = {
   working: boolean;
   /** An agent's last: read the cells of its selection, or wrote them. */
   activity: 'read' | 'write' | undefined;
+  /** An agent the server knows to be Claude's or ChatGPT's: its mark and colour. */
+  brand: AgentBrand | undefined;
   /** Counts what was heard of them: a new value is news (an agent's next write flashes). */
   version: number;
 };
@@ -58,6 +60,7 @@ type Person = {
   kind: Peer['kind'];
   presence: Presence | undefined;
   activity: 'read' | 'write' | undefined;
+  brand: AgentBrand | undefined;
   /** When the connection that says where they are was last heard. */
   heard: number;
   /** Whether a connection of theirs says where they are now. */
@@ -198,6 +201,7 @@ export class PeerStore {
         kind: chosen.peer.kind,
         presence,
         activity: chosen.peer.activity,
+        brand: chosen.peer.brand,
         heard: chosen.heard,
         somewhere: presence !== undefined,
         movedAt: chosen.heard,
@@ -223,6 +227,7 @@ export class PeerStore {
     person.author = chosen.peer.author;
     person.kind = chosen.peer.kind;
     person.activity = chosen.peer.activity;
+    person.brand = chosen.peer.brand;
     person.heard = chosen.heard;
     person.somewhere = presence !== undefined;
     person.goneAt = undefined;
@@ -274,6 +279,7 @@ export class PeerStore {
           !idle && person.presence.pointer !== undefined && now < person.pointedAt + POINTING_MS,
         working: agent ? !idle && now < person.heard + WORK_MS : true,
         activity: person.activity,
+        brand: person.brand,
         version: person.version,
       });
     }
