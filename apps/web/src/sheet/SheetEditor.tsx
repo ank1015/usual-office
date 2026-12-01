@@ -359,7 +359,7 @@ export function SheetEditor({
               aria-label="Back to the workspace"
               data-tip="Back to the workspace"
             >
-              <img src="/icon.svg" width="24" height="24" alt="" />
+              <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
             </a>
             <input
               ref={title}
