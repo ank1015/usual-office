@@ -82,6 +82,9 @@ jobs:
     name: Browser tests (${{ matrix.shard }}/4)
     needs: build
     runs-on: ubuntu-latest
+    # Playwright's own image, the browser and what it needs installed: nothing comes from
+    # Ubuntu's package mirror, which times out now and then. Its version is the lockfile's.
+    container: mcr.microsoft.com/playwright:v1.65.1-noble
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -94,15 +97,6 @@ jobs:
           node-version-file: .nvmrc
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
-      # Ubuntu's package mirror times out now and then: try again before failing the run.
-      - name: Install the browser
-        run: |
-          for attempt in 1 2 3; do
-            pnpm exec playwright install --with-deps chromium && exit 0
-            echo "Install failed (attempt $attempt); trying again in 20 s"
-            sleep 20
-          done
-          exit 1
       - uses: actions/download-artifact@v6
         with:
           name: app
