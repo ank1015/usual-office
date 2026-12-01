@@ -68,6 +68,16 @@ impl Effect {
                         .collect(),
                 );
             }
+            // A page put back without some of its elements.
+            if let (Some(page), Some(had)) = (&parts.page, &sheet.page) {
+                let kept = crate::page::ids_in(&page.html);
+                objects.extend(
+                    crate::page::ids_in(&had.html)
+                        .into_iter()
+                        .filter(|id| !kept.contains(id))
+                        .map(|id| (Kind::Element, sheet.id.clone(), id)),
+                );
+            }
         }
         if let Some(names) = &restore.names {
             for name in book.formulas.names.values() {

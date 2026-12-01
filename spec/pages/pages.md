@@ -24,11 +24,18 @@ its code (PAGES-TAB-004).
 
 ### PAGES-TAB-003: A page's ribbon
 
-While a page is open, the ribbon has File, then the tabs "Code", "View" and "Review" (tab list
-"Workbook commands"), "Code" chosen:
+While a page is open, the ribbon has File, then the tabs "Home", "Insert", "Design", "Code",
+"View" and "Review" (tab list "Workbook commands"), "Home" chosen (or, coming from a sheet, the
+tab of the name chosen there: Insert, Review):
 
-- Code: "Undo" and "Redo" (as Home's), "Edit HTML" (pressed while its code is open; pressing it
-  again closes it) and "Reload Page" (the page starts again, its scripts with it).
+- Home: "Edit Page" (Edit mode, decision 0022), "Delete Element", "Undo" and "Redo" (as a
+  sheet's Home has them), then the selected element's font, size, Bold, Italic, Underline,
+  Fill Color and Text Color, its alignment, Padding and Corners.
+- Insert: a heading, text, a button, an image, a section, a divider, and a value or a table from
+  a sheet.
+- Design: the page's background colour, text colour, font and width.
+- Code: "Edit HTML" (pressed while its code is open; pressing it again closes it) and "Reload
+  Page" (the page starts again, its scripts with it).
 - View: "Desktop", "Tablet" and "Phone", one pressed (Desktop as a workbook opens): the page is
   shown as wide as the tab, 768 pixels or 390 pixels wide, centred; and "Full Screen"
   (PAGES-TAB-008).

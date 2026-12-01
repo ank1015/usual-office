@@ -23,11 +23,18 @@
 import { type Envelope, Workbook } from '@usual-office/core';
 
 import type { Env } from '../env.ts';
-import type { Agent, AgentPresence, Submitted, WorkbookStore } from './access.ts';
+import {
+  type Agent,
+  type AgentPresence,
+  MAX_SINCE,
+  type Submitted,
+  type WorkbookStore,
+} from './access.ts';
 
 /** The room's methods this needs. */
 export interface AgentRoom {
   snapshot(): Promise<{ seq: number; file: string }>;
+  changesSince(seq: number, most: number): Promise<Envelope[]>;
   applyAsAgent(envelope: Envelope, agent: Agent): Promise<Submitted>;
   create(fileId: string, content: string, changes: Envelope[]): Promise<unknown>;
   agentPresence(agent: AgentPresence): Promise<void>;
@@ -55,10 +62,11 @@ export function roomStore(env: Env): WorkbookStore {
       await room(file).create(file, workbook.toJson(), []);
     },
     async read(file, look) {
-      const { file: content } = await room(file).snapshot();
+      const { file: content, seq } = await room(file).snapshot();
       using workbook = Workbook.fromJson(content);
-      return look(workbook);
+      return look(workbook, seq);
     },
+    since: (file, version) => room(file).changesSince(version, MAX_SINCE),
     submit: (file, envelope, agent) => room(file).applyAsAgent(envelope, agent),
     presence: (file, agent) => room(file).agentPresence(agent),
   };

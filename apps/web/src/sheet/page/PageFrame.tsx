@@ -1,9 +1,11 @@
 // A page, running in its frame (decision 0021): it reads the workbook's sheets through
-// `window.usual`, over a port of its port, and is sent what its bindings and the ranges it read
-// show each time they change. Changing cells from a page comes later: it is refused.
+// `window.usual`, over a port of its own, and is sent what its bindings and the ranges it read
+// show each time they change. Changing cells from a page comes later: it is refused. In Edit mode
+// (decision 0022) it says what is selected, and the edits made in it, which are applied here; the
+// changes to its HTML are made in it in place where they can be.
 
 import type { DataRange, Page, Workbook } from '@usual-office/core';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type BridgeRequest,
@@ -14,8 +16,17 @@ import {
   resolveRangeAddress,
 } from '../component/bridge.ts';
 import { useEditor } from '../editor.tsx';
+import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
 import { buildPageDoc, type PageMeta } from './pageDoc.ts';
-import { setPageView } from './pageView.ts';
+import { patchesBetween } from './pagePatch.ts';
+import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
+
+/** What the page sends in Edit mode (decision 0022). */
+type FromPage =
+  | { kind: 'selected'; selected: Selected | null }
+  | { kind: 'text'; id: string; text: string }
+  | { kind: 'delete'; id: string }
+  | { kind: 'other' };
 
 /** What the page's bindings show, and a digest of those and of the ranges it read. */
 function snapshot(workbook: Workbook, page: Page, watched: Map<string, DataRange>) {
@@ -55,18 +66,59 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
   const portRef = useRef<MessagePort | null>(null);
   const watched = useRef(new Map<string, DataRange>());
   const sent = useRef<string | undefined>(undefined);
-  const latest = useRef({ editor, page });
+  const latest = useRef({ editor, page, id });
   useEffect(() => {
-    latest.current = { editor, page };
+    latest.current = { editor, page, id };
   });
 
   const meta = useMemo<PageMeta>(
     () => ({ id, title, kind: 'page', bindings: (page.bindings ?? []).map((b) => b.name) }),
     [id, title, page.bindings],
   );
-  // Made again (and the page started again) only when its HTML or name changes: what its cells
-  // show reaches it over the port.
-  const doc = useMemo(() => buildPageDoc(page.html, meta), [page.html, meta]);
+  // The HTML the frame was started with, and what it shows now: a change to elements' attributes
+  // and text is made in it in place (decision 0022); anything else starts it again, from `base`.
+  const [base, setBase] = useState(page.html);
+  const shownHtml = useRef(page.html);
+  const doc = useMemo(() => buildPageDoc(base, meta), [base, meta]);
+  const { edit, choose } = usePageView();
+
+  useEffect(() => {
+    if (page.html === shownHtml.current) return;
+    const patches =
+      portRef.current === null ? undefined : patchesBetween(shownHtml.current, page.html);
+    shownHtml.current = page.html;
+    if (patches === undefined) setBase(page.html);
+    else if (patches.length > 0) portRef.current?.postMessage({ kind: 'patch', changes: patches });
+  }, [page.html]);
+
+  useEffect(() => {
+    portRef.current?.postMessage({ kind: 'edit', on: edit });
+  }, [edit]);
+
+  // Who else has an element of this page selected: outlined in their colour (decision 0022).
+  const peers = usePeers();
+  const marks = useMemo(
+    () =>
+      peers
+        .filter((peer) => !peer.idle && peer.presence.sheet === id && peer.presence.element)
+        .map((peer) => ({
+          who: peer.id,
+          id: peer.presence.element,
+          color: peerColor(peer.author, peer.brand),
+          name: shortName(peer.author),
+        })),
+    [peers, id],
+  );
+  const sentMarks = useRef(marks);
+  useEffect(() => {
+    sentMarks.current = marks;
+    portRef.current?.postMessage({ kind: 'peers', marks });
+  }, [marks]);
+
+  useEffect(() => {
+    if (choose !== undefined)
+      portRef.current?.postMessage({ kind: 'select', id: choose.id, reveal: true });
+  }, [choose]);
 
   // After each change: what changed of what it shows.
   useEffect(() => {
@@ -82,6 +134,7 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     () => () => {
       portRef.current?.close();
       portRef.current = null;
+      setPageView({ selected: undefined });
     },
     [],
   );
@@ -99,11 +152,37 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
       if (typeof message !== 'object' || message === null) return;
       // Escape in the page: at full screen, back to the editor.
       if (message.kind === 'blur') setPageView({ full: false });
+      const edited = message as unknown as FromPage;
+      if (edited.kind === 'selected') {
+        setPageView({ selected: edited.selected ?? undefined });
+        return;
+      }
+      if (edited.kind === 'text') {
+        latest.current.editor.apply({
+          type: 'setElementText',
+          sheet: latest.current.id,
+          element: edited.id,
+          text: edited.text,
+        });
+        return;
+      }
+      if (edited.kind === 'delete') {
+        if (
+          latest.current.editor.apply({
+            type: 'removeElement',
+            sheet: latest.current.id,
+            element: edited.id,
+          })
+        ) {
+          setPageView({ selected: undefined });
+        }
+        return;
+      }
       if (message.kind !== 'request') return;
       const reply = (result: { ok: true; value: unknown } | { ok: false; error: string }) =>
         port.postMessage({ kind: 'response', id: message.id, ...result } satisfies HostMessage);
       const { editor: now, page: current } = latest.current;
-      // An address names its sheet: a page has no cells of its port.
+      // An address names its sheet: a page has no cells of its own.
       const host = { workbook: now.workbook, sheet: '', sheets: now.sheets };
       try {
         switch (message.method) {
@@ -138,6 +217,12 @@ export function PageFrame({ id, title, page }: { id: string; title: string; page
     });
     port.start();
     window.postMessage({ type: 'usual:init' }, '*', [channel.port2]);
+    port.postMessage({ kind: 'edit', on: pageView().edit });
+    port.postMessage({ kind: 'peers', marks: sentMarks.current });
+    // An element to select that the page started again for (one just inserted): it is here now.
+    const chosen = pageView().choose;
+    if (chosen !== undefined) port.postMessage({ kind: 'select', id: chosen.id, reveal: true });
+    setPageView({ selected: undefined, choose: undefined });
     const { editor: now, page: current } = latest.current;
     const { bindings, digest } = snapshot(now.workbook, current, watched.current);
     sent.current = digest;

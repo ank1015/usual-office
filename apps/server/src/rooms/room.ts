@@ -312,6 +312,21 @@ export class WorkbookRoom extends DurableObject<Env> {
   }
 
   /**
+   * The changes placed after `seq`, in order, at most `most`: what an agent that read the
+   * workbook at `seq` did not see (a page it writes whole has their edits made in it too).
+   */
+  changesSince(seq: number, most: number): Envelope[] {
+    return this.#sql
+      .exec<{ envelope: string }>(
+        'SELECT envelope FROM changes WHERE seq > ? ORDER BY seq LIMIT ?',
+        seq,
+        Math.max(0, Math.min(most, 5000)),
+      )
+      .toArray()
+      .map((row) => JSON.parse(row.envelope) as Envelope);
+  }
+
+  /**
    * Places an agent's change (phase 4's MCP endpoint, which has checked its access and set its
    * author) at the head, as a device's on the head is, and sends it to every device; then, for
    * `agent`, where it wrote (its presence: `agentPresence`), so that the cells have changed when

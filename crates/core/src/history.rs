@@ -399,6 +399,17 @@ impl Workbook {
     }
 
     /// The name of a sheet now, or its ID when there is none.
+    /// An element of a page, as people would say it: its kind, and the start of its text.
+    fn element_said(&self, sheet: &str, element: &str) -> String {
+        let page = self.sheet(sheet).ok().and_then(|s| s.page.as_ref());
+        page.and_then(|page| {
+            let document = crate::page::html::Document::read(&page.html);
+            let index = document.by_id(element)?;
+            Some(crate::page::said(&page.html, index))
+        })
+        .unwrap_or_else(|| "an element".to_owned())
+    }
+
     fn name_of(&self, sheet: &str) -> String {
         self.sheets
             .iter()
@@ -530,6 +541,69 @@ impl Workbook {
             Op::SetPage { sheet, .. } => vec![words(
                 sheet,
                 format!("Changed the page {}", name(sheet)),
+                None,
+            )],
+            Op::SetElementStyle { sheet, element, .. } => vec![words(
+                sheet,
+                format!(
+                    "Changed the look of {} on {}",
+                    self.element_said(sheet, element),
+                    name(sheet)
+                ),
+                None,
+            )],
+            Op::SetElementText { sheet, element, .. }
+            | Op::SetElementContent { sheet, element, .. }
+            | Op::SetElementTag { sheet, element, .. } => vec![words(
+                sheet,
+                format!(
+                    "Changed {} on {}",
+                    self.element_said(sheet, element),
+                    name(sheet)
+                ),
+                None,
+            )],
+            Op::SetElementAttribute {
+                sheet,
+                element,
+                name: attribute,
+                ..
+            } => vec![words(
+                sheet,
+                format!(
+                    "Changed the {} of {} on {}",
+                    clip(attribute),
+                    self.element_said(sheet, element),
+                    name(sheet)
+                ),
+                None,
+            )],
+            Op::InsertElement { sheet, html, .. } => vec![words(
+                sheet,
+                format!("Inserted {} on {}", crate::page::said(html, 0), name(sheet)),
+                None,
+            )],
+            Op::RemoveElement { sheet, element } => vec![words(
+                sheet,
+                format!(
+                    "Deleted {} from {}",
+                    self.element_said(sheet, element),
+                    name(sheet)
+                ),
+                None,
+            )],
+            Op::MoveElement { sheet, element, .. } => vec![words(
+                sheet,
+                format!(
+                    "Moved {} on {}",
+                    self.element_said(sheet, element),
+                    name(sheet)
+                ),
+                None,
+            )],
+            Op::SetPageStyle { sheet, .. } => vec![words(
+                sheet,
+                format!("Changed the look of the page {}", name(sheet)),
                 None,
             )],
             Op::RenameSheet { sheet, name: new } => vec![words(

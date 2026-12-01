@@ -45,6 +45,8 @@ export type Presence = {
    * times a second, and only while it moves.
    */
   pointer?: GridPoint | undefined;
+  /** On a page (decision 0022): the ID of the element selected in Edit mode, if one is. */
+  element?: string | undefined;
 };
 
 /**

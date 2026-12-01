@@ -5,6 +5,9 @@
 //! Its bindings name a sheet by its ID and a range in it, and follow rows and columns inserted
 //! and deleted there, as a component's do.
 
+mod edit;
+pub(crate) mod html;
+
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +18,67 @@ use crate::{
     CellRef, ChartAnchor, ClipboardRange, ClipboardValidation, ComponentBinding, DataAxis,
     DataRange, DataValidation, Error, Op, PivotTable, Range, Restore, SheetKind, Slicer, Workbook,
 };
+
+pub use edit::StyleChanges;
+pub(crate) use edit::{Edit, apply_onto, gone_ids, ids_in};
+
+/// The element at `index` of `html`, as people would say it: its kind, and the start of its
+/// text, as "the heading “Quarter summary”".
+pub(crate) fn said(html: &str, index: usize) -> String {
+    let document = html::Document::read(html);
+    let Some(element) = document.elements.get(index) else {
+        return "an element".to_owned();
+    };
+    let kind = match element.name.as_str() {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "the heading",
+        "p" => "the paragraph",
+        "img" => "the image",
+        "a" => "the link",
+        "button" => "the button",
+        "section" | "article" | "header" | "footer" | "main" | "aside" | "nav" => "the section",
+        "table" => "the table",
+        "ul" | "ol" => "the list",
+        "li" => "the list item",
+        "body" => "the page's body",
+        "svg" => "the drawing",
+        "span" | "b" | "strong" | "i" | "em" | "small" | "label" => "the text",
+        _ => "the box",
+    };
+    // Its text: what is between tags, but not in scripts or styles.
+    let mut text = String::new();
+    let inner = &html[element.content.clone()];
+    let mut in_tag = false;
+    for c in inner.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                text.push(' ');
+            }
+            _ if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    let text = html::decode(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+    if text.is_empty() {
+        if let Some(alt) = element.attribute("alt").filter(|a| !a.value.is_empty()) {
+            return format!("{kind} “{}”", clip(&alt.value));
+        }
+        return kind.to_owned();
+    }
+    format!("{kind} “{}”", clip(&text))
+}
+
+fn clip(text: &str) -> String {
+    const SAID: usize = 40;
+    match text.char_indices().nth(SAID) {
+        None => text.to_owned(),
+        Some((at, _)) => format!("{}…", &text[..at]),
+    }
+}
+
+/// The attribute that holds an element's ID (decision 0022).
+pub(crate) const ID: &str = "data-uid";
 
 /// The most a page's HTML holds, in UTF-8 bytes (1 MiB).
 pub const MAX_PAGE_HTML_BYTES: usize = 1024 * 1024;
@@ -88,8 +152,37 @@ impl Workbook {
             return Err(Error::NotAPage(self.sheets[index].name.clone()));
         }
         page.check(self)?;
-        self.sheets[index].page = Some(page);
+        // Every element shown as itself has an ID (decision 0022).
+        let html = edit::numbered(&page.html);
+        if html.len() > MAX_PAGE_HTML_BYTES {
+            return Err(Error::InvalidPage("a page's HTML must fit in 1 MiB"));
+        }
+        self.sheets[index].page = Some(Page { html, ..page });
         Ok(())
+    }
+
+    /// Makes an edit to an element of a page.
+    pub(crate) fn edit_page(&mut self, op: &Op) -> Result<(), Error> {
+        let (sheet, edit) = Edit::of(op).expect("an element's operation");
+        let index = self.sheet_index(sheet)?;
+        let tab = &self.sheets[index];
+        let page = tab
+            .page
+            .as_ref()
+            .ok_or_else(|| Error::NotAPage(tab.name.clone()))?;
+        let html = edit::apply(&page.html, edit)?;
+        if let Some(page) = &mut self.sheets[index].page {
+            page.html = html;
+        }
+        Ok(())
+    }
+
+    /// The operation that undoes an edit to an element exactly, made before it: `None` when
+    /// it is undone by putting the page back whole.
+    pub(crate) fn page_inverse(&self, op: &Op) -> Option<Op> {
+        let (sheet, edit) = Edit::of(op)?;
+        let page = self.sheet(sheet).ok()?.page.as_ref()?;
+        edit::inverse(sheet, &page.html, edit)
     }
 
     /// A page's content.
@@ -121,6 +214,15 @@ impl Workbook {
             Op::AddSheet { .. }
             | Op::AddTab { .. }
             | Op::SetPage { .. }
+            | Op::SetElementStyle { .. }
+            | Op::SetElementText { .. }
+            | Op::SetElementContent { .. }
+            | Op::SetElementAttribute { .. }
+            | Op::SetElementTag { .. }
+            | Op::InsertElement { .. }
+            | Op::RemoveElement { .. }
+            | Op::MoveElement { .. }
+            | Op::SetPageStyle { .. }
             | Op::RenameSheet { .. }
             | Op::RemoveSheet { .. }
             | Op::SetSheetColor { .. }

@@ -3220,7 +3220,7 @@
           "required": ["type", "id", "name", "kind"]
         },
         {
-          "description": "Makes a page's content this: its HTML and the ranges of sheets it reads.",
+          "description": "Makes a page's content this: its HTML and the ranges of sheets it reads. Every element\nshown as itself is given an ID where it has none (`data-uid`, decision 0022).",
           "type": "object",
           "properties": {
             "bindings": {
@@ -3241,6 +3241,198 @@
             }
           },
           "required": ["type", "sheet", "html"]
+        },
+        {
+          "description": "Sets properties of an element's `style` (a value), or takes them out (`null`).",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "styles": {
+              "type": "object",
+              "additionalProperties": {
+                "type": ["string", "null"]
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "setElementStyle"
+            }
+          },
+          "required": ["type", "sheet", "element", "styles"]
+        },
+        {
+          "description": "Makes the text of an element that holds no elements this.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setElementText"
+            }
+          },
+          "required": ["type", "sheet", "element", "text"]
+        },
+        {
+          "description": "Makes an element's content (what is between its tags) this HTML.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setElementContent"
+            }
+          },
+          "required": ["type", "sheet", "element", "html"]
+        },
+        {
+          "description": "Sets an attribute of an element, or takes it out (`null`); not its ID.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setElementAttribute"
+            },
+            "value": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["type", "sheet", "element", "name"]
+        },
+        {
+          "description": "Puts back an element's start tag as it was written: what undo does after its style or\nan attribute changed.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setElementTag"
+            }
+          },
+          "required": ["type", "sheet", "element", "tag"]
+        },
+        {
+          "description": "Adds one element, of its HTML, with the ID given (those in it numbered from it): before\n`before`, or at the end of `parent`, or of the page's body.",
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": ["string", "null"]
+            },
+            "html": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "parent": {
+              "type": ["string", "null"]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "insertElement"
+            }
+          },
+          "required": ["type", "sheet", "id", "html"]
+        },
+        {
+          "description": "Takes an element, and all in it, out of the page.",
+          "type": "object",
+          "properties": {
+            "element": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeElement"
+            }
+          },
+          "required": ["type", "sheet", "element"]
+        },
+        {
+          "description": "Moves an element: before `before`, or to the end of `parent`, or of the page's body.",
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": ["string", "null"]
+            },
+            "element": {
+              "type": "string"
+            },
+            "parent": {
+              "type": ["string", "null"]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "moveElement"
+            }
+          },
+          "required": ["type", "sheet", "element"]
+        },
+        {
+          "description": "Sets properties of the page's own style (its body's), as `setElementStyle` does.",
+          "type": "object",
+          "properties": {
+            "sheet": {
+              "type": "string"
+            },
+            "styles": {
+              "type": "object",
+              "additionalProperties": {
+                "type": ["string", "null"]
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "setPageStyle"
+            }
+          },
+          "required": ["type", "sheet", "styles"]
         },
         {
           "description": "Renames a sheet.",

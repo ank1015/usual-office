@@ -26,6 +26,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0019 | [Claude's and ChatGPT's marks, only for the real ones](0019-agent-brands.md)                                            |
 | 0020 | [A workbook holds tabs of many kinds](0020-a-workbook-of-many-kinds.md)                                                 |
 | 0021 | [HTML pages: a tab of HTML, reading the sheets](0021-html-pages.md)                                                     |
+| 0022 | [Editing a page as it is shown](0022-editing-pages-as-shown.md)                                                         |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A

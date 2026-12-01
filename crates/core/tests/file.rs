@@ -1009,10 +1009,15 @@ fn the_v17_fixture_keeps_its_pages_bindings_colour_and_hidden_page() {
     assert_eq!(page.bindings.len(), 2);
     assert_eq!(workbook.page("page-2").unwrap().html, "");
 
+    // Saved as it was, but for the IDs its elements are given as it is opened (decision 0022).
     let saved = file::to_json(&workbook);
+    let mut expected: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    expected["sheets"][1]["page"]["html"] = serde_json::json!(
+        "<!doctype html>\n<style>h1 { font: 600 24px Inter, sans-serif; }</style>\n<h1 data-uid=\"u1\">Revenue <span data-uid=\"u2\" data-bind=\"revenue\"></span></h1>\n<script>usual.binding('figures').then((r) => console.log(r.values));</script>\n"
+    );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
-        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+        expected
     );
     assert_eq!(file::from_json(&saved).unwrap(), workbook);
 

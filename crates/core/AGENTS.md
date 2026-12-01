@@ -21,6 +21,9 @@ tested natively (`cargo test -p usual-core`), and knows nothing of browsers.
   and other programs match on it) and a message for people.
 - **A tab is a sheet of a kind** (`SheetKind`, decision 0020): every tab of a workbook, of any
   kind, is in `Workbook.sheets`, in the order the tab bar shows. Only a `sheet` has cells.
+- **A page's HTML is its source** (decisions 0021, 0022): edits to its elements find them by
+  `data-uid` with `src/page/html.rs` and change only their text; each has its exact undo in
+  `src/page/edit.rs` (`inverse`), and a page written whole moved past one has it made in it.
 - **Types the app sees** derive `Serialize`, `Deserialize` and, under the `tsify` feature,
   `tsify::Tsify`: that is how TypeScript gets them. Field names are camelCase on the wire.
 

@@ -62,6 +62,41 @@ impl Workbook {
         {
             return vec![cells];
         }
+        // HTML written without an edit to an element made at the same time has it made in it too
+        // (decision 0022): an agent writing a page does not undo a change it did not see.
+        if let Some((edited, edit)) = crate::page::Edit::of(past) {
+            match op {
+                Op::SetPage {
+                    sheet,
+                    html,
+                    bindings,
+                } if sheet == edited => {
+                    return vec![Op::SetPage {
+                        sheet: sheet.clone(),
+                        html: crate::page::apply_onto(html, edit),
+                        bindings: bindings.clone(),
+                    }];
+                }
+                Op::SetElementContent {
+                    sheet,
+                    element,
+                    html,
+                } if sheet == edited && edit.element() != Some(element.as_str()) => {
+                    let moved = Op::SetElementContent {
+                        sheet: sheet.clone(),
+                        element: element.clone(),
+                        html: crate::page::apply_onto(html, edit),
+                    };
+                    return self.transform_ordered_plain(&moved, past, past_first);
+                }
+                _ => {}
+            }
+        }
+        self.transform_ordered_plain(op, past, past_first)
+    }
+
+    /// As [`Self::transform_ordered`], place by place.
+    fn transform_ordered_plain(&self, op: &Op, past: &Op, past_first: bool) -> Vec<Op> {
         let effect = Effect::of(self, past);
         if matches!(effect, Effect::Nothing) {
             return vec![op.clone()];
@@ -170,6 +205,7 @@ enum Effect {
 }
 
 impl Effect {
+    #[allow(clippy::too_many_lines)]
     fn of(book: &Workbook, past: &Op) -> Self {
         if let Some(effect) = Self::removal(past) {
             return effect;
@@ -265,7 +301,45 @@ impl Effect {
             },
             Op::Restore(restore) => Self::restored(book, restore),
             Op::ReplaceWorkbook { file } => Self::replaced(book, file),
-            _ => Self::Nothing,
+            Op::SetPage { sheet, html, .. } => {
+                let kept = crate::page::ids_in(html);
+                Self::elements_gone(book, sheet, |had| {
+                    crate::page::ids_in(had)
+                        .into_iter()
+                        .filter(|id| !kept.contains(id))
+                        .collect()
+                })
+            }
+            op => match crate::page::Edit::of(op) {
+                Some((sheet, edit)) => {
+                    Self::elements_gone(book, sheet, |had| crate::page::gone_ids(had, edit))
+                }
+                None => Self::Nothing,
+            },
+        }
+    }
+
+    /// Elements of a page a change takes away, found from the page's HTML before it.
+    fn elements_gone(book: &Workbook, sheet: &str, gone: impl Fn(&str) -> Vec<String>) -> Self {
+        let Some(page) = book
+            .sheets
+            .iter()
+            .find(|s| s.id == sheet)
+            .and_then(|s| s.page.as_ref())
+        else {
+            return Self::Nothing;
+        };
+        let objects: Vec<_> = gone(&page.html)
+            .into_iter()
+            .map(|id| (Kind::Element, sheet.to_owned(), id))
+            .collect();
+        if objects.is_empty() {
+            return Self::Nothing;
+        }
+        Self::Gone {
+            sheets: Vec::new(),
+            objects,
+            count: book.sheets.len(),
         }
     }
 
@@ -491,7 +565,7 @@ impl Mover<'_> {
                 .find(|c| c.id == id)
                 .is_some_and(|c| moved_or_gone(change, c.placement.range()).is_none()),
             // A slicer goes with its field, on whichever sheet: see `slicer_gone`.
-            Kind::Chart | Kind::Pivot | Kind::Slicer | Kind::DefinedName => false,
+            Kind::Chart | Kind::Pivot | Kind::Slicer | Kind::DefinedName | Kind::Element => false,
         }
     }
 

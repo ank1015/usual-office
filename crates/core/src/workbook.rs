@@ -210,6 +210,15 @@ impl Workbook {
                 html,
                 bindings,
             } => self.set_page(&sheet, crate::Page { html, bindings }),
+            op @ (Op::SetElementStyle { .. }
+            | Op::SetElementText { .. }
+            | Op::SetElementContent { .. }
+            | Op::SetElementAttribute { .. }
+            | Op::SetElementTag { .. }
+            | Op::InsertElement { .. }
+            | Op::RemoveElement { .. }
+            | Op::MoveElement { .. }
+            | Op::SetPageStyle { .. }) => self.edit_page(&op),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
             Op::SetSheetColor { sheet, mut color } => {
