@@ -49,6 +49,13 @@ test('[PAGES-TAB-001] More to add adds an HTML artifact, Page1, and opens it', a
   await expect(tab(page, 'Sheet2')).toHaveAttribute('aria-selected', 'true');
   await addPage(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Page1', 'Sheet2', 'Page2']);
+  // Renamed as a sheet is: Enter keeps the name.
+  await tab(page, 'Page2').dblclick();
+  const name = tabs(page).getByRole('textbox', { name: 'Sheet name' });
+  await name.fill('Summary');
+  await name.press('Enter');
+  await expect(name).toHaveCount(0);
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Page1', 'Sheet2', 'Summary']);
 });
 
 test('[PAGES-TAB-002] a new page is empty, its code a click away', async ({ page }) => {

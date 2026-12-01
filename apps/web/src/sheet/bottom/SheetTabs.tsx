@@ -152,8 +152,10 @@ export function SheetTabs({ onDelete }: Props) {
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
                 e.preventDefault();
-                // Moving focus finishes the edit through onBlur, with nothing to save on Escape.
+                // Leaving the box finishes the edit through onBlur, with nothing to save on Escape;
+                // a page has no grid to take the focus, so the box is left first.
                 if (e.key === 'Escape') e.currentTarget.value = name;
+                e.currentTarget.blur();
                 focusGrid();
               }}
             />
