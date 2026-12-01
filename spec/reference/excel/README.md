@@ -6,7 +6,7 @@ the `-full` one is 1:1 with CSS pixels; `-zoom2x` ones are 2× (halve their pixe
 
 We keep: the top bar's left part and its search box (not the right side: Buy Microsoft 365,
 settings, account, Comments, Catch up, Editing, Share), the tabs **File, Home, Insert, Page
-Layout, Formulas, Data** (not Share, Review, View, Help, Draw), each tab's ribbon, the formula
+Layout, Formulas, Data, Review** (not Share, View, Help, Draw), each tab's ribbon, the formula
 bar, the grid, the sheet bar and the status bar. Same sizes, same look, same theme.
 
 ## Measured (CSS pixels, window 1512 wide)
@@ -47,6 +47,13 @@ gridline grey, hover greys.
 - **Data** (`15`, `16`, `22`): Refresh All ⌄ · Queries & Connections | Sort Ascending · Sort Descending ·
   Custom Sort | Filter ⌄ | Data Validation · Split Text to Columns · Flash Fill · Remove Duplicates |
   ⋯ (Data: Workbook Links; Convert to Data Type ▸; Outline: Group ▸, Ungroup ▸)
+- **Review** (`70`–`74`): Comment ⌄ (New Comment, Show Comments, Previous Comment, Next Comment,
+  Delete Comment; the last three disabled when there is nothing to go to or delete) | Changes and
+  History ⌄ (Show Changes, Version History) | Spelling and Statistics ⌄ (Spelling, Workbook
+  Statistics) | Accessibility | Protection ⌄ | Notes ⌄ (New Note, Delete Note, Previous Note, Next
+  Note, Show/Hide Note, Show All Notes, Convert Note to Comment, Convert All Notes). Each is a split
+  of an icon, its label and a ⌄; Accessibility is a plain button. We leave out Spelling,
+  Accessibility and Protection for now.
 - **File** (`23`): a menu, not a page: a "saved" line at its top, New ▸, Open ▸, Share ▸, Create a
   Copy ▸, Export ▸, Print | Rename, Move File, Version History, Info ▸, Options ▸ (keep what we can
   do offline; the rest disabled or left out)
@@ -129,6 +136,26 @@ state and a green "Define Name…" button.
 preview filling the left, a settings column on the right in collapsible cards ("Page setup":
 Print, Ignore print area, Paper size, Orientation, Page margins, Scaling; "Format options":
 Gridlines, Row and column headings, Black and white, Center on page).
+
+**Show Changes** (`75`–`77`) is a task pane titled "Changes", with ⋯ and ✕. Under the title, a
+filter button (funnel ⌄) and what it filters to ("This workbook", a sheet, a range). Then a card
+per change, newest first, on the pane's light grey: the author's round initials badge and name
+(bold), the time on the right ("Sat at 5:58 PM"; today's as a time), and a line with an icon for
+the kind of change and the change in words, sheet and address bold ("Edited Sheet1 B2", "Moved
+Sheet1 D23 → Sheet1 C12", "Merged Sheet1 B2:K10", "Unmerged …"), the address in a light grey chip.
+An edited cell's card shows the new value by a filled ◉ and the old value under it by a •
+(empty when it was empty). At the end: "We didn't find any more changes." and a green link "Why
+are some changes not shown?". The filter menu (`77`): "Filter changes" with "Clear all", then
+Edited with Copilot (for us: by agents), Activity Type ▸, Range ▸, Sheet ▸, Editor ▸, Date ▸.
+
+**Comments** (`78`) is a task pane: title and ✕, a "New" button with a comment icon, and the
+threads, or "There are no comments in this file."
+
+**Version History** (`79`) replaces the workbook with a full view: "← Back to document" at the top
+left, "Select a version from the Version History pane." in the middle until one is chosen, and on
+the right a "Version History" column: a "Show edits" switch, then the versions, newest first, each
+with a › to expand, its date and time ("November 29, 2:00 AM"), "Current Version" under the
+newest, and its editors, each by a small coloured square and their name.
 
 ## Motion (Fluent, which Excel for the web uses; screenshots can't show it)
 
