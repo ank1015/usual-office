@@ -61,7 +61,7 @@ function openChanges(filter: ChangesFilter, n: number, versions: () => void) {
     id: CHANGES_PANE,
     title: 'Changes',
     // Asked again, with another filter: the pane starts afresh with it.
-    render: () => <ChangesPane key={n} initial={filter} />,
+    render: () => <ChangesPane key={n} initial={filter} n={n} />,
     menu: () => [{ label: 'Version History', icon: 'layout:version-history', run: versions }],
   });
 }

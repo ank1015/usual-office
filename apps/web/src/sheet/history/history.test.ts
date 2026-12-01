@@ -8,6 +8,7 @@ import { dateFrom, filtersFor, narrowed, pastDate, queryOf, sameQuery, shows } f
 import {
   cellsOf,
   changeTime,
+  joined,
   lineOf,
   linesOf,
   scopeLabel,
@@ -15,7 +16,14 @@ import {
   textOf,
   versionTime,
 } from './format.ts';
-import { colorOf, initialsOfAuthor, isAgent, uniqueAuthors } from './people.ts';
+import {
+  colorOf,
+  initialsOfAuthor,
+  isAgent,
+  isClaude,
+  shortNameOf,
+  uniqueAuthors,
+} from './people.ts';
 
 const options = { locale: 'en-US', timeZone: 'UTC' };
 // Tuesday, December 1, 2026, 15:00 UTC.
@@ -43,6 +51,19 @@ const cells = (count: number, n = count): Extract<SummaryItem, { kind: 'cells' }
     after: { input: `=${i}+1`, display: String(i + 1) },
   })),
 });
+
+/** A line of a change to columns' widths on Assumptions. */
+const width = (range: string) =>
+  lineOf({
+    kind: 'other',
+    sheet: 's1',
+    sheetName: 'Assumptions',
+    text: `Changed the width of Assumptions ${range}`,
+  });
+
+/** A line of a change formatting cells on Sheet1. */
+const formatted = (range: string) =>
+  lineOf({ kind: 'other', sheet: 's1', sheetName: 'Sheet1', text: `Formatted ${range}` });
 
 describe('times', () => {
   test("today's change shows its time; this week's its day and time; older its date", () => {
@@ -97,6 +118,32 @@ describe('words', () => {
     expect(moved.icon).toBe('cut');
     expect(textOf(moved.segments)).toBe('Moved Sheet1 D23 → C12');
     expect(moved.segments.filter((s) => s.chip).map((s) => s.text)).toEqual(['D23', 'C12']);
+  });
+
+  test('lines that say the same of other places, one after another, are one', () => {
+    const height = lineOf({
+      kind: 'other',
+      sheet: 's1',
+      sheetName: 'Assumptions',
+      text: 'Changed the height of Assumptions 1:1',
+    });
+    const lines = joined([width('A:A'), width('B:B'), width('C:H'), height]);
+    expect(lines.map((line) => textOf(line.segments))).toEqual([
+      'Changed the width of Assumptions A:A, B:B, C:H',
+      'Changed the height of Assumptions 1:1',
+    ]);
+    // Addresses in chips stay chips, each its own.
+    const [one] = joined([formatted('A1:H21'), formatted('J1')]);
+    expect(textOf(one?.segments ?? [])).toBe('Formatted Sheet1 A1:H21, J1');
+    expect(one?.segments.filter((s) => s.chip).map((s) => s.text)).toEqual(['A1:H21', 'J1']);
+    // Another sheet's is not joined.
+    const other = lineOf({
+      kind: 'other',
+      sheet: 's2',
+      sheetName: 'Cash Flow',
+      text: 'Changed the width of Cash Flow A:A',
+    });
+    expect(joined([width('A:A'), other])).toHaveLength(2);
   });
 
   test('words with no address, or the sheet named in them, are left as they are', () => {
@@ -196,6 +243,17 @@ describe('words', () => {
 });
 
 describe('people', () => {
+  test("Claude is an agent whose client is named Claude; a person named Claude isn't", () => {
+    expect(isClaude(claude)).toBe(true);
+    expect(isClaude({ id: 'link:l1', name: 'Claude (for sam.lee@example.com)' })).toBe(true);
+    expect(isClaude({ id: 'agent:c2', name: 'Cursor (for sam.lee@example.com)' })).toBe(false);
+    expect(isClaude({ id: 'guest:2', name: 'Claude' })).toBe(false);
+    expect(isClaude({ id: 'acct-claude', name: 'claude@example.com' })).toBe(false);
+    // A card names Claude alone; its credit says for whom.
+    expect(shortNameOf(claude)).toBe('Claude');
+    expect(shortNameOf(sam)).toBe('sam.lee@example.com');
+  });
+
   test("initials come from an address, a name's words, or an agent's name", () => {
     expect(initialsOfAuthor(sam)).toBe('SL');
     expect(initialsOfAuthor(robin)).toBe('R');
