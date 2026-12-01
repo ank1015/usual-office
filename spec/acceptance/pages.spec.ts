@@ -16,7 +16,7 @@ const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Workbook comma
 const shown = (page: Page, name: string) => page.frameLocator(`iframe[title="${name}"]`);
 
 async function addPage(page: Page) {
-  await page.getByRole('button', { name: 'More to add' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page
     .getByRole('menu', { name: 'Add' })
     .getByRole('menuitem', { name: 'HTML artifact' })
@@ -35,16 +35,16 @@ async function saved(page: Page) {
   await expect(page.getByRole('status')).toHaveText('All changes saved');
 }
 
-test('[PAGES-TAB-001] More to add adds an HTML artifact, Page1, and opens it', async ({ page }) => {
+test('[PAGES-TAB-001] Add adds an HTML artifact, Page1, and opens it', async ({ page }) => {
   await newSpreadsheet(page);
-  await page.getByRole('button', { name: 'More to add' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Add' });
   await expect(menu.getByRole('menuitem')).toHaveText(['Sheet', 'HTML artifact']);
   await menu.getByRole('menuitem', { name: 'HTML artifact' }).click();
   await expect(tab(page, 'Page1')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
-  // Sheet adds a sheet, named as Add sheet names it.
-  await page.getByRole('button', { name: 'More to add' }).click();
+  // Sheet adds a sheet, named as SHEETS-TABS-002 says.
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Sheet' }).click();
   await expect(tab(page, 'Sheet2')).toHaveAttribute('aria-selected', 'true');
   await addPage(page);
@@ -184,4 +184,58 @@ test('[PAGES-TAB-007] a page is kept with its workbook', async ({ page }) => {
   await expect(tab(page, 'Page1')).toBeVisible();
   await tab(page, 'Page1').click();
   await expect(shown(page, 'Page1').getByRole('heading', { name: 'Kept' })).toBeVisible();
+});
+
+test('[PAGES-TAB-008] Full Screen shows the page alone, until Exit full screen or Escape', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await addPage(page);
+  await writeHtml(
+    page,
+    '<h1>Alone</h1><button onclick="this.textContent = \'Clicked\'">Click</button>',
+  );
+  await page.getByRole('button', { name: 'Close code' }).click();
+  const frame = page.locator('iframe[title="Page1"]');
+  await shown(page, 'Page1').getByRole('button', { name: 'Click' }).click();
+
+  await ribbon(page).getByRole('tab', { name: 'View', exact: true }).click();
+  await page
+    .getByRole('tabpanel')
+    .getByRole('button', { name: 'Full Screen', exact: true })
+    .click();
+  const exit = page.getByRole('button', { name: 'Exit full screen' });
+  await expect(exit).toBeVisible();
+  const viewport = page.viewportSize();
+  expect(await frame.boundingBox()).toEqual({
+    x: 0,
+    y: 0,
+    width: viewport?.width,
+    height: viewport?.height,
+  });
+  // Over everything else; not the browser's full screen; the page as it was, not started again.
+  // What is at the tab bar is the page.
+  const bar = await tabs(page).boundingBox();
+  expect(
+    await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.tagName,
+      [(bar?.x ?? 0) + 10, (bar?.y ?? 0) + 10],
+    ),
+  ).toBe('IFRAME');
+  expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+  await expect(shown(page, 'Page1').getByRole('button', { name: 'Clicked' })).toBeVisible();
+
+  await exit.click();
+  await expect(exit).toHaveCount(0);
+  await expect(tab(page, 'Page1')).toBeVisible();
+
+  // Escape in the page comes back too.
+  await page
+    .getByRole('tabpanel')
+    .getByRole('button', { name: 'Full Screen', exact: true })
+    .click();
+  await shown(page, 'Page1').getByRole('heading').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Exit full screen' })).toHaveCount(0);
+  await expect(shown(page, 'Page1').getByRole('button', { name: 'Clicked' })).toBeVisible();
 });

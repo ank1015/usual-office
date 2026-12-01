@@ -193,7 +193,8 @@ test('the arrow keys point at cells while a reference can go there', async ({ pa
 test('pointing at another sheet’s cells puts their sheet in the reference', async ({ page }) => {
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Sheets' });
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await expect(tabs.getByRole('tab', { name: 'Sheet2', selected: true })).toBeVisible();
   await typeColumn(page, 'B2', ['21']);
   await tabs.getByRole('tab', { name: 'Sheet1' }).click();

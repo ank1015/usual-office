@@ -108,7 +108,8 @@ test('people and Claude on one file see where each other is', async ({
       await page.keyboard.press(i === row.length - 1 ? 'Enter' : 'Tab');
     }
   }
-  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Sheet2' })).toBeVisible();
   await openTab(page, 'Sheet1');
   await saved(page);

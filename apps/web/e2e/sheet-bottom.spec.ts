@@ -31,7 +31,8 @@ async function undo(page: Page) {
 /** Adds sheets until the tabs are Sheet1 … SheetN. */
 async function sheets(page: Page, n: number) {
   for (let i = 2; i <= n; i++) {
-    await page.getByRole('button', { name: 'Add sheet' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
     await expect(tab(page, `Sheet${i}`)).toHaveAttribute('aria-selected', 'true');
   }
 }

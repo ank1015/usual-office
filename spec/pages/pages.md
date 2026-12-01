@@ -10,10 +10,11 @@ Stored data: file format
 
 ### PAGES-TAB-001: Adding a page
 
-After "Add sheet", a button named "More to add" opens a menu named "Add" with "Sheet" and
-"HTML artifact". "Sheet" adds a sheet, as "Add sheet" does. "HTML artifact" adds a page after the
-last tab, named `Page<N>` with the smallest N no tab's name has (compared without case), and opens
-it. A page's tab is named as a sheet's is, and shows a page icon before its name. A page is
+"Add", after the tabs, opens a menu named "Add" with "Sheet" and "HTML artifact", each with its
+kind's icon. "Sheet" adds a sheet (SHEETS-TABS-002). "HTML artifact" adds a page after the last
+tab, named `Page<N>` with the smallest N no tab's name has (compared without case), and opens
+it. A page's tab is named as a sheet's is, and shows a page's icon before its name, where a sheet's
+shows a grid. A page is
 renamed, moved, coloured, hidden, copied and deleted as a sheet is, from its tab.
 
 ### PAGES-TAB-002: An empty page
@@ -29,7 +30,8 @@ While a page is open, the ribbon has File, then the tabs "Code", "View" and "Rev
 - Code: "Undo" and "Redo" (as Home's), "Edit HTML" (pressed while its code is open; pressing it
   again closes it) and "Reload Page" (the page starts again, its scripts with it).
 - View: "Desktop", "Tablet" and "Phone", one pressed (Desktop as a workbook opens): the page is
-  shown as wide as the tab, 768 pixels or 390 pixels wide, centred; and "Full Screen".
+  shown as wide as the tab, 768 pixels or 390 pixels wide, centred; and "Full Screen"
+  (PAGES-TAB-008).
 - Review: "Changes and History", with "Show Changes" and "Version History", as a sheet's.
 
 Ctrl+Z and Ctrl+Y (⌘ on a Mac) undo and redo on a page's tab, but in its code.
@@ -63,3 +65,11 @@ A page reads the workbook's sheets, as they are now, and again each time they ch
 ### PAGES-TAB-007: Kept
 
 A page is kept with the workbook: reopened, the workbook has it, as it was.
+
+### PAGES-TAB-008: Full screen
+
+View's "Full Screen" shows the page alone over the whole browser window, at the width chosen: no
+top bar, ribbon, tab bar or status bar. It is not the browser's full screen (the status bar's
+button is). A button named "Exit full screen" at the window's top right, or Escape (in the page
+too), shows the editor again. The page is not started again either way: what its scripts did
+stays.

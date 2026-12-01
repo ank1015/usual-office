@@ -1,5 +1,6 @@
 // A page's ribbon (decision 0021): Code (its HTML beside it, undo and redo, and starting it
-// again), View (the width it is shown at, and full screen) and Review (its changes and the
+// again), View (the width it is shown at, and full screen: the page alone over the window, not
+// the browser's full screen, which the status bar's button is) and Review (its changes and the
 // workbook's versions). Editing it as it is shown comes with the next kinds of tab.
 
 import { useEditor } from '../editor.tsx';
@@ -74,7 +75,8 @@ function ViewTab() {
           label="Full Screen"
           icon="full-screen"
           text
-          onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}
+          keywords={['present', 'focus', 'hide the ribbon']}
+          onClick={() => setPageView({ full: true })}
         />
       </Group>
     </RibbonTab>

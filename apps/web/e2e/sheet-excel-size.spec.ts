@@ -84,7 +84,8 @@ test('no Add rows footer: scrolling goes on past the used rows', async ({ page }
   }
   // Each time at the end, the grid went on further.
   expect(heights[2]).toBeGreaterThan(heights[0] ?? 0);
-  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
+  // No Add rows footer under the cells (the sheet bar's Add is another).
+  await expect(grid(page).getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
 });
 
 test('a selection on row 1 and column A draws no line of its own over the headers', async ({
