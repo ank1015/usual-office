@@ -114,15 +114,65 @@ describe('words', () => {
     expect(lineOf({ kind: 'other', text: 'Formatted A1:D1' }).icon).toBe('format-painter');
   });
 
-  test('an undo and a restore say so before what they did', () => {
-    const undo = { ...entry(4, NOW, sam, [cells(1)]), undo: true };
+  test("the server's words, which name the sheet: bold, the addresses in chips", () => {
+    const merged = lineOf({
+      kind: 'other',
+      sheet: 's1',
+      sheetName: 'Sheet1',
+      text: 'Merged Sheet1 B2:K10',
+    });
+    expect(merged.segments).toEqual([
+      { text: 'Merged ' },
+      { text: 'Sheet1', strong: true },
+      { text: ' ' },
+      { text: 'B2:K10', strong: true, chip: true },
+    ]);
+    // A sheet whose name is an address's.
+    const q3 = lineOf({ kind: 'other', sheet: 's3', sheetName: 'Q3', text: 'Unmerged Q3 A1:B2' });
+    expect(q3.icon).toBe('unmerge-cells');
+    expect(q3.segments).toEqual([
+      { text: 'Unmerged ' },
+      { text: 'Q3', strong: true },
+      { text: ' ' },
+      { text: 'A1:B2', strong: true, chip: true },
+    ]);
+    const generic = lineOf({
+      kind: 'other',
+      sheet: 's2',
+      sheetName: 'List',
+      text: 'Changed tables on List',
+    });
+    expect(generic.segments).toEqual([
+      { text: 'Changed tables on ' },
+      { text: 'List', strong: true },
+    ]);
+    expect(lineOf({ kind: 'other', text: 'Froze panes on Sheet1' }).icon).toBe('file:freeze-panes');
+  });
+
+  test('an undo says so before what it did; a restore says it restored a version once', () => {
+    const undo = {
+      ...entry(4, NOW, sam, [
+        cells(1),
+        { kind: 'other', sheet: 's2', sheetName: 'List', text: 'Changed tables on List' },
+      ]),
+      undo: true,
+    } satisfies HistoryEntry;
     expect(linesOf(undo).map((l) => textOf(l.segments))).toEqual([
       'Undid a change',
       'Edited Sheet1 B2',
+      'Changed tables on List',
     ]);
-    const restore = { ...entry(5, NOW, sam, []), restore: true };
+    // As the server says it.
+    const restore = {
+      ...entry(5, NOW, sam, [{ kind: 'other', text: 'Restored a previous version' }]),
+      restore: true,
+    } satisfies HistoryEntry;
     expect(linesOf(restore).map((l) => [l.icon, textOf(l.segments)])).toEqual([
-      ['layout:version-history', 'Restored a version'],
+      ['layout:version-history', 'Restored a previous version'],
+    ]);
+    // With nothing said of it.
+    expect(linesOf({ ...entry(6, NOW, sam, []), restore: true }).map((l) => l.icon)).toEqual([
+      'layout:version-history',
     ]);
   });
 

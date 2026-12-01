@@ -98,6 +98,8 @@ function iconOf(text: string): string {
   if (verb === 'moved') return 'cut';
   if (verb === 'renamed') return 'layout:rename';
   if (verb === 'cleared') return 'clear';
+  if (verb === 'restored') return 'layout:version-history';
+  if (verb === 'froze' || verb === 'unfroze') return 'file:freeze-panes';
   if (/\b(comment|note)s?\b/.test(words)) return 'file:new-comment';
   return 'formulas:edit';
 }
@@ -123,6 +125,13 @@ function wordsOf(text: string, sheetName: string | undefined): Segment[] {
     const at = match.index;
     const address = match[1] ?? match[0];
     plain(text.slice(last, at));
+    // A sheet named as an address would be (Q3): its name, not a place.
+    if (!sheetShown && address === sheetName) {
+      segments.push({ text: address, strong: true });
+      sheetShown = true;
+      last = at + match[0].length;
+      continue;
+    }
     // Excel names the sheet before the first address: "Merged Sheet1 B2:K10".
     if (!sheetShown && sheetName !== undefined) {
       segments.push({ text: sheetName, strong: true }, { text: ' ' });
@@ -151,14 +160,21 @@ export function lineOf(item: SummaryItem): Line {
   return { icon: iconOf(item.text), segments: wordsOf(item.text, item.sheetName) };
 }
 
-/** A change's lines: an undo or a restore says so first, then what it did. */
+/** The line a restore is said as, when its parts do not say it already. */
+const RESTORED: Line = {
+  icon: 'layout:version-history',
+  segments: [{ text: 'Restored a previous version' }],
+};
+
+/**
+ * A change's lines. An undo says so first, then what it did (the server says an undo's other
+ * parts generically: "Changed tables on List"); a restore says it restored a version.
+ */
 export function linesOf(entry: HistoryEntry): Line[] {
   const lines = entry.items.map(lineOf);
   if (entry.restore === true) {
-    return [
-      { icon: 'layout:version-history', segments: [{ text: 'Restored a version' }] },
-      ...lines,
-    ];
+    const said = lines.some((line) => textOf(line.segments).startsWith('Restored'));
+    return said ? lines : [RESTORED, ...lines];
   }
   if (entry.undo === true)
     return [{ icon: 'undo', segments: [{ text: 'Undid a change' }] }, ...lines];
