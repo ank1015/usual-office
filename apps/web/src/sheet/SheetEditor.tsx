@@ -11,6 +11,7 @@ import { CommentCard } from './comments/CommentCard.tsx';
 import { type Change, type Editor, EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
 import { Grid } from './Grid.tsx';
+import { ChangesHost } from './history/ChangesHost.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
@@ -412,6 +413,7 @@ export function SheetEditor({
           </WorkbookOrVersion>
           <GridMenu />
           <SheetPanels />
+          <ChangesHost fileId={file.id} server={file.server} sync={sync} />
           <CommentCard />
           <LinkLayer />
           <TablePopups />
