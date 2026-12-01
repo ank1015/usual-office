@@ -39,7 +39,7 @@ and `pnpm check` enforces it.
 | `scripts/setup.sh` | Makes a clean machine ready: toolchains, dependencies, the browser.  | minutes |
 | `pnpm dev`         | Runs the app at http://localhost:5173.                               | seconds |
 | `pnpm check`       | The fast checks: format, lint, types, boundaries, Rust and TS tests. | ~10 s   |
-| `pnpm check:full`  | Those, then the shipped build tested in a browser. What CI runs.     | ~1 min  |
+| `pnpm check:full`  | Those, then the shipped build tested in a browser. What CI runs.     | ~5 min  |
 | `pnpm fix`         | Formats everything and fixes what lint can fix.                      | seconds |
 | `pnpm test:e2e`    | Only the browser tests, on a fresh build.                            | ~30 s   |
 | `pnpm build`       | Builds the app as it ships, into `apps/web/dist`.                    | seconds |

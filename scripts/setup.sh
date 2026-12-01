@@ -39,10 +39,13 @@ fi
 pnpm install --frozen-lockfile
 
 # The browser the tests run in. On Linux, with the system libraries it needs.
-if [ "$(uname)" = Linux ]; then
-  pnpm exec playwright install --with-deps chromium
-else
-  pnpm exec playwright install chromium
+# The browser for the browser tests; `--no-browser` where none are run (CI's other jobs).
+if [ "${1:-}" != --no-browser ]; then
+  if [ "$(uname)" = Linux ]; then
+    pnpm exec playwright install --with-deps chromium
+  else
+    pnpm exec playwright install chromium
+  fi
 fi
 
 scripts/build-wasm.sh --dev

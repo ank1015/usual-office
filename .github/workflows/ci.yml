@@ -1,13 +1,13 @@
 name: CI
 
-# Every pull request and every push to main runs the full check (`pnpm check:full`), on the
-# same setup script a laptop and an agent's sandbox use. When it passes, the app and its server
-# (apps/server: one Worker) go to Cloudflare: a preview for a pull request, at an address of its
-# own that is posted on it, and production for main. Without Cloudflare's secrets
-# (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), nothing is deployed and the check still
-# runs. The server's database, email and agents' OAuth come from the repository's variables
-# (D1_DATABASE_ID, D1_PREVIEW_DATABASE_ID, EMAIL_FROM, OAUTH_KV_ID, OAUTH_PREVIEW_KV_ID:
-# docs/server.md); without them it is deployed without its API, and the app works as before.
+# Every pull request and every push to main is checked, in jobs that run at once: the fast checks
+# (`pnpm check`); the app built as it ships (`pnpm build`); and the browser tests on that build,
+# in four shards. Together they are `pnpm check:full`, as a laptop runs it. When all pass, main
+# goes to Cloudflare (pull requests are not deployed: decision 0017). Without Cloudflare's secrets
+# (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), nothing is deployed and the checks still run.
+# The server's database, email and agents' OAuth come from the repository's variables
+# (D1_DATABASE_ID, EMAIL_FROM, OAUTH_KV_ID: docs/server.md); without them it is deployed without
+# its API, and the app works as before.
 
 on:
   pull_request:
@@ -28,7 +28,7 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -43,29 +43,78 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
-      - run: scripts/setup.sh
-      - run: pnpm check:full
-      - uses: actions/upload-artifact@v5
-        if: failure()
+      - run: scripts/setup.sh --no-browser
+      - run: pnpm check
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-bindgen
+        run: echo "version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)" >> "$GITHUB_OUTPUT"
+        id: bindgen
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - run: scripts/setup.sh --no-browser
+      - run: pnpm build
       - uses: actions/upload-artifact@v5
         with:
           name: app
           path: apps/web/dist/
           retention-days: 7
-      # The server runs the same engine: its wasm build goes to the deploy with the app.
+      # The server runs the same engine: its wasm build goes to the browser tests (the Worker
+      # they run) and to the deploy, with the app.
       - uses: actions/upload-artifact@v5
         with:
           name: engine
           path: packages/core/wasm/
           retention-days: 7
 
+  browser:
+    name: Browser tests (${{ matrix.shard }}/4)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - uses: actions/download-artifact@v6
+        with:
+          name: app
+          path: apps/web/dist/
+      - uses: actions/download-artifact@v6
+        with:
+          name: engine
+          path: packages/core/wasm/
+      # Each test as it runs, so that a slow one shows where.
+      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/4
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: playwright-report/
+          retention-days: 7
+
   deploy:
     name: Deploy
-    needs: check
+    needs: [check, browser]
     # Only main is deployed. Pull requests have no preview (decision 0017): a Worker with Durable
     # Objects gets no preview address from Cloudflare.
     if: github.event_name == 'push'

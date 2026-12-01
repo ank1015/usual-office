@@ -4,7 +4,8 @@
 
 - **Two tiers, one command each.** `pnpm check` (about ten seconds: formatting, lint, types,
   boundaries, Rust and TypeScript tests) while working; `pnpm check:full` (those, then the
-  shipped build tested in a browser) before a pull request. CI runs `check:full`.
+  shipped build tested in a browser) before a pull request. CI runs the same, in parallel
+  jobs: `pnpm check`, `pnpm build`, and the browser tests on that build in four shards.
 - **Quiet when it passes, all of it when it fails.** Each check is one line; a failing one prints
   its output and its name. Output is read by agents as much as by people.
 - **Strict.** Warnings fail. TypeScript is strict, with unchecked index access; clippy is
