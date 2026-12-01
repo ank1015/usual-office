@@ -227,25 +227,13 @@ const ELEMENT_EDITS = new Set<Op['type']>([
 /** The top-left cell, as a range: where an agent reading a page is shown, as it has no cells. */
 const ORIGIN: Range = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
 
-/** `Sheet1!B2:C9`, with the sheet's name quoted when it must be. */
-function addressOf(sheet: string, range: Range): string {
-  const name = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`;
-  const first = toA1(range.startRow, range.startCol);
-  const last = toA1(range.endRow, range.endCol);
-  return `${name}!${first === last ? first : `${first}:${last}`}`;
-}
-
 const PAGE_DESCRIPTION = `Writes an HTML page of the workbook, a tab of its own beside its sheets, making it when no tab has its name. People with the file open see it live, rendered across the whole page; it is one change, credited to you, and can be undone.
 
 The page runs in a sandboxed frame that reaches only the sites the workbook allows (read_page gives them as allowedDomains; none at first): over https, it may load scripts, styles, fonts, images, media and frames from them, and fetch from them. Anything else must be inline (<style>, <script>, images as data: URLs). To use a library from a CDN or data from an API, allow its site first, with apply_operations: allowDomain {domain: "cdn.jsdelivr.net"} (a host name, or "*.example.com" for its subdomains; not localhost, local names or IP addresses; at most 64), and removeDomain {domain} when no page needs it. People see which sites a page reaches. A site the page fetches from must allow any origin (Access-Control-Allow-Origin: *); requests carry no cookies. Put content in the markup and use script for behaviour, so that people can still edit it.
 
-It reads the workbook's sheets, never cells of its own:
-- data-bind: an element with data-bind="name" (or an address, data-bind="Sheet1!B2") shows what the binding's cells show (their formatted text), kept up to date: one cell's text; a <table>'s rows, one cell each; a <ul> or <ol>'s items; anything else, the cells' text joined by ", ".
-- window.usual, in scripts: usual.getBinding(name), usual.getRange("Sheet1!A1:C9") and usual.getCell("Sheet1!B2") give promises of the cells (rows of { address, input, display, value }; value is {type, value}); usual.onChange(fn) calls fn({ version, bindings }) now and each time what the page reads changes, bindings by name. An address always names its sheet.
-- Changing cells: usual.setCell("Sheet1!B2", "42"), usual.setCells([{ address: "Sheet1!A1", input: "x" }, …]) (at most 500) and usual.clearRange("Sheet1!A1:C9") change a sheet's cells as if typed there, and give a promise kept once made. They work only while the person viewing the page has just clicked or typed in it (call them from a click or change handler): calls as the page loads, from timers, or in Edit mode are refused, as are those of people who may only view the file, and more than 20 a second. Each is one change, credited to that person and undone as one. An <input>, <select> or <textarea> with data-bind naming one cell (a binding of one cell, or an address) shows the cell's input and sets it when the person changes it (a checkbox sets TRUE or FALSE).
-- Bindings one at a time, with apply_operations: setPageBinding {sheet, name, source: {sheet, range}} adds or changes one; source: null takes it out.
-
-A binding follows its cells when rows and columns are inserted or deleted, and when its sheet is renamed; an address in a script does not. Prefer bindings.
+It reads the workbook's sheets by their cells' addresses, never cells of its own, in its scripts, with window.usual:
+- usual.getRange("Sheet1!A1:C9") and usual.getCell("Sheet1!B2") give promises of the cells (rows of { address, input, display, value }; value is {type, value}); usual.onChange(fn) calls fn now and each time what the page reads changes. An address always names its sheet. What the page shows of a cell, its script sets from what it read (its display is its formatted text).
+- Changing cells: usual.setCell("Sheet1!B2", "42"), usual.setCells([{ address: "Sheet1!A1", input: "x" }, …]) (at most 500) and usual.clearRange("Sheet1!A1:C9") change a sheet's cells as if typed there, and give a promise kept once made. They work only while the person viewing the page has just clicked or typed in it (call them from a click or change handler): calls as the page loads, from timers, or in Edit mode are refused, as are those of people who may only view the file, and more than 20 a second. Each is one change, credited to that person and undone as one.
 
 Every element shown has an ID, data-uid="…", which the page gives the elements you write without one. People edit the page as it is shown, element by element, by these IDs: when you write a page again, keep the data-uid of each element you keep, and give write_page the version read_page gave you: edits people made since you read it are then made in what you write too. To change one element and nothing else, use apply_operations: setElementStyle {sheet, element, styles: {"color": "#0f7c41", "font-size": null}}, setElementText {sheet, element, text}, setElementContent {sheet, element, html}, setElementAttribute {sheet, element, name, value}, insertElement {sheet, id (new), parent?, before?, html (one element)}, removeElement {sheet, element}, moveElement {sheet, element, parent?, before?}, setPageStyle {sheet, styles}; "sheet" is the page's name or ID, "element" the data-uid.
 
@@ -704,7 +692,7 @@ export function mcpServer(
     {
       title: 'Read a page',
       description:
-        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, its bindings, each a name and the range of a sheet it reads, allowedDomains, the sites the workbook lets its pages reach, and comments, the comment threads on its elements: each one\'s id, element (its data-uid), whether it is resolved, and its messages, each with its id, author, text and at (an ISO 8601 time). Reply, resolve and start threads with apply_operations: replyComment {thread, id (new), text}, resolveThread {thread, resolved: true}, addComment {sheet, row: 0, col: 0, element, id (new), text}.',
+        'An HTML page of the workbook (a tab of kind "html", list_sheets): its whole HTML, with its styles and scripts, allowedDomains, the sites the workbook lets its pages reach, and comments, the comment threads on its elements: each one\'s id, element (its data-uid), whether it is resolved, and its messages, each with its id, author, text and at (an ISO 8601 time). Reply, resolve and start threads with apply_operations: replyComment {thread, id (new), text}, resolveThread {thread, resolved: true}, addComment {sheet, row: 0, col: 0, element, id (new), text}.',
       inputSchema: z.object({
         file: fileArg,
         page: z.string().min(1).describe('The page, by its name or ID.'),
@@ -715,19 +703,12 @@ export function mcpServer(
       const workbook = await open(args.file);
       const read = await workbook.read((book, version) => {
         const tab = pageOf(book, args.page);
-        const { html, bindings = [] } = book.page(tab.id);
-        const names = new Map(book.sheets().map((s) => [s.id, s.name]));
+        const { html } = book.page(tab.id);
         return {
           id: tab.id,
           page: tab.name,
           version,
           html,
-          bindings: Object.fromEntries(
-            bindings.map(({ name, source }) => [
-              name,
-              addressOf(names.get(source.sheet) ?? source.sheet, source.range),
-            ]),
-          ),
           allowedDomains: book.allowedDomains(),
           comments: book.comments(tab.id).map((thread) => ({
             id: thread.id,
@@ -767,12 +748,6 @@ export function mcpServer(
           .describe(
             'The whole page: a document (<!doctype html>…) or a fragment, with its <style> and <script>s.',
           ),
-        bindings: z
-          .record(z.string(), z.string())
-          .optional()
-          .describe(
-            'Names for ranges of sheets the page reads, as {"revenue": "Sheet1!B2", "sales": "Data!A1:D20"}. Without it, the page keeps the bindings it has.',
-          ),
         version: z
           .number()
           .int()
@@ -796,26 +771,8 @@ export function mcpServer(
           );
         }
         const id = found?.id ?? crypto.randomUUID();
-        const bindings =
-          args.bindings === undefined
-            ? found === undefined
-              ? []
-              : (book.page(id).bindings ?? [])
-            : Object.entries(args.bindings).map(([name, address]) => {
-                const { sheet, address: cells } = splitAddress(address.trim(), undefined);
-                if (sheet === undefined) {
-                  throw new Refusal(
-                    `The binding "${name}" names no sheet: write it as Sheet1!${cells}.`,
-                  );
-                }
-                return {
-                  name,
-                  source: { sheet: sheetOf(book, sheet).id, range: rangeOfAddress(cells) },
-                };
-              });
         // With each edit to this page's elements made since the agent read it (decision 0022).
-        // Nothing else: the bindings are of the workbook as it is now.
-        let written: Op = { type: 'setPage', sheet: id, html: args.html, bindings };
+        let written: Op = { type: 'setPage', sheet: id, html: args.html };
         if (found !== undefined) {
           for (const placed of since) {
             for (const past of placed.ops) {

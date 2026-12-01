@@ -457,15 +457,10 @@ describe('pages', () => {
   });
 
   test('write_page makes a page reading a sheet, which list_sheets and read_page give', async () => {
-    const html = '<h1>Revenue <span data-bind="revenue"></span></h1>';
-    expect(
-      await ok(agent, 'write_page', {
-        file,
-        page: 'Report',
-        html,
-        bindings: { revenue: 'Sheet1!B1', figures: 'Sheet1!A1:B2' },
-      }),
-    ).toMatchObject({ applied: 2 });
+    const html = '<h1>Revenue <span id="revenue"></span></h1>';
+    expect(await ok(agent, 'write_page', { file, page: 'Report', html })).toMatchObject({
+      applied: 2,
+    });
     const { sheets } = (await ok(agent, 'list_sheets', { file })) as {
       sheets: { name: string; kind: string }[];
     };
@@ -473,19 +468,13 @@ describe('pages', () => {
       ['Sheet1', 'sheet'],
       ['Report', 'html'],
     ]);
-    // Its elements given IDs (decision 0022).
-    expect(await ok(agent, 'read_page', { file, page: 'report' })).toMatchObject({
+    // Its elements given IDs (decision 0022); a page has no bindings (decision 0026).
+    const read = await ok(agent, 'read_page', { file, page: 'report' });
+    expect(read).toMatchObject({
       page: 'Report',
-      html: '<h1 data-uid="u1">Revenue <span data-uid="u2" data-bind="revenue"></span></h1>',
-      bindings: { revenue: 'Sheet1!B1', figures: 'Sheet1!A1:B2' },
+      html: '<h1 data-uid="u1">Revenue <span data-uid="u2" id="revenue"></span></h1>',
     });
-    // Written again without bindings, it keeps them; its bindings follow rows inserted.
-    await ok(agent, 'write_page', { file, page: 'Report', html: '<p data-bind="revenue"></p>' });
-    await ok(agent, 'insert_rows', { file, before: 1 });
-    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
-      html: '<p data-uid="u1" data-bind="revenue"></p>',
-      bindings: { revenue: 'Sheet1!B2', figures: 'Sheet1!A2:B3' },
-    });
+    expect(read).not.toHaveProperty('bindings');
   });
 
   test('a page written from a version keeps the edits made to its elements since', async () => {
@@ -525,9 +514,6 @@ describe('pages', () => {
     expect(await refusal(agent, 'write_page', { file, page: 'Sheet1', html: '' })).toContain(
       'not an HTML page',
     );
-    expect(
-      await refusal(agent, 'write_page', { file, page: 'Other', html: '', bindings: { a: 'B2' } }),
-    ).toContain('Sheet1!B2');
     expect(await refusal(agent, 'read_page', { file, page: 'Nope' })).toContain('"Report"');
     // Without a sheet named, the cell tools use the first sheet, not a page before it.
     await ok(agent, 'apply_operations', {

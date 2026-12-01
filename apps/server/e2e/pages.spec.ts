@@ -60,8 +60,12 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
     arguments: {
       file,
       page: 'Summary',
-      html: '<h1>Revenue <span data-bind="revenue"></span></h1>',
-      bindings: { revenue: 'Sheet1!B1' },
+      html: `<h1>Revenue <span id="revenue"></span></h1>
+<script>
+  usual.onChange(() => usual.getCell('Sheet1!B1').then((cell) => {
+    document.getElementById('revenue').textContent = cell.display;
+  }));
+</script>`,
     },
   });
   expect(wrote.isError).toBeFalsy();

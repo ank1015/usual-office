@@ -33,9 +33,12 @@ function sizeOf(png: Buffer): { width: number; height: number } {
 
 const HTML = `<!doctype html>
 <html><body style="margin:0;font-family:sans-serif">
-<h1>Revenue <span data-bind="revenue"></span></h1>
+<h1>Revenue <span id="revenue"></span></h1>
 <div style="height:1600px;background:#cde">Tall</div>
 <script>
+  usual.getCell('Sheet1!B1').then((cell) => {
+    document.getElementById('revenue').textContent = cell.display;
+  });
   fetch('https://blocked.example.com/data').catch(() => {});
   throw new Error('A deliberate mistake');
 </script>
@@ -62,7 +65,7 @@ test('render_page gives a picture of the page as tall as it is, and what went wr
   });
   const wrote = await claude.callTool({
     name: 'write_page',
-    arguments: { file: file.id, page: 'Summary', html: HTML, bindings: { revenue: 'Sheet1!B1' } },
+    arguments: { file: file.id, page: 'Summary', html: HTML },
   });
   expect(wrote.isError).toBeFalsy();
 
