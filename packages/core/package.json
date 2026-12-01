@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
     "./protocol": "./src/protocol.ts",
+    "./history": "./src/history.ts",
     "./schema/op.schema.json": "./schema/op.schema.json",
     "./schema/envelope.schema.json": "./schema/envelope.schema.json"
   }
