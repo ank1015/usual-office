@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub use edit::StyleChanges;
-pub(crate) use edit::{Edit, apply_onto, gone_ids, ids_in};
+pub(crate) use edit::{Edit, apply_onto, gone_ids, ids_in, is_valid_id as is_element_id};
 pub use sites::MAX_ALLOWED_DOMAINS;
 pub(crate) use sites::is_list as is_domain_list;
 
@@ -164,6 +164,33 @@ impl Workbook {
         Ok(())
     }
 
+    /// Sets one of a page's bindings, adding it after the others, or (no `source`) takes it out
+    /// (decision 0024).
+    pub(crate) fn set_page_binding(
+        &mut self,
+        sheet: &str,
+        name: String,
+        source: Option<crate::DataRange>,
+    ) -> Result<(), Error> {
+        let mut page = self.page(sheet)?;
+        if let Some(source) = source {
+            match page.bindings.iter_mut().find(|b| b.name == name) {
+                Some(binding) => binding.source = source,
+                None => page.bindings.push(ComponentBinding { name, source }),
+            }
+        } else {
+            let before = page.bindings.len();
+            page.bindings.retain(|b| b.name != name);
+            if page.bindings.len() == before {
+                return Err(Error::InvalidPage("the page has no binding of that name"));
+            }
+        }
+        page.check(self)?;
+        let index = self.sheet_index(sheet)?;
+        self.sheets[index].page = Some(page);
+        Ok(())
+    }
+
     /// Makes an edit to an element of a page.
     pub(crate) fn edit_page(&mut self, op: &Op) -> Result<(), Error> {
         let (sheet, edit) = Edit::of(op).expect("an element's operation");
@@ -183,9 +210,42 @@ impl Workbook {
     /// The operation that undoes an edit to an element exactly, made before it: `None` when
     /// it is undone by putting the page back whole.
     pub(crate) fn page_inverse(&self, op: &Op) -> Option<Op> {
+        if let Op::SetPageBinding {
+            sheet,
+            name,
+            source,
+        } = op
+        {
+            return self.binding_inverse(sheet, name, source.as_ref());
+        }
         let (sheet, edit) = Edit::of(op)?;
         let page = self.sheet(sheet).ok()?.page.as_ref()?;
         edit::inverse(sheet, &page.html, edit)
+    }
+
+    /// What undoes setting a binding exactly: its range put back, or, added, taken out. Taking
+    /// one out is undone so only when it is the last (adding it puts it last).
+    fn binding_inverse(
+        &self,
+        sheet: &str,
+        name: &str,
+        source: Option<&crate::DataRange>,
+    ) -> Option<Op> {
+        let page = self.sheet(sheet).ok()?.page.as_ref()?;
+        let at = page.bindings.iter().position(|b| b.name == name);
+        let back = |source| Op::SetPageBinding {
+            sheet: sheet.to_owned(),
+            name: name.to_owned(),
+            source,
+        };
+        match (at, source) {
+            (Some(i), Some(_)) => Some(back(Some(page.bindings[i].source.clone()))),
+            (None, Some(_)) => Some(back(None)),
+            (Some(i), None) if i + 1 == page.bindings.len() => {
+                Some(back(Some(page.bindings[i].source.clone())))
+            }
+            _ => None,
+        }
     }
 
     /// A page's content.
@@ -226,6 +286,10 @@ impl Workbook {
             | Op::RemoveElement { .. }
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }
+            | Op::SetPageBinding { .. }
+            | Op::AddComment {
+                element: Some(_), ..
+            }
             | Op::RenameSheet { .. }
             | Op::RemoveSheet { .. }
             | Op::SetSheetColor { .. }

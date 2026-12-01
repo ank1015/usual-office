@@ -431,3 +431,109 @@ fn sites_are_allowed_taken_out_and_undone_by_themselves() {
     let error = book.apply(allow("one-more.example.org")).unwrap_err();
     assert_eq!(error.code(), "invalid_domain");
 }
+
+#[test]
+fn a_binding_is_set_changed_and_taken_out_by_itself() {
+    let mut book = book();
+    let set = |name: &str, source: serde_json::Value| {
+        op(json!({ "type": "setPageBinding", "sheet": PAGE, "name": name, "source": source }))
+    };
+    let applied = book
+        .apply_with_reverse(set(
+            "profit",
+            json!({ "sheet": SHEET, "range": range(2, 1, 2, 1) }),
+        ))
+        .unwrap();
+    let names = |book: &Workbook| {
+        book.page(PAGE)
+            .unwrap()
+            .bindings
+            .iter()
+            .map(|b| b.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&book), ["figures", "profit"]);
+    // Set again, its range changes where it is.
+    book.apply(set(
+        "figures",
+        json!({ "sheet": SHEET, "range": range(0, 1, 1, 1) }),
+    ))
+    .unwrap();
+    assert_eq!(names(&book), ["figures", "profit"]);
+    assert_eq!(book.page(PAGE).unwrap().bindings[0].source.range.end_row, 1);
+    book.apply(set("figures", serde_json::Value::Null)).unwrap();
+    assert_eq!(names(&book), ["profit"]);
+    // Undoing the add takes out only what it added, whatever changed since.
+    assert!(matches!(
+        applied.reverse.as_slice(),
+        [Op::SetPageBinding { source: None, .. }]
+    ));
+    book.apply_ops_with_reverse(applied.reverse).unwrap();
+    assert!(names(&book).is_empty());
+
+    for refused in [
+        set("figures", serde_json::Value::Null),
+        set(
+            "1bad",
+            json!({ "sheet": SHEET, "range": range(0, 0, 0, 0) }),
+        ),
+        set(
+            "onpage",
+            json!({ "sheet": PAGE, "range": range(0, 0, 0, 0) }),
+        ),
+    ] {
+        assert!(book.clone().apply(refused.clone()).is_err(), "{refused:?}");
+    }
+}
+
+#[test]
+fn a_comment_is_on_an_element_and_stays_when_it_is_taken_out() {
+    let mut book = book();
+    let add = |id: &str, element: &str| {
+        op(
+            json!({ "type": "addComment", "sheet": PAGE, "row": 0, "col": 0, "id": id,
+            "author": "Ann", "text": "Bigger?", "at": 1.0, "element": element }),
+        )
+    };
+    book.apply(add("c1", "u1")).unwrap();
+    book.apply(op(
+        json!({ "type": "replyComment", "thread": "c1", "id": "c2",
+        "author": "Claude", "text": "Done", "at": 2.0 }),
+    ))
+    .unwrap();
+    let threads = book.comments(PAGE).unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0].element.as_deref(), Some("u1"));
+    assert_eq!(threads[0].messages.len(), 2);
+
+    // Not on an element the page has, nor on a cell of a page, nor on an element of a sheet.
+    assert_eq!(
+        book.clone().apply(add("c3", "bad id!")).unwrap_err().code(),
+        "invalid_comment"
+    );
+    let on_cell = op(
+        json!({ "type": "addComment", "sheet": PAGE, "row": 0, "col": 0, "id": "c4",
+        "author": "Ann", "text": "x", "at": 1.0 }),
+    );
+    assert_eq!(
+        book.clone().apply(on_cell).unwrap_err().code(),
+        "not_a_grid"
+    );
+    let on_sheet = op(
+        json!({ "type": "addComment", "sheet": SHEET, "row": 0, "col": 0, "id": "c5",
+        "author": "Ann", "text": "x", "at": 1.0, "element": "u1" }),
+    );
+    assert_eq!(
+        book.clone().apply(on_sheet).unwrap_err().code(),
+        "not_a_page"
+    );
+
+    book.apply(op(
+        json!({ "type": "removeElement", "sheet": PAGE, "element": "u1" }),
+    ))
+    .unwrap();
+    assert_eq!(book.comments(PAGE).unwrap().len(), 1);
+    // Kept in its file.
+    let opened = usual_core::file::from_json(&usual_core::file::to_json(&book)).unwrap();
+    assert_eq!(opened.comments(PAGE).unwrap(), book.comments(PAGE).unwrap());
+}

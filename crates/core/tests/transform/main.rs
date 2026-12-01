@@ -278,10 +278,11 @@ fn variant(op: &Op) -> usize {
         Op::SetPageStyle { .. } => 120,
         Op::AllowDomain { .. } => 121,
         Op::RemoveDomain { .. } => 122,
+        Op::SetPageBinding { .. } => 123,
     }
 }
 
-const VARIANTS: usize = 123;
+const VARIANTS: usize = 124;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -398,6 +399,8 @@ fn samples(book: &Workbook) -> Vec<Op> {
             "before": "u2" }),
         json!({ "type": "setPageStyle", "sheet": PAGE, "styles": { "background": "#f6f7f9" } }),
         json!({ "type": "allowDomain", "domain": "cdn.jsdelivr.net" }),
+        json!({ "type": "setPageBinding", "sheet": PAGE, "name": "totals",
+            "source": { "sheet": TWO, "range": area("B2:B3") } }),
         json!({ "type": "removeDomain", "domain": "api.example.org" }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
@@ -751,6 +754,7 @@ fn differs_by_design(op: &Op, change: &Op) -> bool {
                 | O::RemoveElement { .. }
                 | O::MoveElement { .. }
                 | O::SetPageStyle { .. }
+                | O::SetPageBinding { .. }
         )
     };
     if page_op(op) && matches!(change, O::SetPage { .. }) {

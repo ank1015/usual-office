@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
 use super::{
-    CellV1 as Cell, FORMAT, LATEST, PAGES, VALUE_FILTERS, VERSION, empty_workbook, invalid,
+    CellV1 as Cell, FORMAT, LATEST, PAGES, SITES, VALUE_FILTERS, VERSION, empty_workbook, invalid,
 };
 use crate::insert::InsertObjects;
 use crate::objects::Table;
@@ -147,8 +147,14 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if !workbook.domains.is_empty() {
+            version: if workbook
+                .sheets
+                .iter()
+                .any(|s| s.kind != SheetKind::Sheet && !s.objects.comments.is_empty())
+            {
                 LATEST
+            } else if !workbook.domains.is_empty() {
+                SITES
             } else if workbook.sheets.iter().any(|s| s.kind != SheetKind::Sheet) {
                 PAGES
             } else if workbook.sheets.iter().any(|s| s.objects.insert.is_v16()) {
@@ -411,14 +417,25 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
     }
     read_insert(&mut workbook, insert)?;
     // With every sheet in, as a page reads from any.
-    for (sheet, page) in pages {
+    for (sheet, page, comments) in pages {
         workbook
             .apply(Op::SetPage {
-                sheet,
+                sheet: sheet.clone(),
                 html: page.html,
                 bindings: page.bindings,
             })
             .map_err(invalid)?;
+        // On its elements, which the page has now.
+        let mut ops = Vec::new();
+        for thread in comments {
+            if thread.element.is_none() {
+                return Err(invalid("a comment on a page is on none of its elements"));
+            }
+            read_thread(&mut ops, &sheet, thread)?;
+        }
+        for op in ops {
+            workbook.apply(op).map_err(invalid)?;
+        }
     }
     for (sheet, state) in data {
         for group in state.outlines {
@@ -509,7 +526,7 @@ fn read_tab(
     version: u32,
     tab: SheetV3,
     hidden: &mut Vec<String>,
-) -> Result<(String, Page), Error> {
+) -> Result<(String, Page, Vec<CommentThread>), Error> {
     if version < 17 {
         return Err(invalid(format!(
             "a version {version} file cannot hold a tab that is not a sheet"
@@ -521,7 +538,6 @@ fn read_tab(
         && tab.vertical.is_empty()
         && tab.merges.is_empty()
         && tab.links.is_empty()
-        && tab.comments.is_empty()
         && tab.notes.is_empty()
         && tab.conditional_rules.is_empty()
         && tab.filter.is_none()
@@ -535,6 +551,11 @@ fn read_tab(
         return Err(invalid(format!(
             "{:?} is not a sheet, but holds cells",
             tab.name
+        )));
+    }
+    if !tab.comments.is_empty() && version < 19 {
+        return Err(invalid(format!(
+            "a version {version} file cannot hold comments on a page"
         )));
     }
     let page = tab
@@ -556,7 +577,7 @@ fn read_tab(
     if tab.hidden {
         hidden.push(tab.id.clone());
     }
-    Ok((tab.id, page))
+    Ok((tab.id, page, tab.comments))
 }
 
 /// Refuses a file that holds what only a later version than its own writes.
@@ -835,6 +856,7 @@ fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<
         sheet: sheet.to_owned(),
         row: thread.row,
         col: thread.col,
+        element: thread.element,
         id: first.id,
         author: first.author,
         text: first.text,

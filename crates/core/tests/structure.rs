@@ -1015,6 +1015,7 @@ fn inserting_that_would_push_a_link_a_note_or_a_comment_off_the_sheet_is_refused
             author: "Ana".into(),
             text: "comment".into(),
             at: 1.0,
+            element: None,
         },
     ] {
         let mut workbook = Workbook::new();

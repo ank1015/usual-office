@@ -316,6 +316,9 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "setPageStyle", "sheet": "page", "styles": {"background": "#f6f7f9"}}),
         json!({"type": "allowDomain", "domain": "cdn.jsdelivr.net"}),
         json!({"type": "removeDomain", "domain": "api.example.org"}),
+        json!({"type": "setPageBinding", "sheet": "page", "name": "second", "source": {"sheet": S, "range": r(1, 1, 3, 1)}}),
+        json!({"type": "setPageBinding", "sheet": "page", "name": "first", "source": null}),
+        json!({"type": "addComment", "sheet": "page", "row": 0, "col": 0, "id": "pc1", "author": "Ann", "text": "Bigger?", "at": 1.0, "element": "u2"}),
         json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
         json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
     ];
