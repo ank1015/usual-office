@@ -15,6 +15,7 @@ pub mod file;
 pub mod format;
 mod formula;
 mod header_codes;
+pub mod history;
 mod home;
 mod insert;
 pub mod layout;
@@ -51,6 +52,7 @@ pub use formula::{
     CalculationMode, Clock, DefinedName, FunctionCategory, FunctionInfo, function_catalog,
 };
 pub use header_codes::{HeaderFooterRun, HeaderFooterRuns, RunScript, RunUnderline};
+pub use history::{CellChange, CellShown, Summarized, Summary, SummaryItem, Touched};
 pub use home::*;
 pub use insert::*;
 pub use layout::{AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout};

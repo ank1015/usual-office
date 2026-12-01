@@ -364,6 +364,53 @@ fn every_operation_is_reversed_exactly() {
     assert!(missing.is_empty(), "no sample of {missing:?}");
 }
 
+/// Every kind of operation is said, as its change is applied: what it did, in words or as the
+/// cells it changed, and the change applied as it is without being said.
+#[test]
+fn every_operation_is_said() {
+    let base = rich();
+    let mut said = 0;
+    for ops in samples(&base) {
+        let shown = format!("{ops:?}");
+        let mut plain = base.clone();
+        let applied = plain
+            .apply_envelope(envelope(0, ops.clone()))
+            .unwrap_or_else(|e| panic!("refused: {shown}: {e}"));
+        let mut workbook = base.clone();
+        let summarized = workbook
+            .apply_envelope_summarized(envelope(0, ops.clone()))
+            .unwrap_or_else(|e| panic!("refused: {shown}: {e}"));
+        assert_eq!(summarized.applied, applied, "{shown}");
+        assert_eq!(file::to_json(&workbook), file::to_json(&plain), "{shown}");
+        let summary = &summarized.summary;
+        let quiet = ops
+            .iter()
+            .all(|op| matches!(kind(op).as_str(), "calculateWorkbook" | "calculateSheet"));
+        assert_eq!(
+            summary.items.is_empty(),
+            applied.reverse.is_empty() || quiet,
+            "{shown}: {summary:?}"
+        );
+        for item in &summary.items {
+            if let usual_core::SummaryItem::Other { text, .. } = item {
+                assert!(!text.is_empty(), "{shown}");
+            }
+        }
+        said += 1;
+        // Its undo is said too.
+        let reverse = workbook
+            .apply_envelope_summarized(envelope(1, applied.reverse.clone()))
+            .unwrap_or_else(|e| panic!("its reverse refused: {shown}: {e}"));
+        assert_eq!(
+            reverse.summary.items.is_empty(),
+            applied.reverse.is_empty() || quiet,
+            "undoing {shown}: {:?}",
+            reverse.summary
+        );
+    }
+    assert!(said > 100);
+}
+
 #[test]
 fn typing_is_reversed_by_the_cells_it_changed_only() {
     let mut workbook = rich();
@@ -603,6 +650,7 @@ fn envelope(count: u64, ops: Vec<Op>) -> Envelope {
         },
         engine: ENGINE_VERSION.into(),
         ops,
+        undo: false,
     }
 }
 
