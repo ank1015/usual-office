@@ -23,6 +23,9 @@ import type { Env } from '../env.ts';
 import { clientAddress, cookie, json, readBody, refuseOtherOrigins } from '../http.ts';
 import { overLimit } from '../rateLimit.ts';
 import { type Audience, IDENTITY_HEADER, type Role } from '../rooms/identity.ts';
+import type { HistoryPage } from '@usual-office/core/history';
+import type { AgentBrand } from '@usual-office/core/protocol';
+
 import type { HistoryQuery } from '../rooms/history.ts';
 import { MAX_WORKBOOK_BYTES } from '../rooms/limits.ts';
 import { CLOSE } from '../rooms/room.ts';
@@ -422,9 +425,39 @@ async function history({ request, env, db, params }: Context): Promise<Response>
   const room = roomOf(env, fileId);
   for (let step = 0; step < HISTORY_STEPS; step++) {
     const answer = await room.history(query);
-    if ('page' in answer) return json(answer.page);
+    if ('page' in answer) return json(await withBrands(db, answer.page));
   }
   return refuse(503, 'unavailable', { 'Retry-After': '1' });
+}
+
+/**
+ * The page, with each change of an agent known to be Claude's or ChatGPT's marked so (decision
+ * 0019). An agent link, a revoked connection or any other agent is marked as nothing.
+ */
+async function withBrands(db: D1Database, page: HistoryPage): Promise<HistoryPage> {
+  const ids = [
+    ...new Set(
+      page.entries.flatMap(({ author }) =>
+        author.id.startsWith('agent:') ? [author.id.slice('agent:'.length)] : [],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return page;
+  const { results } = await db
+    .prepare(
+      `SELECT id, brand FROM agent_connections
+       WHERE brand IS NOT NULL AND id IN (${ids.map((_, i) => `?${i + 1}`).join(', ')})`,
+    )
+    .bind(...ids)
+    .all<{ id: string; brand: AgentBrand }>();
+  const brands = new Map(results.map((row) => [`agent:${row.id}`, row.brand]));
+  return {
+    ...page,
+    entries: page.entries.map((entry) => {
+      const brand = brands.get(entry.author.id);
+      return brand === undefined ? entry : { ...entry, brand };
+    }),
+  };
 }
 
 // ---- The room's WebSocket ----

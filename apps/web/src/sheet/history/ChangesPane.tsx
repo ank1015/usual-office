@@ -279,7 +279,7 @@ function ChangeCard({
         onClick={() => goTo(editor, entry)}
       >
         <span className="x-change-head">
-          <AuthorBadge author={entry.author} />
+          <AuthorBadge author={entry.author} brand={entry.brand} />
           <span className="x-change-who" title={entry.author.name}>
             {shortNameOf(entry.author)}
           </span>

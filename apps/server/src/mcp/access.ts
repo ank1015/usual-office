@@ -3,7 +3,7 @@
 // memory in tests). The tools see only `WorkbookAccess`.
 
 import type { Envelope, Range, Workbook } from '@usual-office/core';
-import type { Presence } from '@usual-office/core/protocol';
+import type { AgentBrand, Presence } from '@usual-office/core/protocol';
 
 import type { Env } from '../env.ts';
 import { type Actor, authorOf, deviceOf, personOf, type Role } from './actor.ts';
@@ -26,7 +26,12 @@ export type Submitted =
   { placed: true; seq: number } | { placed: false; code: string; message: string };
 
 /** An agent as those with the file open see it: its MCP connection or link, and its author. */
-export type Agent = { id: string; author: { id: string; name: string } };
+export type Agent = {
+  id: string;
+  author: { id: string; name: string };
+  /** Claude's or ChatGPT's for sure, or neither. */
+  brand?: AgentBrand | undefined;
+};
 
 /** Where an agent is, for those with the file open: its room's `agentPresence`. */
 export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
@@ -83,7 +88,11 @@ function entry(row: FileRow): FileEntry {
 /** The agent as those with a file open see it: as its changes are credited. */
 function agentOf(actor: Actor): Agent {
   const author = authorOf(actor);
-  return { id: deviceOf(actor), author: { id: author.id, name: author.name } };
+  return {
+    id: deviceOf(actor),
+    author: { id: author.id, name: author.name },
+    ...(actor.kind === 'person' && actor.brand !== undefined ? { brand: actor.brand } : {}),
+  };
 }
 
 /**

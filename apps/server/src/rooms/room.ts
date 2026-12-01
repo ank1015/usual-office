@@ -16,6 +16,7 @@
 
 import { CoreError, type Envelope, type Summary, Workbook } from '@usual-office/core';
 import type {
+  AgentBrand,
   ClientMessage,
   Peer,
   Placed,
@@ -94,7 +95,12 @@ type Connection = {
 };
 
 /** An agent, as the MCP endpoint names it: its MCP connection or agent link, and its author. */
-export type Agent = { id: string; author: { id: string; name: string } };
+export type Agent = {
+  id: string;
+  author: { id: string; name: string };
+  /** Claude's or ChatGPT's for sure, or neither. */
+  brand?: AgentBrand | undefined;
+};
 
 /** Where an agent is, as the MCP endpoint tells it: where its tools read or wrote. */
 export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
@@ -350,6 +356,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       id: agent.id,
       author: { id: agent.author.id, name: agent.author.name },
       kind: 'agent',
+      ...(agent.brand === 'claude' || agent.brand === 'chatgpt' ? { brand: agent.brand } : {}),
       presence,
       activity: agent.activity,
       at: now,

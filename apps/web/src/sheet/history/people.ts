@@ -42,14 +42,6 @@ export function isAgent(author: Author): boolean {
 }
 
 /**
- * Claude, acting for a person: an agent whose client named itself Claude, as Claude's apps do
- * (its credit is "Claude (for sam@example.com)"). Its badge is Claude's mark.
- */
-export function isClaude(author: Author): boolean {
-  return isAgent(author) && /^Claude\b/.test(author.name);
-}
-
-/**
  * The name a card shows: an agent's without whom it acts for ("Claude", not "Claude (for
  * sam@example.com)"), which its full credit says on hover.
  */

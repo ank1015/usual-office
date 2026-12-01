@@ -6,8 +6,10 @@
 // (`aria-hidden`: a screen reader would read them out at every move), so they cannot be found by
 // role: the names by their text, the outlines, the pointer and the dots by the app's classes.
 
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
 import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
+
+import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 
 const VIEW = { width: 1512, height: 806 };
 
@@ -188,26 +190,19 @@ test('people and Claude on one file see where each other is', async ({
   await expect(dots(page, 'Sheet2')).toHaveCount(0);
   await expect(robin).toHaveCount(1);
 
-  // Claude, by an agent link the owner made: where it reads, outlined dashed; where it writes,
+  // Claude, signed in with OAuth as claude.ai's connector is, its code going back to claude.ai:
+  // Claude's for sure, so drawn with its mark. Where it reads, outlined dashed; where it writes,
   // solid, on the cells it changed; on another sheet, only a dot on its tab.
   const files = await page.request.get('/api/files');
   const { files: list } = (await files.json()) as { files: { id: string; name: string }[] };
   const file = list.find((f) => f.name === 'Untitled spreadsheet')?.id;
-  const made = await page.request.post('/api/agent-links/create', {
-    data: { file, role: 'edit', label: 'Claude' },
-  });
-  const { token } = (await made.json()) as { token: string };
-  const claude = new Client({ name: 'claude', version: '1.0.0' });
-  await claude.connect(
-    new StreamableHTTPClientTransport(new URL('/mcp', baseURL), {
-      authProvider: { token: async () => token },
-    }),
-  );
+  const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
   await call(claude, 'read_range', { file, sheet: 'Sheet1', range: 'B2:D4' });
   const read = outlines(page, 'read');
   await expect(read).toHaveCount(1);
   await expect.poll(() => around(read, cell(page, 'B2'), cell(page, 'D4'))).toBe(true);
   await expect(grid(page).getByText('Claude', { exact: true })).toBeVisible();
+  await expect(grid(page).locator('.presence-pointer-name[data-brand="claude"] svg')).toBeVisible();
   await expect(outlines(guest.page, 'read')).toHaveCount(1);
 
   await call(claude, 'set_values', {

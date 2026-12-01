@@ -20,13 +20,17 @@ export function pkce(): { verifier: string; challenge: string } {
 }
 
 /** Dynamic client registration (RFC 7591), as Claude Code does. */
-export async function register(server: Server, name = 'Claude'): Promise<string> {
+export async function register(
+  server: Server,
+  name = 'Claude',
+  redirect = REDIRECT,
+): Promise<string> {
   const response = await server.fetch('/oauth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       client_name: name,
-      redirect_uris: [REDIRECT],
+      redirect_uris: [redirect],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
@@ -43,11 +47,12 @@ export function authorizeUrl(
   clientId: string,
   challenge: string,
   state = 'state-1',
+  redirect = REDIRECT,
 ): string {
   const query = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirect,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
@@ -68,10 +73,14 @@ export async function consent(
   session: string,
   clientId: string,
   challenge: string,
+  redirect = REDIRECT,
 ): Promise<{ page: string; handle: string; cookies: string }> {
-  const response = await server.fetch(authorizeUrl(server, clientId, challenge), {
-    headers: { Cookie: session },
-  });
+  const response = await server.fetch(
+    authorizeUrl(server, clientId, challenge, 'state-1', redirect),
+    {
+      headers: { Cookie: session },
+    },
+  );
   const page = await response.text();
   if (response.status !== 200) throw new Error(`No consent page: ${response.status} ${page}`);
   const handle = /name="handle" value="([^"]+)"/.exec(page)?.[1];
@@ -120,17 +129,19 @@ export async function connect(
   server: Server,
   email: string,
   name = 'Claude',
+  /** Where its code goes: a test hook's own address, or (as Claude's) claude.ai's. */
+  redirect = REDIRECT,
 ): Promise<{ tokens: Tokens; clientId: string; session: string }> {
   const session = await signIn(server, email);
-  const clientId = await register(server, name);
+  const clientId = await register(server, name, redirect);
   const { verifier, challenge } = pkce();
-  const { handle, cookies } = await consent(server, session, clientId, challenge);
+  const { handle, cookies } = await consent(server, session, clientId, challenge, redirect);
   const back = await decide(server, handle, cookies, 'allow');
   const code = back.searchParams.get('code') ?? '';
   const response = await token(server, {
     grant_type: 'authorization_code',
     code,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirect,
     client_id: clientId,
     code_verifier: verifier,
     resource: `${server.origin}/mcp`,

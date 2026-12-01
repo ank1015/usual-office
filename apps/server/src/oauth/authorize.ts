@@ -16,6 +16,7 @@ import {
 
 import type { Env } from '../env.ts';
 import { SCOPE } from '../mcp/handler.ts';
+import { brandOf } from './brand.ts';
 import { addConnection, dropConnection } from './connections.ts';
 import { consentPage, htmlResponse, problemPage, signInPage } from './pages.ts';
 import { serversFor } from './server.ts';
@@ -82,7 +83,14 @@ async function decide(request: Request, db: D1Database, oauth: OAuthHelpers): Pr
   }
   const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
   const client = await oauth.describeConsent(approved.request);
-  const props = await addConnection(db, account.id, approved.request.clientId, client.clientName);
+  const props = await addConnection(
+    db,
+    account.id,
+    approved.request.clientId,
+    client.clientName,
+    // Claude's or ChatGPT's only when its code goes back to their site.
+    brandOf(approved.request.redirectUri),
+  );
   let redirectTo: string;
   try {
     ({ redirectTo } = await oauth.completeAuthorization({

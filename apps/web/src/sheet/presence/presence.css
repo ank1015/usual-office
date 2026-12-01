@@ -156,7 +156,7 @@
 }
 
 /* Claude's: its mark on white, as its badge in Show Changes. */
-.presence-pointer-name[data-claude='true'] {
+.presence-pointer-name[data-brand] {
   display: flex;
   align-items: center;
   gap: 3px;
