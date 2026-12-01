@@ -30,6 +30,15 @@
   border-style: dashed;
 }
 
+/* An agent done with the cells: its outline goes, its cursor stays a while. */
+.presence-outline {
+  transition: opacity 400ms ease-out;
+}
+
+.presence-outline[data-done='true'] {
+  opacity: 0;
+}
+
 /* Claude's write: its colour, soft, gone in 600 ms. */
 .presence-flash {
   position: absolute;

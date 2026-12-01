@@ -220,6 +220,10 @@ test('people and Claude on one file see where each other is', async ({
   const write = outlines(page, 'write');
   await expect(write).toHaveCount(1);
   await expect.poll(() => around(write, cell(page, 'E1'), cell(page, 'E2'))).toBe(true);
+  // Done with the cells: a few seconds on, its outline is gone, its cursor and name stay.
+  await expect(write).toHaveAttribute('data-done', 'true', { timeout: 6000 });
+  await expect(write).toHaveCSS('opacity', '0');
+  await expect(grid(page).getByText('Claude', { exact: true })).toBeVisible();
 
   await call(claude, 'read_range', { file, sheet: 'Sheet2', range: 'A1:B2' });
   await expect(dots(page, 'Sheet2')).toHaveCount(1);
