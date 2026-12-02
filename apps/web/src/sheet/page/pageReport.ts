@@ -1,5 +1,5 @@
-// What a page's frame tells its host beyond the bridge's own messages (decision 0024), for
-// render_page's view (src/render): what failed (requests the frame's policy refused, what did not
+// What a page's frame tells its host beyond the bridge's own messages (decision 0024), for the
+// render view a preview link opens (src/render): what failed (requests the frame's policy refused, what did not
 // load, `fetch`es that failed: the bridge itself says the scripts' errors), how tall the page is,
 // and when it has settled. Runs inside the bridge (`bridgeShim`'s `extra`), with its `post` and
 // `api`, before any script of the page's. The editor ignores these messages.

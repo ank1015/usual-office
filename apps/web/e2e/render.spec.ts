@@ -1,8 +1,8 @@
-// The render view (decision 0024, spec/pages/data.md, PAGES-RENDER-001): the page alone, as
-// render_page's browser opens it at `#/render/<key>`, from the workbook the server's API gives for
-// the key (stood in for here: the server's own tests check the key, and
-// apps/server/e2e/render.spec.ts the whole of it), and what it tells the server in
-// `window.usualRender`: the page's height, what went wrong, and whether it settled.
+// The render view (decision 0024, spec/pages/data.md, PAGES-RENDER-001): the page alone, as a
+// preview link opens it at `#/render/<key>`, from the workbook the server's API gives for the key
+// (stood in for here: the server's own tests check the key, and apps/server/e2e/render.spec.ts
+// the whole of it), and what it says in `window.usualRender`: the page's height, what went
+// wrong, and whether it settled.
 
 import { readFileSync } from 'node:fs';
 
@@ -156,12 +156,10 @@ test('stops waiting after 15 seconds, and says so', async ({ page }) => {
   expect(signal.errors).toEqual([]);
 });
 
-test('a key that is none, or past its minute, says so', async ({ page }) => {
+test('a key that is none, past its hour, or refused, says so', async ({ page }) => {
   await serve(page, 'key-4', workbookWith('<p>Hi</p>'));
   await page.goto('/#/render/old-key');
-  await expect(page.getByRole('alert')).toHaveText(
-    'The address is not one, or its minute is over.',
-  );
+  await expect(page.getByRole('alert')).toHaveText("This preview link has expired or isn't valid.");
   const signal = await signalOf(page);
-  expect(signal.failed).toBe('The address is not one, or its minute is over.');
+  expect(signal.failed).toBe("This preview link has expired or isn't valid.");
 });

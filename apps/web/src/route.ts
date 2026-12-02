@@ -1,8 +1,8 @@
 // Where the app is, in the URL's hash: `#/` for the workspace, `#/sheet/<id>` for a
 // spreadsheet, `#/file/<id>` for an upload, `#/link/<token>` for a file shared by a link (its
-// token in the hash is never sent to a server), and `#/render/<key>` for a page alone, as
-// render_page's browser opens it (decision 0024). A hash, so that every address is served by the
-// same index.html, offline too.
+// token in the hash is never sent to a server), and `#/render/<key>` for a page alone, as a
+// preview link opens it (`page.preview()` in an agent's script). A hash, so that every address is
+// served by the same index.html, offline too.
 
 import { useSyncExternalStore } from 'react';
 

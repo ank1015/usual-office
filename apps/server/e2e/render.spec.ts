@@ -1,14 +1,12 @@
-// render_page through the real Worker (`wrangler dev`, decision 0024, spec/pages/data.md,
-// PAGES-RENDER-001 and 002): Claude, signed in for a person, writes a page with a mistake in its
-// script and a request to a site the workbook does not allow, and asks to see it. The Worker opens
-// the app's render view in its browser (wrangler's own Chrome for the `browser` binding, as
-// Browser Rendering is run locally), and gives back a PNG of the page, as wide as asked and as tall
-// as the page, with what went wrong.
+// A preview link through the real Worker (`wrangler dev`): Claude, signed in for a person, makes
+// a page that reads a cell, then a preview link to it with `page.preview()` in a script. Opened in
+// a browser with no account, as an agent's own browser would, it shows the page alone, its
+// script running and reading the cell; a reload after a later change shows the change.
 
 import { expect, type Page, test } from '@playwright/test';
 
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
-import { runOk } from './run.ts';
+import { inFile, runOk } from './run.ts';
 
 /** Signs in through the dialog, with the code the test hook gives. */
 async function signIn(page: Page, email: string) {
@@ -26,35 +24,23 @@ async function signIn(page: Page, email: string) {
   await expect(enter).toBeHidden();
 }
 
-/** A PNG's size, from its header. */
-function sizeOf(png: Buffer): { width: number; height: number } {
-  expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
-}
-
 const HTML = `<!doctype html>
-<html><body style="margin:0;font-family:sans-serif">
+<html><body>
 <h1>Revenue <span id="revenue"></span></h1>
-<div style="height:1600px;background:#cde">Tall</div>
 <script>
   usual.getCell('Sheet1!B1').then((cell) => {
     document.getElementById('revenue').textContent = cell.display;
   });
-  fetch('https://blocked.example.com/data').catch(() => {});
-  throw new Error('A deliberate mistake');
 </script>
 </body></html>`;
 
-type Content = { type: string; text?: string; data?: string; mimeType?: string };
-
-test('render_page gives a picture of the page as tall as it is, and what went wrong', async ({
+test("a script's preview link shows the page alone, its script reading cells, as the workbook is at each load", async ({
   page,
+  browser,
   baseURL,
 }) => {
-  // A browser started for the first time takes a while.
-  test.setTimeout(120_000);
   await page.goto('/');
-  await signIn(page, `render-${crypto.randomUUID().slice(0, 8)}@example.com`);
+  await signIn(page, `preview-${crypto.randomUUID().slice(0, 8)}@example.com`);
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
   const made = await runOk(
     claude,
@@ -63,39 +49,37 @@ test('render_page gives a picture of the page as tall as it is, and what went wr
      wb.addPage('Summary', { html: ${JSON.stringify(HTML)} });
      return wb.id;`,
   );
-  const file = { id: made.result as string };
+  const file = made.result as string;
+  const { result } = await runOk(
+    claude,
+    inFile(file, `return await wb.page('Summary').preview();`),
+  );
+  const { url, expires } = result as { url: string; expires: string };
+  // On the address the agent reached, for an hour.
+  expect(url).toMatch(new RegExp(`^${baseURL}/#/render/[A-Za-z0-9_-]{43}$`));
+  expect(Date.parse(expires) - Date.now()).toBeGreaterThan(59 * 60_000);
 
-  const seen = await claude.callTool({
-    name: 'render_page',
-    arguments: { file: file.id, page: 'Summary', width: 640 },
-  });
-  const content = seen.content as Content[];
-  expect(seen.isError, content.map((c) => c.text).join('')).toBeFalsy();
-  const [image, text] = content;
-  expect(image).toMatchObject({ type: 'image', mimeType: 'image/png' });
-  const report = JSON.parse(text?.text ?? '') as {
-    width: number;
-    height: number;
-    errors: { source: string; message: string; url?: string }[];
-    timedOut: boolean;
-  };
-  expect(report.width).toBe(640);
-  expect(report.timedOut).toBe(false);
-  // The heading, and the tall box under it.
-  expect(report.height).toBeGreaterThan(1600);
-  expect(report.height).toBeLessThan(1800);
-  const png = Buffer.from(image?.data ?? '', 'base64');
-  // To look at, in the report.
-  await test.info().attach('render_page.png', { body: png, contentType: 'image/png' });
-  expect(sizeOf(png)).toEqual({
-    width: 640,
-    height: report.height,
-  });
-  expect(report.errors).toContainEqual({ source: 'script', message: 'A deliberate mistake' });
-  expect(report.errors).toContainEqual({
-    source: 'policy',
-    url: 'https://blocked.example.com/data',
-    message: expect.stringContaining('connect-src'),
-  });
-  expect(report.errors).toHaveLength(2);
+  // A browser of its own, with no account: the link is the access.
+  const context = await browser.newContext();
+  const viewer = await context.newPage();
+  await viewer.goto(url);
+  await expect(viewer.getByRole('main', { name: 'Page Summary' })).toBeVisible();
+  const frame = viewer.frameLocator('iframe[title="Summary"]');
+  await expect(frame.getByRole('heading')).toHaveText('Revenue 1200');
+  // The page alone: nothing of the editor or the workspace.
+  await expect(viewer.getByRole('tablist')).toHaveCount(0);
+  await expect(viewer.getByRole('toolbar')).toHaveCount(0);
+  await expect(viewer.getByRole('button')).toHaveCount(0);
+
+  // Changed by a later script: a reload shows the workbook as it is now.
+  await runOk(claude, inFile(file, `wb.range('Sheet1!B1').setValues(1500);`));
+  await viewer.reload();
+  await expect(frame.getByRole('heading')).toHaveText('Revenue 1500');
+
+  // A key that is none says so, not a blank page.
+  await viewer.goto(url.replace(/[A-Za-z0-9_-]{43}$/, 'A'.repeat(43)));
+  await expect(viewer.getByRole('alert')).toHaveText(
+    "This preview link has expired or isn't valid.",
+  );
+  await context.close();
 });
