@@ -589,3 +589,28 @@ test('[DOCS-PAGE-103] column setup and paragraph breaks survive saving and rejec
   ).toThrow(expect.objectContaining({ code: 'invalid_doc' }));
   expect(book.toJson()).toBe(saved);
 });
+
+test('[DOCS-TABLE-003] a range grows with its sheet and keeps its link in the workbook file', () => {
+  using book = memo();
+  const insert = (ref: string) =>
+    book.apply({
+      type: 'insertParagraphs',
+      sheet: 'memo',
+      after: 'p1',
+      paragraphs: [{ kind: 'sheetTable', id: 'live', ref, formatting: true }],
+    });
+  expect(() => insert('Sheet1!bad')).toThrow();
+  insert('Sheet1!A1:B2');
+  book.apply({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: '=2+3' });
+  book.apply({ type: 'insertRows', sheet: 'sheet-1', at: 1, count: 1 });
+  book.apply({ type: 'renameSheet', sheet: 'sheet-1', name: 'Data' });
+  expect(JSON.parse(book.toJson()).version).toBe(24);
+  using reopened = Workbook.fromJson(book.toJson());
+  expect(reopened.doc('memo').blocks[1]).toMatchObject({ kind: 'sheetTable', ref: 'Data!A1:B3' });
+  const view = reopened.docSheetTable('memo', 'live');
+  expect(view.rows).toHaveLength(3);
+  expect(view.rows[2]?.cells[0]?.paragraphs[0]?.runs).toEqual([{ text: '5' }]);
+  reopened.apply({ type: 'convertSheetTable', sheet: 'memo', block: { kind: 'table', ...view } });
+  reopened.apply({ type: 'setCell', sheet: 'sheet-1', row: 2, col: 0, input: '6' });
+  expect(reopened.doc('memo').blocks[1]).toMatchObject({ kind: 'table', rows: view.rows });
+});

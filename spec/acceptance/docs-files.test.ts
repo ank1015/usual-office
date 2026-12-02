@@ -903,3 +903,19 @@ test('[DOCS-FILE-025] unequal gutters keep the space following each Word column'
   const bytes = source.docx(DOC);
   expect(docFromDocx(bytes).doc.page.columns).toEqual(columns);
 });
+
+test('[DOCS-FILE-026] a linked range travels as a Word table of its displayed values', () => {
+  using workbook = book([{ id: 'p', style: 'Normal' }]);
+  workbook.apply({
+    type: 'insertParagraphs',
+    sheet: DOC,
+    after: 'p',
+    paragraphs: [{ kind: 'sheetTable', id: 'live', ref: 'Sheet1!A1:B1', formatting: false }],
+  });
+  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=6*7' });
+  const imported = docFromDocx(workbook.docx(DOC)).doc.blocks[1];
+  expect(imported?.kind).toBe('table');
+  expect(
+    imported?.kind === 'table' && imported.rows[0]?.cells[0]?.paragraphs[0]?.runs,
+  ).toMatchObject([{ text: '42' }]);
+});

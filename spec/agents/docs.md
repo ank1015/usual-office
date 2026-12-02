@@ -234,3 +234,9 @@ One ID can mark several spans. `doc.acceptSuggestions(ids?)` and
 Its `at` gives `{ from, to, text, deleted }`, with endpoints `{ paragraph, at }` and the
 text currently between them, joined by newlines across paragraphs. A deleted anchor
 has empty text at its former place.
+
+### AGENTS-DOCS-021: A live sheet table
+
+`doc.insertSheetTable('Data!A1:D12', { after?, formatting? })` inserts the live range after the
+given block, or last. Formatting defaults to true. The block reads as a Markdown pipe table
+of its current displayed values.

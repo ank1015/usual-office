@@ -145,3 +145,17 @@ the settings both set.
 
 A workbook with a document is written at version 21: blocks, header, footer, notes, tables,
 objects, the page's new settings. Version 20 still opens (DOCS-BLOCK-001).
+
+### DOCS-TABLE-003: A live range
+
+`{ kind: 'sheetTable', id, ref, formatting, style? }` names a rectangle on a workbook sheet
+(`Data!A1:D12`). Insert it as a body block with `insertParagraphs`. `setSheetTable` sets the
+given `ref`, `formatting` or table `style` on the block named by `table`. A malformed range is
+refused. The reference follows sheet renames and rows or columns inserted or removed.
+A lost range shows one cell containing `#REF!`.
+
+`Workbook.docSheetTable(sheet, id)` gives a DocTable of the currently displayed values. With
+formatting, it carries the sheet's bold, italic, colours, fill, alignment, borders and relative
+column widths. Otherwise its columns divide the text width equally and its table style applies.
+`convertSheetTable { sheet, block }` replaces the live block with this ordinary table at the
+same ID. Undo restores its link. A file containing a live table uses version 24.
