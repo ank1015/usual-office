@@ -1,3 +1,4 @@
+import type { DocPictureSize as Size } from '@usual-office/core';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
@@ -13,6 +14,7 @@ import './picture.css';
 
 type Commit = (change: PictureChange) => void;
 type Editing = {
+  limits: (place: Place) => Size | undefined;
   select: (place: Place) => void;
   begin: (place: Place) => Commit;
   focus: () => void;
@@ -53,7 +55,6 @@ const HANDLES = [
   { name: 'bottom right', x: 1, y: 1, cursor: 'nwse-resize' },
 ] as const;
 
-type Size = Pick<Picture, 'width' | 'height'>;
 type Drag = {
   pointer: number;
   x: number;
@@ -61,6 +62,7 @@ type Drag = {
   handle: (typeof HANDLES)[number];
   pointsPerPixel: number;
   size: Size;
+  limit: Size;
   commit: Commit;
 };
 
@@ -79,7 +81,7 @@ function EditablePicture({
   const menu = useObjectMenu();
   const frame = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
-  const [preview, setPreview] = useState<Size>();
+  const [preview, setPreview] = useState<{ size: Size; handle: Drag['handle'] }>();
   const at = view.selection;
   const { anchor, focus } = pictureSelection(place);
   const selected =
@@ -94,13 +96,32 @@ function EditablePicture({
       (event.clientY - start.y) * start.pointsPerPixel,
       start.handle.x,
       start.handle.y,
+      start.limit,
+      event.shiftKey,
     );
+  }
+
+  function limits() {
+    const limit = editing.limits(place);
+    const paragraph = frame.current?.closest('p');
+    if (!limit || !paragraph) return;
+    // The rendered paragraph can be narrower than the page, e.g. in a table or column.
+    const css = getComputedStyle(paragraph);
+    const width =
+      parseFloat(css.width) - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    const firstIndent = place.at === 0 ? Math.max(0, parseFloat(css.textIndent)) : 0;
+    return {
+      ...limit,
+      width: Math.min(limit.width, Math.max(1, (width - firstIndent) / pixels(1))),
+    };
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>, handle: Drag['handle']) {
     event.preventDefault();
     event.stopPropagation();
     if (event.button !== 0 || drag.current !== undefined || frame.current === null) return;
+    const limit = limits();
+    if (!limit) return;
     const { width, height } = frame.current.getBoundingClientRect();
     editing.select(place);
     const pointsPerPixel = 100 / (pixels(1) * zoomOf(view, view.sheet ?? ''));
@@ -110,6 +131,7 @@ function EditablePicture({
       y: event.clientY,
       handle,
       pointsPerPixel,
+      limit,
       size: { width: width * pointsPerPixel, height: height * pointsPerPixel },
       commit: editing.begin(place),
     };
@@ -118,7 +140,8 @@ function EditablePicture({
 
   function moveResize(event: PointerEvent<HTMLButtonElement>) {
     const start = drag.current;
-    if (start?.pointer === event.pointerId) setPreview(sizeAt(event, start));
+    if (start?.pointer === event.pointerId)
+      setPreview({ size: sizeAt(event, start), handle: start.handle });
   }
 
   function stopResize(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
@@ -161,8 +184,16 @@ function EditablePicture({
       {preview === undefined ? null : (
         <span
           className="doc-picture-preview"
-          aria-hidden="true"
-          style={{ width: `${preview.width}pt`, height: `${preview.height}pt` }}
+          role="status"
+          aria-label="Picture resize preview"
+          aria-description={`${Math.round(preview.size.width)} by ${Math.round(preview.size.height)} points`}
+          style={{
+            width: `${preview.size.width}pt`,
+            height: `${preview.size.height}pt`,
+            left: `${(1 - preview.handle.x) * 100}%`,
+            top: `${(1 - preview.handle.y) * 100}%`,
+            translate: `${(preview.handle.x - 1) * 100}% ${(preview.handle.y - 1) * 100}%`,
+          }}
         />
       )}
       {selected

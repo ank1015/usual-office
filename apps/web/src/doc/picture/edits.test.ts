@@ -7,6 +7,7 @@ import { editPicture, insertPictures, pictureAt, pictureSelection, resized } fro
 import type { Picture } from './files.ts';
 
 const sheet = 'doc';
+const limit = { width: 468, height: 648 };
 const place = { paragraph: 'p1', at: 1 };
 const picture: Picture = {
   kind: 'picture',
@@ -79,7 +80,7 @@ test('resizing and alt text edits undo independently and leave adjacent text alo
   envelope(book, insert.ops, 1);
 
   const resize = editPicture(index(), sheet, place, styles, {
-    size: resized({ width: 468, height: 180 }, -234, -90, 1, 1),
+    size: resized({ width: 468, height: 180 }, -234, -90, 1, 1, limit),
   });
   const alt = editPicture(index(), sheet, place, styles, { alt: 'A pixel' });
   const resizeOp = resize?.ops[0];
@@ -95,6 +96,15 @@ test('resizing and alt text edits undo independently and leave adjacent text alo
 
 test('corner resizing respects pointer direction and keeps positive dimensions', () => {
   const size = { width: 100, height: 50 };
-  expect(resized(size, -20, -10, 0, 0)).toEqual({ width: 120, height: 60 });
-  expect(resized(size, -200, -100, 1, 1)).toEqual({ width: 1, height: 0.5 });
+  expect(resized(size, -20, -10, 0, 0, limit)).toEqual({ width: 120, height: 60 });
+  expect(resized(size, -200, -100, 1, 1, limit)).toEqual({ width: 30, height: 15 });
+});
+
+test('a side drag clamps one axis, while Shift scales around the opposite side', () => {
+  const size = { width: 120, height: 60 };
+  expect(resized(size, 12, 100, 1, 0.5, limit)).toEqual({ width: 132, height: 60 });
+  expect(resized(size, 80, -12, 0.5, 0, limit)).toEqual({ width: 120, height: 72 });
+  expect(resized(size, -120, 5, 0, 0.5, limit, true)).toEqual({ width: 240, height: 120 });
+  expect(resized(size, 500, 250, 1, 1, limit)).toEqual({ width: 468, height: 234 });
+  expect(resized({ width: 4, height: 2 }, -2, -1, 1, 1, limit)).toEqual({ width: 4, height: 2 });
 });
