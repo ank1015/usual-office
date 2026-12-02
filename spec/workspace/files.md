@@ -47,7 +47,8 @@ A spreadsheet's file in the app's own format is named `<name>.usheet`. Uploaded,
 spreadsheet like one made in the app, named `<name>` (without `.usheet`): it opens, and is
 edited, as one made here is. A `.usheet` file the app cannot read (broken, or written by a newer
 version) is added, with its whole name, as a file that cannot be opened (WORKSPACE-FILES-006):
-not lost.
+not lost. A Word file (`.docx`) uploaded becomes a workbook too, whose one tab is its document
+(DOCS-FILE-011).
 
 ### WORKSPACE-FILES-006: A file that cannot be opened yet
 

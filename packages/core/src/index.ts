@@ -562,8 +562,9 @@ export class Workbook implements Disposable {
    * A document's Word file (.docx): its paragraphs, styles, lists and page, as Word, Google Docs
    * and LibreOffice open them. The same document always gives the same bytes.
    */
-  docx(sheet: string): Uint8Array {
-    return call(() => this.#inner.docx(sheet));
+  docx(sheet: string): Uint8Array<ArrayBuffer> {
+    // A copy of the engine's bytes, out of its memory: its own buffer, never shared.
+    return call(() => this.#inner.docx(sheet) as Uint8Array<ArrayBuffer>);
   }
 
   /** The paragraph styles a document can use, in the order the app lists them. */

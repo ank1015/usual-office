@@ -27,10 +27,29 @@ export function showToast(text: string) {
   set({ text, key: ++shown });
 }
 
+/** A toast for the editor about to open: leaving this one drops what it shows. */
+let carried: string | undefined;
+
+/** Shows a toast in the next editor that opens, as a file opened from the File menu is. */
+export function showToastWhenOpened(text: string) {
+  carried = text;
+}
+
 /** Shows the toast. Rendered once, in the editor; leaving the editor drops it. */
 export function Toasts() {
   const current = useSyncExternalStore(subscribe, () => toast);
-  useEffect(() => () => set(undefined), []);
+  useEffect(() => {
+    // Dropped once shown, after the effect: React runs it twice on mounting, in development.
+    const text = carried;
+    if (text !== undefined) showToast(text);
+    const shownOnce = setTimeout(() => {
+      if (carried === text) carried = undefined;
+    }, 0);
+    return () => {
+      clearTimeout(shownOnce);
+      set(undefined);
+    };
+  }, []);
   useEffect(() => {
     if (current === undefined) return;
     const timer = setTimeout(() => {
