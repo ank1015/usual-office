@@ -101,6 +101,7 @@ export const Piece = memo(
         data-from={from}
         data-to={to}
         data-label={first ? paragraph.label : undefined}
+        data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
         style={css}
       >
         {runs.length === 0 ? (
