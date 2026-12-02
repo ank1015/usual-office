@@ -10,6 +10,7 @@ import { InlineObject } from './InlineObject.tsx';
 import type { CellValues } from './insert/cellValues.ts';
 import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
+import { columnStyle, type ColumnPosition } from './columns.ts';
 import { pixels } from './pages.ts';
 
 /** A line's height in Calibri, of its size: Word's single line spacing. */
@@ -43,7 +44,7 @@ function runStyle(style: DocStyle, marks: Marks): CSSProperties {
   return css;
 }
 
-export type PieceProps = {
+export type PieceProps = ColumnPosition & {
   paragraph: Paragraph;
   /** The paragraph as JSON: drawn again only when it changes. */
   json: string;
@@ -71,11 +72,15 @@ export const Piece = memo(
     cellValues,
     replica,
     cellCaret,
+    column,
+    columnTop,
+    page,
   }: PieceProps) {
     const { markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
-      marginTop: margin === 0 ? undefined : margin,
+      ...columnStyle({ column, columnTop, page }),
+      marginTop: column !== undefined || margin === 0 ? undefined : margin,
       paddingTop: first ? px(shown.spaceBefore) : 0,
       paddingBottom: last ? px(shown.spaceAfter) : 0,
       paddingLeft: px(Math.max(0, shown.indentLeft)),
@@ -147,11 +152,14 @@ export const Piece = memo(
     a.first === b.first &&
     a.last === b.last &&
     a.margin === b.margin &&
+    a.column === b.column &&
+    a.columnTop === b.columnTop &&
+    a.page === b.page &&
     a.cellCaret === b.cellCaret,
 );
 
 /** Where each paragraph's pieces start in its text, from the pages' layout. */
-export type PieceAt = {
+export type PieceAt = ColumnPosition & {
   from: number;
   margin: number;
   page: number;

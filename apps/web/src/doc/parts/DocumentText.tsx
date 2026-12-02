@@ -24,7 +24,12 @@ export function DocumentText({
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
     <DocumentFields value={{ body, pages: layout.pages, ...(commands && { commands }) }}>
-      <div ref={flowRef} className="doc-text" data-margin-edit={margin}>
+      <div
+        ref={flowRef}
+        className="doc-text"
+        data-columns={(body.doc.page.columns?.count ?? 1) > 1 || undefined}
+        data-margin-edit={margin}
+      >
         <div
           ref={bodyRef}
           className="doc-body-input"

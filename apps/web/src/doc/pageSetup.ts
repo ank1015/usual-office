@@ -70,9 +70,18 @@ export function marginsFit({ width, height }: Paper, margins: DocMargins) {
   );
 }
 
+export function sameColumns(a: DocPage['columns'], b: DocPage['columns'] | null) {
+  return (
+    (a?.count ?? 1) === (b?.count ?? 1) &&
+    (a?.spacing ?? 36) === (b?.spacing ?? 36) &&
+    Boolean(a?.line) === Boolean(b?.line) &&
+    JSON.stringify(a?.widths) === JSON.stringify(b?.widths)
+  );
+}
+
 export type LayoutPageChanges = Pick<
   DocPageChanges,
-  'width' | 'height' | 'margins' | 'color' | 'border'
+  'width' | 'height' | 'margins' | 'color' | 'border' | 'columns'
 >;
 
 function sameBorder(a: DocBorder | null | undefined, b: DocBorder | undefined) {
@@ -87,6 +96,7 @@ function sameBorder(a: DocBorder | null | undefined, b: DocBorder | undefined) {
 /** Rechoosing the current setup should leave undo and redo available as they were. */
 export function changesPage(page: DocPage, changes: LayoutPageChanges): boolean {
   return (
+    (changes.columns !== undefined && !sameColumns(page.columns, changes.columns)) ||
     (changes.width !== undefined && changes.width !== page.width) ||
     (changes.height !== undefined && changes.height !== page.height) ||
     (changes.margins !== undefined && !sameMargins(changes.margins, page.margins)) ||

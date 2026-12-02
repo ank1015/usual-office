@@ -19,6 +19,7 @@ export function joinedFlow(measured: MeasuredParagraph, first: HTMLElement | und
     lines,
     before: continues ? 0 : measured.before,
     after: joins ? 0 : measured.after,
+    columnBreakBefore: !continues && measured.columnBreakBefore,
     pageBreakBefore: !continues && measured.pageBreakBefore,
   };
 }

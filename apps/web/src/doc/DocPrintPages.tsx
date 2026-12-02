@@ -5,7 +5,7 @@ import { tablePages } from './table/pagination.ts';
 import { type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
-import { pageStyles } from './DocPages.tsx';
+import { ColumnRules, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 import type { CellValues } from './insert/cellValues.ts';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
@@ -52,7 +52,7 @@ export function DocPrintPages({
         for (const part of tablePages(block, layout.pieces))
           byPage[part.page]?.push(
             <TableBlock
-              key={block.id}
+              key={block.id + part.start}
               grid={grid}
               cellValues={cellValues}
               part={part}
@@ -73,11 +73,8 @@ export function DocPrintPages({
               paragraph={paragraph}
               json={json}
               style={style}
-              from={piece.from}
-              to={piece.to}
-              first={piece.first}
-              last={piece.last}
               cellValues={cellValues}
+              {...piece}
               margin={0}
             />
           </FieldPage>,
@@ -99,7 +96,8 @@ export function DocPrintPages({
           const drawing = { body: index, styles, layout, cellValues, printPage: i };
           return (
             <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
-              <div className="doc-text">
+              <ColumnRules page={page} layout={layout} number={i} />
+              <div className="doc-text" data-columns={(page.columns?.count ?? 1) > 1 || undefined}>
                 <FieldPage value={i}>{pieces}</FieldPage>
                 <Endnotes drawing={drawing} />
               </div>

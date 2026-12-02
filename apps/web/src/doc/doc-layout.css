@@ -117,3 +117,11 @@
   background: #0f6cbd;
   border-color: #0f6cbd;
 }
+
+.doc-columns-dialog .ribbon-field {
+  grid-template-columns: 125px minmax(0, 1fr) 18px;
+}
+.doc-columns-dialog .ribbon-dialog-body {
+  max-height: 65vh;
+  overflow-y: auto;
+}
