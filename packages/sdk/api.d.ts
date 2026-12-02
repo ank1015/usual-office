@@ -248,9 +248,13 @@ interface Range {
   readonly columnCount: number;
 
   /** One list per row, one value per column: what the cells hold, formulas calculated. */
-  readonly values: Value[][];
+  get values(): Value[][];
+  /** As setValues. */
+  set values(values: Value[][] | Value);
   /** As `values`, but a formula's cell gives its formula ("=SUM(B2:B9)"). */
-  readonly formulas: Value[][];
+  get formulas(): Value[][];
+  /** As setValues. */
+  set formulas(values: Value[][] | Value);
   /** What the cells show, by their number formats ("$1,200.00", "12%"). */
   readonly text: string[][];
   /** Each cell's format; only what is set. */
@@ -285,12 +289,16 @@ interface Range {
   setFormat(format: Format): void;
   /** "$#,##0.00", "0.0%", "yyyy-mm-dd", "#,##0;(#,##0)". `range.numberFormat = …` does the same. */
   setNumberFormat(format: string): void;
+  /** As setNumberFormat. */
+  set numberFormat(format: string);
   /**
    * One of the workbook's cell styles: "Title", "Heading 1"–"Heading 4", "Total", "Input",
    * "Output", "Calculation", "Note", "Good", "Bad", "Neutral", "Currency", "Percent", "Comma".
    * `range.style = …` does the same.
    */
   setStyle(style: string): void;
+  /** As setStyle. */
+  set style(style: string);
   /** Lines on the range: around it, inside it, or both. */
   setBorders(
     where:
@@ -330,6 +338,7 @@ interface Range {
   /** Sorts the rows of the range by its columns ("B" or an offset from 0 in the range). */
   sort(
     by: { column: string | number; ascending?: boolean }[],
+    /** `hasHeader`: its first row stays on top (false if not given). */
     options?: { hasHeader?: boolean },
   ): void;
   /** Copies to another place (its top-left cell), in this workbook: formulas move as pasted. */

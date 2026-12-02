@@ -55,3 +55,16 @@ export async function copyAcross(from: string, to: string) {
   target.ops([{ type: 'freeze', sheet: copied.name, rows: 1, columns: 0 }]);
   return { name: copied.name, tabs: target.tabs.map((t) => t.kind) };
 }
+
+/** Office.js's way of writing: assignments do what the methods do. */
+export function assignments(sheet: Sheet) {
+  const r = sheet.range('A1:B2');
+  r.values = [
+    [1, 2],
+    [3, 4],
+  ];
+  r.formulas = '=ROW()';
+  r.numberFormat = '0.0%';
+  r.style = 'Total';
+  return r.values;
+}

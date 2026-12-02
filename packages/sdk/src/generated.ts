@@ -252,9 +252,13 @@ interface Range {
   readonly columnCount: number;
 
   /** One list per row, one value per column: what the cells hold, formulas calculated. */
-  readonly values: Value[][];
+  get values(): Value[][];
+  /** As setValues. */
+  set values(values: Value[][] | Value);
   /** As \`values\`, but a formula's cell gives its formula ("=SUM(B2:B9)"). */
-  readonly formulas: Value[][];
+  get formulas(): Value[][];
+  /** As setValues. */
+  set formulas(values: Value[][] | Value);
   /** What the cells show, by their number formats ("$1,200.00", "12%"). */
   readonly text: string[][];
   /** Each cell's format; only what is set. */
@@ -289,12 +293,16 @@ interface Range {
   setFormat(format: Format): void;
   /** "$#,##0.00", "0.0%", "yyyy-mm-dd", "#,##0;(#,##0)". \`range.numberFormat = …\` does the same. */
   setNumberFormat(format: string): void;
+  /** As setNumberFormat. */
+  set numberFormat(format: string);
   /**
    * One of the workbook's cell styles: "Title", "Heading 1"–"Heading 4", "Total", "Input",
    * "Output", "Calculation", "Note", "Good", "Bad", "Neutral", "Currency", "Percent", "Comma".
    * \`range.style = …\` does the same.
    */
   setStyle(style: string): void;
+  /** As setStyle. */
+  set style(style: string);
   /** Lines on the range: around it, inside it, or both. */
   setBorders(
     where:
@@ -334,6 +342,7 @@ interface Range {
   /** Sorts the rows of the range by its columns ("B" or an offset from 0 in the range). */
   sort(
     by: { column: string | number; ascending?: boolean }[],
+    /** \`hasHeader\`: its first row stays on top (false if not given). */
     options?: { hasHeader?: boolean },
   ): void;
   /** Copies to another place (its top-left cell), in this workbook: formulas move as pasted. */
@@ -588,7 +597,173 @@ interface PageTable {
 `;
 
 /** Each guide, by its name (guides/<name>.md). */
-export const GUIDES: Record<string, string> = {};
+export const GUIDES: Record<string, string> = {
+  design: `# Making a workbook look finished
+
+A workbook is finished when a person opens it and understands it without asking: where to look first, what each number is, what they may change. Correct numbers in a plain grid are not finished. Do these in the same script that makes the data.
+
+## The shape of the workbook
+
+- **The answer first.** Put the sheet people should read first (a summary, a dashboard, a page) at tab 0: \`addSheet('Summary', { at: 0 })\` or \`tab.move(0)\`.
+- **One purpose per sheet**, named for it: "Summary", "Transactions", "Assumptions", not "Sheet1". Rename the sheet \`create\` gave you.
+- **Inputs apart from workings.** Numbers a person may change (rates, targets, dates) go together, on an "Assumptions" sheet or at the top, styled \`Input\`. Formulas read them by address or by a name (\`wb.addName('TaxRate', 'Assumptions!B2')\`); no number typed into a formula twice.
+- **Hide what only formulas read** (lookup lists, staging data): \`sheet.hide()\`. Don't delete what formulas use.
+- **Tab colours group tabs**, few and quiet: one colour for outputs, none for data. \`setColor('#2F6FDE')\`.
+- **Formulas, not pasted results**, wherever the number depends on other cells: a workbook that recalculates is worth more than a table of values. Write the formula once over the whole column: \`range('D2:D200').setValues('=B2*C2')\`.
+
+## Every sheet of data
+
+1. **A title** in A1 (\`setStyle('Title')\`), and a line under it saying what the sheet is or where the data is from (\`setFormat({ color: '#666666', italic: true })\`). Leave a blank row, then the data. Skip the title on raw data sheets that only feed others.
+2. **Data as a table**: \`addTable('A3:F120', { name: 'Orders', style: 'Medium 2' })\`. A table gives banded rows, a styled header and filter buttons at once, and its \`rows\` and \`addRows\` are what scripts and pages read and append to. Name it for what a row is ("Orders", "Employees").
+3. **Number formats on every number column**: money \`'$#,##0'\` (or \`'$#,##0.00'\` for small amounts), percentages \`'0.0%'\`, counts \`'#,##0'\`, dates \`'yyyy-mm-dd'\` or \`'d mmm yyyy'\`, negatives in accounting \`'#,##0;(#,##0)'\`. A column of 0.1234567 is not finished.
+4. **Widths that fit**: \`range('A:F').autofitColumns()\` after the data and formats are in. Long text: a fixed width (\`setColumnWidth(280)\`) and \`setFormat({ wrap: true })\`.
+5. **Freeze the header**: \`freeze(headerRow)\` so it stays in view; freeze the first column too when rows are named by it.
+6. **Totals** in a row under the data, \`setStyle('Total')\` (a line above, bold), a formula over the column (\`'=SUM(D4:D120)'\`).
+7. **Right-align numbers, left-align text** (the default does this; don't center numbers). Center only short codes and headers over number columns.
+
+## Colour and type
+
+- **One accent colour**, used for headers, the chart's first series and the tab. Good ones: blue \`#2F6FDE\`, teal \`#0F7B6C\`, indigo \`#4F46E5\`, green \`#2E7D32\`. Greys for everything else: text \`#1F2937\`, secondary text \`#6B7280\`, lines \`#D1D5DB\`, quiet fills \`#F3F4F6\`.
+- **Fills mean something**: inputs a pale yellow (\`Input\` style), totals none, errors or warnings red only through conditional formats. Don't fill whole sheets.
+- **Fonts**: keep the workbook's font (Calibri, 11). Make hierarchy with size and weight: Title (18), Heading 1–2 (15, 13), body 11, notes 9–10 in grey. One font family per workbook.
+- **Borders sparingly**: tables and styles draw their own. Use \`setBorders('bottom')\` under a header or \`'topAndBottom'\` around a total, not grids of lines.
+
+## Showing what the numbers mean
+
+- **Conditional formats** for what a person should notice: \`addConditionalFormat({ type: 'dataBar', color: '#2F6FDE' })\` on amounts, \`{ type: 'colorScale', colors: ['#F8696B', '#FFEB84', '#63BE7B'] }\` on a grid of rates, \`{ type: 'value', operator: '<', value: 0, format: { color: '#C62828' } }\` for losses, \`{ type: 'formula', formula: '=$E4<TODAY()', format: { fill: '#FDECEA' } }\` for overdue rows.
+- **A chart per question**, next to its data or on the summary: a bar or column for comparing categories (sorted, largest first), a line for time, a pie or doughnut only for parts of one whole with few parts (≤ 6). Title it with the answer ("EU is 42% of sales"), not the field names. \`addChart({ type: 'column', data: 'A3:B15', title: '…', at: 'E3', width: 560, height: 320 })\`.
+- **Validation where people type**: dropdowns for categories (\`setValidation({ list: ['Open', 'Won', 'Lost'] })\`), numbers in range, dates; checkboxes for yes/no (\`setCheckboxes()\`).
+- **Notes** on a cell whose meaning isn't obvious (\`setNote('Net of refunds')\`), and links to sources (\`setLink(url, 'Source')\`).
+
+## A summary or dashboard sheet
+
+- KPIs at the top: a label row (grey, small) over a row of big numbers (\`setFormat({ size: 20, bold: true })\`), each a formula over the data, each with its number format; leave column A narrow (\`setColumnWidth(16)\`) as a margin.
+- Under them, small tables of the top items (\`=SORT\`, \`=FILTER\`, \`=UNIQUE\`, or \`SUMIFS\` per category; \`help('functions')\` lists what formulas have) and one or two charts beside them.
+- No gridlines' worth of clutter: blank columns between blocks, consistent widths.
+- For something richer (cards, a layout, interactive filters), make a page instead: \`help('pages')\`.
+
+## Before you finish
+
+Read back what you made: \`wb.describe()\` shows errors and blocks; check a few \`text\` values to see the formats as people will. Fix \`#REF!\`, \`#NAME?\` and \`#DIV/0!\` (wrap divisions: \`=IFERROR(B2/C2, 0)\`). Then tell the person what you made and where to look first.
+`,
+  pages: `# Building a page
+
+A page is a tab of the workbook that is a web page: a whole HTML document, its CSS and JavaScript in it, shown across the editor in place of the grid. Make one when a sheet can't say it well: a dashboard of cards and charts, a form that adds rows, a report to read, a calculator over the workbook's numbers. The data stays in sheets; the page reads and changes it.
+
+\`\`\`js
+const page = wb.addPage('Dashboard', { html, at: 0 });
+page.editHtml('<h1>Sales</h1>', '<h1>Sales, 2026</h1>'); // later changes: one exact piece
+\`\`\`
+
+Write the whole document (\`<!doctype html>\`, \`<meta name="viewport" …>\`, \`<style>\`, \`<body>\`, \`<script>\`). Change it with \`editHtml\` (read \`page.html\` first) rather than writing it all again.
+
+## Reading the workbook
+
+In the page's JavaScript, \`workbook\` is its workbook: the same API as a script's, every read a promise.
+
+\`\`\`html
+<script>
+  async function draw() {
+    const rows = await workbook.sheet('Data').table('Orders').rows; // [{ Region, Amount, … }]
+    const target = (await workbook.range('Assumptions!B2').values)[0][0];
+    const total = rows.reduce((sum, r) => sum + r.Amount, 0);
+    document.querySelector('#total').textContent = total.toLocaleString('en', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    });
+    document.querySelector('#progress').style.width = Math.min(100, (100 * total) / target) + '%';
+  }
+  draw();
+  workbook.onChange(draw); // again after each change to the workbook, by anyone
+</script>
+\`\`\`
+
+- Read by address (\`'Data!A2:D50'\`) or, better, a table's \`rows\`: a table grows as rows are added, an address doesn't. Make the data a table first (\`addTable\`).
+- Let sheets compute (\`SUMIFS\`, totals, rates in cells) and the page show them: a formula is seen and checked by people; JavaScript in a page isn't.
+- \`.text\` gives what the cells show, formatted (\`$1,200\`, \`12%\`): use it to show numbers as the sheet formats them.
+
+## Changing the workbook
+
+A page changes cells only as the person viewing it clicks or types (a button, a form's submit, an input's change), never as it opens or on a timer. Each change is the person's, undone as one.
+
+\`\`\`js
+form.onsubmit = async (event) => {
+  event.preventDefault();
+  await workbook
+    .sheet('Data')
+    .table('Orders')
+    .addRows([
+      { Date: form.date.value, Region: form.region.value, Amount: Number(form.amount.value) },
+    ]);
+  form.reset();
+};
+slider.oninput = () => workbook.range('Assumptions!B3').setValues(Number(slider.value) / 100);
+\`\`\`
+
+## The network
+
+A page reaches no site until the workbook allows it: \`wb.allowSite('cdn.jsdelivr.net')\`. \`setHtml\` and \`editHtml\` give back the sites the page uses that are not allowed. Inline what you can (CSS, small scripts, SVG). For a chart library, allow \`cdn.jsdelivr.net\` and load it (\`<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>\`), or draw simple charts as inline SVG, which needs nothing. For a web font, allow \`fonts.googleapis.com\` and \`fonts.gstatic.com\`; otherwise use the system's: \`font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif\`.
+
+## Making it look finished
+
+- **A layout, not a document**: a header with the page's title and what it shows (and when: "Updated as the sheet changes"), then a grid of cards: \`display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px\`.
+- **Cards**: white on a quiet background (\`#F6F7F9\`), \`border-radius: 12px\`, a 1px border \`#E5E7EB\` or a soft shadow, padding 20px. A label (13px, grey \`#6B7280\`, uppercase or not, never both with bold) over a big number (28–36px, weight 600, \`font-variant-numeric: tabular-nums\`), and a small delta in green or red.
+- **One accent colour** (the workbook's, if it has one), greys for the rest; colour carries meaning (up, down, over target), not decoration.
+- **Type**: one sans-serif family; sizes 12–14 for labels and tables, 16 for text, 24–36 for headlines and KPIs; line-height 1.4–1.5.
+- **Tables in pages**: right-aligned numbers, light row lines, a sticky header for long ones, at most a screenful (show the top 10 and say how many more).
+- **It must work at every width**: people view pages as Desktop, Tablet (768px) and Phone (390px). Use the grid above and \`max-width\` with \`margin: auto\` for text; never fixed widths wider than 360px.
+- **Empty and loading states**: show "Loading…" until the first read, and say what to do when a table is empty ("Add an order to see it here").
+- **Errors**: if a read throws (a sheet was renamed), show the message in the page rather than a blank card.
+
+## Seeing it
+
+\`render_page\` (a tool beside \`run\`) gives a picture of a page and its scripts' errors. Look at it after making or changing a page, at 1280 and at 390 wide, and fix what you see.
+`,
+  run: `Runs JavaScript that works in the person's Usual Office workbooks (spreadsheets with sheets and HTML pages), and gives back what it returns and logs. Do a whole task in one script: read, decide and change in code, and return only what you need to see.
+
+The script is the body of an async function: use \`await\` and \`return\`. Only opening waits; after \`workbooks.open\`, every read and change is at once (no await). Changes are applied as you make them (later reads see them, formulas recalculated) and sent as one change when the script ends, one step for the person to undo. If the script throws, nothing is sent.
+
+\`\`\`js
+const [file] = await workbooks.list({ query: 'budget' }); // or open the link the person gave
+const wb = await workbooks.open(file.id);
+return wb.describe(); // start here: tabs, each sheet's blocks of data and headers, tables, errors
+\`\`\`
+
+\`\`\`js
+const wb = await workbooks.open(link);
+const sales = wb.sheet('Data').table('Sales').rows; // [{ Region: 'EU', Amount: 1200 }, …]
+const totals = {};
+for (const r of sales) totals[r.Region] = (totals[r.Region] ?? 0) + r.Amount;
+
+const s = wb.addSheet('Summary', { at: 0 });
+s.range('A1').setValues([['Region', 'Amount', 'Share'], ...Object.entries(totals)]);
+const n = Object.keys(totals).length + 1;
+s.range(\`C2:C\${n}\`).setValues(\`=B2/SUM($B$2:$B$\${n})\`); // one formula, filled down
+s.range(\`B2:B\${n}\`).setNumberFormat('$#,##0');
+s.range(\`C2:C\${n}\`).setNumberFormat('0.0%');
+s.addTable(\`A1:C\${n}\`, { name: 'ByRegion', style: 'Medium 2' });
+s.addChart({ type: 'bar', data: \`A1:B\${n}\`, title: 'Amount by region', at: 'E2' });
+s.range('A:C').autofitColumns();
+s.freeze(1);
+return { made: s.name, regions: n - 1 };
+\`\`\`
+
+The API (\`help('api')\` for all of it):
+
+- \`workbooks\`: \`list({query?})\`, \`open(idOrLink)\`, \`create({name})\`, \`duplicate(idOrLink, {name})\`.
+- Workbook: \`describe()\`, \`tabs\`, \`sheets\`, \`pages\`, \`sheet(name)\`, \`page(name)\`, \`range('Data!A1:B9')\`, \`addSheet(name, {at?})\`, \`addPage(name, {html?})\`, \`names\`, \`addName\`, \`allowSite\`, \`ops([...])\` (the engine's operations, for what has no method).
+- Tab (sheet or page): \`rename\`, \`duplicate\`, \`delete\`, \`move\`, \`hide\`, \`show\`, \`setColor\`, \`copyTo(otherWorkbook)\`.
+- Sheet: \`range(address)\`, \`usedRange\`, \`describe()\`, \`find(text)\`, \`insertRows(at, count)\`, \`deleteRows\`, \`insertColumns\`, \`deleteColumns\`, \`hideRows\`, \`hideColumns\`, \`freeze(rows, cols)\`, \`tables\`, \`table(name)\`, \`addTable(address, {name, style})\`, \`charts\`, \`addChart({type, data, title, at})\`, \`comments\`, \`addComment(cell, text)\`.
+- Range: \`values\`, \`formulas\`, \`text\`, \`formats\`, \`address\`, \`rowCount\`, \`columnCount\`; \`setValues(grid | value)\` (typed as a person types: \`'=SUM(B2:B9)'\`, \`'5%'\`, \`'2026-03-01'\`), \`clear()\`, \`cell(r, c)\`, \`row(i)\`, \`column(i)\`, \`offset\`, \`resize\`; \`setFormat({bold, fill, color, font, size, align, wrap, numberFormat})\`, \`setNumberFormat\`, \`setStyle('Heading 1')\`, \`setBorders('outside')\`, \`merge\`, \`setColumnWidth\`, \`autofitColumns\`, \`addConditionalFormat\`, \`setValidation\`, \`setCheckboxes\`, \`setNote\`, \`setLink\`, \`sort\`, \`copyTo\`.
+- Table: \`rows\` (objects by header), \`headers\`, \`range\`, \`dataRange\`, \`column(header)\`, \`addRows\`, \`addColumn\`, \`setStyle\`, \`resize\`, \`delete\`.
+- Page: \`html\`, \`setHtml(html)\`, \`editHtml(oldText, newText)\`, \`comments\`. A page is a whole HTML document; its own JavaScript reads the workbook with \`workbook\` (\`help('pages')\`).
+
+Ask for more in a script: \`return help()\` lists the topics; \`help('Range')\` one interface; \`help('Range.setFormat')\` one method; \`help('design')\` how to make a workbook look finished (read it before making one); \`help('pages')\` how to build a page; \`help('functions')\` the formula functions; \`help('ops')\` the operations.
+
+Rows and columns given as numbers count from 1, as the sheet labels them; offsets inside a range (\`cell\`, \`row\`, \`offset\`) count from 0. A change that breaks formulas (deleting a tab, rows, columns) gives back the formulas that now show an error, and the result lists errors the script left in each workbook: fix them in the next script. Return small results: values you need, not whole sheets.
+`,
+};
 
 /** The client (src/client.js), to evaluate where scripts and pages run. */
 export const CLIENT = `// The client: the objects a script or a page works with (api.d.ts), as thin handles. Each holds
