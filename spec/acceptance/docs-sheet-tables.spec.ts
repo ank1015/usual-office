@@ -42,7 +42,8 @@ test('[DOCS-INSERT-010] a linked range updates from another tab and converts to 
     'true',
   );
   await page.getByRole('tab', { name: 'Document1', exact: true }).click();
-  await live.getByRole('cell').first().click();
+  await expect(live).toBeFocused();
+  await page.getByRole('tab', { name: 'Table Design' }).click();
   await page.getByRole('button', { name: 'Convert to Table' }).click();
   await expect(live).toHaveCount(0);
   await expect(page.getByRole('cell').first()).toHaveText('42');
@@ -57,6 +58,9 @@ test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all 
   await page.getByRole('button', { name: 'New spreadsheet' }).click();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Document' }).click();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Two', exact: true }).click();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Sheet Table', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Sheet Table' });
@@ -78,5 +82,7 @@ test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all 
   await page.emulateMedia({ media: 'print' });
   const printed = page.getByRole('region', { name: 'Printable document' });
   await expect(printed.getByRole('row')).toHaveCount(210);
-  await expect(printed.getByRole('table').nth(1)).toBeVisible();
+  const pages = printed.getByRole('group', { name: /^Page / });
+  await expect(pages.first().getByRole('table')).toHaveCount(2);
+  await expect(pages.nth(1).getByRole('table').first()).toBeVisible();
 });

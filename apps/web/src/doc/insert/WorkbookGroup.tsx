@@ -5,7 +5,7 @@ export function WorkbookGroup() {
   return (
     <Group name="Workbook">
       <Button label="Cell Value" icon="doc:cell-value" text onClick={openCellValue} />
-      <Button label="Sheet Table" icon="insert:table" text onClick={openSheetTable} />
+      <Button label="Sheet Table" icon="insert:table" onClick={openSheetTable} />
     </Group>
   );
 }

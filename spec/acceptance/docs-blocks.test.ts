@@ -600,11 +600,14 @@ test('[DOCS-TABLE-003] a range grows with its sheet and keeps its link in the wo
       paragraphs: [{ kind: 'sheetTable', id: 'live', ref, formatting: true }],
     });
   expect(() => insert('Sheet1!bad')).toThrow();
+  book.apply({ type: 'setDocPage', sheet: 'memo', columns: { count: 2, spacing: 36 } });
   insert('Sheet1!A1:B2');
   book.apply({ type: 'setCell', sheet: 'sheet-1', row: 1, col: 0, input: '=2+3' });
   book.apply({ type: 'insertRows', sheet: 'sheet-1', at: 1, count: 1 });
   book.apply({ type: 'renameSheet', sheet: 'sheet-1', name: 'Data' });
-  expect(JSON.parse(book.toJson()).version).toBe(24);
+  const saved = JSON.parse(book.toJson());
+  expect(saved.version).toBe(24);
+  expect(() => Workbook.fromJson(JSON.stringify({ ...saved, version: 23 }))).toThrow();
   using reopened = Workbook.fromJson(book.toJson());
   expect(reopened.doc('memo').blocks[1]).toMatchObject({ kind: 'sheetTable', ref: 'Data!A1:B3' });
   const view = reopened.docSheetTable('memo', 'live');
@@ -613,4 +616,5 @@ test('[DOCS-TABLE-003] a range grows with its sheet and keeps its link in the wo
   reopened.apply({ type: 'convertSheetTable', sheet: 'memo', block: { kind: 'table', ...view } });
   reopened.apply({ type: 'setCell', sheet: 'sheet-1', row: 2, col: 0, input: '6' });
   expect(reopened.doc('memo').blocks[1]).toMatchObject({ kind: 'table', rows: view.rows });
+  expect(JSON.parse(reopened.toJson()).version).toBe(23);
 });
