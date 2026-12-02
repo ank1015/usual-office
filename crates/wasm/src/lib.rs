@@ -499,6 +499,28 @@ impl Workbook {
         to_js(&self.inner.doc(sheet).map_err(error)?)
     }
 
+    /// Converts ordinary document edits to suggestions on their common starting document.
+    ///
+    /// # Errors
+    ///
+    /// The input or an edit is invalid.
+    #[wasm_bindgen(js_name = suggestEdits, unchecked_return_type = "Op[]")]
+    pub fn suggest_edits(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Suggestion")] mark: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let ops: Vec<Op> = serde_wasm_bindgen::from_value(ops)?;
+        let mark = serde_wasm_bindgen::from_value(mark)?;
+        Ok(to_js(
+            &self
+                .inner
+                .suggest_edits(sheet, &ops, &mark)
+                .map_err(error)?,
+        )?)
+    }
+
     /// A document's Word file (.docx), as its bytes.
     ///
     /// # Errors
