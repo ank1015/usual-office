@@ -684,7 +684,16 @@ interface DocMargins {
   left: number;
 }
 
+interface DocColumns {
+  count: number;
+  /** Gutter in points. Omit widths for equal columns. */
+  spacing: number;
+  widths?: number[];
+  line?: boolean;
+}
+
 interface DocPageSetup {
+  columns: DocColumns;
   /** A named size or custom dimensions in portrait order, in points. */
   size: DocPageSize;
   orientation: 'portrait' | 'landscape';
@@ -694,6 +703,7 @@ interface DocPageSetup {
 }
 
 interface DocPageSettings {
+  columns?: DocColumns | null;
   size?: DocPageSize;
   orientation?: 'portrait' | 'landscape';
   margins?: Partial<DocMargins>;

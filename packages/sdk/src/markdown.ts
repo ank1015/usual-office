@@ -14,6 +14,7 @@ import type {
 import { tableGrid } from './doc-tables.ts';
 
 export const OBJECT = '\uFFFC';
+const COLUMN_BREAK = '\\columnbreak';
 export const PAGE_BREAK = '\\pagebreak';
 /** The font code is written in, as Word's. */
 export const CODE_FONT = 'Consolas';
@@ -25,6 +26,7 @@ export type Block = {
   runs: Run[];
   list?: ParagraphList;
   pageBreakBefore?: boolean;
+  columnBreakBefore?: boolean;
 };
 export type MarkdownTable = {
   kind: 'table';
@@ -518,6 +520,7 @@ function tableBoundary(line: string): boolean {
   return (
     line.trim() === '' ||
     line.trim() === PAGE_BREAK ||
+    line.trim() === COLUMN_BREAK ||
     line.trim() === '[TOC]' ||
     HEADING.test(line) ||
     /^ {0,3}>/.test(line) ||
@@ -574,14 +577,14 @@ export function markdownBlocks(
 ): MarkdownBlock[] {
   const lines = sourceLines(markdown);
   const blocks: MarkdownBlock[] = [];
-  let pageBreak = false;
+  let pendingBreak: 'pageBreakBefore' | 'columnBreakBefore' | undefined;
   const push = (block: Block) => {
-    if (pageBreak) block.pageBreakBefore = true;
-    pageBreak = false;
+    if (pendingBreak) block[pendingBreak] = true;
+    pendingBreak = undefined;
     blocks.push(block);
   };
   const flushBreak = () => {
-    if (pageBreak) {
+    if (pendingBreak) {
       push({ style: 'Normal', runs: [] });
       indents = [];
     }
@@ -617,10 +620,10 @@ export function markdownBlocks(
       continue;
     }
     if (!options.paragraphsOnly) {
-      if (line.trim() === PAGE_BREAK) {
+      if (line.trim() === PAGE_BREAK || line.trim() === COLUMN_BREAK) {
         end();
         flushBreak();
-        pageBreak = true;
+        pendingBreak = line.trim() === PAGE_BREAK ? 'pageBreakBefore' : 'columnBreakBefore';
         continue;
       }
       if (line.trim() === '[TOC]') {
@@ -878,10 +881,11 @@ export function paragraphKey(
     runs?: Run[];
     list?: ParagraphList | undefined;
     pageBreakBefore?: boolean | undefined;
+    columnBreakBefore?: boolean | undefined;
   },
   body = inlineMarkdown(p.runs ?? []),
 ): string {
-  return `${p.pageBreakBefore === true ? PAGE_BREAK : ''}${kindOf(p)}|${body}`;
+  return `${p.pageBreakBefore ? PAGE_BREAK : p.columnBreakBefore ? COLUMN_BREAK : ''}${kindOf(p)}|${body}`;
 }
 
 /** Styles Markdown writes as a plain paragraph. */
@@ -928,8 +932,8 @@ export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkd
       inList = false;
       continue;
     }
-    if (p.pageBreakBefore === true) {
-      push(PAGE_BREAK);
+    if (p.pageBreakBefore || p.columnBreakBefore) {
+      push(p.pageBreakBefore ? PAGE_BREAK : COLUMN_BREAK);
       inList = false;
     }
     const body = paragraphInline(p, objectAt);

@@ -173,7 +173,10 @@ function reviewStructure(): never {
 
 /** Splitting inherits paragraph settings. A Markdown paragraph or explicit style sets its own. */
 function paragraphSettings(p: Paragraph): ParagraphChanges {
-  const settings: ParagraphChanges = { pageBreakBefore: p.pageBreakBefore ?? null };
+  const settings: ParagraphChanges = {
+    pageBreakBefore: p.pageBreakBefore ?? null,
+    columnBreakBefore: p.columnBreakBefore ?? null,
+  };
   for (const key of SETTINGS) Object.assign(settings, { [key]: p[key] ?? null });
   return settings;
 }

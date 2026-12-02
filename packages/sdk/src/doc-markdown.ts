@@ -40,13 +40,22 @@ function noteLabel(note: DocNote): string | undefined {
 export function documentMarkdown(book: Workbook, sheet: string, doc: Doc, part?: DocPart) {
   const numbers = new Map<string, number>();
   let pages = 1;
+  let column = 0;
   const cells = new Map<string, string>();
   const pictures = new Map<string, DocObject>();
   const sources = new Map<DocObject, string>();
   const notes = new Map((doc.notes ?? []).map((note) => [note.id, note]));
   const shownNotes = new Map<string, { note: DocNote; lines: string[] }>();
   for (const block of doc.blocks) {
-    if (block.kind === 'paragraph' && block.pageBreakBefore === true) pages++;
+    if (block.kind === 'paragraph') {
+      if (block.pageBreakBefore) {
+        pages++;
+        column = 0;
+      } else if (block.columnBreakBefore) {
+        column = (column + 1) % (doc.page.columns?.count ?? 1);
+        if (column === 0) pages++;
+      }
+    }
     for (const p of paragraphsOf(block)) numbers.set(p.id, pages);
   }
   function cellValue(ref: string): string {
