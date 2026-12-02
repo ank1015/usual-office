@@ -387,3 +387,257 @@ describe('[DOCS-FILE-009] the same, there and back', () => {
     expect(Object.values(read.leftOut).every((n) => n === 0)).toBe(true);
   });
 });
+
+const dot =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
+const picture = {
+  kind: 'picture',
+  format: 'png',
+  bytes: dot,
+  width: 24,
+  height: 12,
+  alt: 'A & B',
+} as const;
+const para = (id: string, text: string): Paragraph => ({ id, style: 'Normal', runs: [{ text }] });
+const phaseThree: Doc = {
+  page: {
+    width: 792,
+    height: 612,
+    margins: { top: 40, right: 50, bottom: 60, left: 70 },
+    headerDistance: 18,
+    footerDistance: 24,
+    color: '#FFDDCC',
+    border: { style: 'double', color: '#224466', width: 1.5, offset: 8 },
+  },
+  blocks: [
+    { kind: 'paragraph', ...para('intro', 'Budget'), style: 'Heading 1', pageBreakBefore: true },
+    { kind: 'toc', id: 'contents', levels: 2 },
+    {
+      kind: 'table',
+      id: 'table',
+      style: 'Grid Table 4 - Accent 1',
+      columns: [54, 72, 90],
+      align: 'center',
+      indent: 9,
+      rows: [
+        {
+          id: 'first',
+          header: true,
+          height: 22,
+          cells: [
+            {
+              id: 'merged',
+              span: 2,
+              rowSpan: 2,
+              shading: '#AABBCC',
+              vAlign: 'middle',
+              borders: {
+                horizontal: [{ row: 0, col: 0, border: { style: 'dashed', color: '#112233' } }],
+                vertical: [],
+              },
+              paragraphs: [para('cell1', 'Merged')],
+            },
+            {
+              id: 'right',
+              paragraphs: [{ ...para('cell2', 'Details'), list: { kind: 'number', level: 0 } }],
+            },
+          ],
+        },
+        {
+          id: 'second',
+          cells: [
+            {
+              id: 'last',
+              paragraphs: [
+                { id: 'cell3', style: 'Normal', runs: [{ text: 'Jump', link: '#intro' }] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      kind: 'paragraph',
+      id: 'body',
+      style: 'Normal',
+      runs: [
+        { text: '￼', object: { kind: 'note', note: 'foot' } },
+        { text: '￼', object: { kind: 'note', note: 'end' } },
+      ],
+    },
+  ],
+  header: [
+    {
+      id: 'head',
+      style: 'Header',
+      runs: [
+        { text: '￼', object: picture },
+        { text: 'site', link: 'https://example.org/a?b=1&c=2', italic: true },
+      ],
+    },
+  ],
+  footer: [
+    {
+      id: 'footline',
+      style: 'Footer',
+      runs: [
+        { text: '￼', object: { kind: 'page' }, bold: true },
+        { text: ' of ' },
+        { text: '￼', object: { kind: 'pages' } },
+      ],
+    },
+  ],
+  notes: [
+    { id: 'foot', kind: 'foot', paragraphs: [para('footbody', 'Foot note')] },
+    { id: 'end', kind: 'end', paragraphs: [para('endbody', 'End note')] },
+  ],
+};
+
+function savedParts() {
+  using workbook = Workbook.fromDoc(DOC, 'Report', phaseThree);
+  return parts(workbook.docx(DOC));
+}
+
+test('[DOCS-FILE-012] table grid, merged cells and row settings survive Word', () => {
+  const xml = savedParts().get('word/document.xml');
+  for (const fragment of [
+    '<w:tbl>',
+    '<w:gridCol w:w="1080"',
+    '<w:gridSpan w:val="2"',
+    '<w:vMerge w:val="restart"',
+    '<w:tblHeader',
+    '<w:tcBorders>',
+    'GridTable4-Accent1',
+  ])
+    expect(xml).toContain(fragment);
+  const table = word().doc.blocks.find((b) => b.kind === 'table');
+  expect(table).toMatchObject({
+    columns: [233.75, 233.75],
+    rows: [
+      {
+        cells: [
+          { paragraphs: [{ runs: [{ text: 'Cell A1' }] }] },
+          { paragraphs: [{ runs: [{ text: 'Cell B1' }] }] },
+        ],
+      },
+    ],
+  });
+});
+
+test('[DOCS-FILE-013] a picture uses the containing part’s relationships', () => {
+  const files = savedParts();
+  expect(files.get('word/header1.xml')).toContain('descr="A &amp; B"');
+  expect(files.get('word/header1.xml')).toContain('cx="304800" cy="152400"');
+  expect(files.get('word/_rels/header1.xml.rels')).toContain('media/image');
+  expect(files.get('[Content_Types].xml')).toContain('image/png');
+});
+
+test('[DOCS-FILE-014] external links and bookmark destinations', () => {
+  const files = savedParts();
+  expect(files.get('word/_rels/header1.xml.rels')).toContain('TargetMode="External"');
+  expect(files.get('word/header1.xml')).toContain('<w:hyperlink r:id=');
+  expect(files.get('word/document.xml')).toContain('<w:bookmarkStart');
+});
+
+test('[DOCS-FILE-015] the section references its header and footer', () => {
+  const files = savedParts();
+  expect(files.get('word/document.xml')).toContain('<w:headerReference');
+  expect(files.get('word/document.xml')).toContain('<w:footerReference');
+  expect(word().doc.header[0]?.runs).toEqual([{ text: 'Header' }]);
+});
+
+test('[DOCS-FILE-016] page fields and the current display text of a cell', () => {
+  expect(savedParts().get('word/footer1.xml')).toContain('NUMPAGES');
+  using workbook = book([
+    {
+      id: 'p1',
+      style: 'Normal',
+      runs: [{ text: '￼', bold: true, object: { kind: 'cell', ref: 'Sheet1!A1' } }],
+    },
+  ]);
+  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=3+4' });
+  expect(docFromDocx(workbook.docx(DOC)).doc.blocks[0]).toMatchObject({
+    runs: [{ text: '7', bold: true }],
+  });
+});
+
+test('[DOCS-FILE-017] notes, references and number formats', () => {
+  const files = savedParts();
+  for (const kind of ['footnote', 'endnote']) {
+    expect(files.get('word/document.xml')).toContain('<w:' + kind + 'Reference');
+    expect(files.get('word/' + kind + 's.xml')).toContain('<w:' + kind + 'Ref/>');
+  }
+  expect([...files.values()].join('')).toContain('w:val="lowerRoman"');
+  expect(word().doc.notes[0]?.paragraphs[0]?.runs).toEqual([{ text: 'A note.' }]);
+});
+
+test('[DOCS-FILE-018] page decorations, break and distances', () => {
+  const files = savedParts();
+  const xml = files.get('word/document.xml');
+  for (const value of [
+    '<w:pageBreakBefore',
+    'w:header="360"',
+    'w:footer="480"',
+    '<w:pgBorders',
+    '<w:background w:color="FFDDCC"',
+  ])
+    expect(xml).toContain(value);
+  expect(files.get('word/settings.xml')).toContain('<w:displayBackgroundShape');
+});
+
+test('[DOCS-FILE-019] the contents field caches the heading and restores its levels', () => {
+  const xml = savedParts().get('word/document.xml') ?? '';
+  expect(xml).toContain('TOC \\o &quot;1-2&quot;');
+  expect(xml.match(/>Budget</g)).toHaveLength(2);
+});
+
+test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive a second export', () => {
+  using original = Workbook.fromDoc(DOC, 'Report', phaseThree);
+  const first = docFromDocx(original.docx(DOC));
+  expect(Object.values(first.leftOut).every((n) => n === 0)).toBe(true);
+  using imported = Workbook.fromDoc(DOC, 'Report', first.doc);
+  const doc = imported.doc(DOC);
+  expect(doc.page).toEqual(phaseThree.page);
+  expect(doc.header[0]?.runs).toEqual(phaseThree.header?.[0]?.runs);
+  expect(doc.footer[0]?.runs).toEqual(phaseThree.footer?.[0]?.runs);
+  expect(doc.blocks[1]).toMatchObject({
+    kind: 'toc',
+    levels: 2,
+    entries: [{ paragraph: doc.blocks[0]?.id, level: 1, text: 'Budget' }],
+  });
+  expect(doc.blocks[2]).toMatchObject({
+    kind: 'table',
+    align: 'center',
+    indent: 9,
+    columns: [54, 72, 90],
+    style: 'Grid Table 4 - Accent 1',
+    rows: [
+      {
+        header: true,
+        height: 22,
+        cells: [
+          {
+            span: 2,
+            rowSpan: 2,
+            vAlign: 'middle',
+            shading: '#AABBCC',
+            borders: {
+              horizontal: [{ row: 0, col: 0, border: { style: 'dashed', color: '#112233' } }],
+              vertical: [],
+            },
+          },
+          { paragraphs: [{ label: '1.' }] },
+        ],
+      },
+      { cells: [{ paragraphs: [{ runs: [{ text: 'Jump', link: '#' + doc.blocks[0]?.id }] }] }] },
+    ],
+  });
+  expect(doc.notes?.map((n) => [n.kind, n.label, n.paragraphs[0]?.runs])).toEqual([
+    ['foot', '1', [{ text: 'Foot note' }]],
+    ['end', 'i', [{ text: 'End note' }]],
+  ]);
+  expect(doc.blocks[3]).toMatchObject({
+    runs: doc.notes?.map((n) => ({ text: '￼', object: { kind: 'note', note: n.id } })),
+  });
+  expect(docFromDocx(imported.docx(DOC))).toEqual(first);
+});
