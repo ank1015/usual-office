@@ -393,6 +393,7 @@ export function writeBlocks(
             p.kind !== 'table' &&
             p.kind !== 'toc' &&
             !p.pageBreakBefore &&
+            !p.columnBreakBefore &&
             p.list === undefined &&
             textOf(p) === '',
         )
@@ -491,6 +492,8 @@ export function writeBlocks(
       if (!sameList(old.list, block.list)) settings.list = block.list ?? null;
       if (Boolean(old.pageBreakBefore) !== Boolean(block.pageBreakBefore))
         settings.pageBreakBefore = block.pageBreakBefore ?? null;
+      if (Boolean(old.columnBreakBefore) !== Boolean(block.columnBreakBefore))
+        settings.columnBreakBefore = block.columnBreakBefore ?? null;
       const changes = Object.keys(settings).length > 0;
       if (style !== old.style || changes) {
         ops.push({
@@ -505,6 +508,8 @@ export function writeBlocks(
       const next: Paragraph = { ...original, style, runs: normalRuns(block.runs) };
       if (block.pageBreakBefore) next.pageBreakBefore = true;
       else delete next.pageBreakBefore;
+      if (block.columnBreakBefore) next.columnBreakBefore = true;
+      else delete next.columnBreakBefore;
       if (block.list === undefined) delete next.list;
       else if (!sameList(old.list, block.list)) next.list = block.list;
       whole.push(next);
@@ -540,6 +545,7 @@ export const isBlank = (blocks: readonly BodyBlock[]) => {
     first.kind !== 'table' &&
     first.kind !== 'toc' &&
     !first.pageBreakBefore &&
+    !first.columnBreakBefore &&
     textOf(first) === '' &&
     first.list === undefined
   );

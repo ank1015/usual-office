@@ -2795,6 +2795,7 @@ const METHODS: Record<string, Method> = {
     // A document keeps one paragraph: the last is emptied, Normal.
     const clear: ParagraphChanges = {};
     for (const key of SETTINGS) if (p[key] !== undefined) clear[key] = null;
+    if (p.columnBreakBefore === true) clear.columnBreakBefore = null;
     if (p.pageBreakBefore === true) clear.pageBreakBefore = null;
     h.changeDocument(open, tab.id, [
       ...(open.suggesting.has(tab.id) ? visibleTextEdits : textEdits)(tab.id, p, ''),

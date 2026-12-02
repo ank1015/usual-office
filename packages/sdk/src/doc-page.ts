@@ -15,6 +15,7 @@ export function pageOf(page: DocPage) {
     ([, [w, h]]) => Math.abs(width - w) < 0.01 && Math.abs(height - h) < 0.01,
   );
   return {
+    columns: page.columns ?? { count: 1, spacing: 36 },
     size: named?.[0] ?? { width, height },
     orientation: page.width > page.height ? 'landscape' : 'portrait',
     margins: page.margins,
@@ -66,6 +67,36 @@ export function pageChanges(page: DocPage, options: Record<string, unknown>): Do
       next[edge as keyof typeof next] = value;
     }
     changes.margins = next;
+  }
+  const columns = options['columns'];
+  if (columns !== undefined) {
+    if (columns === null) changes.columns = null;
+    else {
+      if (
+        typeof columns !== 'object' ||
+        !('count' in columns) ||
+        !('spacing' in columns) ||
+        typeof columns.count !== 'number' ||
+        typeof columns.spacing !== 'number'
+      )
+        fail('Page columns need a count and spacing in points.');
+      const { count, spacing } = columns;
+      const widths = 'widths' in columns ? columns.widths : undefined;
+      const line = 'line' in columns ? columns.line : undefined;
+      if (
+        widths !== undefined &&
+        (!Array.isArray(widths) || !widths.every((w) => typeof w === 'number'))
+      )
+        fail('Column widths must be numbers in points.');
+      if (line !== undefined && typeof line !== 'boolean')
+        fail('Line between columns must be true or false.');
+      changes.columns = {
+        count,
+        spacing,
+        ...(widths !== undefined && { widths }),
+        ...(line !== undefined && { line }),
+      };
+    }
   }
   if (color !== undefined) {
     if (color !== null && typeof color !== 'string') fail('Page color is hex text or null.');

@@ -720,6 +720,7 @@ describe('Phase 3 documents', () => {
         size: { width: 500, height: 700 },
         orientation: 'landscape',
         color: '#EDEDED',
+        columns: { count: 1, spacing: 36 },
         margins: { top: 72, right: 72, bottom: 50, left: 72 },
       },
       '**Internal**',
@@ -745,6 +746,19 @@ describe('Phase 3 documents', () => {
       page: { width: 500, height: 700 },
     });
     expect(book.doc('doc-1').page.color).toBeUndefined();
+  });
+
+  test('[AGENTS-DOCS-015] column setup and Markdown breaks survive a body rewrite', async () => {
+    const { run } = world();
+    const markdown = 'First\n\n\\columnbreak\n\nSecond';
+    const columns = { count: 2, spacing: 24, widths: [180, 264], line: true };
+    expect(
+      await run(`${open}
+      doc.setPage({columns: ${JSON.stringify(columns)}});
+      doc.setMarkdown(${JSON.stringify(markdown)});
+      doc.setMarkdown(doc.markdown);
+      return [doc.page.columns, doc.markdown];`),
+    ).toEqual([columns, markdown]);
   });
 
   test('the Markdown list follows the engine numbering across blocks and a page break', async () => {
