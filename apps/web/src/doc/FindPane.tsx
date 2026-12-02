@@ -23,6 +23,7 @@ import {
 } from './find.ts';
 import { setFind, useFind } from './findState.ts';
 import { caretAt, type DocIndex } from './model.ts';
+import { allParagraphs } from './parts/indexes.ts';
 import { documentHeadings } from './headings.ts';
 
 /** Past it, the list would take long to draw: the count still has them all. */
@@ -33,10 +34,11 @@ const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 export function FindPane() {
   const editor = useEditor();
   const find = useFind();
-  const { index, finder, selection } = useDocView();
+  const { body, finder, selection } = useDocView();
+  const index = useMemo(() => body && allParagraphs(body), [body]);
   const { query, matchCase, wholeWord, opened, tab } = find;
   const id = useId();
-  const headings = useMemo(() => documentHeadings(index), [index]);
+  const headings = useMemo(() => documentHeadings(body), [body]);
   const options: FindOptions = { matchCase, wholeWord };
 
   const matches = useMemo(
@@ -48,10 +50,9 @@ export function FindPane() {
 
   /** Selects the next match (or the previous), from the selection as it is now. */
   function go(direction: 1 | -1, inclusive = false, found: readonly Found[] = matches) {
-    const now = finder?.current();
     const at = finder?.selection();
-    if (now === undefined || at === undefined || finder === undefined) return;
-    const i = stepMatch(now, found, now.ordered(at).start, direction, inclusive);
+    if (index === undefined || at === undefined || finder === undefined) return;
+    const i = stepMatch(index, found, index.ordered(at).start, direction, inclusive);
     const match = found[i];
     if (match !== undefined) finder.select(selectionOf(match));
   }
@@ -59,9 +60,8 @@ export function FindPane() {
   /** Searched as it is typed, or as an option changes. */
   function search(next: { query?: string } & Partial<FindOptions>) {
     setFind(next);
-    const now = finder?.current();
-    if (now === undefined) return;
-    const found = findAll(now, next.query ?? query, { ...options, ...next });
+    if (index === undefined) return;
+    const found = findAll(index, next.query ?? query, { ...options, ...next });
     go(1, true, found);
   }
 
