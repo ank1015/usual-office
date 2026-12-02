@@ -35,15 +35,15 @@ export class FootnoteLayout {
     return this.#pages;
   }
 
-  fits(page: number, bottom: number, notes: readonly MeasuredNote[] | undefined) {
+  required(page: number, notes: readonly MeasuredNote[] | undefined) {
     const reserved = this.#bands.get(page)?.height ?? 0;
-    if (!notes?.length) return bottom + reserved <= this.#height + 0.5;
-    if (page < this.#pages - 1) return false;
+    if (!notes?.length) return reserved;
+    if (page < this.#pages - 1) return Infinity;
     const lines = noteLines(notes);
     const total = lines.reduce((sum, line) => sum + line.height, 0);
     // Keep a note whole when it fits a fresh page. An oversized note needs room for its first line.
     const needed = total + NOTE_RULE < this.#height ? total : (lines[0]?.height ?? 0);
-    return bottom + reserved + (reserved ? 0 : NOTE_RULE) + needed <= this.#height + 0.5;
+    return reserved + (reserved ? 0 : NOTE_RULE) + needed;
   }
 
   add(page: number, bottom: number, notes: readonly MeasuredNote[] | undefined) {

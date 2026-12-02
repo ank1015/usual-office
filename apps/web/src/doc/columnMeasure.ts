@@ -57,7 +57,9 @@ export function columnMeasurements(
         if (row) {
           const nav = row.parentElement?.cloneNode(false) as HTMLElement;
           const copy = row.cloneNode(true) as HTMLElement;
-          copy.removeAttribute('style');
+          copy.style.position = 'static';
+          copy.style.marginTop = '0';
+          copy.style.width = '100%';
           nav.append(copy);
           holder.replaceChildren(nav);
           return {

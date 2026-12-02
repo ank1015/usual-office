@@ -83,7 +83,10 @@ export const Piece = memo(
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
       paddingTop: first ? px(shown.spaceBefore) : 0,
       paddingBottom: last ? px(shown.spaceAfter) : 0,
-      paddingLeft: px(Math.max(0, shown.indentLeft)),
+      paddingLeft:
+        column === undefined
+          ? px(Math.max(0, shown.indentLeft))
+          : 'calc(var(--doc-note-inset, 0px) + ' + px(Math.max(0, shown.indentLeft)) + ')',
       paddingRight: px(Math.max(0, shown.indentRight)),
       marginLeft: shown.indentLeft < 0 ? px(shown.indentLeft) : undefined,
       marginRight: shown.indentRight < 0 ? px(shown.indentRight) : undefined,

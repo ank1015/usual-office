@@ -1,5 +1,6 @@
 import type { DocNote, DocPart } from '@usual-office/core';
 import type { MouseEvent } from 'react';
+import { columnStyle } from '../columns.ts';
 import { placeAtPoint } from '../dom.ts';
 import type { CellValues } from '../insert/cellValues.ts';
 import type { DocIndex, DocSelection, Styles } from '../model.ts';
@@ -95,7 +96,11 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
           type="button"
           className="doc-note-label"
           aria-label={name + ' reference'}
-          style={{ top: end && printPage === undefined ? at?.margin : 0 }}
+          style={
+            end && at?.column !== undefined
+              ? { ...columnStyle(at), width: undefined }
+              : { top: end && printPage === undefined ? at?.margin : 0 }
+          }
           onDoubleClick={() => commands?.toReference(note.id)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {

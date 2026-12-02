@@ -47,10 +47,19 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
   const [equal, setEqual] = useState(!initial.widths);
   const [line, setLine] = useState(Boolean(initial.line));
   const [draft, setDraft] = useState<string[]>(textColumns(page).map((c) => inchText(c.width, 6)));
+  const [gapDraft, setGaps] = useState<string[]>(initial.gaps?.map((g) => inchText(g, 6)) ?? []);
   const count = Number(countText);
   const spacing = Number(spaceText) * 72;
   const validCount = Number.isInteger(count) && count >= 1 && count <= 45;
-  const available = page.width - page.margins.left - page.margins.right - spacing * (count - 1);
+  const gaps = Array.from({ length: validCount ? count - 1 : 0 }, (_, i) =>
+    !equal && gapDraft[i] !== undefined
+      ? gapDraft[i] === ''
+        ? NaN
+        : Number(gapDraft[i]) * 72
+      : spacing,
+  );
+  const available =
+    page.width - page.margins.left - page.margins.right - gaps.reduce((sum, g) => sum + g, 0);
   const equalWidth = available / count;
   const widths = Array.from({ length: validCount ? count : 0 }, (_, i) =>
     equal ? equalWidth : Number(draft[i] ?? inchText(equalWidth, 6)) * 72,
@@ -58,7 +67,12 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
   // Word gives the final column the remaining width after the other columns and gutters.
   if (widths.length && !equal)
     widths[widths.length - 1] = available - widths.slice(0, -1).reduce((a, b) => a + b, 0);
-  const valid = validCount && spaceText !== '' && spacing >= 0 && widths.every((w) => w > 0);
+  const valid =
+    validCount &&
+    spaceText !== '' &&
+    spacing >= 0 &&
+    gaps.every((g) => g >= 0) &&
+    widths.every((w) => w > 0);
   return (
     <RibbonDialog
       title="Columns"
@@ -67,7 +81,13 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
       disabled={!valid}
       close={close}
       submit={() => {
-        const columns = { count, spacing, ...(!equal && { widths }), ...(line && { line }) };
+        const columns = {
+          count,
+          spacing,
+          ...(!equal && { widths }),
+          ...(gaps.some((g) => g !== spacing) && { gaps }),
+          ...(line && { line }),
+        };
         if (setPage({ columns: count === 1 ? null : columns })) close();
       }}
     >
@@ -80,6 +100,7 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
           onChange={(e) => {
             setCount(e.target.value);
             setDraft([]);
+            setGaps([]);
           }}
         />
       </RibbonField>
@@ -93,7 +114,10 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
           min="0"
           step="any"
           value={spaceText}
-          onChange={(e) => setSpace(e.target.value)}
+          onChange={(e) => {
+            setSpace(e.target.value);
+            setGaps([]);
+          }}
         />{' '}
         in
       </RibbonField>
@@ -116,6 +140,24 @@ function ColumnsDialog({ page, setPage, close }: Setup & { close: () => void }) 
           in
         </RibbonField>
       ))}
+      {!equal &&
+        count > 2 &&
+        gaps.map((g, i) => (
+          <RibbonField key={i} label={'Spacing after ' + (i + 1)}>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={gapDraft[i] ?? inchText(g, 6)}
+              onChange={(e) => {
+                const next = gapDraft.slice();
+                next[i] = e.target.value;
+                setGaps(next);
+              }}
+            />{' '}
+            in
+          </RibbonField>
+        ))}
       <label className="x-check">
         <input type="checkbox" checked={line} onChange={(e) => setLine(e.target.checked)} />
         Line between

@@ -121,7 +121,7 @@
 .doc-columns-dialog .ribbon-field {
   grid-template-columns: 125px minmax(0, 1fr) 18px;
 }
-.doc-columns-dialog .ribbon-dialog-body {
+.doc-columns-dialog .ribbon-dialog-fields {
   max-height: 65vh;
   overflow-y: auto;
 }

@@ -97,7 +97,7 @@ export function ColumnRules({
     for (const piece of pieces)
       if (piece.page === number && piece.noteTop !== undefined)
         height = Math.min(height, piece.noteTop - NOTE_RULE);
-  const gap = page.columns.spacing;
+  const setup = page.columns;
   return textColumns(page)
     .slice(1)
     .map(({ left }, i) => (
@@ -105,7 +105,10 @@ export function ColumnRules({
         key={i}
         aria-hidden="true"
         className="doc-column-rule"
-        style={{ left: pixels(page.margins.left + left - gap / 2), height }}
+        style={{
+          left: pixels(page.margins.left + left - (setup.gaps?.[i] ?? setup.spacing) / 2),
+          height,
+        }}
       />
     ));
 }
