@@ -3,7 +3,7 @@
 // Presence is never a change: nothing of it is in the file, its history or undo.
 
 import type { Range, Touched } from '@usual-office/core';
-import type { Presence } from '@usual-office/core/protocol';
+import type { Presence, TextPlace } from '@usual-office/core/protocol';
 
 /** A sheet's rows and columns, as the engine bounds them. */
 const MAX_ROWS = 1_048_576;
@@ -13,6 +13,10 @@ const MAX_COLS = 16_384;
 export const MAX_PRESENCE_RANGES = 50;
 /** The longest sheet ID taken (the app's are UUIDs). */
 const MAX_SHEET_ID = 100;
+/** The longest paragraph ID taken (the app's are a few characters). */
+const MAX_PARAGRAPH_ID = 100;
+/** Past the longest text a paragraph could have in a file the server takes. */
+const MAX_TEXT_OFFSET = 1 << 30;
 /**
  * Presence messages per second per connection, kept up, past which they are dropped (the
  * connection stays open). The app sends its pointer at most ten times a second.
@@ -61,6 +65,15 @@ function rangeOf(value: unknown): Range | undefined {
   };
 }
 
+/** A place in a document's text, or undefined when it is not one. */
+function textPlaceOf(value: unknown): TextPlace | undefined {
+  if (!isRecord(value)) return undefined;
+  const { paragraph, at } = value;
+  if (typeof paragraph !== 'string' || paragraph.length === 0) return undefined;
+  if (paragraph.length > MAX_PARAGRAPH_ID || !isIndex(at, MAX_TEXT_OFFSET)) return undefined;
+  return { paragraph, at };
+}
+
 /**
  * A presence as the protocol has it, rebuilt from only its own fields (nothing else is passed
  * on); `null` for nowhere; undefined when it is not one.
@@ -68,7 +81,7 @@ function rangeOf(value: unknown): Range | undefined {
 export function presenceOf(value: unknown): Presence | null | undefined {
   if (value === null) return null;
   if (!isRecord(value)) return undefined;
-  const { sheet, ranges, pointer, element } = value;
+  const { sheet, ranges, pointer, element, text } = value;
   if (typeof sheet !== 'string' || sheet.length === 0 || sheet.length > MAX_SHEET_ID) {
     return undefined;
   }
@@ -96,6 +109,13 @@ export function presenceOf(value: unknown): Presence | null | undefined {
     if (typeof element !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(element)) return undefined;
     presence.element = element;
   }
+  if (text !== undefined) {
+    if (!isRecord(text)) return undefined;
+    const anchor = textPlaceOf(text['anchor']);
+    const focus = textPlaceOf(text['focus']);
+    if (anchor === undefined || focus === undefined) return undefined;
+    presence.text = { anchor, focus };
+  }
   return presence;
 }
 
@@ -111,6 +131,8 @@ export type KeptPresence = {
   p?: [number, number, number, number];
   /** The element selected, on a page. */
   e?: string;
+  /** In a document, the selection: its anchor's paragraph and offset, then its focus's. */
+  t?: [string, number, string, number];
 };
 
 export function keepPresence(presence: Presence): KeptPresence {
@@ -122,10 +144,14 @@ export function keepPresence(presence: Presence): KeptPresence {
   const { pointer } = presence;
   if (pointer !== undefined) kept.p = [pointer.row, pointer.col, pointer.x, pointer.y];
   if (presence.element !== undefined) kept.e = presence.element;
+  const { text } = presence;
+  if (text !== undefined) {
+    kept.t = [text.anchor.paragraph, text.anchor.at, text.focus.paragraph, text.focus.at];
+  }
   return kept;
 }
 
-export function keptPresence({ s, r, a, p, e }: KeptPresence): Presence {
+export function keptPresence({ s, r, a, p, e, t }: KeptPresence): Presence {
   const ranges: Range[] = [];
   for (let i = 0; i + 3 < r.length; i += 4) {
     ranges.push({
@@ -138,6 +164,9 @@ export function keptPresence({ s, r, a, p, e }: KeptPresence): Presence {
   const presence: Presence = { sheet: s, ranges, active: { row: a[0], col: a[1] } };
   if (p !== undefined) presence.pointer = { row: p[0], col: p[1], x: p[2], y: p[3] };
   if (e !== undefined) presence.element = e;
+  if (t !== undefined) {
+    presence.text = { anchor: { paragraph: t[0], at: t[1] }, focus: { paragraph: t[2], at: t[3] } };
+  }
   return presence;
 }
 

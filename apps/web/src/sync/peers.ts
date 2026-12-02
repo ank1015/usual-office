@@ -83,7 +83,8 @@ const sameWhere = (a: Presence, b: Presence) =>
   a.sheet === b.sheet &&
   a.active.row === b.active.row &&
   a.active.col === b.active.col &&
-  JSON.stringify(a.ranges) === JSON.stringify(b.ranges);
+  JSON.stringify(a.ranges) === JSON.stringify(b.ranges) &&
+  JSON.stringify(a.text) === JSON.stringify(b.text);
 
 const samePointer = (a: Presence['pointer'], b: Presence['pointer']) =>
   a === b ||

@@ -54,6 +54,16 @@ export type Change = {
   before?: string;
 };
 
+/** How a change is applied. */
+export type ApplyOptions = {
+  /**
+   * Undone with the change before it when that one was applied with the same group, and
+   * nothing came between: a document's typing, a word at a time (DOCS-EDIT-005). Each is still
+   * an envelope of its own, saved and sent as it is made.
+   */
+  group?: string | undefined;
+};
+
 /** What the editor tells of the changes it makes. */
 export type ChangeHandlers = {
   /** After each change: to save it. */
@@ -92,9 +102,19 @@ export type Editor = {
    * Applies operations as one change: all of them, or (one refused) none, with the refusal
    * shown. The change is saved, and undone as one. Returns whether it was applied.
    */
-  apply: (ops: Op | Op[]) => boolean;
+  apply: (ops: Op | Op[], options?: ApplyOptions) => boolean;
   undo: () => void;
   redo: () => void;
+  /**
+   * Tells `listener` the operations each undo or redo applied, once applied: a document puts
+   * its caret where they changed it. Returns how to stop.
+   */
+  onTravel: (listener: (ops: Op[]) => void) => () => void;
+  /**
+   * Tells `listener` of others' changes before they change the workbook (`receive`), as they
+   * are made on it as it is: a document moves its caret past them. Returns how to stop.
+   */
+  onReceive: (listener: (past: Op[]) => void) => () => void;
   /**
    * Makes a whole workbook file the workbook (an earlier version of it), as one change: saved,
    * and undone as one (`replaceWorkbook`).
@@ -112,8 +132,13 @@ export type Editor = {
   refused: (envelope: Envelope, cause: unknown) => void;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
   openSheet: (sheet: string) => void;
-  /** Gives the keyboard back to the cells. */
+  /** Gives the keyboard back to the cells, or to the open tab's own place for it (`keyboard`). */
   focusGrid: () => void;
+  /**
+   * A tab that takes the keyboard itself, not in the cells' input (a document's text): how to
+   * give it the keyboard. Set while it is drawn.
+   */
+  keyboard: RefObject<(() => void) | null>;
   /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
   zoom: number;
   setZoom: (zoom: number) => void;
@@ -174,6 +199,9 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   const steps = useRef(history);
   const cellInput = useRef<HTMLTextAreaElement>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
+  const keyboard = useRef<(() => void) | null>(null);
+  const [travelled] = useState(() => new Set<(ops: Op[]) => void>());
+  const [receivers] = useState(() => new Set<(past: Op[]) => void>());
   const [sheets, setSheets] = useState(() => book.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
@@ -203,7 +231,8 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
 
   function focusGrid() {
-    cellInput.current?.focus({ preventScroll: true });
+    if (keyboard.current !== null) keyboard.current();
+    else cellInput.current?.focus({ preventScroll: true });
   }
 
   function openSheet(id: string) {
@@ -267,7 +296,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     }
   }
 
-  function apply(input: Op | Op[]): boolean {
+  function apply(input: Op | Op[], options?: ApplyOptions): boolean {
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
     const ops = growTables(book, Array.isArray(input) ? input : [input]);
@@ -288,10 +317,15 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
         ? previous
         : undefined,
     );
-    record({
-      undos: [...steps.current.undos, { ops: result.applied.reverse, sheet }].slice(-HISTORY),
-      redos: [],
-    });
+    const { undos } = steps.current;
+    const last = undos.at(-1);
+    const group = options?.group;
+    // Joined to the change before, its reverse first: undone, this one is undone before that.
+    const joined =
+      group !== undefined && last?.group === group && last.sheet === sheet
+        ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
+        : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
+    record({ undos: joined, redos: [] });
     changed(result.applied.changed, ops, sheet);
     return true;
   }
@@ -322,6 +356,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     setError(undefined);
     // Back on the sheet the change was made on, when it is still there.
     changed(result.applied.changed, [], entry.sheet);
+    for (const listener of travelled) listener(entry.ops);
     focusGrid();
   }
 
@@ -401,6 +436,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
         if (at !== undefined) origin = { sheet: editing.sheet, ...at };
       }
     }
+    for (const listener of receivers) listener(past);
     const changes = change();
     record(moved);
     if (selected !== undefined) setSelection(selected);
@@ -438,6 +474,14 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    onTravel: (listener) => {
+      travelled.add(listener);
+      return () => travelled.delete(listener);
+    },
+    onReceive: (listener) => {
+      receivers.add(listener);
+      return () => receivers.delete(listener);
+    },
     restore,
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
@@ -445,6 +489,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     refused: showRefusal,
     openSheet,
     focusGrid,
+    keyboard,
     zoom,
     setZoom,
     cellInput,

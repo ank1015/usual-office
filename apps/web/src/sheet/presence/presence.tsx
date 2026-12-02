@@ -7,6 +7,7 @@ import type { Author } from '@usual-office/core';
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 
 import type { Present } from '../../sync/peers.ts';
+import type { Where } from '../../sync/presence.ts';
 import type { PresenceLink } from '../../sync/session.ts';
 import type { Editor } from '../editor.tsx';
 import { BRANDS } from '../history/AuthorBadge.tsx';
@@ -35,8 +36,11 @@ export function useReportPresence(
   link: PresenceLink | undefined,
   editor: Editor,
   element?: string | undefined,
+  text?: Where['text'],
 ): void {
   const { sheet, selection } = editor;
+  // Its JSON, so that a selection read again the same is not sent again.
+  const textKey = text === undefined ? undefined : JSON.stringify(text);
   useEffect(() => {
     link?.here.where({
       sheet,
@@ -44,8 +48,10 @@ export function useReportPresence(
       active: selection.active,
       // On a page, the element selected in Edit mode (decision 0022).
       ...(element === undefined ? {} : { element }),
+      // In a document, the selection in its text (decision 0029).
+      ...(textKey === undefined ? {} : { text: JSON.parse(textKey) as Where['text'] }),
     });
-  }, [link, sheet, selection, element]);
+  }, [link, sheet, selection, element, textKey]);
   useEffect(() => {
     if (link === undefined) return;
     const { here } = link;

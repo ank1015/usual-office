@@ -58,7 +58,12 @@ export function cross(book: Workbook, later: Op[], earlier: Op[]): [Op[], Op[]] 
 }
 
 /** A step of undo or redo: the operations that go back (or forward), and the sheet it was on. */
-export type Step = { ops: Op[]; sheet: string };
+export type Step = {
+  ops: Op[];
+  sheet: string;
+  /** Changes applied in one group are one step (`ApplyOptions` in `sheet/editor.tsx`). */
+  group?: string | undefined;
+};
 
 /**
  * Steps of undo (or redo), the next to apply last, moved past others' changes `past`, which

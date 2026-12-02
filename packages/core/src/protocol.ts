@@ -33,6 +33,9 @@ import type { Author, Envelope, Range } from '../wasm/usual_wasm.js';
  */
 export type GridPoint = { row: number; col: number; x: number; y: number };
 
+/** A place in a document's text: a paragraph's ID and an offset in its text, in UTF-16. */
+export type TextPlace = { paragraph: string; at: number };
+
 /** Where someone is in a workbook. */
 export type Presence = {
   /** The sheet's ID. */
@@ -47,6 +50,12 @@ export type Presence = {
   pointer?: GridPoint | undefined;
   /** On a page (decision 0022): the ID of the element selected in Edit mode, if one is. */
   element?: string | undefined;
+  /**
+   * In a document (decision 0029): the selection's two ends, the caret at `focus`. The sheet's
+   * own fields are still sent (A1), so that a device that does not know this reads it as being
+   * on the tab, as its dot shows.
+   */
+  text?: { anchor: TextPlace; focus: TextPlace } | undefined;
 };
 
 /**

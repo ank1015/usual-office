@@ -25,6 +25,8 @@ export type Where = {
   active: { row: number; col: number };
   /** On a page, the element selected (decision 0022). */
   element?: string | undefined;
+  /** In a document, the selection in its text (decision 0029). */
+  text?: Presence['text'];
 };
 
 /** The clock, so that tests can give their own. */
