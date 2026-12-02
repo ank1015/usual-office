@@ -2,7 +2,9 @@
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
-import { deleteAcrossCells } from './table/deleteRange.ts';
+import { removeTable } from './table/blocks.ts';
+import { selectedTable } from './table/commands.ts';
+import { deleteAcrossCells, leadingTableInRange } from './table/deleteRange.ts';
 import { readingOrder } from './table/grid.ts';
 import type {
   DocStyle,
@@ -119,6 +121,7 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
 
 /** Replacing a rectangular cell selection starts in its upper left cell. */
 export function replacementStart(index: DocIndex, start: Place, end: Place): Place {
+  if (leadingTableInRange(index, start, end)) return { paragraph: end.paragraph, at: 0 };
   const paragraph = index.cellRange(start, end)?.[0]?.cell.paragraphs[0];
   return paragraph ? { paragraph: paragraph.id, at: 0 } : start;
 }
@@ -180,6 +183,19 @@ export function enter(index: DocIndex, sheet: string, selection: DocSelection): 
   const { start, end } = index.ordered(selection);
   const paragraph = index.paragraph(start.paragraph);
   if (paragraph === undefined) return undefined;
+  const firstBlock = index.doc.blocks[0];
+  if (
+    collapsed(selection) &&
+    start.at === 0 &&
+    firstBlock?.kind === 'table' &&
+    firstBlock.rows[0]?.cells[0]?.paragraphs[0]?.id === paragraph.id
+  ) {
+    const id = newParagraphId(index);
+    return {
+      ops: [{ type: 'insertParagraphs', sheet, paragraphs: [{ id, style: 'Normal' }] }],
+      selection: caretAt({ paragraph: id, at: 0 }),
+    };
+  }
   if (collapsed(selection) && paragraph.list !== undefined && lengthOf(paragraph) === 0) {
     return { ops: [outOfList(sheet, paragraph.id)], selection };
   }
@@ -228,6 +244,8 @@ export function backspace(
   selection: DocSelection,
   word = false,
 ): Edit | undefined {
+  const table = selectedTable(index, selection);
+  if (table) return removeTable(index, sheet, table);
   const removed = deleteSelection(index, sheet, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -242,7 +260,7 @@ export function backspace(
     };
   }
   if (paragraph.list !== undefined) return { ops: [outOfList(sheet, paragraph.id)], selection };
-  const toc = adjacentContents(index, paragraph.id, -1);
+  const toc = adjacentObject(index, paragraph.id, -1);
   if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
   const before = index.paragraphs[index.indexOf(paragraph.id) - 1];
   if (
@@ -279,7 +297,7 @@ export function deleteForward(
       selection,
     };
   }
-  const toc = adjacentContents(index, paragraph.id, 1);
+  const toc = adjacentObject(index, paragraph.id, 1);
   if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
   if (!next || index.cells.get(next.id)?.position !== index.cells.get(paragraph.id)?.position)
@@ -287,12 +305,12 @@ export function deleteForward(
   return { ops: [{ type: 'joinParagraphs', sheet, paragraph: paragraph.id }], selection };
 }
 
-function adjacentContents(index: DocIndex, paragraph: string, direction: number) {
+function adjacentObject(index: DocIndex, paragraph: string, direction: number) {
   if (index.container !== undefined) return undefined;
   const blocks = index.doc.blocks;
   const at = blocks.findIndex((block) => block.id === paragraph);
   const next = at < 0 ? undefined : blocks[at + direction];
-  return next?.kind === 'toc' ? next : undefined;
+  return next?.kind === 'toc' || next?.kind === 'sheetTable' ? next : undefined;
 }
 
 /**

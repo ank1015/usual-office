@@ -1,6 +1,13 @@
 import type { Op } from '@usual-office/core';
 import { type DocIndex, lengthOf, type Place } from '../model.ts';
 
+/** A selection starting at the first editable position includes the grid when it continues into body text. */
+export function leadingTableInRange(index: DocIndex, start: Place, end: Place) {
+  if (start.at !== 0 || index.cells.has(end.paragraph)) return;
+  const grid = index.cells.get(start.paragraph)?.grid;
+  if (grid?.cells[0]?.cell.paragraphs[0]?.id === start.paragraph) return grid.table.id;
+}
+
 /** A range crossing a cell boundary clears the selected cells. Whole body blocks between
  * its ends are removed by ID, so their tables (including merged cells) undo intact. */
 export function deleteAcrossCells(
@@ -20,6 +27,8 @@ export function deleteAcrossCells(
     const from = body.findIndex((b) => b.id === (first?.grid.table.id ?? start.paragraph));
     const to = body.findIndex((b) => b.id === (last?.grid.table.id ?? end.paragraph));
     for (const b of body.slice(from + 1, to)) gone.add(b.id);
+    const leading = leadingTableInRange(index, start, end);
+    if (leading) gone.add(leading);
     const tail = last?.grid.cells.at(-1)?.cell.paragraphs.at(-1);
     if (last && tail?.id === end.paragraph && end.at === lengthOf(tail))
       gone.add(last.grid.table.id);

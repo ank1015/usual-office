@@ -64,7 +64,9 @@ import {
 } from './edits.ts';
 import { locateCellParagraphs } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
-import { tableKey } from './table/keys.ts';
+import { tableEndOp, withTableEnd } from './table/blocks.ts';
+import { cellSelection, selectedTable } from './table/commands.ts';
+import { openCellMenu, tableKey } from './table/keys.ts';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 import type { CellValues } from './insert/cellValues.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
@@ -130,7 +132,7 @@ type Measure = { json: string; lines: number[]; starts: Map<number, number | und
 
 export function readDoc(editor: Pick<Editor, 'workbook' | 'sheet'>): Doc | undefined {
   try {
-    return editor.workbook.doc(editor.sheet);
+    return withTableEnd(editor.workbook.doc(editor.sheet));
   } catch {
     // Not a document (any more): its tab is about to be shown as its kind is.
     return undefined;
@@ -244,13 +246,15 @@ export class DocController {
       const dom = readSelection(root);
       if (dom !== undefined && index.has(dom.anchor.paragraph) && index.has(dom.focus.paragraph)) {
         // Native selectionchange may coalesce two moves. Record the position seen by each key.
-        if (!sameSelection(keptSelection(), dom)) this.#keep(dom);
+        const kept = keptSelection();
+        if (kept?.cells && sameSelection(kept, dom)) return kept;
+        if (!sameSelection(kept, dom)) this.#keep(dom);
         return dom;
       }
     }
     const kept = docView().sheet === this.#editor?.sheet ? keptSelection() : undefined;
     if (kept !== undefined && index.has(kept.anchor.paragraph) && index.has(kept.focus.paragraph)) {
-      return { anchor: index.clamp(kept.anchor), focus: index.clamp(kept.focus) };
+      return { ...kept, anchor: index.clamp(kept.anchor), focus: index.clamp(kept.focus) };
     }
     return caretAt(index.start());
   }
@@ -283,6 +287,8 @@ export class DocController {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
     if (docView().mode === 'Viewing') return false;
+    const end = tableEndOp(this.#body()?.doc, editor.sheet);
+    if (end) edit = { ...edit, ops: [end, ...edit.ops] };
     if (docView().mode === 'Suggesting') {
       try {
         edit = suggestEdit(editor.workbook, editor.sheet, edit, {
@@ -529,7 +535,19 @@ export class DocController {
       // Written into the DOM as the keyboard is given back (`focusText`).
       selectAll: () => {
         const index = this.#current();
-        if (index !== undefined) this.#keep({ anchor: index.start(), focus: index.end() });
+        const at = this.#selection();
+        if (!index || !at) return;
+        const grid = index.cells.get(at.focus.paragraph)?.grid;
+        const whole =
+          grid && index.cells.get(at.anchor.paragraph)?.grid === grid && !selectedTable(index, at);
+        this.#keep(
+          whole
+            ? cellSelection(
+                grid.at(0, 0)?.cell,
+                grid.at(grid.table.rows.length - 1, grid.table.columns.length - 1)?.cell,
+              )
+            : { anchor: index.start(), focus: index.end() },
+        );
       },
     };
   }
@@ -731,6 +749,7 @@ export class DocController {
   readonly #selectionChanged = () => {
     const root = this.#root;
     if (root === null || this.#composing !== undefined || this.#stale) return;
+    if (docView().sheetTable && document.activeElement?.closest('[data-sheet-table]')) return;
     const at = readSelection(root);
     if (at === undefined) return;
     if (sameSelection(keptSelection(), at)) return;
@@ -866,11 +885,27 @@ export class DocController {
       newComment();
       return;
     }
+    if (
+      e.shiftKey &&
+      e.key === 'F10' &&
+      index.cells.has(at.focus.paragraph) &&
+      openCellMenu(this.#root, at.focus)
+    ) {
+      done();
+      return;
+    }
     const tableMove = !mod && !e.altKey && tableKey(index, at, sheet, e, this.#root);
     if (tableMove) {
       done();
       if ('ops' in tableMove) this.#perform(tableMove);
-      else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
+      else if ('linked' in tableMove) {
+        this.#root
+          ?.querySelector<HTMLElement>(`[data-sheet-table="${CSS.escape(tableMove.linked)}"]`)
+          ?.focus();
+      } else if ('anchor' in tableMove) {
+        this.#keep(tableMove, true);
+        this.focusText();
+      } else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
       return;
     }
     if (e.key === 'Escape' && surfaceAt(this.#body(), at.focus.paragraph)) {

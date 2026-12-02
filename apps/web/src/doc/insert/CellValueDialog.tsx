@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useEditor } from '../../sheet/editor.tsx';
 import { sheetPrefix } from '../../sheet/formula/tokens.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
-import type { DocFinder } from '../docState.ts';
+import { insertBlocks } from '../table/blocks.ts';
+import { setDocView, type DocFinder } from '../docState.ts';
 import { typeText } from '../edits.ts';
 import { OBJECT_CHARACTER } from '../model.ts';
 import { cellAddressPart, cellSource, readCellValue } from './cellValues.ts';
@@ -64,22 +65,12 @@ function WorkbookDialog({
     if (!valid || target === undefined || target.finder !== editor) return;
     const { index, selection } = target;
     if (table) {
-      const after = selection.focus.paragraph;
-      if (!index.doc.blocks.some((b) => b.kind === 'paragraph' && b.id === after)) return;
-      if (
-        !editor.perform({
-          ops: [
-            {
-              type: 'insertParagraphs',
-              sheet,
-              after,
-              paragraphs: [{ kind: 'sheetTable', id: crypto.randomUUID(), ref, formatting }],
-            },
-          ],
-          selection,
-        })
-      )
-        return;
+      const id = crypto.randomUUID();
+      const ops = insertBlocks(index, selection, sheet, [
+        { kind: 'sheetTable', id, ref, formatting },
+      ]);
+      if (!ops || !editor.perform({ ops, selection })) return;
+      setDocView({ sheetTable: id });
       close();
       queueMicrotask(focusGrid);
       return;
