@@ -4,7 +4,14 @@
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
 import { type CSSProperties, memo, useContext } from 'react';
 
-import { HYPERLINK_COLOR, textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import {
+  HYPERLINK_COLOR,
+  LINE_SEPARATOR,
+  textOf,
+  type Place,
+  runsIn,
+  shownParagraph,
+} from './model.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 import type { CellValues } from './insert/cellValues.ts';
@@ -104,6 +111,8 @@ export const Piece = memo(
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
+    const breakEnd =
+      last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
     const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
     return (
       <p
@@ -116,7 +125,7 @@ export const Piece = memo(
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
         style={css}
       >
-        {(runs.length === 0 || emptyLine) && <br />}
+        {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
           const look = runStyle(style, run.marks);
           revisionStyle(look, run.marks, markup, person);
@@ -133,16 +142,22 @@ export const Piece = memo(
               />
             );
           }
+          const text = run.text.replaceAll(LINE_SEPARATOR, '\n');
           return run.marks.link === undefined ? (
             <span key={run.from} data-at={run.from} style={look}>
-              {run.text}
+              {text}
             </span>
           ) : (
             <RunLink key={run.from} at={run.from} address={run.marks.link} style={look}>
-              {run.text}
+              {text}
             </RunLink>
           );
         })}
+        {breakEnd && (
+          <span className="doc-break-end" data-at={to} data-caret={cellCaret === to || undefined}>
+            <br />
+          </span>
+        )}
       </p>
     );
   },
@@ -190,7 +205,7 @@ export function piecesOf(paragraph: Paragraph, layout: PageLayout, json: string)
       i === 0 ||
       (current &&
         p.from > 0 &&
-        p.from < length &&
+        (p.from < length || (p.from === length && text.endsWith(LINE_SEPARATOR))) &&
         !(text.charCodeAt(p.from) >= 0xdc00 && text.charCodeAt(p.from) <= 0xdfff)),
   );
   return kept.map((piece, i) => ({

@@ -86,6 +86,7 @@ import {
   DocIndex,
   type DocSelection,
   lengthOf,
+  LINE_SEPARATOR,
   marksAt,
   nextWord,
   type Place,
@@ -367,6 +368,12 @@ export class DocController {
       const list = after === undefined ? undefined : autoList(after, sheet, edit.selection.focus);
       if (list !== undefined) this.#perform(list);
     }
+  }
+
+  #insertSpacing(text: string, at: DocSelection) {
+    // A keyboard command is one undo step, independent of adjacent typing.
+    this.#typing = undefined;
+    this.#type(text, at);
   }
 
   /** A clipboard result belongs to the open document and the selection that requested it. */
@@ -821,8 +828,10 @@ export class DocController {
           ),
         );
         return;
-      case 'insertParagraph':
-      case 'insertLineBreak': {
+      case 'insertLineBreak':
+        this.#insertSpacing(LINE_SEPARATOR, at);
+        return;
+      case 'insertParagraph': {
         const afterPicture = selectedPictureEnd(index, at);
         this.#perform(enter(index, sheet, afterPicture ? caretAt(afterPicture) : at));
         return;
@@ -1072,7 +1081,8 @@ export class DocController {
       // In a list, at a paragraph's start or over several: a level in, or out (DOCS-PARA-001).
       const { start, end } = index.ordered(at);
       const inList = index.between(start, end).some((p) => p.list !== undefined);
-      if (inList && (!collapsed(at) || at.focus.at === 0)) act.indent(e.shiftKey ? -1 : 1);
+      if (collapsed(at) ? at.focus.at === 0 : inList) act.indent(e.shiftKey ? -1 : 1);
+      else if (!e.shiftKey) this.#insertSpacing('    ', at);
     }
   };
 

@@ -207,6 +207,21 @@ test('[DOCS-KEY-003] typing on a trailing manual break creates text on its new l
   await expect
     .poll(async () => (await first.boundingBox())?.height ?? 0)
     .toBeGreaterThan(singleLine.height + 8);
+  await expect
+    .poll(() =>
+      first.evaluate((element) => {
+        const caret = getSelection();
+        if (!caret?.focusNode || !caret.rangeCount) return 0;
+        const range = caret.getRangeAt(0);
+        const rect =
+          range.getClientRects()[0] ??
+          (caret.focusNode instanceof Element
+            ? caret.focusNode.getBoundingClientRect()
+            : undefined);
+        return rect ? rect.top - element.getBoundingClientRect().top : 0;
+      }),
+    )
+    .toBeGreaterThan(8);
   await key(page, 'ControlOrMeta+z');
   await expect(first).toHaveText('Alpha');
   await key(page, 'Shift+Enter');

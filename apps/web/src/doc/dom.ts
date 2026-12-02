@@ -101,6 +101,9 @@ export function domOf(
       const index = [...piece.childNodes].indexOf(run);
       return { node: piece, offset: index + place.at - start };
     }
+    // After a line feed the new line belongs to the next run, including its empty placeholder.
+    if (place.at === start + length && run.textContent?.endsWith('\n') && run.nextElementSibling)
+      continue;
     const text = run.firstChild;
     if (text !== null) {
       return { node: text, offset: Math.min(place.at - start, text.textContent?.length ?? 0) };
@@ -326,6 +329,8 @@ export function measureLines(pieces: readonly HTMLElement[], scale: number) {
     const below = bounds[local] ?? 0;
     const range = new Range();
     for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
+      if (run.classList.contains('doc-break-end') && run.getBoundingClientRect().top >= below - 1)
+        return numberOf(run, 'at');
       if (isObject(run)) {
         if (objectBox(run).top >= below - 1) return numberOf(run, 'at');
         continue;
