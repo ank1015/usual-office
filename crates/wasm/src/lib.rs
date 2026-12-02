@@ -442,6 +442,26 @@ impl Workbook {
         to_js(&self.inner.page(sheet).map_err(error)?)
     }
 
+    /// A document's content: its page, and its paragraphs, each list paragraph with its label.
+    ///
+    /// # Errors
+    ///
+    /// When no tab has the ID, or it is not a document.
+    #[wasm_bindgen(unchecked_return_type = "Doc")]
+    pub fn doc(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.doc(sheet).map_err(error)?)
+    }
+
+    /// The styles every document has, as Word's built-in ones.
+    ///
+    /// # Errors
+    ///
+    /// Never, in practice: when they cannot be turned into JavaScript values.
+    #[wasm_bindgen(js_name = docStyles, unchecked_return_type = "DocStyle[]")]
+    pub fn doc_styles(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.doc_styles())
+    }
+
     /// The sheet's pivot table definitions.
     ///
     /// # Errors

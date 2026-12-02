@@ -116,7 +116,8 @@ impl From<PageRead> for Page {
 }
 
 impl Workbook {
-    /// Adds a tab of a kind after the last: a sheet, or a page with nothing on it.
+    /// Adds a tab of a kind after the last: a sheet, a page with nothing on it, or a document
+    /// of one empty paragraph.
     pub(crate) fn add_tab(
         &mut self,
         id: String,
@@ -126,8 +127,10 @@ impl Workbook {
         self.add_sheet(id, name)?;
         let tab = self.sheets.last_mut().expect("just added");
         tab.kind = kind;
-        if kind == SheetKind::Html {
-            tab.page = Some(Page::default());
+        match kind {
+            SheetKind::Sheet => {}
+            SheetKind::Html => tab.page = Some(Page::default()),
+            SheetKind::Doc => tab.doc = Some(crate::doc::Doc::default()),
         }
         Ok(())
     }
@@ -213,6 +216,15 @@ impl Workbook {
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }
             | Op::SetPageBinding {}
+            | Op::InsertText { .. }
+            | Op::DeleteText { .. }
+            | Op::FormatText { .. }
+            | Op::SplitParagraph { .. }
+            | Op::JoinParagraphs { .. }
+            | Op::SetParagraph { .. }
+            | Op::InsertParagraphs { .. }
+            | Op::RemoveParagraphs { .. }
+            | Op::SetDoc { .. }
             | Op::AddComment {
                 element: Some(_), ..
             }

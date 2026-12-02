@@ -39,6 +39,7 @@ fn apply_all(workbook: &mut Workbook, ops: Vec<Json>) {
 /// A workbook with something of every kind: tables, names, charts, pivots, slicers, comments,
 /// notes, links, rules, validation, a filter, outlines, drawings, components, merges, formats,
 /// borders, page layout, frozen panes, and a hidden sheet.
+#[allow(clippy::too_many_lines)]
 fn rich() -> Workbook {
     let mut workbook = Workbook::new();
     let mut ops = Vec::new();
@@ -125,6 +126,20 @@ fn rich() -> Workbook {
         json!({"type": "addTab", "id": "page", "name": "Page1", "kind": "html"}),
         json!({"type": "setPage", "sheet": "page", "html": "<main><h1></h1><p class='x'>Two &amp; three</p></main>"}),
         json!({"type": "allowDomain", "domain": "api.example.org"}),
+        json!({"type": "addTab", "id": "doc", "name": "Memo", "kind": "doc"}),
+        json!({"type": "setDoc", "sheet": "doc", "paragraphs": [
+            {"id": "h", "style": "Heading 1", "runs": [{"text": "Plan"}], "align": "center"},
+            {"id": "a", "style": "Normal", "runs": [
+                {"text": "Ship "},
+                {"text": "the 😀 app", "bold": true, "color": "#C8571B"},
+                {"text": " soon", "italic": true}
+            ], "spaceAfter": 4},
+            {"id": "b", "style": "Normal", "runs": [{"text": "One"}],
+                "list": {"kind": "number", "level": 0}},
+            {"id": "c", "style": "Normal", "runs": [{"text": "Two", "underline": true}],
+                "list": {"kind": "number", "level": 1, "format": "a)"}},
+            {"id": "d", "style": "Quote", "runs": []}
+        ]}),
     ]);
     apply_all(&mut workbook, ops);
     workbook
@@ -319,6 +334,38 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "addComment", "sheet": "page", "row": 0, "col": 0, "id": "pc1", "author": "Ann", "text": "Bigger?", "at": 1.0, "element": "u2"}),
         json!({"type": "deleteRows", "sheet": S, "start": 0, "end": 5}),
         json!({"type": "replaceWorkbook", "file": file::to_json(&Workbook::new())}),
+        // A document's edits (DOCS-MODEL-006).
+        json!({"type": "addTab", "id": "doc-2", "name": "Letter", "kind": "doc"}),
+        json!({"type": "duplicateSheet", "sheet": "doc", "id": "doc-copy"}),
+        json!({"type": "removeSheet", "sheet": "doc"}),
+        json!({"type": "insertText", "sheet": "doc", "paragraph": "a", "at": 9, "text": "new "}),
+        json!({"type": "insertText", "sheet": "doc", "paragraph": "a", "at": 0, "text": "Now",
+            "marks": {"size": 14, "highlight": "#ffff00"}}),
+        json!({"type": "insertText", "sheet": "doc", "paragraph": "d", "at": 0, "text": "Said"}),
+        json!({"type": "insertText", "sheet": "doc", "paragraph": "a", "at": 2, "text": ""}),
+        json!({"type": "deleteText", "sheet": "doc", "paragraph": "a", "from": 3, "to": 16}),
+        json!({"type": "deleteText", "sheet": "doc", "paragraph": "a", "from": 9, "to": 11}),
+        json!({"type": "formatText", "sheet": "doc", "paragraph": "a", "from": 2, "to": 18,
+            "marks": {"bold": null, "italic": false, "font": "Georgia", "script": "super"}}),
+        json!({"type": "formatText", "sheet": "doc", "paragraph": "a", "from": 5, "to": 8,
+            "marks": {"bold": true}}),
+        json!({"type": "splitParagraph", "sheet": "doc", "paragraph": "a", "at": 7, "id": "a2"}),
+        json!({"type": "splitParagraph", "sheet": "doc", "paragraph": "h", "at": 4, "id": "h2"}),
+        json!({"type": "joinParagraphs", "sheet": "doc", "paragraph": "a"}),
+        json!({"type": "joinParagraphs", "sheet": "doc", "paragraph": "h"}),
+        json!({"type": "joinParagraphs", "sheet": "doc", "paragraph": "c"}),
+        json!({"type": "setParagraph", "sheet": "doc", "paragraph": "a", "style": "Heading 2",
+            "settings": {"spaceAfter": null, "indentFirst": -18, "lineSpacing": 1.15,
+                "list": {"kind": "bullet", "level": 2, "bullet": "→"}}}),
+        json!({"type": "setParagraph", "sheet": "doc", "paragraph": "a", "style": "Normal"}),
+        json!({"type": "insertParagraphs", "sheet": "doc", "after": null, "paragraphs": [
+            {"id": "n1", "style": "Title", "runs": [{"text": "Top"}], "label": "ignored"},
+            {"id": "n2", "style": "Subtitle", "runs": [{"text": "x"}, {"text": "y"}]}
+        ]}),
+        json!({"type": "removeParagraphs", "sheet": "doc", "paragraphs": ["h", "b", "c"]}),
+        json!({"type": "setDoc", "sheet": "doc", "paragraphs": [
+            {"id": "z", "style": "No Spacing", "runs": [{"text": "All new", "strike": true}]}
+        ]}),
     ];
     let mut samples: Vec<Vec<Op>> = singles.into_iter().map(|value| vec![op(value)]).collect();
     // Checkbox toggling needs checkboxes first; a page setup starts from the sheet's own.
@@ -341,6 +388,17 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
             .map(|row| op(json!({"type": "setCell", "sheet": "list", "row": 20 + row, "col": 0, "input": row.to_string()})))
             .collect(),
     );
+    // An edit across paragraphs: the end of one and the start of the next taken out, and the
+    // two joined; and a document's edit made with another kind of change.
+    samples.push(vec![
+        op(json!({"type": "deleteText", "sheet": "doc", "paragraph": "a", "from": 11, "to": 20})),
+        op(json!({"type": "deleteText", "sheet": "doc", "paragraph": "b", "from": 0, "to": 1})),
+        op(json!({"type": "joinParagraphs", "sheet": "doc", "paragraph": "a"})),
+    ]);
+    samples.push(vec![
+        op(json!({"type": "insertText", "sheet": "doc", "paragraph": "d", "at": 0, "text": "A"})),
+        op(json!({"type": "setCell", "sheet": S, "row": 60, "col": 0, "input": "b"})),
+    ]);
     samples.push(vec![
         op(json!({"type": "addSheet", "id": "more", "name": "More"})),
         op(json!({"type": "setCell", "sheet": "more", "row": 0, "col": 0, "input": "=Sheet1!B2"})),
@@ -500,7 +558,10 @@ fn a_refused_restore_changes_nothing() {
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"formats": {"removed": [r(90, 0, 90, 0)], "added": []}}}]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"cells": [{"row": 0, "col": 0, "input": " "}]}}]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"name": "List"}}]}),
-        json!({"type": "restore", "drop": [S, "report", "list", "page"]}),
+        json!({"type": "restore", "drop": [S, "report", "list", "page", "doc"]}),
+        json!({"type": "restore", "sheets": [{"sheet": "doc", "parts": {"doc": {"page": {"width": 612, "height": 792, "margins": {"top": 72, "right": 72, "bottom": 72, "left": 72}}, "paragraphs": []}}}]}),
+        json!({"type": "restore", "sheets": [{"sheet": "doc", "parts": {"doc": {"page": {"width": 612, "height": 792, "margins": {"top": 72, "right": 72, "bottom": 72, "left": 72}}, "paragraphs": [{"id": "x", "style": "Normal", "runs": [{"text": "a"}, {"text": "b"}]}]}}}]}),
+        json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"doc": {"page": {"width": 612, "height": 792, "margins": {"top": 72, "right": 72, "bottom": 72, "left": 72}}, "paragraphs": [{"id": "x", "style": "Normal"}]}}}]}),
         json!({"type": "restore", "order": [S]}),
         json!({"type": "restore", "sheets": [{"sheet": S, "parts": {"charts": {"order": ["nope"], "items": []}}}]}),
         json!({"type": "restore", "put": [{"id": S, "at": 0, "parts": {"name": "Again"}}]}),

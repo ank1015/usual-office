@@ -9,6 +9,7 @@
 pub mod border;
 pub mod cell;
 pub mod data;
+mod doc;
 mod envelope;
 mod error;
 pub mod file;
@@ -42,6 +43,10 @@ pub use border::{
 };
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
+pub use doc::{
+    Doc, DocMargins, DocPage, DocStyle, LETTER, MarkChanges, Marks, NumberingFormat, Paragraph,
+    ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript, doc_styles,
+};
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;
 pub use format::{

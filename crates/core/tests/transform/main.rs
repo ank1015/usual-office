@@ -9,6 +9,7 @@ use usual_core::{CellRef, Op, Workbook};
 const ONE: &str = "sheet-1";
 const TWO: &str = "sheet-2";
 const PAGE: &str = "page-1";
+const DOC: &str = "doc-1";
 
 /// An operation from its JSON, as the app sends it.
 fn op(value: Json) -> Op {
@@ -74,6 +75,17 @@ fn book() -> Workbook {
     ops.push(op(
         json!({ "type": "allowDomain", "domain": "api.example.org" }),
     ));
+    // A document: a heading `p1` and two paragraphs, `p2` (bold in part) and `p3`.
+    ops.push(op(
+        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
+    ));
+    ops.push(op(json!({ "type": "setDoc", "sheet": DOC, "paragraphs": [
+        { "id": "p1", "style": "Heading 1", "runs": [{ "text": "Sales" }] },
+        { "id": "p2", "style": "Normal",
+            "runs": [{ "text": "Up " }, { "text": "ten", "bold": true }, { "text": " percent" }] },
+        { "id": "p3", "style": "Normal", "runs": [{ "text": "More soon" }],
+            "list": { "kind": "bullet", "level": 0 } },
+    ] })));
     for row in 1..=10 {
         ops.push(set(ONE, &format!("A{row}"), &row.to_string()));
     }
@@ -273,12 +285,21 @@ fn variant(op: &Op) -> usize {
         Op::SetPageStyle { .. } => 120,
         Op::AllowDomain { .. } => 121,
         Op::RemoveDomain { .. } => 122,
+        Op::InsertText { .. } => 123,
+        Op::DeleteText { .. } => 124,
+        Op::FormatText { .. } => 125,
+        Op::SplitParagraph { .. } => 126,
+        Op::JoinParagraphs { .. } => 127,
+        Op::SetParagraph { .. } => 128,
+        Op::InsertParagraphs { .. } => 129,
+        Op::RemoveParagraphs { .. } => 130,
+        Op::SetDoc { .. } => 131,
         // Made before decision 0026, read and never made: it has no sample.
         Op::SetPageBinding {} => unreachable!("a page's binding is never made"),
     }
 }
 
-const VARIANTS: usize = 123;
+const VARIANTS: usize = 132;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -395,6 +416,21 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "setPageStyle", "sheet": PAGE, "styles": { "background": "#f6f7f9" } }),
         json!({ "type": "allowDomain", "domain": "cdn.jsdelivr.net" }),
         json!({ "type": "removeDomain", "domain": "api.example.org" }),
+        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p2", "at": 3,
+            "text": "by " }),
+        json!({ "type": "deleteText", "sheet": DOC, "paragraph": "p2", "from": 2, "to": 7 }),
+        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p2", "from": 0, "to": 6,
+            "marks": { "italic": true, "bold": null } }),
+        json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "p2", "at": 6,
+            "id": "p9" }),
+        json!({ "type": "joinParagraphs", "sheet": DOC, "paragraph": "p2" }),
+        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p3", "style": "Quote",
+            "settings": { "align": "right", "list": null } }),
+        json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1",
+            "paragraphs": [{ "id": "p8", "style": "Normal", "runs": [{ "text": "New" }] }] }),
+        json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["p3"] }),
+        json!({ "type": "setDoc", "sheet": DOC,
+            "paragraphs": [{ "id": "p1", "style": "Title", "runs": [{ "text": "Sales" }] }] }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),
         json!({ "type": "removeSheet", "sheet": TWO }),
         json!({ "type": "clearCells", "sheet": ONE, "ranges": [area("A3:A5"), area("C4")] }),

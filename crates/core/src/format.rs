@@ -22,7 +22,7 @@ impl<T> Change<T> {
         matches!(self, Self::Keep)
     }
 
-    fn apply_to(&self, value: &mut Option<T>)
+    pub(crate) fn apply_to(&self, value: &mut Option<T>)
     where
         T: Clone,
     {

@@ -336,6 +336,7 @@
 
   function tabHandle(cx, wb, info) {
     if (info.kind === 'page') return wrap('Page', new Page(cx, { wb: wb, tab: info.id }, info));
+    if (info.kind === 'doc') return wrap('Tab', new Tab(cx, { wb: wb, tab: info.id }, info));
     return wrap('Sheet', new Sheet(cx, { wb: wb, tab: info.id }, info));
   }
 

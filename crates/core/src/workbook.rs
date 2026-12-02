@@ -36,6 +36,8 @@ pub enum SheetKind {
     Sheet,
     /// A web page of its own: HTML, with its styles and scripts (decision 0021).
     Html,
+    /// A document: paragraphs of runs of text, laid out on pages (decision 0029).
+    Doc,
 }
 
 /// A sheet, as it is listed.
@@ -224,6 +226,15 @@ impl Workbook {
             | Op::RemoveElement { .. }
             | Op::MoveElement { .. }
             | Op::SetPageStyle { .. }) => self.edit_page(&op),
+            op @ (Op::InsertText { .. }
+            | Op::DeleteText { .. }
+            | Op::FormatText { .. }
+            | Op::SplitParagraph { .. }
+            | Op::JoinParagraphs { .. }
+            | Op::SetParagraph { .. }
+            | Op::InsertParagraphs { .. }
+            | Op::RemoveParagraphs { .. }
+            | Op::SetDoc { .. }) => self.edit_doc(op).map(|_| ()),
             // Made before decision 0026: it changes nothing.
             Op::SetPageBinding {} => Ok(()),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),

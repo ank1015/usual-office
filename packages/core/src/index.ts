@@ -57,6 +57,8 @@ import type {
   Component,
   Drawing,
   Page,
+  Doc,
+  DocStyle,
   InsertChartData,
   PivotData,
   PivotTable,
@@ -217,6 +219,19 @@ export type {
   Component,
   ComponentFallback,
   Page,
+  Doc,
+  DocMargins,
+  DocPage,
+  DocStyle,
+  MarkChanges,
+  Marks,
+  NumberingFormat,
+  Paragraph,
+  ParagraphAlign,
+  ParagraphChanges,
+  ParagraphList,
+  Run,
+  TextScript,
   ComponentImage,
   ComponentPlacement,
   Drawing,
@@ -521,6 +536,19 @@ export class Workbook implements Disposable {
   /** A page's content: its HTML and the ranges of sheets it reads (decision 0021). */
   page(sheet: string): Page {
     return call(() => this.#inner.page(sheet));
+  }
+
+  /**
+   * A document's content: its page and paragraphs, each list paragraph with the label it shows
+   * worked out from those before it.
+   */
+  doc(sheet: string): Doc {
+    return call(() => this.#inner.doc(sheet));
+  }
+
+  /** The paragraph styles a document can use, in the order the app lists them. */
+  docStyles(): DocStyle[] {
+    return call(() => this.#inner.docStyles());
   }
 
   /** The sheet's pivot table definitions. */

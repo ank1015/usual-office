@@ -82,7 +82,7 @@ export function scriptWorld(files: { meta: WorkbookMeta; book: Workbook }[]) {
           changed: new Date(NOW).toISOString(),
           tabs: f.book
             .sheets()
-            .map((t) => ({ name: t.name, kind: t.kind === 'html' ? 'page' : 'sheet' })),
+            .map((t) => ({ name: t.name, kind: t.kind === 'html' ? 'page' : t.kind })),
         })),
       );
     }

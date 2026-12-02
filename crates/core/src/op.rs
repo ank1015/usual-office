@@ -44,8 +44,8 @@ pub enum Op {
     },
     /// Adds a sheet after the last.
     AddSheet { id: String, name: String },
-    /// Adds a tab of a kind after the last: a sheet as `addSheet` does, or an empty page
-    /// (decision 0020).
+    /// Adds a tab of a kind after the last: a sheet as `addSheet` does, an empty page, or a
+    /// document of one empty paragraph, `p1` (decisions 0020, 0029).
     AddTab {
         id: String,
         name: String,
@@ -130,6 +130,81 @@ pub enum Op {
         sheet: String,
         #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string | null>"))]
         styles: crate::StyleChanges,
+    },
+    /// Puts text in a document's paragraph at `at` (UTF-16 code units from its start). With
+    /// `marks` (every mark it sets, as a run gives them) the text has those; without, the marks
+    /// of the text before `at`, or after it at the paragraph's start, or none in an empty one.
+    InsertText {
+        sheet: String,
+        paragraph: String,
+        #[serde(deserialize_with = "whole_number")]
+        at: u32,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        marks: Option<crate::Marks>,
+    },
+    /// Takes out the text of a document's paragraph from `from` to `to`.
+    DeleteText {
+        sheet: String,
+        paragraph: String,
+        #[serde(deserialize_with = "whole_number")]
+        from: u32,
+        #[serde(deserialize_with = "whole_number")]
+        to: u32,
+    },
+    /// Sets marks on the text of a document's paragraph from `from` to `to`: each a value, or
+    /// `null` to take it out (back to the style's).
+    FormatText {
+        sheet: String,
+        paragraph: String,
+        #[serde(deserialize_with = "whole_number")]
+        from: u32,
+        #[serde(deserialize_with = "whole_number")]
+        to: u32,
+        marks: crate::MarkChanges,
+    },
+    /// Ends a document's paragraph at `at` (Enter): its text from there goes to a new paragraph
+    /// `id` after it, with its style and what it sets. Split at the end of its text, a
+    /// paragraph whose style has a next style gives the new one that style.
+    SplitParagraph {
+        sheet: String,
+        paragraph: String,
+        #[serde(deserialize_with = "whole_number")]
+        at: u32,
+        id: String,
+    },
+    /// Puts the text of the paragraph after `paragraph` at its end, with its marks, and takes
+    /// that one out (Backspace at the next one's start).
+    JoinParagraphs { sheet: String, paragraph: String },
+    /// Sets a document's paragraph's style, and what it sets apart from it: each a value, or
+    /// `null` to take it out.
+    SetParagraph {
+        sheet: String,
+        paragraph: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        style: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        settings: Option<crate::ParagraphChanges>,
+    },
+    /// Puts paragraphs (as `Workbook::doc` gives them; a `label` is ignored) in a document after
+    /// the paragraph `after`, or first when it is `null`.
+    InsertParagraphs {
+        sheet: String,
+        after: Option<String>,
+        paragraphs: Vec<crate::Paragraph>,
+    },
+    /// Takes paragraphs out of a document, which keeps at least one.
+    RemoveParagraphs {
+        sheet: String,
+        paragraphs: Vec<String>,
+    },
+    /// Makes a document these paragraphs (at least one), its page as it was.
+    SetDoc {
+        sheet: String,
+        paragraphs: Vec<crate::Paragraph>,
     },
     /// Renames a sheet.
     RenameSheet { sheet: String, name: String },

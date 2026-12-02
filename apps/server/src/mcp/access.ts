@@ -56,7 +56,7 @@ export interface OpenWorkbook {
 }
 
 /** A tab, as a list of files gives it. */
-export type TabEntry = { name: string; kind: 'sheet' | 'page' };
+export type TabEntry = { name: string; kind: 'sheet' | 'page' | 'doc' };
 
 /** A new file: its ID given (a script's, which it knew before the file was made), its content. */
 export type NewFile = { id?: string; content?: string };

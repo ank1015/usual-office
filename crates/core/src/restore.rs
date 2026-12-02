@@ -187,6 +187,10 @@ pub struct SheetParts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub page: Option<crate::Page>,
+    /// A document's content, all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub doc: Option<crate::Doc>,
 }
 
 /// A cell's input, `null` when it was empty.
@@ -395,6 +399,15 @@ impl SheetParts {
         if self.kind == Some(crate::SheetKind::Html) && self.page.is_none() {
             return Err(invalid("a page put back needs its content"));
         }
+        if let Some(doc) = &self.doc {
+            if self.kind.unwrap_or(sheet.kind) != crate::SheetKind::Doc {
+                return Err(invalid("a document's content is put back into a document"));
+            }
+            crate::doc::check_doc(doc)?;
+        }
+        if self.kind == Some(crate::SheetKind::Doc) && self.doc.is_none() {
+            return Err(invalid("a document put back needs its content"));
+        }
         Ok(())
     }
 
@@ -499,6 +512,9 @@ impl SheetParts {
         }
         if let Some(page) = self.page {
             sheet.page = Some(page);
+        }
+        if let Some(doc) = self.doc {
+            sheet.doc = Some(doc);
         }
         cells
     }

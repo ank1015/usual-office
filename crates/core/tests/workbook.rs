@@ -137,10 +137,33 @@ fn a_refused_operation_changes_nothing() {
         .chain(refused_print_and_formula_operations(&sheet))
         .chain(refused_print_titles_headers_and_footers(&sheet))
         .chain(refused_name_operations(&sheet))
+        .chain(refused_doc_operations(&sheet))
     {
         assert!(workbook.apply(op.clone()).is_err(), "{op:?}");
         assert_eq!(workbook, before, "{op:?}");
     }
+}
+
+/// A document's edits on a tab that is not a document, or that is not there. Those refused on a
+/// document are in `tests/docs.rs`, each checked to change nothing.
+fn refused_doc_operations(sheet: &str) -> Vec<Op> {
+    [sheet, "no-such-sheet"]
+        .into_iter()
+        .flat_map(|sheet| {
+            [
+                serde_json::json!({ "type": "insertText", "sheet": sheet, "paragraph": "p1", "at": 0, "text": "x" }),
+                serde_json::json!({ "type": "deleteText", "sheet": sheet, "paragraph": "p1", "from": 0, "to": 0 }),
+                serde_json::json!({ "type": "formatText", "sheet": sheet, "paragraph": "p1", "from": 0, "to": 0, "marks": {} }),
+                serde_json::json!({ "type": "splitParagraph", "sheet": sheet, "paragraph": "p1", "at": 0, "id": "p2" }),
+                serde_json::json!({ "type": "joinParagraphs", "sheet": sheet, "paragraph": "p1" }),
+                serde_json::json!({ "type": "setParagraph", "sheet": sheet, "paragraph": "p1" }),
+                serde_json::json!({ "type": "insertParagraphs", "sheet": sheet, "after": null, "paragraphs": [] }),
+                serde_json::json!({ "type": "removeParagraphs", "sheet": sheet, "paragraphs": [] }),
+                serde_json::json!({ "type": "setDoc", "sheet": sheet, "paragraphs": [{ "id": "p1", "style": "Normal" }] }),
+            ]
+        })
+        .map(|value| serde_json::from_value(value).unwrap())
+        .collect()
 }
 
 fn refused_home_operations(sheet: &str) -> Vec<Op> {
