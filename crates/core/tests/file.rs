@@ -1345,7 +1345,7 @@ fn a_workbook_is_written_at_version_21_only_while_it_has_a_document() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!(version(&workbook), u64::from(LATEST));
+    assert_eq!(version(&workbook), 21);
     for doc in ["doc-1", "doc-2"] {
         workbook
             .apply(Op::RemoveSheet { sheet: doc.into() })

@@ -31,9 +31,38 @@ use crate::{Op, Workbook};
 
 /// `op` moved past `past`, when both are edits to the same document; `None` for any other pair.
 pub(super) fn transform(book: &Workbook, op: &Op, past: &Op, past_first: bool) -> Option<Vec<Op>> {
-    let sheet = doc::sheet_of(op)?;
+    let sheet = comment_range(op).map_or_else(|| doc::sheet_of(op), |(sheet, _)| Some(sheet))?;
     if doc::sheet_of(past)? != sheet {
         return None;
+    }
+    if matches!(past, Op::SetCommentRange { .. }) {
+        return None;
+    }
+    if let Ok(base) = book.doc_of(sheet) {
+        let ours = doc::review::decision(base, op);
+        let theirs = doc::review::decision(base, past);
+        if ours.is_some() || theirs.is_some() {
+            // Resolve exactly the suggestions visible at the common base. Both sides then
+            // transform the same primitive edits, including disjoint spans in one paragraph.
+            let (direct, other) = book
+                .transform_sequences(
+                    ours.as_deref().unwrap_or(std::slice::from_ref(op)),
+                    theirs.as_deref().unwrap_or(std::slice::from_ref(past)),
+                    past_first,
+                )
+                .ok()?;
+            if !past_first && comment_range(op).is_none() {
+                return Some(blocks::ordered_review(base, op, past, direct, &other));
+            }
+            return Some(direct);
+        }
+        if let Some((_, range)) = comment_range(op) {
+            let mut after = base.clone();
+            doc::edit(&mut after, past.clone()).ok()?;
+            let mut moved = op.clone();
+            *comment_range_mut(&mut moved)? = move_range(base, &after, past, range);
+            return Some(vec![moved]);
+        }
     }
     let inserted = blocks::insertion(past);
     let past = inserted.as_ref().unwrap_or(past);
@@ -205,30 +234,7 @@ impl<'a> Mover<'a> {
 
     /// Where a point is after the earlier edit: `None` when its paragraph is gone.
     fn point(&self, p: &str, at: u32, bias: Bias) -> Option<(String, u32)> {
-        let (mut p, mut x) = (p.to_owned(), at);
-        for step in &self.steps {
-            match step {
-                Step::Insert { p: q, at, len } if *q == p => {
-                    if x > *at || (x == *at && bias.insert) {
-                        x += len;
-                    }
-                }
-                Step::Delete { p: q, from, to } if *q == p => x = through_delete(x, *from, *to),
-                Step::Split { p: q, at, new } if *q == p => {
-                    if x > *at || (x == *at && bias.split) {
-                        p.clone_from(new);
-                        x -= at;
-                    }
-                }
-                Step::Join { first, next, len } if *next == p => {
-                    p.clone_from(first);
-                    x += len;
-                }
-                Step::Gone { p: q } if *q == p => return None,
-                _ => {}
-            }
-        }
-        Some((p, x))
+        point(&self.steps, p, at, bias)
     }
 
     /// Where a span of a paragraph's text is after the earlier edit, in pieces from left to
@@ -461,6 +467,7 @@ impl<'a> Mover<'a> {
                 settings.apply(&mut meant);
             }
         }
+        meant.inserted = None;
         if at == text::paragraph_length(source)
             && let Some(next) = styles::next_of(&meant.style)
         {
@@ -564,9 +571,6 @@ impl<'a> Mover<'a> {
         style: Option<&String>,
         settings: Option<&ParagraphChanges>,
     ) -> Vec<Op> {
-        if self.gone(p) {
-            return Vec::new();
-        }
         let set = |paragraph: &str, style: Option<String>, settings: Option<ParagraphChanges>| {
             Op::SetParagraph {
                 sheet: self.sheet.to_owned(),
@@ -575,6 +579,33 @@ impl<'a> Mover<'a> {
                 settings,
             }
         };
+        if let Some(first) = self.joined_to(p) {
+            // Only the joined paragraph's trailing break survives, at the first one's end.
+            return settings
+                .filter(|s| !s.joined.is_keep())
+                .map(|s| {
+                    vec![set(
+                        first,
+                        None,
+                        Some(ParagraphChanges {
+                            joined: s.joined.clone(),
+                            ..Default::default()
+                        }),
+                    )]
+                })
+                .unwrap_or_default();
+        }
+        if self.gone(p) {
+            return Vec::new();
+        }
+        let mut settings = settings.cloned();
+        if let Op::JoinParagraphs { paragraph, .. } = self.past
+            && paragraph == p
+            && let Some(s) = &mut settings
+        {
+            s.joined = crate::Change::Keep;
+        }
+        let settings = settings.as_ref();
         match self.past {
             Op::SetParagraph {
                 paragraph: q,
@@ -613,8 +644,22 @@ impl<'a> Mover<'a> {
                     _ => style.clone(),
                 });
                 vec![
-                    set(p, style.cloned(), settings.cloned()),
-                    set(id, second, settings.cloned()),
+                    set(
+                        p,
+                        style.cloned(),
+                        settings.cloned().map(|mut s| {
+                            s.joined = crate::Change::Keep;
+                            s
+                        }),
+                    ),
+                    set(
+                        id,
+                        second,
+                        settings.cloned().map(|mut s| {
+                            s.inserted = crate::Change::Keep;
+                            s
+                        }),
+                    ),
                 ]
             }
             _ => vec![set(p, style.cloned(), settings.cloned())],
@@ -921,4 +966,125 @@ fn rewritten(old: &Paragraph, new: &Paragraph) -> Vec<Step> {
         });
     }
     steps
+}
+
+fn point(steps: &[Step], p: &str, at: u32, bias: Bias) -> Option<(String, u32)> {
+    let (mut p, mut x) = (p.to_owned(), at);
+    for step in steps {
+        match step {
+            Step::Insert { p: q, at, len } if *q == p => {
+                if x > *at || (x == *at && bias.insert) {
+                    x += len;
+                }
+            }
+            Step::Delete { p: q, from, to } if *q == p => x = through_delete(x, *from, *to),
+            Step::Split { p: q, at, new } if *q == p => {
+                if x > *at || (x == *at && bias.split) {
+                    p.clone_from(new);
+                    x -= at;
+                }
+            }
+            Step::Join { first, next, len } if *next == p => {
+                p.clone_from(first);
+                x += len;
+            }
+            Step::Gone { p: q } if *q == p => return None,
+            _ => {}
+        }
+    }
+    Some((p, x))
+}
+
+fn comment_range(op: &Op) -> Option<(&str, &crate::DocRange)> {
+    match op {
+        Op::SetCommentRange { sheet, range, .. }
+        | Op::AddComment {
+            sheet,
+            anchor: crate::CommentAnchor::Text(range),
+            ..
+        } => Some((sheet, range)),
+        _ => None,
+    }
+}
+
+fn comment_range_mut(op: &mut Op) -> Option<&mut crate::DocRange> {
+    match op {
+        Op::SetCommentRange { range, .. }
+        | Op::AddComment {
+            anchor: crate::CommentAnchor::Text(range),
+            ..
+        } => Some(range),
+        _ => None,
+    }
+}
+
+/// Both an existing thread and a concurrently created thread follow these same steps.
+pub(crate) fn move_range(
+    before: &Doc,
+    after: &Doc,
+    op: &Op,
+    range: &crate::DocRange,
+) -> crate::DocRange {
+    use crate::{DocPlace, DocRange};
+    let steps = steps(Some(before), op, Some(after));
+    let locate = |place: &DocPlace, right: bool| {
+        if let Some((paragraph, at)) = point(
+            &steps,
+            &place.paragraph,
+            place.at,
+            Bias {
+                insert: right,
+                split: right,
+            },
+        ) && after.paragraph(&paragraph).is_some()
+        {
+            return DocPlace { paragraph, at };
+        }
+        let old = before.all_paragraphs();
+        let index = old
+            .iter()
+            .position(|p| p.id == place.paragraph)
+            .unwrap_or(0);
+        old[index..]
+            .iter()
+            .find_map(|p| after.paragraph(&p.id))
+            .map(|p| DocPlace {
+                paragraph: p.id.clone(),
+                at: 0,
+            })
+            .or_else(|| {
+                old[..index]
+                    .iter()
+                    .rev()
+                    .find_map(|p| after.paragraph(&p.id))
+                    .map(|p| DocPlace {
+                        paragraph: p.id.clone(),
+                        at: text::paragraph_length(p),
+                    })
+            })
+            .or_else(|| {
+                after.all_paragraphs().first().map(|p| DocPlace {
+                    paragraph: p.id.clone(),
+                    at: 0,
+                })
+            })
+            .unwrap_or_else(|| DocPlace {
+                paragraph: place.paragraph.clone(),
+                at: 0,
+            })
+    };
+    let from = locate(&range.from, true);
+    let was_point = range.from == range.to;
+    let mut to = if was_point {
+        from.clone()
+    } else {
+        locate(&range.to, false)
+    };
+    // Replacing the entire selected text can move its inward-biased ends past one another.
+    if from.paragraph == to.paragraph && from.at > to.at {
+        to.clone_from(&from);
+    }
+    let deleted =
+        range.deleted || (!was_point && from == to) || after.paragraph(&from.paragraph).is_none();
+    DocRange { from, to, deleted }
 }

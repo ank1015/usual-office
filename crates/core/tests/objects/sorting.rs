@@ -164,8 +164,7 @@ fn formats_side_borders_links_comments_and_one_row_merges_move_with_their_rows()
         &mut workbook,
         Op::AddComment {
             sheet: SHEET.into(),
-            row: 1,
-            col: 0,
+            anchor: usual_core::CommentAnchor::Cell { row: 1, col: 0 },
             id: "c".into(),
             author: "a".into(),
             text: "on the 1".into(),

@@ -314,12 +314,15 @@ fn variant(op: &Op) -> usize {
         Op::InsertNote { .. } => 145,
         Op::RestoreDocNote { .. } => 146,
         Op::RestoreDocPage { .. } => 147,
+        Op::AcceptSuggestions { .. } => 148,
+        Op::RejectSuggestions { .. } => 149,
+        Op::SetCommentRange { .. } => 150,
         // Made before decision 0026, read and never made: it has no sample.
         Op::SetPageBinding {} => unreachable!("a page's binding is never made"),
     }
 }
 
-const VARIANTS: usize = 148;
+const VARIANTS: usize = 151;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -463,6 +466,9 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({"type":"setToc","sheet":DOC,"toc":"toc","levels":2}),
         json!({"type":"insertNote","sheet":DOC,"paragraph":"p-a1","at":0,"note":{"id":"n","kind":"foot","paragraphs":[{"id":"nt","style":"Normal"}]}}),
         json!({"type":"restoreDocNote","sheet":DOC,"id":"old-note","at":0,"note":{"id":"old-note","kind":"end","paragraphs":[{"id":"endp","style":"Normal"}]}}),
+        json!({"type":"acceptSuggestions","sheet":DOC}),
+        json!({"type":"rejectSuggestions","sheet":DOC}),
+        json!({"type":"setCommentRange","sheet":DOC,"thread":"review-thread","from":{"paragraph":"p1","at":0},"to":{"paragraph":"p1","at":0}}),
         json!({"type":"restoreDocPage","sheet":DOC,"width":1000}),
         json!({"type":"setDocPart","sheet":DOC,"part":"header","paragraphs":[{"id":"head","style":"Normal","runs":[]}]}),
         json!({ "type": "setDoc", "sheet": DOC,

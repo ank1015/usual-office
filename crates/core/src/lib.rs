@@ -46,10 +46,10 @@ pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
 pub use doc::{
     Doc, DocAfter, DocBlock, DocBody, DocBorder, DocBorderStyle, DocCell, DocCellChanges,
-    DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocRow, DocStyle, DocTable,
-    DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER, MarkChanges, Marks, NoteKind,
-    NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, SplitCellIds,
-    TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
+    DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPlace, DocRange, DocRow,
+    DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER, MarkChanges,
+    Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList,
+    Run, SplitCellIds, Suggestion, TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;
@@ -68,11 +68,11 @@ pub use insert::*;
 pub use layout::{AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout};
 pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
-    ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,
-    DataLabels, DataRange, DataSortKey, DataSortOptions, DataSortOrder, DropdownOption, Filter,
-    FilterCriteria, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, RelativeDate,
-    SeriesData, SeriesKind, SortKey, Stacking, Table, TableColumn, TableColumnView, TableStyle,
-    TableView, Trendline, TrendlineKind, is_valid_object_id,
+    ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentAnchor, CommentThread,
+    Condition, DataLabels, DataRange, DataSortKey, DataSortOptions, DataSortOrder, DropdownOption,
+    Filter, FilterCriteria, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape,
+    RelativeDate, SeriesData, SeriesKind, SortKey, Stacking, Table, TableColumn, TableColumnView,
+    TableStyle, TableView, Trendline, TrendlineKind, is_valid_object_id,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use page::{MAX_ALLOWED_DOMAINS, MAX_PAGE_HTML_BYTES, Page, StyleChanges};

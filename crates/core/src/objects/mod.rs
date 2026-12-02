@@ -23,7 +23,7 @@ pub use chart::{
     DataRange, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, SeriesData,
     SeriesKind, Stacking, Trendline, TrendlineKind,
 };
-pub use comment::{Comment, CommentThread};
+pub use comment::{Comment, CommentAnchor, CommentThread};
 pub use filter::{
     ColorFilter, ColorTarget, ColumnFilter, Condition, Filter, FilterCriteria, RelativeDate,
 };

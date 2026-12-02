@@ -25,6 +25,21 @@ pub struct Comment {
     pub edited_at: Option<f64>,
 }
 
+/// The stored cell address or text range on which a thread starts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum CommentAnchor {
+    Text(crate::DocRange),
+    Cell {
+        #[serde(deserialize_with = "crate::op::whole_number")]
+        row: u32,
+        #[serde(deserialize_with = "crate::op::whole_number")]
+        col: u32,
+    },
+}
+
 /// A comment thread at a cell. Its ID is its first message's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -39,9 +54,32 @@ pub struct CommentThread {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub element: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::DocPlace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<crate::DocPlace>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub deleted: bool,
     pub resolved: bool,
     /// The first message, then the replies in the order they were added. Never empty.
     pub messages: Vec<Comment>,
+}
+
+impl CommentThread {
+    pub(crate) fn doc_range(&self) -> Option<crate::DocRange> {
+        Some(crate::DocRange {
+            from: self.from.clone()?,
+            to: self.to.clone()?,
+            deleted: self.deleted,
+        })
+    }
+
+    pub(crate) fn set_range(&mut self, range: crate::DocRange) {
+        self.from = Some(range.from);
+        self.to = Some(range.to);
+        self.deleted = range.deleted;
+    }
 }
 
 /// The longest author name a comment keeps.
@@ -119,11 +157,21 @@ impl Workbook {
     pub(super) fn add_comment(
         &mut self,
         sheet: &str,
-        at: CellRef,
+        anchor: CommentAnchor,
         element: Option<String>,
         message: Comment,
     ) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
+        let (at, range) = match anchor {
+            CommentAnchor::Text(range) => {
+                if element.is_some() {
+                    return Err(Error::InvalidComment("a document comment is on text"));
+                }
+                crate::doc::review::check_range(self.doc_of(sheet)?, &range)?;
+                (CellRef::new(0, 0)?, Some(range))
+            }
+            CommentAnchor::Cell { row, col } => (CellRef::new(row, col)?, None),
+        };
         if let Some(element) = &element {
             // On a page: on one of its elements, at row 0, column 0 (decision 0024). The element
             // may be taken out later, and the thread stays: a file holds it so.
@@ -148,6 +196,9 @@ impl Workbook {
             row: at.row,
             col: at.col,
             element,
+            from: range.as_ref().map(|r| r.from.clone()),
+            deleted: range.as_ref().is_some_and(|r| r.deleted),
+            to: range.map(|r| r.to),
             resolved: false,
             messages: vec![message],
         });

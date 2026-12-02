@@ -330,6 +330,9 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::SetToc { sheet, .. }
         | Op::InsertNote { sheet, .. }
         | Op::RestoreDocNote { sheet, .. }
+        | Op::AcceptSuggestions { sheet, .. }
+        | Op::RejectSuggestions { sheet, .. }
+        | Op::SetCommentRange { sheet, .. }
         | Op::RestoreDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => m.sheet(sheet)?,
@@ -393,6 +396,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
             cell_at(m, On::Sheet(sheet), row, col)?;
             m.formula(On::Sheet(sheet), input);
         }
+        Op::AddComment {sheet, anchor: crate::CommentAnchor::Text(_),..} => m.sheet(sheet)?,
         Op::SetNote {
             sheet, row, col, ..
         }
@@ -400,7 +404,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
             sheet, row, col, ..
         }
         | Op::AddComment {
-            sheet, row, col, ..
+                sheet, anchor: crate::CommentAnchor::Cell { row, col }, ..
         } => {
             m.sheet(sheet)?;
             cell_at(m, On::Sheet(sheet), row, col)?;

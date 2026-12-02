@@ -815,14 +815,31 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         text: Option<String>,
     },
+    /// Applies the selected insertions and deletions, or every suggestion when IDs are omitted.
+    AcceptSuggestions {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<Vec<String>>,
+    },
+    /// Discards the selected suggestions, or every suggestion when IDs are omitted.
+    RejectSuggestions {
+        sheet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<Vec<String>>,
+    },
+    /// Restores only the anchor of an existing thread after undo restores its text.
+    SetCommentRange {
+        sheet: String,
+        thread: String,
+        #[serde(flatten)]
+        range: crate::DocRange,
+    },
     /// Starts a comment thread at a cell, or on an element of a page, `id` its first message's
     /// and the thread's.
     AddComment {
         sheet: String,
-        #[serde(deserialize_with = "whole_number")]
-        row: u32,
-        #[serde(deserialize_with = "whole_number")]
-        col: u32,
+        #[serde(flatten)]
+        anchor: crate::CommentAnchor,
         id: String,
         author: String,
         text: String,

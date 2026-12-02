@@ -150,8 +150,14 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if workbook.sheets.iter().any(|s| s.kind == SheetKind::Doc) {
+            version: if workbook.sheets.iter().any(|s| {
+                s.doc
+                    .as_ref()
+                    .is_some_and(|doc| doc.has_suggestions() || !s.objects.comments.is_empty())
+            }) {
                 LATEST
+            } else if workbook.sheets.iter().any(|s| s.kind == SheetKind::Doc) {
+                21
             } else if workbook
                 .sheets
                 .iter()
@@ -429,25 +435,22 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
     read_insert(&mut workbook, insert)?;
     // With every sheet in, as a page reads from any.
     for (sheet, content, comments) in pages {
-        let page = match content {
-            Content::Page(page) => page,
-            Content::Doc(doc) => {
-                read_doc(&mut workbook, sheet, *doc)?;
-                continue;
+        match content {
+            Content::Page(page) => {
+                workbook
+                    .apply(Op::SetPage {
+                        sheet: sheet.clone(),
+                        html: page.html,
+                    })
+                    .map_err(invalid)?;
+                if comments.iter().any(|t| t.element.is_none()) {
+                    return Err(invalid("a comment on a page is on none of its elements"));
+                }
             }
-        };
-        workbook
-            .apply(Op::SetPage {
-                sheet: sheet.clone(),
-                html: page.html,
-            })
-            .map_err(invalid)?;
-        // On its elements, which the page has now.
+            Content::Doc(doc) => read_doc(&mut workbook, sheet.clone(), *doc)?,
+        }
         let mut ops = Vec::new();
         for thread in comments {
-            if thread.element.is_none() {
-                return Err(invalid("a comment on a page is on none of its elements"));
-            }
             read_thread(&mut ops, &sheet, thread)?;
         }
         for op in ops {
@@ -605,7 +608,12 @@ fn read_tab(
             tab.page
                 .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?,
         ),
-        SheetKind::Doc if tab.page.is_none() && tab.comments.is_empty() => {
+        SheetKind::Doc if tab.page.is_none() => {
+            if version < 22
+                && (!tab.comments.is_empty() || tab.doc.as_ref().is_some_and(Doc::has_suggestions))
+            {
+                return Err(invalid("document review requires file version 22"));
+            }
             Content::Doc(Box::new(tab.doc.ok_or_else(|| {
                 invalid(format!("the document {:?} has no content", tab.name))
             })?))
@@ -890,6 +898,16 @@ fn read_objects(
 }
 
 fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<(), Error> {
+    let anchor = match (&thread.from, &thread.to) {
+        (Some(_), Some(_)) if thread.row == 0 && thread.col == 0 => {
+            crate::CommentAnchor::Text(thread.doc_range().expect("both ends"))
+        }
+        (None, None) if !thread.deleted => crate::CommentAnchor::Cell {
+            row: thread.row,
+            col: thread.col,
+        },
+        _ => return Err(invalid("invalid document comment range")),
+    };
     let mut messages = thread.messages.into_iter();
     let first = messages
         .next()
@@ -910,8 +928,7 @@ fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<
     note_edit(&first.id, &first.text, first.edited_at);
     ops.push(Op::AddComment {
         sheet: sheet.to_owned(),
-        row: thread.row,
-        col: thread.col,
+        anchor,
         element: thread.element,
         id: first.id,
         author: first.author,

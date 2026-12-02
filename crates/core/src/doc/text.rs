@@ -143,6 +143,8 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         if at > start && at <= end {
             return Marks {
                 object: None,
+                inserted: None,
+                deleted: None,
                 legacy_literal: false,
                 ..run.marks.clone()
             };
@@ -154,6 +156,8 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         .first()
         .map(|run| Marks {
             object: None,
+            inserted: None,
+            deleted: None,
             legacy_literal: false,
             ..run.marks.clone()
         })
