@@ -92,7 +92,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
     const canvas = content.closest<HTMLElement>('.doc-canvas');
     if (!margin || !canvas) return;
     const b = canvas.getBoundingClientRect();
-    const dy = Math.min(0, margin.y - b.top + 12) + Math.max(0, margin.y - b.bottom + 12);
+    const dy = Math.min(0, margin.y - b.top - 12) + Math.max(0, margin.y - b.bottom + 12);
     if (dy) {
       canvas.scrollTop += Math.sign(dy) * Math.min(40, Math.abs(dy));
       marginRange(Math.max(b.top + 1, Math.min(b.bottom - 1, margin.y)));
