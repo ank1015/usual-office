@@ -2,7 +2,7 @@
 
 How an agent's script reads and writes a document (decision 0029, phase 2 of
 `docs/plans/docs.md`), through the scripts' API (`packages/sdk/api.d.ts`: `Doc`, `Paragraph`,
-`TextRange`), and what people see of it. A place in a document is a paragraph's ID and an
+`TextRange`), and what people see of it. Phase 3 adds blocks, page setup and objects (decision 0030). A place in a document is a paragraph's ID and an
 offset in its text (UTF-16, as JavaScript counts), as the engine has it (`spec/docs/engine.md`).
 
 ## Documents in a workbook
@@ -40,14 +40,15 @@ Markdown can say):
   is a level down (levels 0 to 8). Other lines: a Normal paragraph, the lines of one joined by a
   space (a paragraph has no line breaks), a hard line break too.
 - `**bold**` (or `__bold__`), `*italic*` (or `_italic_`, not inside a word), `~~strike~~`,
-  `<u>underline</u>`, `` `code` `` (the font Consolas). `[text](url)` is its text;
-  `![alt](src)` and a line of only `---`, `***` or `___` are left out. A fenced code block is a
+  `<u>underline</u>`, `` `code` `` (the font Consolas). A line of only `---`, `***` or
+  `___` is left out. A fenced code block is a
   No Spacing paragraph per line, in Consolas. `\` before punctuation is that character.
 - Read as Markdown: Title, Subtitle and No Spacing paragraphs are plain paragraphs; empty
   paragraphs are left out; list items are on lines next to each other, numbered as the document
   numbers them, each level indented under its parent's text; text that Markdown would read
   otherwise is escaped; spaces at the ends of marked text are written outside the marks. Marks
-  and settings Markdown has not (colour, size, alignment…) are not written.
+  and settings Markdown has not (colour, size, alignment…) are not written. See AGENTS-DOCS-013
+  and 014 for blocks and objects.
 
 ### AGENTS-DOCS-004: Writing it whole as Markdown
 
@@ -62,8 +63,8 @@ out. This is sent as those paragraph operations; when they do not make what was 
 
 ### AGENTS-DOCS-005: Adding paragraphs
 
-- `doc.insertMarkdown(md, { after?, before? })` puts the paragraphs `md` writes after a
-  paragraph (its handle, ID or index), before one, or at the end, and gives them.
+- `doc.insertMarkdown(md, { after?, before? })` puts the blocks `md` writes after a
+  paragraph (its handle, ID or index), before one, or at the end, and gives its body paragraphs.
 - `doc.appendParagraph(text, { style? })` puts one at the end, Normal unless a style is given.
 - `paragraph.insertParagraphAfter(text, { style? })` is Enter at its end, then typing: the new
   paragraph has its style (or the style's next: after a heading, Normal) and its list; with
@@ -131,3 +132,69 @@ said in `run`'s `workbooks`; `workbooks.list` gives a document's tab as `{ name,
 `help('docs')` is `packages/sdk/guides/docs.md`: how to write a document that looks finished,
 with a worked example. `run`'s description lists documents' API in brief, and the server's
 instructions name documents.
+
+## Blocks, objects and pages
+
+### AGENTS-DOCS-013: Tables, contents and page breaks in Markdown
+
+- A pipe table with a delimiter row (`| --- | --- |`) is a table. Its first row is a header.
+  Outer pipes are optional, pipes in cells are escaped as `\|`, and the delimiter's colons set
+  the column's text alignment. Short rows have empty cells; extra cells are left out. Read with
+  outer pipes and its first row as the header. A merged cell's text goes in its top-left cell;
+  paragraphs in one cell are separated by `<br>`.
+- A line of `[TOC]` is a live table of contents (levels 1 to 3 when added). A line of
+  `\pagebreak` starts the next paragraph on a new page; if followed by a table, contents or the
+  end, an empty paragraph carries the break. Both are read as those lines.
+- `addDoc`, `setMarkdown` and `insertMarkdown` take these blocks. As in AGENTS-DOCS-004, a
+  table or contents whose Markdown is unchanged in order keeps its ID and all its settings,
+  including the table's style and widths. `doc.paragraphs` and `doc.text` still cover body
+  paragraphs, in order. A Markdown rewrite leaves the page, header and footer in place.
+
+### AGENTS-DOCS-014: Inline objects and links in Markdown
+
+- `[text](url)` is linked text. The engine's link addresses apply (DOCS-OBJECT-003).
+- `[^1]` with a definition line `[^1]: text` makes a footnote. Labels identify definitions
+  on write; on read they are the engine's numbers. Labels starting with `end-` make endnotes
+  (read as `[^end-i]`, for example). Definitions are read after the body, or in the part that
+  refers to them. Extra paragraphs of a note are indented by four spaces on following lines.
+  A reference without a definition is text.
+- An existing picture reads as `![alt](picture:…)`, with a reference local to that document.
+  Writing a read-back reference can keep that picture; other images are left out.
+- A live cell reads in Markdown as its current formatted text (empty if the source cannot be
+  read). A body page field reads as its page number or the page count, counting explicit page
+  breaks from page 1. A script has no laid-out pages. Unchanged Markdown keeps the original
+  fields. In paragraph text and ranges, an object still occupies one UTF-16 unit (U+FFFC).
+
+### AGENTS-DOCS-015: Page setup, header and footer
+
+- `doc.page` gives `{ size, orientation, margins, color }`. Size is `'Letter'`, `'Legal'`,
+  `'A4'` or custom `{ width, height }` in portrait order, in points. Orientation is
+  `'portrait'` or `'landscape'`. Color is hex or null for white.
+- `doc.setPage({ size?, orientation?, margins?, color? })` changes what is given; margins
+  (top, right, bottom, left) may be set one at a time, in points. The engine's limits apply
+  (DOCS-PAGE-102).
+- `doc.header` and `doc.footer` read as Markdown. `doc.setHeader(md)` and `doc.setFooter(md)`
+  write their paragraphs (plain ones use the Header or Footer style), or clear the part with
+  empty Markdown. `{page}` and `{pages}` are live fields there; escape the opening brace for
+  literal text. Tables, contents and page breaks belong in the body.
+
+### AGENTS-DOCS-016: Editing a table
+
+- `doc.tables` gives table handles in body order. A handle has its `id`, `rows` (cell text
+  as a grid, paragraphs joined by newlines), `style` and `widths` (points).
+- `doc.insertTable(rows, { after?, before?, header?, style?, widths? })` puts a rectangular
+  grid of text in the body, placed like `insertMarkdown`, and gives its handle. The style
+  defaults to Table Grid, widths divide the page's text width, and `header: true` repeats the
+  first row. In a new blank document the table replaces the empty paragraph.
+- `table.setCellText(row, column, text)` sets the cell's paragraphs (one per line); a covered
+  position edits its merged cell. `insertRows`, `removeRows`, `insertColumns` and
+  `removeColumns` take a zero-based index and an optional positive count (default one).
+  Insertions add empty cells and an inserted column uses its neighbour's width. Removing the
+  last row or column removes the table, leaving an empty Normal paragraph if the body is
+  otherwise empty. A removed handle says it is no longer there.
+
+### AGENTS-DOCS-017: Adding a link or live cell
+
+- `paragraph.setLink(from, to, url)` sets the link over those offsets; `null` clears it.
+- `paragraph.insertCellValue(at, address)` inserts a live value from one cell of a sheet in
+  the same workbook, given by its sheet-qualified address (such as `'Data!B2'`).
