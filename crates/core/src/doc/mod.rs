@@ -14,6 +14,9 @@ pub use blocks::{
     DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
 };
 mod docx;
+mod grid;
+pub(crate) mod table;
+pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
 pub use page::{DocBorder, DocBorderStyle, DocObject, DocPageChanges};
 mod label;
@@ -65,6 +68,16 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::InsertParagraphs { sheet, .. }
         | Op::RemoveParagraphs { sheet, .. }
         | Op::SetDocPage { sheet, .. }
+        | Op::InsertTable { sheet, .. }
+        | Op::InsertTableRows { sheet, .. }
+        | Op::RemoveTableRows { sheet, .. }
+        | Op::InsertTableColumns { sheet, .. }
+        | Op::RemoveTableColumns { sheet, .. }
+        | Op::MergeTableCells { sheet, .. }
+        | Op::SplitTableCell { sheet, .. }
+        | Op::SetTable { sheet, .. }
+        | Op::SetTableCell { sheet, .. }
+        | Op::RestoreDocTable { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
         _ => None,
@@ -316,7 +329,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
-        _ => unreachable!("not a document's operation"),
+        _ => table::edit(doc, op),
     }
 }
 
@@ -526,7 +539,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
-        _ => return None,
+        _ => return table::inverse(doc, op),
     })
 }
 
@@ -602,10 +615,8 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                     "a table of contents has 1 to 9 levels".into(),
                 ));
             }
-            DocBlock::Table(t) if t.rows.is_empty() || t.columns.is_empty() => {
-                return Err(Error::InvalidDoc("a table keeps a row and a column".into()));
-            }
-            _ => {}
+            DocBlock::Table(t) => table::validate(t)?,
+            DocBlock::Toc(_) => {}
         }
     }
     for (index, (key, list)) in doc.lists_mut().enumerate() {

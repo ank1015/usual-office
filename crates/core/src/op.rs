@@ -223,6 +223,72 @@ pub enum Op {
         #[serde(flatten)]
         settings: crate::DocPageChanges,
     },
+    /// Inserts a table in the body.
+    InsertTable {
+        sheet: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "string | null"))]
+        after: Option<String>,
+        table: crate::DocTable,
+    },
+    /// Inserts a band of rows at a zero-based row boundary.
+    InsertTableRows {
+        sheet: String,
+        table: String,
+        at: usize,
+        rows: Vec<crate::DocRow>,
+    },
+    /// Removes rows by their IDs.
+    RemoveTableRows {
+        sheet: String,
+        table: String,
+        rows: Vec<String>,
+    },
+    /// Inserts a band of columns with cells supplied in row order.
+    InsertTableColumns {
+        sheet: String,
+        table: String,
+        at: usize,
+        widths: Vec<f64>,
+        cells: Vec<Vec<crate::DocCell>>,
+    },
+    /// Removes a band of columns.
+    RemoveTableColumns {
+        sheet: String,
+        table: String,
+        at: usize,
+        count: usize,
+    },
+    /// Joins the cells in a rectangle in reading order.
+    MergeTableCells {
+        sheet: String,
+        table: String,
+        from: String,
+        to: String,
+    },
+    /// Replaces a span with individual cells.
+    SplitTableCell {
+        sheet: String,
+        cell: String,
+        ids: Vec<crate::SplitCellIds>,
+    },
+    /// Changes the given table settings.
+    SetTable {
+        sheet: String,
+        table: String,
+        settings: crate::DocTableChanges,
+    },
+    /// Changes the given cell settings.
+    SetTableCell {
+        sheet: String,
+        cell: String,
+        settings: crate::DocCellChanges,
+    },
+    /// Restores the structure and content of an existing table.
+    RestoreDocTable {
+        sheet: String,
+        table: crate::DocTable,
+    },
     /// Replaces the header or footer, clearing it when the list is empty.
     SetDocPart {
         sheet: String,

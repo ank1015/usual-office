@@ -62,6 +62,7 @@ import type {
   DocBlock,
   Paragraph,
   DocStyle,
+  DocTableStyle,
   DocxRead,
   InsertChartData,
   PivotData,
@@ -233,6 +234,10 @@ export type {
   DocNote,
   Toc,
   DocMargins,
+  DocTableStyle,
+  DocTableChanges,
+  DocCellChanges,
+  SplitCellIds,
   DocPageChanges,
   DocBorder,
   DocBorderStyle,
@@ -614,6 +619,10 @@ export class Workbook implements Disposable {
   /** The current formatted value of a cell referenced by a document. */
   docText(sheet: string, ref: string): string {
     return call(() => this.#inner.docText(sheet, ref));
+  }
+
+  docTableStyles(): DocTableStyle[] {
+    return call(() => this.#inner.docTableStyles());
   }
 
   /** The built-in document styles, in gallery order. */

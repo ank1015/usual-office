@@ -87,6 +87,7 @@ fn book() -> Workbook {
         { "id": "p3", "style": "Normal", "runs": [{ "text": "More soon" }],
             "list": { "kind": "bullet", "level": 0 } },
     ] })));
+    ops.push(op(json!({"type":"insertTable","sheet":DOC,"after":"p3","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}})));
     for row in 1..=10 {
         ops.push(set(ONE, &format!("A{row}"), &row.to_string()));
     }
@@ -297,12 +298,22 @@ fn variant(op: &Op) -> usize {
         Op::SetDoc { .. } => 131,
         Op::SetDocPart { .. } => 132,
         Op::SetDocPage { .. } => 133,
+        Op::InsertTable { .. } => 134,
+        Op::InsertTableRows { .. } => 135,
+        Op::RemoveTableRows { .. } => 136,
+        Op::InsertTableColumns { .. } => 137,
+        Op::RemoveTableColumns { .. } => 138,
+        Op::MergeTableCells { .. } => 139,
+        Op::SplitTableCell { .. } => 140,
+        Op::SetTable { .. } => 141,
+        Op::SetTableCell { .. } => 142,
+        Op::RestoreDocTable { .. } => 143,
         // Made before decision 0026, read and never made: it has no sample.
         Op::SetPageBinding {} => unreachable!("a page's binding is never made"),
     }
 }
 
-const VARIANTS: usize = 134;
+const VARIANTS: usize = 144;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -433,6 +444,16 @@ fn samples(book: &Workbook) -> Vec<Op> {
             "paragraphs": [{ "id": "p8", "style": "Normal", "runs": [{ "text": "New" }] }] }),
         json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["p3"] }),
         json!({"type":"setDocPage","sheet":DOC,"color":"#AABBCC"}),
+        json!({"type":"insertTable","sheet":DOC,"table":{"id":"extra","columns":[50],"rows":[{"id":"rx","cells":[{"id":"cx","paragraphs":[{"id":"p-cx","style":"Normal"}]}]}]}}),
+        json!({"type":"insertTableRows","sheet":DOC,"table":"grid","at":1,"rows":[{"id":"rx","cells":[{"id":"ax","paragraphs":[{"id":"p-ax","style":"Normal"}]},{"id":"bx","paragraphs":[{"id":"p-bx","style":"Normal"}]}]}]}),
+        json!({"type":"removeTableRows","sheet":DOC,"table":"grid","rows":["r1"]}),
+        json!({"type":"insertTableColumns","sheet":DOC,"table":"grid","at":2,"widths":[30],"cells":[[{"id":"x1","paragraphs":[{"id":"p-x1","style":"Normal"}]}],[{"id":"x2","paragraphs":[{"id":"p-x2","style":"Normal"}]}]]}),
+        json!({"type":"removeTableColumns","sheet":DOC,"table":"grid","at":1,"count":1}),
+        json!({"type":"mergeTableCells","sheet":DOC,"table":"grid","from":"a1","to":"b1"}),
+        json!({"type":"splitTableCell","sheet":DOC,"cell":"ca2","ids":[{"cell":"b2","paragraph":"p-b2"}]}),
+        json!({"type":"setTable","sheet":DOC,"table":"grid","settings":{"indent":10}}),
+        json!({"type":"setTableCell","sheet":DOC,"cell":"a1","settings":{"shading":"#FFCC00"}}),
+        json!({"type":"restoreDocTable","sheet":DOC,"table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}],"indent":15}}),
         json!({"type":"setDocPart","sheet":DOC,"part":"header","paragraphs":[{"id":"head","style":"Normal","runs":[]}]}),
         json!({ "type": "setDoc", "sheet": DOC,
             "paragraphs": [{ "id": "p1", "style": "Title", "runs": [{ "text": "Sales" }] }] }),

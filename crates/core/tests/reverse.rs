@@ -141,6 +141,7 @@ fn rich() -> Workbook {
             {"id": "d", "style": "Quote", "runs": []}
         ]}),
     ]);
+    ops.push(json!({"type":"insertTable","sheet":"doc","after":"d","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}}));
     apply_all(&mut workbook, ops);
     workbook
 }
@@ -363,6 +364,16 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
             {"id": "n2", "style": "Subtitle", "runs": [{"text": "x"}, {"text": "y"}]}
         ]}),
         json!({"type":"setDocPage","sheet":"doc","color":"#AABBCC"}),
+        json!({"type":"insertTable","sheet":"doc","table":{"id":"extra","columns":[50],"rows":[{"id":"rx","cells":[{"id":"cx","paragraphs":[{"id":"p-cx","style":"Normal"}]}]}]}}),
+        json!({"type":"insertTableRows","sheet":"doc","table":"grid","at":1,"rows":[{"id":"rx","cells":[{"id":"ax","paragraphs":[{"id":"p-ax","style":"Normal"}]},{"id":"bx","paragraphs":[{"id":"p-bx","style":"Normal"}]}]}]}),
+        json!({"type":"removeTableRows","sheet":"doc","table":"grid","rows":["r1"]}),
+        json!({"type":"insertTableColumns","sheet":"doc","table":"grid","at":2,"widths":[30],"cells":[[{"id":"x1","paragraphs":[{"id":"p-x1","style":"Normal"}]}],[{"id":"x2","paragraphs":[{"id":"p-x2","style":"Normal"}]}]]}),
+        json!({"type":"removeTableColumns","sheet":"doc","table":"grid","at":1,"count":1}),
+        json!({"type":"mergeTableCells","sheet":"doc","table":"grid","from":"a1","to":"b1"}),
+        json!({"type":"splitTableCell","sheet":"doc","cell":"ca2","ids":[{"cell":"b2","paragraph":"p-b2"}]}),
+        json!({"type":"setTable","sheet":"doc","table":"grid","settings":{"indent":10}}),
+        json!({"type":"setTableCell","sheet":"doc","cell":"a1","settings":{"shading":"#FFCC00"}}),
+        json!({"type":"restoreDocTable","sheet":"doc","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}],"indent":15}}),
         json!({"type":"setDocPart","sheet":"doc","part":"footer","paragraphs":[{"id":"foot","style":"Normal","runs":[]}]}),
         json!({"type": "removeParagraphs", "sheet": "doc", "paragraphs": ["h", "b", "c"]}),
         json!({"type": "setDoc", "sheet": "doc", "paragraphs": [

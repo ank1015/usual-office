@@ -615,6 +615,246 @@
       "required": ["type", "sheet"]
     },
     {
+      "description": "Inserts a table in the body.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/DocTable"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertTable"
+        }
+      },
+      "required": ["type", "sheet", "table"]
+    },
+    {
+      "description": "Inserts a band of rows at a zero-based row boundary.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocRow"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertTableRows"
+        }
+      },
+      "required": ["type", "sheet", "table", "at", "rows"]
+    },
+    {
+      "description": "Removes rows by their IDs.",
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeTableRows"
+        }
+      },
+      "required": ["type", "sheet", "table", "rows"]
+    },
+    {
+      "description": "Inserts a band of columns with cells supplied in row order.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DocCell"
+            }
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertTableColumns"
+        },
+        "widths": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "required": ["type", "sheet", "table", "at", "widths", "cells"]
+    },
+    {
+      "description": "Removes a band of columns.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeTableColumns"
+        }
+      },
+      "required": ["type", "sheet", "table", "at", "count"]
+    },
+    {
+      "description": "Joins the cells in a rectangle in reading order.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "mergeTableCells"
+        }
+      },
+      "required": ["type", "sheet", "table", "from", "to"]
+    },
+    {
+      "description": "Replaces a span with individual cells.",
+      "type": "object",
+      "properties": {
+        "cell": {
+          "type": "string"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SplitCellIds"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "splitTableCell"
+        }
+      },
+      "required": ["type", "sheet", "cell", "ids"]
+    },
+    {
+      "description": "Changes the given table settings.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/DocTableChanges"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setTable"
+        }
+      },
+      "required": ["type", "sheet", "table", "settings"]
+    },
+    {
+      "description": "Changes the given cell settings.",
+      "type": "object",
+      "properties": {
+        "cell": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/DocCellChanges"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setTableCell"
+        }
+      },
+      "required": ["type", "sheet", "cell", "settings"]
+    },
+    {
+      "description": "Restores the structure and content of an existing table.",
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/DocTable"
+        },
+        "type": {
+          "type": "string",
+          "const": "restoreDocTable"
+        }
+      },
+      "required": ["type", "sheet", "table"]
+    },
+    {
       "description": "Replaces the header or footer, clearing it when the list is empty.",
       "type": "object",
       "properties": {
@@ -5663,6 +5903,35 @@
       "additionalProperties": false,
       "required": ["id", "paragraphs"]
     },
+    "DocCellChanges": {
+      "type": "object",
+      "properties": {
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BorderLines"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shading": {
+          "type": ["string", "null"]
+        },
+        "vAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "DocMargins": {
       "description": "A page's margins, in points.",
       "type": "object",
@@ -5856,6 +6125,76 @@
       },
       "additionalProperties": false,
       "required": ["id", "cells"]
+    },
+    "DocTable": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "indent": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocRow"
+          }
+        },
+        "style": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "columns", "rows"]
+    },
+    "DocTableChanges": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParagraphAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "columns": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "indent": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "style": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
     },
     "Drawing": {
       "type": "object",
@@ -8197,6 +8536,19 @@
       },
       "additionalProperties": false,
       "required": ["column", "ascending"]
+    },
+    "SplitCellIds": {
+      "type": "object",
+      "properties": {
+        "cell": {
+          "type": "string"
+        },
+        "paragraph": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["cell", "paragraph"]
     },
     "SplitColumnFormat": {
       "description": "Excel's Column data format, for a column of the result.",

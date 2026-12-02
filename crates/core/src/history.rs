@@ -582,6 +582,16 @@ impl Workbook {
             | Op::InsertParagraphs { sheet, .. }
             | Op::RemoveParagraphs { sheet, .. }
             | Op::SetDocPage { sheet, .. }
+            | Op::InsertTable { sheet, .. }
+            | Op::InsertTableRows { sheet, .. }
+            | Op::RemoveTableRows { sheet, .. }
+            | Op::InsertTableColumns { sheet, .. }
+            | Op::RemoveTableColumns { sheet, .. }
+            | Op::MergeTableCells { sheet, .. }
+            | Op::SplitTableCell { sheet, .. }
+            | Op::SetTable { sheet, .. }
+            | Op::SetTableCell { sheet, .. }
+            | Op::RestoreDocTable { sheet, .. }
             | Op::SetDocPart { sheet, .. }
             | Op::SetDoc { sheet, .. } => {
                 let what = match op {
