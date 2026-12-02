@@ -279,7 +279,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   const title = await page.title();
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Export' }).hover();
-  await page.getByRole('menuitem', { name: 'Download as PDF', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Download as PDF (.pdf)', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.body.dataset['printedTitle']))
     .toBe('Document1');
