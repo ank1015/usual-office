@@ -279,14 +279,39 @@ test('[SHEETS-TABS-006] a page keeps its running script after visiting two other
 }) => {
   await newSpreadsheet(page);
   await addPage(page);
-  await writeHtml(page, counter);
+  await writeHtml(
+    page,
+    counter +
+      `<output></output><div style="height:4000px"></div>
+    <script>usual.onChange(async () => {
+      const value = (await usual.getCell('Sheet1!A1')).display;
+      if (value === 'live') { window.focus(); document.querySelector('button').focus(); }
+      document.querySelector('output').textContent = value;
+    });</script>`,
+  );
   const button = shown(page, 'Page1').getByRole('button');
   await button.click();
   await expect(button).toHaveText('1');
+  const scroll = () => button.evaluate(() => window.scrollY);
+  await button.evaluate(() => window.scrollTo(0, 800));
+  await expect.poll(scroll).toBe(800);
   await addPage(page);
   await tab(page, 'Sheet1').click();
+  await page.keyboard.type('live\n');
   await expect(page.getByRole('region', { name: 'Page Page1' })).toHaveCount(0);
+  const frame = page.getByTitle('Page1', { exact: true });
+  await expect(frame).toBeAttached();
+  await expect(frame).toBeHidden();
+  await expect(shown(page, 'Page1').getByRole('status', { includeHidden: true })).toHaveText(
+    'live',
+  );
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
+  await page.emulateMedia({ media: 'print' });
+  await expect(frame).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
   await tab(page, 'Page1').click();
+  await expect.poll(scroll).toBe(800);
+  await expect(shown(page, 'Page1').getByRole('status')).toHaveText('live');
   await button.click();
   await expect(button).toHaveText('2');
 });
@@ -325,6 +350,9 @@ test('[SHEETS-TABS-006] HTML edited in another window updates the hidden page', 
   await addPage(page);
   await writeHtml(page, '<h1>Before</h1>' + counter);
   await shown(page, 'Page1').getByRole('button').click();
+  const width = await shown(page, 'Page1')
+    .getByRole('button')
+    .evaluate(() => innerWidth);
   await saved(page);
   await tab(page, 'Sheet1').click();
   const other = await context.newPage();
@@ -336,4 +364,16 @@ test('[SHEETS-TABS-006] HTML edited in another window updates the hidden page', 
   await tab(page, 'Page1').click();
   await expect(shown(page, 'Page1').getByRole('heading')).toHaveText('After');
   await expect(shown(page, 'Page1').getByRole('button')).toHaveText('1');
+
+  await tab(page, 'Sheet1').click();
+  await writeHtml(
+    other,
+    '<h2></h2><script>document.querySelector("h2").textContent = innerWidth</script>',
+  );
+  await saved(other);
+  // The structural edit starts a new script, already laid out while the page is hidden.
+  const heading = shown(page, 'Page1').getByRole('heading', { includeHidden: true });
+  await expect(heading).toHaveText(String(width));
+  await tab(page, 'Page1').click();
+  await expect(heading).toBeVisible();
 });
