@@ -39,7 +39,7 @@ import {
 } from '@usual-office/core';
 import type { Peer, Placed, Presence, ServerMessage, Transport } from '@usual-office/core/protocol';
 
-import { cross, inPlace } from './moving.ts';
+import { inPlace } from './moving.ts';
 
 /** A change of this device's not placed yet, and what undoes it on `view`. */
 export type Pending = { envelope: Envelope; reverse: Op[] };
@@ -427,10 +427,10 @@ export class DeviceCopy {
         this.#back();
         moved = [];
         for (const pending of this.#pending) {
-          const [mine, theirs] = cross(view, pending.envelope.ops, past);
-          moved.push({ ...pending.envelope, ops: mine });
-          past = theirs;
           try {
+            const [mine, theirs] = view.transformSequences(pending.envelope.ops, past);
+            moved.push({ ...pending.envelope, ops: mine });
+            past = theirs;
             pending.reverse = view.applyEnvelope(pending.envelope).reverse;
           } catch {
             // Undone, it no longer applies: `view` is made again from the server's file.

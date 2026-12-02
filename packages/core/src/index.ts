@@ -85,6 +85,8 @@ import type {
   Summarized,
 } from '../wasm/usual_wasm.js';
 
+export { isValidObjectId } from '../wasm/usual_wasm.js';
+
 export type {
   Applied,
   Author,
@@ -394,6 +396,21 @@ export class Workbook implements Disposable {
     call(() => this.#inner.applyAt(op, clockNow()));
   }
 
+  /** A private working copy on which a transform can advance through its original operations. */
+  forkForTransform() {
+    const book = new Workbook(this.#inner.fork());
+    return {
+      book,
+      advance(op: Op) {
+        // Keep the copy's formula clock as it was when it forked.
+        call(() => book.#inner.apply(op));
+      },
+      [Symbol.dispose]() {
+        book.free();
+      },
+    };
+  }
+
   /**
    * `op` as it must be applied after `past`, both made on this workbook at the same time (on
    * two copies of it): a row inserted above moves an edit down, an edit to a deleted row is
@@ -403,6 +420,11 @@ export class Workbook implements Disposable {
    */
   transform(op: Op, past: Op, pastFirst = true): Op[] {
     return call(() => this.#inner.transform(op, past, pastFirst));
+  }
+
+  /** The later sequence moved past the earlier, and the earlier moved past the later. */
+  transformSequences(later: Op[], earlier: Op[]): [Op[], Op[]] {
+    return call(() => this.#inner.transformSequences(later, earlier));
   }
 
   /**

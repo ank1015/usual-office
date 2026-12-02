@@ -42,8 +42,13 @@ export const memoryStore: WorkbookStore = {
   since(file, version) {
     return Promise.resolve(bookOf(file).placed.slice(version, version + MAX_SINCE));
   },
-  submit(file, envelope) {
+  submit(file, envelope, base) {
     const book = bookOf(file);
+    const placed = book.placed.findIndex((past) => past.id === envelope.id);
+    if (placed !== -1) return Promise.resolve({ placed: true, seq: placed + 1 });
+    if (base !== book.seq) {
+      return Promise.resolve({ placed: false, code: 'stale', message: 'The file has changed.' });
+    }
     // As a room refuses it.
     if (new TextEncoder().encode(JSON.stringify(envelope)).length > MAX_CHANGE_BYTES) {
       return Promise.resolve({

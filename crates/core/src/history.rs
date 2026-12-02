@@ -119,6 +119,10 @@ pub struct Summary {
 pub struct Summarized {
     pub applied: Applied,
     pub summary: Summary,
+    /// The last operation's target for presence, before history groups and limits its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub last_write: Option<Touched>,
 }
 
 /// What an operation is said as, worked out before it is applied.
@@ -148,6 +152,24 @@ enum Piece {
     /// An edit to a document, said once for a change however many of its operations say it
     /// (an edit across paragraphs is several).
     Document { sheet: String, text: String },
+}
+
+impl Piece {
+    fn write_target(&self) -> Option<Touched> {
+        let (sheet, range) = match self {
+            Self::Cells { sheet, area, .. } => (sheet, *area),
+            Self::Formatted { sheet, range } | Self::Validation { sheet, range } => {
+                (sheet, Some(*range))
+            }
+            Self::NewSheet { id, .. } | Self::Document { sheet: id, .. } => (id, None),
+            Self::Words { touched, .. } => return touched.last().cloned(),
+            Self::Restored { .. } => return None,
+        };
+        Some(Touched {
+            sheet: sheet.clone(),
+            range,
+        })
+    }
 }
 
 /// What an item was said from, while the items are merged.
@@ -355,6 +377,7 @@ impl Workbook {
         // One part for all the operations, or one for each (see `apply_in_parts`), each said
         // from the workbook as it left it.
         let count = plans.len();
+        let last_write = plans.iter().flatten().rev().find_map(Piece::write_target);
         let mut plans = plans.into_iter();
         let mut said = Vec::new();
         let parts = self.apply_envelope_in_parts(envelope, &mut |book, applied| {
@@ -391,6 +414,8 @@ impl Workbook {
             touched.clear();
         }
         Ok(Summarized {
+            last_write: last_write
+                .filter(|target| !applied.reverse.is_empty() && self.sheet(&target.sheet).is_ok()),
             applied,
             summary: Summary {
                 items,

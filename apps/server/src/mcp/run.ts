@@ -16,6 +16,7 @@ import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
 import { newQuickJS } from './quickjs.ts';
 import { runScript } from './sandbox.ts';
+import { submitScriptChange } from './submit.ts';
 import { clientSource, ScriptHost, type WorkbookMeta } from '@usual-office/sdk';
 
 /** The most workbooks one run opens, makes or copies. */
@@ -34,8 +35,9 @@ type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
 type Held = {
   meta: WorkbookMeta;
   workbook: Workbook;
-  /** The version it was read at. Its change is placed at the head, whatever came since. */
+  /** The version it was read at. Used with the saved file to move its edits past later changes. */
   version: number;
+  baseFile: string;
   open?: OpenWorkbook;
   made?: { name: string; content?: string };
 };
@@ -184,11 +186,11 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
       const found = await opened(idOrLink);
       return hold(found.file.id, async () => {
         const read = found.read((book, version) => ({
-          workbook: Workbook.fromJson(book.toJson()),
+          baseFile: book.toJson(),
           version,
           first: (book.sheets().find((tab) => !tab.hidden) ?? book.sheets()[0])?.id,
         }));
-        const { workbook, version, first } = await read;
+        const { baseFile, version, first } = await read;
         // Those with the file open see the agent in it, at the top of its first tab.
         if (first !== undefined) await found.readAt(first, [ORIGIN]);
         return {
@@ -198,7 +200,8 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
             link: linkOf(origin, found.file.id),
             access: found.file.role,
           },
-          workbook,
+          workbook: Workbook.fromJson(baseFile),
+          baseFile,
           version,
           open: found,
         };
@@ -209,14 +212,16 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
       refuseMaking('make files');
       const name = nameOf(options);
       const id = crypto.randomUUID();
-      return hold(id, () =>
-        Promise.resolve({
+      return hold(id, () => {
+        const workbook = Workbook.create();
+        return Promise.resolve({
           meta: { id, name, link: linkOf(origin, id), access: 'edit' as const },
-          workbook: Workbook.create(),
+          workbook,
+          baseFile: workbook.toJson(),
           version: 0,
           made: { name },
-        }),
-      );
+        });
+      });
     },
 
     async 'workbooks.duplicate'([idOrLink, options]) {
@@ -230,6 +235,7 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
         return {
           meta: { id, name, link: linkOf(origin, id), access: 'edit' as const },
           workbook: Workbook.fromJson(content),
+          baseFile: content,
           version: 0,
           made: { name, content },
         };
@@ -344,8 +350,6 @@ async function send(deps: RunDeps, host: ScriptHost, one: Held) {
       target = await deps.access.open(deps.actor, meta.id);
     }
     if (ops.length > 0 && target !== undefined) {
-      // Placed at the head of the file's order, after what others changed while the script ran
-      // (the room does not yet move it past them, as decision 0011 will).
       const envelope: Envelope = {
         id: crypto.randomUUID(),
         device: deviceOf(deps.actor),
@@ -356,7 +360,7 @@ async function send(deps: RunDeps, host: ScriptHost, one: Held) {
         engine: engineVersion(),
         ops,
       };
-      const submitted = await target.submit(envelope);
+      const submitted = await submitScriptChange(target, envelope, one.version, one.baseFile);
       change = submitted.placed
         ? { placed: true, version: submitted.seq }
         : {

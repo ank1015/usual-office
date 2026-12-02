@@ -45,3 +45,37 @@ test('of two insertions at one place, the later in the order goes after', () => 
   expect(a.cells(sheet)).toEqual(b.cells(sheet));
   expect(a.cells(sheet).map(({ row, input }) => [row, input])).toEqual([[5, 'kept']]);
 });
+
+test('both sides of a change use the paragraphs their preceding operations created', () => {
+  using book = Workbook.create();
+  const doc = 'memo';
+  book.apply({ type: 'addTab', id: doc, kind: 'doc', name: 'Memo' });
+  book.apply({
+    type: 'setDoc',
+    sheet: doc,
+    paragraphs: ['A', 'B'].map((id) => ({
+      id,
+      style: 'Normal',
+      runs: [{ text: id }],
+    })),
+  });
+  const splitAndType = (paragraph: string, id: string): Op[] => [
+    { type: 'splitParagraph', sheet: doc, paragraph, at: 1, id },
+    { type: 'insertText', sheet: doc, paragraph: id, at: 0, text: id },
+  ];
+  const later = splitAndType('B', 'b');
+  const earlier = splitAndType('A', 'a');
+  const file = book.toJson();
+  const [afterEarlier, afterLater] = book.transformSequences(later, earlier);
+  expect(book.toJson()).toBe(file);
+  for (const ops of [
+    [...earlier, ...afterEarlier],
+    [...later, ...afterLater],
+  ]) {
+    using copy = Workbook.fromJson(file);
+    for (const op of ops) copy.apply(op);
+    expect(copy.doc(doc).paragraphs.map((p) => p.runs)).toEqual(
+      ['A', 'a', 'B', 'b'].map((text) => [{ text }]),
+    );
+  }
+});

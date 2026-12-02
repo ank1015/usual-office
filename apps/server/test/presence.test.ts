@@ -5,7 +5,7 @@
 import type { Presence } from '@usual-office/core/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { MAX_PRESENCE_RANGES, PRESENCE_BURST } from '../src/rooms/presence.ts';
+import { MAX_PRESENCE_RANGES, PRESENCE_BURST, presenceOf } from '../src/rooms/presence.ts';
 import { agentLink, connect, makeFile, mcpClient, run, script } from './agents.ts';
 import { Device, setCell, upload } from './rooms.ts';
 import { AGENT_ORIGIN, post, type Server, sessionOf, signIn, startServer } from './worker.ts';
@@ -105,14 +105,19 @@ describe('devices', () => {
     const file = await upload(server, sam);
     const a = await join(file, sam);
     const b = await join(file, sam, [a]);
-    const text = { anchor: { paragraph: 'p1', at: 2 }, focus: { paragraph: 'p7a3', at: 0 } };
+    const text = {
+      anchor: { paragraph: '📄'.repeat(256), at: 2 },
+      focus: { paragraph: '📝'.repeat(256), at: 0 },
+    };
     a.send({ type: 'presence', presence: { ...at(0, 0), text } });
     expect((await b.presence('peer')).peer.presence).toEqual({ ...at(0, 0), text });
     // Kept for one who joins after.
     const c = await Device.open(server, file, sam);
     await c.hello(file);
     const { peers } = await c.presence('peers');
-    expect(peers.some((p) => p.presence?.text?.focus.paragraph === 'p7a3')).toBe(true);
+    expect(peers.some((p) => p.presence?.text?.focus.paragraph === text.focus.paragraph)).toBe(
+      true,
+    );
   });
 
   test("a device that joins is sent everyone else's (`peers`), and the others are told of it", async () => {
@@ -470,6 +475,49 @@ describe('agents', () => {
     expect(device.unreadPresence).toEqual([]);
   });
 
+  test('a script shows its last write when it edits both a sheet and a document', async () => {
+    const { agent, file, sheet, device } = await agentRoom();
+    await script(agent, inFile(file, "wb.addDoc('Memo');"));
+    await device.presence('peer');
+    await device.presence('peer');
+    const { result } = await script(
+      agent,
+      inFile(
+        file,
+        `
+      const memo = wb.doc('Memo');
+      sheet.range('C4').setValues([[1]]);
+      const last = memo.appendParagraph('done');
+      return [memo.id, last.id];`,
+      ),
+    );
+    const [doc, paragraph] = result as string[];
+    await device.presence('peer');
+    const end = { paragraph, at: 4 };
+    expect((await device.presence('peer')).peer.presence).toEqual({
+      sheet: doc,
+      active: { row: 0, col: 0 },
+      ranges: [one(0, 0)],
+      text: { anchor: end, focus: end },
+    });
+
+    await script(
+      agent,
+      inFile(
+        file,
+        `
+      wb.doc('Memo').appendParagraph('more');
+      sheet.range('C4').setValues([[2]]);`,
+      ),
+    );
+    await device.presence('peer');
+    expect((await device.presence('peer')).peer.presence).toEqual({
+      sheet,
+      active: { row: 3, col: 2 },
+      ranges: [one(3, 2)],
+    });
+  });
+
   test('a script that only lists files, or changes nothing, is not shown writing', async () => {
     const { agent, file, device } = await agentRoom();
     await script(agent, 'return await workbooks.list();');
@@ -558,4 +606,12 @@ describe('agents', () => {
     ]);
     expect(again.at).toBeGreaterThanOrEqual(first.at);
   });
+});
+
+test('text presence accepts paragraph IDs up to 256 Unicode characters', () => {
+  for (const paragraph of ['p'.repeat(101), '📄'.repeat(256), '📄'.repeat(257)]) {
+    const place = { paragraph, at: 0 };
+    const presence = at(0, 0, { text: { anchor: place, focus: place } });
+    expect(presenceOf(presence)).toEqual([...paragraph].length <= 256 ? presence : undefined);
+  }
 });

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
+    "./moving": "./src/moving.ts",
     "./protocol": "./src/protocol.ts",
     "./history": "./src/history.ts",
     "./render": "./src/render.ts",

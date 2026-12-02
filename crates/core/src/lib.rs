@@ -70,7 +70,7 @@ pub use objects::{
     DataLabels, DataRange, DataSortKey, DataSortOptions, DataSortOrder, DropdownOption, Filter,
     FilterCriteria, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, RelativeDate,
     SeriesData, SeriesKind, SortKey, Stacking, Table, TableColumn, TableColumnView, TableStyle,
-    TableView, Trendline, TrendlineKind,
+    TableView, Trendline, TrendlineKind, is_valid_object_id,
 };
 pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use page::{MAX_ALLOWED_DOMAINS, MAX_PAGE_HTML_BYTES, Page, StyleChanges};
