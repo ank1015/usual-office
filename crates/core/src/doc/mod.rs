@@ -6,6 +6,7 @@
 //! what it changed (`inverse`), not by the document put back whole: undoing it then changes
 //! only that, whatever else changed in the document since.
 
+mod docx;
 mod label;
 mod model;
 pub(crate) mod styles;
@@ -15,6 +16,7 @@ use std::collections::BTreeSet;
 
 use crate::{Error, Op, SheetKind, Workbook};
 
+pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
     Doc, DocMargins, DocPage, DocStyle, LETTER, MarkChanges, Marks, NumberingFormat, Paragraph,
     ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript,

@@ -22,6 +22,7 @@ mod insert;
 pub mod layout;
 pub mod numfmt;
 mod objects;
+mod ooxml;
 pub mod op;
 mod page;
 mod page_layout;
@@ -44,8 +45,9 @@ pub use border::{
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
 pub use doc::{
-    Doc, DocMargins, DocPage, DocStyle, LETTER, MarkChanges, Marks, NumberingFormat, Paragraph,
-    ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript, doc_styles,
+    Doc, DocMargins, DocPage, DocStyle, DocxLeftOut, DocxRead, LETTER, MarkChanges, Marks,
+    NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript,
+    doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;
