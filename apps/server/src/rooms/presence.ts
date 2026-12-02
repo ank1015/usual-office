@@ -2,7 +2,7 @@
 // from a device, how it keeps a connection's latest with the connection, and its limits.
 // Presence is never a change: nothing of it is in the file, its history or undo.
 
-import type { Range, Touched } from '@usual-office/core';
+import type { Op, Paragraph, Range, Touched } from '@usual-office/core';
 import type { Presence, TextPlace } from '@usual-office/core/protocol';
 
 /** A sheet's rows and columns, as the engine bounds them. */
@@ -185,4 +185,61 @@ export function presenceOfTouched(touched: Touched[]): Presence | undefined {
   if (ranges.length === 0) ranges.push({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
   const last = ranges.at(-1) ?? { startRow: 0, startCol: 0 };
   return { sheet: first.sheet, ranges, active: { row: last.startRow, col: last.startCol } };
+}
+
+const textLength = (p: Paragraph | undefined) =>
+  (p?.runs ?? []).reduce((length, run) => length + run.text.length, 0);
+
+/**
+ * Where a change to a document leaves its author's caret, as an agent's is shown (AGENTS-DOCS-010):
+ * where its last operation on the document wrote (after text typed, at text taken out, around
+ * text formatted, at the end of a paragraph set or put in), in the document as the change left
+ * it. Undefined when no operation of the change names a paragraph still there.
+ */
+export function textOfOps(
+  ops: readonly Op[],
+  sheet: string,
+  paragraphs: readonly Paragraph[],
+): Presence['text'] {
+  const byId = new Map(paragraphs.map((p) => [p.id, p]));
+  const at = (paragraph: string, offset?: number): TextPlace | undefined => {
+    const p = byId.get(paragraph);
+    if (p === undefined) return undefined;
+    const length = textLength(p);
+    return { paragraph, at: Math.min(offset ?? length, length) };
+  };
+  for (const op of ops.toReversed()) {
+    if (!('sheet' in op) || op.sheet !== sheet) continue;
+    let anchor: TextPlace | undefined;
+    let focus: TextPlace | undefined;
+    switch (op.type) {
+      case 'insertText':
+        focus = at(op.paragraph, op.at + op.text.length);
+        break;
+      case 'deleteText':
+        focus = at(op.paragraph, op.from);
+        break;
+      case 'formatText':
+        anchor = at(op.paragraph, op.from);
+        focus = at(op.paragraph, op.to);
+        break;
+      case 'splitParagraph':
+        focus = at(op.id, 0);
+        break;
+      case 'joinParagraphs':
+      case 'setParagraph':
+        focus = at(op.paragraph);
+        break;
+      case 'insertParagraphs':
+      case 'setDoc': {
+        const last = op.paragraphs.at(-1);
+        focus = last === undefined ? undefined : at(last.id);
+        break;
+      }
+      default:
+        continue;
+    }
+    if (focus !== undefined) return { anchor: anchor ?? focus, focus };
+  }
+  return undefined;
 }

@@ -437,6 +437,39 @@ describe('agents', () => {
     expect(device.unreadPresence).toEqual([]);
   });
 
+  test('[AGENTS-DOCS-010] writing in a document, its caret goes to where its script last wrote there', async () => {
+    const { agent, file, device } = await agentRoom();
+    const { result } = await script(
+      agent,
+      inFile(
+        file,
+        `const memo = wb.addDoc('Memo', { markdown: '# Notes\\n\\nFirst point.' });
+         return [memo.id, ...memo.paragraphs.map((p) => p.id)];`,
+      ),
+    );
+    const [doc, , second] = result as string[];
+    expect((await device.presence('peer')).peer.activity).toBe('read');
+    await device.expect('change');
+    const written = (await device.presence('peer')).peer;
+    // The document written whole: the end of its last paragraph ("First point.").
+    const end = { paragraph: second, at: 12 };
+    expect(written).toMatchObject({
+      kind: 'agent',
+      activity: 'write',
+      presence: { sheet: doc, ranges: [one(0, 0)], text: { anchor: end, focus: end } },
+    });
+
+    await script(agent, inFile(file, `wb.doc('Memo').find('point')[0].setFormat({ bold: true });`));
+    expect((await device.presence('peer')).peer.activity).toBe('read');
+    await device.expect('change');
+    // Text formatted: around it.
+    expect((await device.presence('peer')).peer.presence?.text).toEqual({
+      anchor: { paragraph: second, at: 6 },
+      focus: { paragraph: second, at: 11 },
+    });
+    expect(device.unreadPresence).toEqual([]);
+  });
+
   test('a script that only lists files, or changes nothing, is not shown writing', async () => {
     const { agent, file, device } = await agentRoom();
     await script(agent, 'return await workbooks.list();');

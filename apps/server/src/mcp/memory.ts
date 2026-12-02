@@ -32,7 +32,7 @@ export const memoryStore: WorkbookStore = {
     return Promise.resolve(
       bookOf(file)
         .workbook.sheets()
-        .map((tab) => ({ name: tab.name, kind: tab.kind === 'sheet' ? 'sheet' : 'page' })),
+        .map((tab) => ({ name: tab.name, kind: tab.kind === 'html' ? 'page' : tab.kind })),
     );
   },
   read(file, look) {

@@ -155,6 +155,35 @@ describe("a page's workbook, over its bridge", () => {
     );
   });
 
+  test("reads a document's text, Markdown and paragraphs (AGENTS-DOCS-009); reads no cells", async () => {
+    using book = bookOf();
+    book.apply({ type: 'addTab', id: 'doc-1', name: 'Memo', kind: 'doc' });
+    book.apply({
+      type: 'setDoc',
+      sheet: 'doc-1',
+      paragraphs: [
+        { id: 'a', style: 'Heading 1', runs: [{ text: 'Notes' }] },
+        { id: 'b', style: 'Normal', runs: [{ text: 'Sales are ' }, { text: 'up', bold: true }] },
+      ],
+    });
+    const { run, reads } = framed(book);
+    expect(
+      await run(`
+        const memo = workbook.doc('Memo');
+        return {
+          text: await memo.text,
+          markdown: await memo.markdown,
+          styles: (await memo.paragraphs).map((p) => p.style),
+        };
+      `),
+    ).toEqual({
+      text: 'Notes\nSales are up',
+      markdown: '# Notes\n\nSales are **up**',
+      styles: ['Heading 1', 'Normal'],
+    });
+    expect(reads).toEqual([]);
+  });
+
   test('setValues is refused unless the person acts, and then made as one change', async () => {
     using book = bookOf();
     const sheet = book.sheets()[0]?.id ?? '';
