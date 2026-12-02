@@ -19,6 +19,7 @@ import { newCell } from './doc-tables.ts';
 import {
   type Block,
   type BodyBlock,
+  isBodyParagraph,
   CODE_FONT,
   type MarkdownBlock,
   type MarkdownTable,
@@ -251,7 +252,7 @@ function indexWords(paragraphs: readonly BodyBlock[], from: number, to: number):
   const index: WordIndex = new Map();
   for (let i = from; i < to; i++) {
     const p = paragraphs[i];
-    if (p === undefined || p.kind === 'table' || p.kind === 'toc') continue;
+    if (p === undefined || !isBodyParagraph(p)) continue;
     const words = wordsOf(p);
     const candidate = { index: i, words };
     for (const word of words.counts.keys()) {
@@ -288,7 +289,7 @@ function firstSimilar(index: WordIndex, next: ParagraphWords, from: number, to: 
 }
 
 function written(block: BodyBlock): BodyBlock {
-  if (block.kind === 'table') return block;
+  if (block.kind === 'table' || block.kind === 'sheetTable') return block;
   if (block.kind === 'toc') {
     const { entries: _entries, ...toc } = block;
     return toc;
@@ -326,14 +327,19 @@ function makeBlock(block: MarkdownBlock, width: number, newId: () => string): Bo
   return { ...block, id: newId(), runs: normalRuns(block.runs) };
 }
 
-export function bodyKey(block: BodyBlock, objectAt?: ObjectMarkdown): string {
+export function bodyKey(
+  block: BodyBlock,
+  objectAt?: ObjectMarkdown,
+  sheetTable?: (id: string) => string,
+): string {
+  if (block.kind === 'sheetTable') return sheetTable?.(block.id) ?? JSON.stringify(block);
   if (block.kind === 'toc') return '[TOC]';
   if (block.kind === 'table') return tableMarkdown(block, objectAt);
   return paragraphKey(block, paragraphInline(block, objectAt).trim());
 }
 
 export function engineBlock(block: BodyBlock): DocBlock {
-  return block.kind === 'table' || block.kind === 'toc' ? block : { ...block, kind: 'paragraph' };
+  return isBodyParagraph(block) ? { ...block, kind: 'paragraph' } : block;
 }
 
 type Written = {
@@ -357,14 +363,16 @@ export function writeBlocks(
   width = 468,
   objectAt?: ObjectMarkdown,
   reviewEdits?: typeof textEdits,
+  sheetTable?: (id: string) => string,
 ): Written {
   const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
   const oldKeys = before.map((block) =>
     bodyKey(
-      reviewEdits === undefined || block.kind === 'table' || block.kind === 'toc'
+      reviewEdits === undefined || !isBodyParagraph(block)
         ? block
         : { ...block, runs: (block.runs ?? []).filter((r) => r.deleted === undefined) },
       objectAt,
+      sheetTable,
     ),
   );
   const newKeys = wanted.map((block) =>
@@ -390,8 +398,7 @@ export function writeBlocks(
       if (
         omitted.every(
           (p) =>
-            p.kind !== 'table' &&
-            p.kind !== 'toc' &&
+            isBodyParagraph(p) &&
             !p.pageBreakBefore &&
             !p.columnBreakBefore &&
             p.list === undefined &&
@@ -412,8 +419,7 @@ export function writeBlocks(
           const old = before[unpairedOld++];
           const next = wanted[unpairedNew];
           if (
-            old?.kind === 'table' ||
-            old?.kind === 'toc' ||
+            (old !== undefined && !isBodyParagraph(old)) ||
             next?.kind === 'table' ||
             next?.kind === 'toc'
           )
@@ -471,12 +477,7 @@ export function writeBlocks(
         whole.push(written(old));
         return;
       }
-      if (
-        old.kind === 'table' ||
-        old.kind === 'toc' ||
-        block.kind === 'table' ||
-        block.kind === 'toc'
-      ) {
+      if (!isBodyParagraph(old) || block.kind === 'table' || block.kind === 'toc') {
         throw new Error('Only paragraphs can match by their words.');
       }
       if (
@@ -542,8 +543,7 @@ export const isBlank = (blocks: readonly BodyBlock[]) => {
   return (
     blocks.length === 1 &&
     first !== undefined &&
-    first.kind !== 'table' &&
-    first.kind !== 'toc' &&
+    isBodyParagraph(first) &&
     !first.pageBreakBefore &&
     !first.columnBreakBefore &&
     textOf(first) === '' &&

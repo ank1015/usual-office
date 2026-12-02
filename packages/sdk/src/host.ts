@@ -92,7 +92,7 @@ import {
   textOf,
   writeBlocks,
 } from './docs.ts';
-import { type BodyBlock, OBJECT, paragraphMarkdown } from './markdown.ts';
+import { type BodyBlock, isBodyParagraph, OBJECT, paragraphMarkdown } from './markdown.ts';
 import { carryIds, elementAt, elementEdits, sitesNotAllowed, withoutIds } from './pages.ts';
 
 /** A workbook as the host is given it. */
@@ -1634,6 +1634,7 @@ function writeDoc(h: ScriptHost, open: Open, tab: SheetInfo, doc: Doc, markdown:
     textWidth(doc.page),
     view.key,
     suggesting ? visibleTextEdits : undefined,
+    view.sheetTable,
   );
   if (suggesting) {
     if (written.replaceBody || added.length > 0)
@@ -1761,8 +1762,7 @@ function insertBody(
     isBlank(doc.blocks) &&
     blank?.kind === 'paragraph' &&
     first !== undefined &&
-    first.kind !== 'table' &&
-    first.kind !== 'toc'
+    isBodyParagraph(first)
   ) {
     const rest = blocks.slice(1);
     const notes = noteWriter(tab.id, added);
@@ -1782,9 +1782,7 @@ function insertBody(
     ]);
     return [
       { id: blank.id },
-      ...rest.flatMap((p) =>
-        p.kind === 'table' || p.kind === 'toc' ? [] : [{ id: ids?.get(p.id) ?? p.id }],
-      ),
+      ...rest.flatMap((p) => (isBodyParagraph(p) ? [{ id: ids?.get(p.id) ?? p.id }] : [])),
     ];
   }
   const notes = noteWriter(tab.id, added);
@@ -1807,9 +1805,7 @@ function insertBody(
         ]
       : []),
   ]);
-  return blocks
-    .filter((p) => p.kind !== 'table' && p.kind !== 'toc')
-    .map((p) => ({ id: ids?.get(p.id) ?? p.id }));
+  return blocks.filter(isBodyParagraph).map((p) => ({ id: ids?.get(p.id) ?? p.id }));
 }
 
 function tableRef(h: ScriptHost, args: unknown[]) {
@@ -2511,6 +2507,30 @@ const METHODS: Record<string, Method> = {
     docRef(h, args)
       .doc.blocks.filter((b) => b.kind === 'table')
       .map(({ id }) => ({ id })),
+  'doc.insertSheetTable': (h, args) => {
+    const { open, tab, doc } = docRef(h, args);
+    const address = str(args[1], 'The range');
+    if (!splitSheet(address).sheet) fail('Give a sheet-qualified range, such as "Data!A1:D12".');
+    const resolved = h.resolve({ wb: open.meta.id, address });
+    const options = optionsOf(args[2], 'insertSheetTable');
+    const formatting = options['formatting'] ?? true;
+    if (typeof formatting !== 'boolean') fail('formatting must be true or false.');
+    const anchor = options['after'];
+    const after =
+      typeof anchor === 'string' && doc.blocks.some((b) => b.id === anchor)
+        ? anchor
+        : anchorOf(doc, options);
+    const ref = `${sheetPrefix(resolved.sheet.name)}!${rangeA1(resolved.range)}`;
+    h.changeDocument(open, tab.id, [
+      {
+        type: 'insertParagraphs',
+        sheet: tab.id,
+        after,
+        paragraphs: [{ kind: 'sheetTable', id: h.newId(), ref, formatting }],
+      },
+    ]);
+    return null;
+  },
   'doc.insertTable': (h, args) => {
     const { open, tab, doc } = docRef(h, args);
     const rows = docTableRows(args[1]);

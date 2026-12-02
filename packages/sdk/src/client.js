@@ -835,6 +835,9 @@
     get tables() {
       return callOf(this, 'doc.tables').map((t) => docTableHandle(this[CX], this[REF], t.id));
     }
+    insertSheetTable(address, options) {
+      callOf(this, 'doc.insertSheetTable', [address, bodyOptions(options)]);
+    }
     insertTable(rows, options) {
       const made = callOf(this, 'doc.insertTable', [rows, bodyOptions(options)]);
       return docTableHandle(this[CX], this[REF], made.id);

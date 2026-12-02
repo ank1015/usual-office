@@ -102,3 +102,6 @@ return { preview: doc.markdown, suggestions: doc.suggestions, comments: doc.comm
 - A comment's `at` holds its current start, end and quoted text, with `deleted: true` when its
   anchor was removed. Read its first message and replies in `messages`, answer with
   `reply(text)` and close it with `resolve()`.
+
+Use `doc.insertSheetTable('Data!A1:D12', { after: paragraph, formatting: true })` for a table
+that follows its sheet. Reading `doc.markdown` gives its current displayed values.
