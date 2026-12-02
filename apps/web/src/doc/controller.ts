@@ -60,7 +60,8 @@ import {
 import { locateCellParagraphs } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
 import { tableKey } from './table/keys.ts';
-import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
+import { paragraphLayoutKey } from './parts/Fields.tsx';
+import type { CellValues } from './insert/cellValues.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
@@ -185,6 +186,7 @@ export class DocController {
   /** What was drawn, after each drawing. */
   update(drawn: Drawn) {
     if (drawn.liveIndex !== this.#drawn?.liveIndex) {
+      this.#layouts = 0;
       const before = this.#drawn?.liveIndex;
       const after = drawn.liveIndex;
       const at = keptSelection();
@@ -193,6 +195,7 @@ export class DocController {
         after &&
         at &&
         drawn.editor.sheet === docView().sheet &&
+        !surfaceAt(after, at.focus.paragraph) &&
         (!after.has(at.anchor.paragraph) || !after.has(at.focus.paragraph))
       ) {
         const next = {
@@ -204,7 +207,7 @@ export class DocController {
       }
       this.#clipboardVersion++;
       for (const id of this.#measures.keys()) {
-        if (!drawn.liveIndex?.has(id)) this.#measures.delete(id);
+        if (!drawn.liveIndex?.has(id) && !surfaceAt(drawn.liveIndex, id)) this.#measures.delete(id);
       }
     }
     this.#drawn = drawn;
@@ -1092,7 +1095,7 @@ export class DocController {
       root.parentElement ?? root,
       scale,
       (paragraph) => {
-        const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
+        const json = paragraphLayoutKey(paragraph, index, layout, cellValues);
         let measure = this.#measures.get(paragraph.id);
         if (measure === undefined || measure.json !== json) {
           const lines = linesOf(paragraph.id).heights;

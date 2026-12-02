@@ -11,7 +11,7 @@ export function HeaderFooterGroup() {
           <Button
             label="Header & Footer"
             icon="parts:margin"
-            text
+            text={'Header &\nFooter'}
             onClick={() => parts?.openMargin('header')}
           />
           <MenuButton

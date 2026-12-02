@@ -1,6 +1,6 @@
 .doc-body-input,
 .doc-margin-text,
-.doc-note [role='textbox'] {
+.doc-note > div {
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -123,4 +123,23 @@
   padding-top: 6px;
   white-space: normal;
   gap: 3px;
+}
+
+.doc-p [data-field] {
+  white-space: nowrap;
+}
+
+.doc-references .x-group[aria-label='Table of Contents'] .doc-group-body > .x-btn {
+  width: 96px;
+}
+.doc-part-buttons .x-btn-text {
+  white-space: pre-line;
+}
+.doc-part-buttons .x-menu-button {
+  position: relative;
+}
+.doc-part-buttons .x-menu-button .x-chevron {
+  position: absolute;
+  bottom: 5px;
+  right: -2px;
 }

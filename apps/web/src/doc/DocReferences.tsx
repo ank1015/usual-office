@@ -8,7 +8,7 @@ export function DocReferences() {
   const inBody = body?.has(selection?.focus.paragraph ?? '') === true;
   const notes = index?.doc.notes ?? [];
   return (
-    <div className="doc-ribbon doc-view-ribbon">
+    <div className="doc-ribbon doc-view-ribbon doc-references">
       <RibbonTab label="References">
         <Group name="Table of Contents">
           <DocGroupBody name="Table of Contents">

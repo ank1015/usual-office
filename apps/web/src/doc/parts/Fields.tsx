@@ -1,8 +1,32 @@
-import type { DocObject } from '@usual-office/core';
+import type { DocObject, Paragraph } from '@usual-office/core';
 import { createContext, type CSSProperties, useContext } from 'react';
 import { noteName, partsOf } from './indexes.ts';
 import { type DocIndex } from '../model.ts';
 import type { PartCommands } from './commands.ts';
+
+import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
+import { pageOf, type PageLayout } from '../Piece.tsx';
+
+/** Both drawing and measurement use the values of fields as displayed on this layout. */
+export function paragraphLayoutKey(
+  p: Paragraph,
+  body: DocIndex,
+  layout: PageLayout,
+  values?: CellValues,
+) {
+  const labels: (string | number)[] = [];
+  let at = 0;
+  for (const run of p.runs ?? []) {
+    const object = run.object;
+    if (object?.kind === 'page') labels.push(pageOf(layout.pieces, { paragraph: p.id, at }) + 1);
+    if (object?.kind === 'pages') labels.push(layout.pages);
+    if (object?.kind === 'note') labels.push(partsOf(body).notes.get(object.note)?.label ?? '');
+    at += run.text.length;
+  }
+  return (
+    JSON.stringify(p) + cellLayoutKey(p, values) + (labels.length ? JSON.stringify(labels) : '')
+  );
+}
 
 export const DocumentFields = createContext<{
   body: DocIndex;

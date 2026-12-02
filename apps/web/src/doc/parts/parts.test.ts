@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 import { Workbook } from '@usual-office/core';
+import { deleteSelection } from '../edits.ts';
+import { movePlace } from '../places.ts';
 import { paginate } from '../layout.ts';
 import { DocIndex } from '../model.ts';
 import { partsOf, surfaceAt } from './indexes.ts';
@@ -93,4 +95,74 @@ test('each part indexes only its own paragraphs and number removal preserves aut
   expect(partsOf(read).references.get('note')).toEqual(body.start());
   for (const op of removeNumbers(read.doc, sheet)) book.apply(op);
   expect(book.doc(sheet).header?.[0]?.runs).toEqual([{ text: 'Memo ' }]);
+});
+
+test('deleting a selection across a contents block joins the surviving paragraphs', () => {
+  using book = Workbook.create();
+  const sheet = 'doc';
+  book.apply({ type: 'addTab', id: sheet, name: 'Document', kind: 'doc' });
+  book.apply({
+    type: 'setDoc',
+    sheet,
+    blocks: [
+      { kind: 'paragraph', id: 'a', style: 'Normal', runs: [{ text: 'before' }] },
+      { kind: 'toc', id: 'toc' },
+      { kind: 'paragraph', id: 'b', style: 'Normal', runs: [{ text: 'after' }] },
+    ],
+  });
+  const body = new DocIndex(book.doc(sheet));
+  const edit = deleteSelection(body, sheet, { anchor: body.start(), focus: body.end() });
+  for (const op of edit?.ops ?? []) book.apply(op);
+  expect(book.doc(sheet).blocks.map((b) => b.id)).toEqual(['a']);
+});
+
+test('a peer editing the body leaves a header caret in the header', () => {
+  const body = new DocIndex({
+    page: { width: 612, height: 792, margins: { left: 72, top: 72, right: 72, bottom: 72 } },
+    blocks: [
+      { kind: 'paragraph', id: 'a', style: 'Normal' },
+      { kind: 'paragraph', id: 'b', style: 'Normal' },
+    ],
+    header: [{ id: 'h', style: 'Header', runs: [{ text: 'memo' }] }],
+  });
+  const header = surfaceAt(body, 'h')?.index;
+  if (!header) throw new Error('Expected a header');
+  const place = header.end();
+  expect(
+    movePlace(header, 'doc', place, [{ type: 'joinParagraphs', sheet: 'doc', paragraph: 'a' }]),
+  ).toEqual(place);
+  expect(
+    movePlace(header, 'doc', place, [
+      { type: 'setDoc', sheet: 'doc', paragraphs: [{ id: 'c', style: 'Normal' }] },
+    ]),
+  ).toEqual(place);
+});
+
+test('removing Page X of Y keeps text added on either side of the numbering', () => {
+  using book = Workbook.create();
+  const sheet = 'doc';
+  book.apply({ type: 'addTab', id: sheet, name: 'Document', kind: 'doc' });
+  book.apply({
+    type: 'setDocPart',
+    sheet,
+    part: 'footer',
+    paragraphs: [
+      {
+        id: 'f',
+        style: 'Footer',
+        runs: [
+          { text: 'Draft · Page ' },
+          { text: '\uFFFC', object: { kind: 'page' } },
+          { text: ' of ' },
+          { text: '\uFFFC', object: { kind: 'pages' } },
+          { text: ' · Private', italic: true },
+        ],
+      },
+    ],
+  });
+  for (const op of removeNumbers(book.doc(sheet), sheet)) book.apply(op);
+  expect(book.doc(sheet).footer?.[0]?.runs).toEqual([
+    { text: 'Draft · ' },
+    { text: ' · Private', italic: true },
+  ]);
 });

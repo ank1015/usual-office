@@ -38,15 +38,17 @@ export function lengthOf(paragraph: Paragraph): number {
 export class DocIndex {
   readonly doc: Doc;
   readonly paragraphs: Paragraph[];
+  readonly container: string | undefined;
   readonly #at = new Map<string, number>();
 
   readonly cells = new Map<string, LocatedCell>();
   readonly tables = new Map<string, TableGrid>();
 
-  constructor(doc: Doc, paragraphs = readingOrder(doc.blocks)) {
+  constructor(doc: Doc, paragraphs = readingOrder(doc.blocks), container?: string) {
+    this.container = container;
     this.doc = doc;
     this.paragraphs = paragraphs;
-    for (const block of doc.blocks) {
+    for (const block of container === undefined ? doc.blocks : []) {
       if (block.kind !== 'table') continue;
       const { kind: _kind, ...table } = block;
       const grid = new TableGrid(table);
