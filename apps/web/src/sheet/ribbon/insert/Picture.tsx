@@ -3,22 +3,14 @@
 import type { DrawingContent } from '@usual-office/core';
 import { useEffect, useRef } from 'react';
 
-const MIME = {
-  png: 'png',
-  jpeg: 'jpeg',
-  gif: 'gif',
-  webp: 'webp',
-  bmp: 'bmp',
-  tiff: 'tiff',
-  ico: 'x-icon',
-};
+import { dataUrlForImage } from '../../../image.ts';
 
 export function Picture({ content }: { content: Extract<DrawingContent, { type: 'picture' }> }) {
   const picture = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const image = picture.current;
     if (!image) return;
-    image.src = `data:image/${MIME[content.format]};base64,${content.bytes}`;
+    image.src = dataUrlForImage(content);
   }, [content]);
   return (
     <img

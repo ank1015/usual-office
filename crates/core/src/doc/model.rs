@@ -170,6 +170,24 @@ pub enum NumberingFormat {
     UpperRomanParen,
 }
 
+/// The dimensions of a resized inline picture, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DocPictureSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+impl DocPictureSize {
+    pub(crate) fn valid(self) -> bool {
+        [self.width, self.height]
+            .into_iter()
+            .all(|v| v.is_finite() && v > 0.0)
+    }
+}
+
 /// The marks of a run, and the changes to them.
 macro_rules! marks {
     ($($(#[doc = $doc:literal])* $field:ident: $ty:ty),* $(,)?) => {
@@ -197,6 +215,14 @@ macro_rules! marks {
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct MarkChanges {
+            /// New dimensions for the pictures in the span.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub picture_size: Option<DocPictureSize>,
+            /// New alternative text for the pictures in the span.
+            #[serde(default, skip_serializing_if = "Change::is_keep")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub picture_alt: Change<String>,
             $($(#[doc = $doc])*
             #[serde(default, skip_serializing_if = "Change::is_keep")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -206,12 +232,18 @@ macro_rules! marks {
         impl MarkChanges {
             /// Whether these change no mark.
             pub(crate) fn is_empty(&self) -> bool {
-                $(self.$field.is_keep())&&*
+                !self.changes_picture() && $(self.$field.is_keep())&&*
+            }
+
+            pub(crate) fn changes_picture(&self) -> bool {
+                self.picture_size.is_some() || !self.picture_alt.is_keep()
             }
 
             /// These, leaving as it is each mark `other` changes.
             pub(crate) fn without(&self, other: &Self) -> Self {
                 Self {
+                    picture_size: if other.picture_size.is_none() { self.picture_size } else { None },
+                    picture_alt: if other.picture_alt.is_keep() { self.picture_alt.clone() } else { Change::Keep },
                     $($field: if other.$field.is_keep() {
                         self.$field.clone()
                     } else {
@@ -222,11 +254,30 @@ macro_rules! marks {
 
             pub(crate) fn apply(&self, marks: &mut Marks) {
                 $(self.$field.apply_to(&mut marks.$field);)*
+                if let Some(super::DocObject::Picture { width, height, alt, .. }) = &mut marks.object {
+                    if let Some(size) = self.picture_size {
+                        *width = size.width;
+                        *height = size.height;
+                    }
+                    self.picture_alt.apply_to(alt);
+                }
             }
 
             /// What puts back `marks` where these change them.
             pub(crate) fn undoing(&self, marks: &Marks) -> Self {
+                let (picture_size, picture_alt) =
+                    if let Some(super::DocObject::Picture { width, height, alt, .. }) = &marks.object {
+                        (
+                            self.picture_size.map(|_| DocPictureSize { width: *width, height: *height }),
+                            if self.picture_alt.is_keep() { Change::Keep }
+                            else { alt.clone().map_or(Change::Clear, Change::Set) },
+                        )
+                    } else {
+                        (None, Change::Keep)
+                    };
                 Self {
+                    picture_size,
+                    picture_alt,
                     $($field: if self.$field.is_keep() {
                         Change::Keep
                     } else {

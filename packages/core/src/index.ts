@@ -252,6 +252,7 @@ export type {
   DocBorder,
   DocBorderStyle,
   DocObject,
+  DocPictureSize,
   DocPage,
   DocStyle,
   DocxLeftOut,

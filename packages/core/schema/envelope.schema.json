@@ -3019,6 +3019,22 @@
       "type": "string",
       "enum": ["header", "footer"]
     },
+    "DocPictureSize": {
+      "description": "The dimensions of a resized inline picture, in points.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["width", "height"]
+    },
     "DocPlace": {
       "description": "A position between UTF-16 code units in a document paragraph.",
       "type": "object",
@@ -3602,7 +3618,7 @@
     },
     "ImageFormat": {
       "type": "string",
-      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]
+      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "svg"]
     },
     "InsertShift": {
       "description": "Which way inserted cells push the others.",
@@ -3850,6 +3866,21 @@
         },
         "link": {
           "type": ["string", "null"]
+        },
+        "pictureAlt": {
+          "description": "New alternative text for the pictures in the span.",
+          "type": ["string", "null"]
+        },
+        "pictureSize": {
+          "description": "New dimensions for the pictures in the span.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPictureSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "script": {
           "anyOf": [

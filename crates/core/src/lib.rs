@@ -46,10 +46,11 @@ pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
 pub use doc::{
     Doc, DocAfter, DocBlock, DocBody, DocBorder, DocBorderStyle, DocCell, DocCellChanges,
-    DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPlace, DocRange, DocRow,
-    DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER, MarkChanges,
-    Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList,
-    Run, SplitCellIds, Suggestion, TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
+    DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace,
+    DocRange, DocRow, DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead,
+    LETTER, MarkChanges, Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign,
+    ParagraphChanges, ParagraphList, Run, SplitCellIds, Suggestion, TextScript, Toc, TocEntry,
+    doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;

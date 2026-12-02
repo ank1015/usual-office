@@ -7,9 +7,7 @@
 import {
   type CellView,
   type Component,
-  type ComponentImage,
   type DataRange,
-  type ImageFormat,
   type Op,
   type Range,
   type SheetInfo,
@@ -19,6 +17,8 @@ import {
 } from '@usual-office/core';
 
 import { parseReference } from '../ribbon/insert/reference.ts';
+
+export { dataUrlForImage } from '../../image.ts';
 
 export const COMPONENT_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:;";
@@ -65,20 +65,6 @@ export type HostMessage =
   | { kind: 'response'; id: number; ok: false; error: string }
   | { kind: 'change'; version: number }
   | { kind: 'meta'; meta: ComponentMeta };
-
-const IMAGE_MIME: Record<ImageFormat, string> = {
-  png: 'png',
-  jpeg: 'jpeg',
-  gif: 'gif',
-  webp: 'webp',
-  bmp: 'bmp',
-  tiff: 'tiff',
-  ico: 'x-icon',
-};
-
-export function dataUrlForImage(image: ComponentImage): string {
-  return `data:image/${IMAGE_MIME[image.format]};base64,${image.bytes}`;
-}
 
 export function escapeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
