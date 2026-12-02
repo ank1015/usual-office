@@ -24,6 +24,7 @@ export type DocView = {
   marginPage: number;
   sheet: string | undefined;
   sheetTable: string | undefined;
+  selectedToc: string | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
   styles: readonly DocStyle[];
@@ -48,7 +49,7 @@ export type DocView = {
 
 export type DocFinder = {
   /** Puts the selection on a match and shows it, the keyboard left where it is. */
-  select: (selection: DocSelection) => void;
+  select: (selection: DocSelection, reveal?: boolean) => void;
   /** Applies a change as one, its selection after; false when none of it was taken. */
   perform: (edit: Edit) => boolean;
   /** The document as it is now, a change just applied too. */
@@ -66,6 +67,7 @@ const DEFAULTS: DocView = {
   marginPage: 1,
   sheet: undefined,
   sheetTable: undefined,
+  selectedToc: undefined,
   body: undefined,
   index: undefined,
   styles: [],

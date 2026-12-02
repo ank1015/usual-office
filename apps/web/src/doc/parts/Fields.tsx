@@ -59,7 +59,7 @@ export function Field({
       style={style}
       className={note ? 'doc-note-mark' : undefined}
       aria-label={note && noteName(note)}
-      onDoubleClick={
+      onClick={
         note && doc?.commands
           ? (e) => {
               e.preventDefault();

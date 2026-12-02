@@ -11,6 +11,7 @@ import './doc.css';
 
 import type { DocPage } from '@usual-office/core';
 import type { CSSProperties, ReactNode, Ref } from 'react';
+import { usePartClicks } from './parts/pageClicks.ts';
 
 import { NOTE_RULE } from './parts/footnoteLayout.ts';
 import { textColumns } from './columns.ts';
@@ -38,6 +39,7 @@ export function DocPages({
   ruler?: ReactNode;
   children?: ReactNode;
 }) {
+  const clicks = usePartClicks();
   const style = { ...pageStyles(page), zoom: zoom / 100 };
   return (
     <div ref={canvasRef} className="doc-canvas" role="region" aria-label="Document pages">
@@ -49,7 +51,7 @@ export function DocPages({
               <ColumnRules page={page} layout={layout} number={i} />
             </div>
           ))}
-          <div ref={contentRef} className="doc-content">
+          <div ref={contentRef} className="doc-content" {...clicks}>
             {children}
           </div>
         </div>

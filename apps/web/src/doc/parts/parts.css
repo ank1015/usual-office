@@ -114,3 +114,28 @@
 .doc-p [data-field] {
   white-space: nowrap;
 }
+
+.doc-contents[aria-current='true'] [data-toc-row] {
+  background: #e5f0fc;
+  outline: 1px solid #87add2;
+}
+
+.doc-break-marker {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  width: 100%;
+  pointer-events: none;
+  user-select: none;
+  color: #666;
+  font: 11px/1.4 var(--x-font);
+}
+.doc-break-marker::before {
+  content: attr(aria-label);
+}
+.doc-break-marker::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dotted #aaa;
+}
