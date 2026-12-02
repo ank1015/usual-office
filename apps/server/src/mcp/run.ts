@@ -311,8 +311,13 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
     if (outcome.cut.length > 0) body['cut'] = outcome.cut;
     if (outcome.ok && loaded.length > 0) {
       const workbooks = [];
-      for (const one of loaded) workbooks.push(await send(deps, host, one));
-      body['workbooks'] = workbooks;
+      // Those it made, changed or left errors in: one it only read has nothing to say.
+      for (const one of loaded) {
+        const sent = await send(deps, host, one);
+        if (one.made !== undefined || sent.change !== null || 'errorsAdded' in sent)
+          workbooks.push(sent);
+      }
+      if (workbooks.length > 0) body['workbooks'] = workbooks;
     }
     return {
       content: [{ type: 'text', text: JSON.stringify(body) }],

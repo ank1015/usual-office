@@ -120,6 +120,29 @@ describe('a script', () => {
     expect(first).toEqual(['EU', '$1,200', 1500]);
   });
 
+  test("describe finds a model's headers over its row labels, the corner cell empty", async () => {
+    const { run } = world();
+    const block = await run(`
+      const wb = await workbooks.open('book-1');
+      const s = wb.addSheet('Model');
+      s.range('A1').setValues([
+        [null, 'Unit', 'FY2025A', 'FY2026E'],
+        ['Revenue', 'Cr', 100, 120],
+        ['EBITDA', 'Cr', 20, 26],
+      ]);
+      return s.describe().blocks[0];
+    `);
+    expect(block).toEqual({
+      address: 'A1:D3',
+      headers: ['', 'Unit', 'FY2025A', 'FY2026E'],
+      rows: 2,
+      first: [
+        ['Revenue', 'Cr', 100, 120],
+        ['EBITDA', 'Cr', 20, 26],
+      ],
+    });
+  });
+
   test('names what there is when a sheet, a member or a table is not there', async () => {
     const { run } = world();
     await expect(run(`(await workbooks.open('book-1')).sheet('Sales');`)).rejects.toThrow(

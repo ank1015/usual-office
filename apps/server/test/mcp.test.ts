@@ -270,7 +270,7 @@ describe('reading and changing', () => {
         agent,
         `return (await workbooks.open(${JSON.stringify(file)})).range('Sheet1!B3').values;`,
       ),
-    ).toMatchObject({ result: [[1500]], workbooks: [{ change: null }] });
+    ).toEqual({ result: [[1500]] });
   });
 
   test('a script that throws sends nothing, and makes no file; it says its line and keeps its logs', async () => {
@@ -301,7 +301,7 @@ describe('reading and changing', () => {
     expect(await placed()).toHaveLength(1);
   });
 
-  test('two workbooks in one run: each its own change, said apart', async () => {
+  test('two workbooks in one run: each its own change, said apart; one only read is not said', async () => {
     const other = await makeFile(agent, 'Other');
     const shared = await sharedToView();
     const { workbooks } = await script(
@@ -315,7 +315,6 @@ describe('reading and changing', () => {
     expect(workbooks).toEqual([
       { name: 'Budget', link: link(file), change: { placed: true, version: 2 } },
       { name: 'Other', link: link(other), change: { placed: true, version: 1 } },
-      { name: 'Report', link: link(shared), change: null },
     ]);
   });
 

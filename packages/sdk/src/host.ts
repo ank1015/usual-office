@@ -657,15 +657,19 @@ function describeSheet(open: Open, sheet: SheetInfo) {
       const below: Value[] = [];
       for (let row = block.startRow + 1; row <= block.endRow && below.length < 2000; row++)
         below.push(...rowOf(row));
+      // A header row: text, at least two cells of it, and nothing else but empty cells (a
+      // model's corner cell above its row labels is empty), over rows with some numbers.
+      const named = first.filter((v) => v !== null && v !== '');
       const headed =
         block.endRow > block.startRow &&
-        first.every((v) => typeof v === 'string' && v !== '') &&
+        named.length >= 2 &&
+        named.every((v) => typeof v === 'string') &&
         below.some((v) => v !== null && typeof v !== 'string');
       const start = block.startRow + (headed ? 1 : 0);
       const rows = block.endRow - start + 1;
       return {
         address: rangeA1(block),
-        headers: headed ? (first as string[]) : null,
+        headers: headed ? first.map((v) => (v === null ? '' : String(v))) : null,
         rows,
         // A value as it is, or, where a format shows it otherwise, as shown ("$1,200",
         // "2026-03-01", "31.4%"): what the values are, and how they are formatted, in one.
@@ -1245,13 +1249,19 @@ function pixels(value: unknown, what: string, fallback: number): number {
 
 // ─── Pages ──────────────────────────────────────────────────────────────────────────────────
 
+/** What is wrong with a page's HTML, seen without running it; nothing when nothing is. */
+function problemsOf(text: string, open: Open) {
+  const sites = sitesNotAllowed(text, open.book.allowedDomains());
+  return sites.length > 0 ? { sites } : undefined;
+}
+
 /** Writes a page as a script wrote it: its elements keep their IDs; one element's edit when it can be. */
 function writePage(h: ScriptHost, open: Open, tab: SheetInfo, text: string) {
   const before = open.book.page(tab.id).html;
   const next = carryIds(before, text);
   const edits = elementEdits(tab.id, before, next);
   if (edits !== undefined && edits.length === 0) {
-    return { sites: sitesNotAllowed(text, open.book.allowedDomains()) };
+    return problemsOf(text, open);
   }
   let made = false;
   if (edits !== undefined && h.mode === 'script' && open.meta.access === 'edit') {
@@ -1263,7 +1273,7 @@ function writePage(h: ScriptHost, open: Open, tab: SheetInfo, text: string) {
     } else h.applyNow(open, reverse);
   }
   if (!made) h.change(open, [{ type: 'setPage', sheet: tab.id, html: next }]);
-  return { sites: sitesNotAllowed(text, open.book.allowedDomains()) };
+  return problemsOf(text, open);
 }
 
 function threadArgs(

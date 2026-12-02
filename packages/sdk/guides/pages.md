@@ -55,7 +55,7 @@ slider.oninput = () => workbook.range('Assumptions!B3').setValues(Number(slider.
 
 ## The network
 
-A page reaches no site until the workbook allows it: `wb.allowSite('cdn.jsdelivr.net')`. `setHtml` and `editHtml` give back the sites the page uses that are not allowed. Inline what you can (CSS, small scripts, SVG). For a chart library, allow `cdn.jsdelivr.net` and load it (`<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>`), or draw simple charts as inline SVG, which needs nothing. For a web font, allow `fonts.googleapis.com` and `fonts.gstatic.com`; otherwise use the system's: `font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`.
+A page reaches no site until the workbook allows it: `wb.allowSite('cdn.jsdelivr.net')`. `setHtml` and `editHtml` give back the sites the page uses that are not allowed (`{ sites }`), and nothing when there are none. Inline what you can (CSS, small scripts, SVG). For a chart library, allow `cdn.jsdelivr.net` and load it (`<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>`), or draw simple charts as inline SVG, which needs nothing. For a web font, allow `fonts.googleapis.com` and `fonts.gstatic.com`; otherwise use the system's: `font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`.
 
 ## Making it look finished
 

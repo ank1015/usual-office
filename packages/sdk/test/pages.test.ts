@@ -82,7 +82,7 @@ describe('pages', () => {
       const html = live.html.replace('<p>Inner</p>', '<p>Inner</p><ul><li>New</li></ul>');
       return live.setHtml(html);
     `);
-    expect(result).toEqual({ sites: [] });
+    expect(result).toBeUndefined();
     expect(ops('book-1').map((op) => op.type)).toEqual(['allowDomain', 'setPage']);
     const html = book.page('page-1').html;
     expect(html).toContain(`<h1 data-uid="${heading}" class="title">`);
