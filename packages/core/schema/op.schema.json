@@ -578,6 +578,16 @@
         "color": {
           "type": ["string", "null"]
         },
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocColumns"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "footerDistance": {
           "type": ["number", "null"],
           "format": "double"
@@ -950,6 +960,16 @@
         },
         "color": {
           "type": ["string", "null"]
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocColumns"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "footerDistance": {
           "type": ["number", "null"],
@@ -5924,6 +5944,9 @@
                 }
               ]
             },
+            "columnBreakBefore": {
+              "type": ["boolean", "null"]
+            },
             "id": {
               "description": "The caller's, unique in its document.",
               "type": "string"
@@ -6191,6 +6214,34 @@
       },
       "additionalProperties": false
     },
+    "DocColumns": {
+      "description": "Text columns in reading order. Widths share the space left after the gutters.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "line": {
+          "type": ["boolean", "null"]
+        },
+        "spacing": {
+          "type": "number",
+          "format": "double"
+        },
+        "widths": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["count", "spacing"]
+    },
     "DocMargins": {
       "description": "A page's margins, in points.",
       "type": "object",
@@ -6335,6 +6386,16 @@
         },
         "color": {
           "type": ["string", "null"]
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocColumns"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "footerDistance": {
           "type": "number",
@@ -7677,6 +7738,9 @@
             }
           ]
         },
+        "columnBreakBefore": {
+          "type": ["boolean", "null"]
+        },
         "id": {
           "description": "The caller's, unique in its document.",
           "type": "string"
@@ -7782,6 +7846,9 @@
               "type": "null"
             }
           ]
+        },
+        "columnBreakBefore": {
+          "type": ["boolean", "null"]
         },
         "indentFirst": {
           "description": "Points: below 0, its first line hangs.",

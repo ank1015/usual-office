@@ -248,6 +248,7 @@ export type {
   DocTableChanges,
   DocCellChanges,
   SplitCellIds,
+  DocColumns,
   DocPageChanges,
   DocBorder,
   DocBorderStyle,

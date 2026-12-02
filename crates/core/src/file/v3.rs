@@ -150,12 +150,18 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if workbook.sheets.iter().any(|s| {
+            version: if workbook
+                .sheets
+                .iter()
+                .any(|s| s.doc.as_ref().is_some_and(Doc::has_columns))
+            {
+                LATEST
+            } else if workbook.sheets.iter().any(|s| {
                 s.doc
                     .as_ref()
                     .is_some_and(|doc| doc.has_suggestions() || !s.objects.comments.is_empty())
             }) {
-                LATEST
+                22
             } else if workbook.sheets.iter().any(|s| s.kind == SheetKind::Doc) {
                 super::DOC_BLOCKS
             } else if workbook
@@ -603,6 +609,9 @@ fn read_tab(
                 .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?,
         ),
         SheetKind::Doc if tab.page.is_none() => {
+            if version < 23 && tab.doc.as_ref().is_some_and(Doc::has_columns) {
+                return Err(invalid("document columns require file version 23"));
+            }
             if version < 22
                 && (!tab.comments.is_empty() || tab.doc.as_ref().is_some_and(Doc::has_suggestions))
             {

@@ -665,7 +665,41 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
     if let Some(border) = &page.border {
         objects::page_border(&mut x, border);
     }
-    x.empty("w:cols", &[("w:space", "720")]);
+    if let Some(cols) = &page.columns {
+        let count = cols.count.to_string();
+        let space = twips(cols.spacing);
+        let attrs = [
+            ("w:num", count.as_str()),
+            ("w:space", &space),
+            ("w:sep", if cols.line == Some(true) { "1" } else { "0" }),
+            (
+                "w:equalWidth",
+                if cols.widths.is_some() { "0" } else { "1" },
+            ),
+        ];
+        if let Some(widths) = &cols.widths {
+            let available = page.width
+                - page.margins.left
+                - page.margins.right
+                - cols.spacing * f64::from(cols.count - 1);
+            let total: f64 = widths.iter().sum();
+            x.open("w:cols", &attrs);
+            for width in widths {
+                x.empty(
+                    "w:col",
+                    &[
+                        ("w:w", &twips(width / total * available)),
+                        ("w:space", &space),
+                    ],
+                );
+            }
+            x.close("w:cols");
+        } else {
+            x.empty("w:cols", &attrs);
+        }
+    } else {
+        x.empty("w:cols", &[("w:space", "720")]);
+    }
     x.empty("w:docGrid", &[("w:linePitch", "360")]);
     x.close("w:sectPr");
     x.close("w:body");
@@ -745,6 +779,11 @@ fn paragraph_element<'a>(
             x.close("w:rPr");
         }
         x.close("w:pPr");
+    }
+    if paragraph.column_break_before == Some(true) {
+        x.open("w:r", &[]);
+        x.empty("w:br", &[("w:type", "column")]);
+        x.close("w:r");
     }
     let bookmark = stories
         .bookmarks

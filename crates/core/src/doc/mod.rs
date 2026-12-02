@@ -22,7 +22,7 @@ mod page;
 mod references;
 pub(crate) mod review;
 mod suggest;
-pub use page::{DocBorder, DocBorderStyle, DocObject, DocPageChanges};
+pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
 mod label;
 mod model;
 pub(crate) mod styles;
