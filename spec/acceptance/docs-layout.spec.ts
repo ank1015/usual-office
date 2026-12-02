@@ -240,3 +240,45 @@ test('[DOCS-LAYOUT-004] a column break moves the caret text sideways on screen a
       .toBe(true);
   }
 });
+
+test('[DOCS-LAYOUT-004] unequal columns wrap a long paragraph at each width across physical pages', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const text = 'A short phrase. '.repeat(800).trim();
+  await page.keyboard.insertText(text);
+  await openLayout(page);
+  await choose(page, 'Columns', 'Left');
+  await button(page, 'Columns').click();
+  await page.getByRole('menuitem', { name: 'More Columns…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Columns' });
+  await expect(dialog.getByRole('checkbox', { name: 'Equal column width' })).not.toBeChecked();
+  await dialog.getByRole('spinbutton', { name: 'Width 1' }).fill('1.5');
+  await dialog.getByRole('checkbox', { name: 'Line between' }).check();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  const pieces = documentText(page).getByRole('paragraph');
+  await expect(pieces.nth(2)).toBeAttached();
+  await expect(pieces.first()).toHaveCSS('width', '144px');
+  await expect(pieces.nth(1)).toHaveCSS('width', '432px');
+  expect((await pieces.allTextContents()).join('')).toBe(text);
+  await page.emulateMedia({ media: 'print' });
+  await expect(paper(page).first().getByRole('paragraph')).toHaveCount(2);
+  const columns = await paper(page)
+    .first()
+    .getByRole('paragraph')
+    .evaluateAll((ps) =>
+      ps.map((p) => {
+        const box = p.getBoundingClientRect();
+        return { top: box.top, height: box.height, length: p.textContent?.length ?? 0 };
+      }),
+    );
+  const [first, second] = columns;
+  if (!first || !second) throw new Error('Expected both columns');
+  expect(first.top).toBe(second.top);
+  // Nine inches of body height. Both columns fill to the last complete line.
+  for (const col of columns) {
+    expect(col.height).toBeLessThanOrEqual(865);
+    expect(col.height).toBeGreaterThan(835);
+  }
+  expect(second.length).toBeGreaterThan(first.length * 2);
+});

@@ -141,7 +141,7 @@ as the others are.
 `leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
 (unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
 `equations`, `notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
-unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (run-level page and column breaks, section breaks), and `styles`
+unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (run-level page breaks, section breaks), and `styles`
 (paragraphs of an unknown style, DOCS-FILE-006).
 
 ### DOCS-FILE-009: The same, there and back
@@ -267,6 +267,6 @@ to the one before it. Supported comments and revisions do not count as left out.
 ### DOCS-FILE-025: Text columns and column breaks
 
 The last section’s `w:cols` keeps the count, spacing, equal or individual column widths
-(`w:col`) and separator. Widths and spacing are in twips. A paragraph’s column break
+(`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.

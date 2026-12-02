@@ -883,7 +883,7 @@ test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main
 });
 
 test('[DOCS-FILE-025] Word column widths, separator and a column break round-trip', () => {
-  using source = book([everything[0]!, { ...everything[1]!, columnBreakBefore: true }]);
+  using source = book([para('p1', 'First'), { ...para('p2', 'Second'), columnBreakBefore: true }]);
   const columns = { count: 2, spacing: 36, widths: [144, 288], line: true };
   source.apply({ type: 'setDocPage', sheet: DOC, columns });
   const bytes = source.docx(DOC);
@@ -894,4 +894,12 @@ test('[DOCS-FILE-025] Word column widths, separator and a column break round-tri
   const { doc } = docFromDocx(bytes);
   expect(doc.page.columns).toEqual(columns);
   expect(doc.blocks[1]).toMatchObject({ columnBreakBefore: true });
+});
+
+test('[DOCS-FILE-025] unequal gutters keep the space following each Word column', () => {
+  using source = book([para('p1', 'First')]);
+  const columns = { count: 3, spacing: 18, widths: [100, 150, 164], gaps: [18, 36] };
+  source.apply({ type: 'setDocPage', sheet: DOC, columns });
+  const bytes = source.docx(DOC);
+  expect(docFromDocx(bytes).doc.page.columns).toEqual(columns);
 });
