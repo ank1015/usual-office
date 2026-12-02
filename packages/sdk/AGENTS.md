@@ -39,9 +39,10 @@ test (`test/help.test.ts`) fails when the file is not what the script writes.
 
 - **The client**, evaluated, defines `globalThis.__usual`:
   - `scriptGlobals(call)` → `{ workbooks, help }`. `call(method, args)` gives each result at
-    once (or throws), except `workbooks.list/open/create/duplicate`, which the server answers
-    (not the host) with promises: of `WorkbookInfo[]`, or of a `WorkbookMeta` that the client
-    makes a `Workbook` (the server attaches the workbook to the host first).
+    once (or throws), except `workbooks.list/open/create/duplicate` and `page.preview`, which
+    the server answers (not the host) with promises: of `WorkbookInfo[]`, of a `WorkbookMeta`
+    that the client makes a `Workbook` (the server attaches the workbook to the host first), or
+    of `{url, expires}`.
   - `pageWorkbook(call, workbookId)` → the page's `workbook`; `call` gives promises. Its
     `onChange` listeners are the client's own: the transport calls `workbook.__changed()` after
     each change to the workbook, by anyone, to run them.
@@ -74,7 +75,7 @@ member's arguments. ★: a page may call it too.
 | `workbook`          | `name`★ `tabs` `sheets`★ `pages` `tab` `sheet` `page` `addSheet` `addPage` `range` (checks the address) `describe` `names` `addName` `allowedSites` `allowSite` `removeSite` `ops`                                                                                                                                                                         |
 | `tab`               | `info` (`{id, name, kind, index, hidden, color}`, for printing) `id` `name`★ `kind` `index` `hidden` `color` `rename` `duplicate` `delete` `move` `hide` `show` `setColor` `copyTo` (other workbook's ID, options) `comments`                                                                                                                              |
 | `sheet`             | `range` (checks the address) `describe` `find` `insertRows` `deleteRows` `insertColumns` `deleteColumns` `hideRows` `showRows` `hideColumns` `showColumns` `freeze` `frozen` `tables`★ `table` `addTable` `charts` `addChart` `conditionalFormats` `addComment`                                                                                            |
-| `page`              | `html` `setHtml` `editHtml`                                                                                                                                                                                                                                                                                                                                |
+| `page`              | `html` `setHtml` `editHtml` `preview`                                                                                                                                                                                                                                                                                                                      |
 | `range`             | `address`★ `sheet` `rowCount`★ `columnCount`★ `values`★ `formulas`★ `text`★ `formats` `setValues`★ `clear`★ (a page's clears contents) `setFormat` `setNumberFormat` `setStyle` `setBorders` `merge` `unmerge` `setColumnWidth` `setRowHeight` `autofitColumns` `addConditionalFormat` `setValidation` `setCheckboxes` `setNote` `setLink` `sort` `copyTo` |
 | `table`             | `info` `id` `name`★ `headers`★ `rows`★ `column` (checks the header) `addRows`★ `addColumn` `rename` `setStyle` `resize` `delete`                                                                                                                                                                                                                           |
 | `chart`             | `info` `type` `title` `at` `update` `delete`                                                                                                                                                                                                                                                                                                               |
@@ -82,8 +83,8 @@ member's arguments. ★: a page may call it too.
 | `conditionalFormat` | `range` `type` `delete`                                                                                                                                                                                                                                                                                                                                    |
 | `thread`            | `at` `resolved` `messages` `reply` `resolve`                                                                                                                                                                                                                                                                                                               |
 
-The server answers `workbooks.list`, `workbooks.open`, `workbooks.create` and
-`workbooks.duplicate` itself.
+The server answers `workbooks.list`, `workbooks.open`, `workbooks.create`,
+`workbooks.duplicate` and `page.preview` itself.
 
 ## Rules
 

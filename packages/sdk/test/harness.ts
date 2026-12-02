@@ -63,8 +63,18 @@ export function scriptWorld(files: { meta: WorkbookMeta; book: Workbook }[]) {
     newId: () => `n${++ids}`,
   });
   const byId = new Map(files.map((f) => [f.meta.id, f]));
+  /** The pages a preview link was asked for, by their handles' references. */
+  const previews: unknown[] = [];
   const call: Call = (method, args) => {
     calls.add(method);
+    // The server's, as workbooks.* are: a key it keeps, for an hour.
+    if (method === 'page.preview') {
+      previews.push(json(args[0]));
+      return Promise.resolve({
+        url: `https://usualoffice.com/#/render/key-${previews.length}`,
+        expires: new Date(NOW + 3_600_000).toISOString(),
+      });
+    }
     if (method === 'workbooks.list') {
       return Promise.resolve(
         files.map((f) => ({
@@ -114,7 +124,7 @@ export function scriptWorld(files: { meta: WorkbookMeta; book: Workbook }[]) {
     const value: unknown = await script(globals.workbooks, globals.help);
     return json(value);
   };
-  return { host, run, calls, ops: (id: string): Op[] => host.ops(id) };
+  return { host, run, calls, previews, ops: (id: string): Op[] => host.ops(id) };
 }
 
 /** A page's world: its workbook, a host in page mode, and what it submitted. */
