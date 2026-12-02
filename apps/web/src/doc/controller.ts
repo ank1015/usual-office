@@ -27,6 +27,7 @@ import {
 } from './clipboard.ts';
 import { type DocFinder, type DocView, docView, setDocView } from './docState.ts';
 import {
+  columnLine,
   domOf,
   measureLines,
   piecesById,
@@ -89,6 +90,7 @@ import {
   LINE_SEPARATOR,
   marksAt,
   nextWord,
+  paragraphStop,
   type Place,
   previousWord,
   samePlace,
@@ -159,6 +161,7 @@ const keptSelection = () => docView().selection;
 export class DocController {
   readonly #host: Host;
   #drawn: Drawn | undefined;
+  #columnCaret: { place: Place; x: number } | undefined;
   #beforeMarginClick: DocSelection | undefined;
   #root: HTMLDivElement | null = null;
   /** After a change not drawn yet: the workbook is read for the document, not what is drawn. */
@@ -892,12 +895,19 @@ export class DocController {
     }
   };
 
-  #deleteForward(index: DocIndex, sheet: string, at: DocSelection, word = false) {
+  #deleteForward(
+    index: DocIndex,
+    sheet: string,
+    at: DocSelection,
+    word = false,
+    trailingSpaces = true,
+  ) {
     return deleteForward(
       index,
       sheet,
       docView().mode === 'Suggesting' ? nextUndeleted(index, at) : at,
       word,
+      trailingSpaces,
     );
   }
 
@@ -938,7 +948,11 @@ export class DocController {
       done();
       return;
     }
-    const tableMove = !mod && !e.altKey && tableKey(index, at, sheet, e, this.#root);
+    const vertical =
+      !e.metaKey && !e.ctrlKey && !e.altKey && (key === 'ArrowUp' || key === 'ArrowDown');
+    if (!vertical && key !== 'Shift') this.#columnCaret = undefined;
+    const tableMove =
+      !e.metaKey && !e.ctrlKey && !e.altKey && tableKey(index, at, sheet, e, this.#root);
     if (tableMove) {
       done();
       if ('ops' in tableMove) this.#perform(tableMove);
@@ -951,6 +965,20 @@ export class DocController {
         this.focusText();
       } else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
       return;
+    }
+    if (vertical && this.#root && (index.doc.page.columns?.count ?? 1) > 1) {
+      const last = this.#columnCaret;
+      const next = columnLine(
+        this.#root,
+        key === 'ArrowDown',
+        last && samePlace(last.place, at.focus) ? last.x : undefined,
+      );
+      if (next) {
+        done();
+        this.#columnCaret = next;
+        this.#moveTo(next.place, e.shiftKey);
+        return;
+      }
     }
     if (e.key === 'Escape') {
       const afterPicture = selectedPictureEnd(index, at);
@@ -1031,9 +1059,17 @@ export class DocController {
       this.#moveTo(e.key === 'Home' ? index.start() : index.end(), e.shiftKey);
       return;
     }
+    if ((e.ctrlKey || e.metaKey || e.altKey) && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      done();
+      this.#moveTo(paragraphStop(index, at.focus, key === 'ArrowUp', e.ctrlKey), e.shiftKey);
+      return;
+    }
     // Home and End to the line's start and end, Page Up and Page Down a screen up and down,
     // as Word on every system (a Mac's browser scrolls the page with them).
-    if (!mod && !e.altKey && (e.key === 'Home' || e.key === 'End')) {
+    if (
+      (!mod && !e.altKey && (key === 'Home' || key === 'End')) ||
+      (e.metaKey && !e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight'))
+    ) {
       done();
       const dom = document.getSelection();
       const { anchorNode, anchorOffset } = dom ?? {};
@@ -1048,7 +1084,11 @@ export class DocController {
       // From the caret alone, and the selection's other end put back: extending a selection
       // the browser takes as having no direction moves the wrong end.
       dom.collapse(dom.focusNode, dom.focusOffset);
-      dom.modify('move', e.key === 'Home' ? 'backward' : 'forward', 'lineboundary');
+      dom.modify(
+        'move',
+        key === 'Home' || key === 'ArrowLeft' ? 'backward' : 'forward',
+        'lineboundary',
+      );
       if (e.shiftKey && dom.focusNode !== null) {
         dom.setBaseAndExtent(anchorNode, anchorOffset ?? 0, dom.focusNode, dom.focusOffset);
       }
@@ -1062,9 +1102,9 @@ export class DocController {
       return;
     }
     // A word at a time (Ctrl+← and Ctrl+→), as Word does on every system.
-    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if ((e.ctrlKey || e.altKey) && !e.metaKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       done();
-      this.#moveTo(wordFrom(index, at.focus, e.key === 'ArrowLeft' ? -1 : 1), e.shiftKey);
+      this.#moveTo(wordFrom(index, at.focus, key === 'ArrowLeft' ? -1 : 1, e.ctrlKey), e.shiftKey);
       return;
     }
     if ((e.ctrlKey || e.altKey) && !e.metaKey && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -1072,7 +1112,7 @@ export class DocController {
       this.#perform(
         e.key === 'Backspace'
           ? backspace(index, sheet, at, true)
-          : this.#deleteForward(index, sheet, at, true),
+          : this.#deleteForward(index, sheet, at, true, e.ctrlKey),
       );
       return;
     }
@@ -1198,6 +1238,7 @@ export class DocController {
   /** A click on a page off the text (its margins, under its last line): the nearest place in it. */
   #pageDown(e: MouseEvent, content: HTMLElement) {
     const root = this.#root;
+    this.#columnCaret = undefined;
     const target = e.target;
     if (!root || e.button !== 0 || !(target instanceof Element) || e.defaultPrevented) return;
     if (
@@ -1405,7 +1446,12 @@ export class DocController {
 }
 
 /** The place a word on from `place` (Ctrl+← and Ctrl+→), across paragraphs at their ends. */
-function wordFrom(index: DocIndex, place: Place, direction: -1 | 1): Place {
+function wordFrom(
+  index: DocIndex,
+  place: Place,
+  direction: -1 | 1,
+  trailingSpaces: boolean,
+): Place {
   const paragraph = index.paragraph(place.paragraph);
   if (paragraph === undefined) return place;
   const text = textOf(paragraph);
@@ -1414,7 +1460,8 @@ function wordFrom(index: DocIndex, place: Place, direction: -1 | 1): Place {
     if (place.at > 0) return { paragraph: paragraph.id, at: previousWord(text, place.at) };
     return beside === undefined ? place : { paragraph: beside.id, at: lengthOf(beside) };
   }
-  if (place.at < text.length) return { paragraph: paragraph.id, at: nextWord(text, place.at) };
+  if (place.at < text.length)
+    return { paragraph: paragraph.id, at: nextWord(text, place.at, trailingSpaces) };
   return beside === undefined ? place : { paragraph: beside.id, at: 0 };
 }
 

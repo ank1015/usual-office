@@ -47,7 +47,7 @@ repeating the move keeps the caret at the limit.
 
 Option+Left and Ctrl+Left go to the start of the preceding word or punctuation,
 skipping any spaces before the caret. Option+Right goes to the end of the next word
-or punctuation. Ctrl+Right also passes any immediately following spaces. Punctuation
+or punctuation. Ctrl+Right also passes any immediately following spaces. A comma
 between words is its own stop, even when there is no space. With Shift, the movement
 extends from the original anchor. Option and Ctrl with Backspace or Delete remove
 the text from the caret to the corresponding word stop within the paragraph.

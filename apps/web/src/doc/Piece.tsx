@@ -119,6 +119,7 @@ export const Piece = memo(
         className="doc-p"
         data-p={replica ? undefined : paragraph.id}
         data-joined={markup !== 'All Markup' && last && paragraph.joined ? true : undefined}
+        data-column={column}
         data-from={from}
         data-to={to}
         data-label={first ? paragraph.label : undefined}

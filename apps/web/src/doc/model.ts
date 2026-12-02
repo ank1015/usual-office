@@ -336,20 +336,34 @@ export function nextCharacter(text: string, at: number): number {
   return text.length;
 }
 
-const isSpace = (c: string | undefined) => c !== undefined && /\s/.test(c);
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+const spaceAt = (text: string, at: number) => /\s/.test(text.charAt(at));
 
-/** Ctrl+Backspace and Ctrl+← go back over spaces, then over the word before them. */
+/** A word, punctuation, or object is a separate stop, including in scripts without spaces. */
 export function previousWord(text: string, at: number): number {
-  let i = at;
-  while (i > 0 && isSpace(text[i - 1])) i--;
-  while (i > 0 && !isSpace(text[i - 1])) i--;
-  return i;
+  while (at > 0 && spaceAt(text, at - 1)) at--;
+  return words.segment(text).containing(at - 1)?.index ?? 0;
 }
 
-/** Ctrl+Delete and Ctrl+→ go over the word at the caret, then the spaces after it (as Word). */
-export function nextWord(text: string, at: number): number {
-  let i = at;
-  while (i < text.length && !isSpace(text[i])) i++;
-  while (i < text.length && isSpace(text[i])) i++;
-  return i;
+export function nextWord(text: string, at: number, trailingSpaces = true): number {
+  if (!trailingSpaces) while (spaceAt(text, at)) at++;
+  const segment = words.segment(text).containing(at);
+  if (!segment) return text.length;
+  at = segment.index + segment.segment.length;
+  if (trailingSpaces) while (spaceAt(text, at)) at++;
+  return at;
+}
+
+export function paragraphStop(index: DocIndex, place: Place, up: boolean, ctrl: boolean): Place {
+  const i = index.indexOf(place.paragraph);
+  const current = index.paragraphs[i];
+  if (!current) return place;
+  if (up) {
+    const target = (place.at === 0 && index.paragraphs[i - 1]) || current;
+    return { paragraph: target.id, at: 0 };
+  }
+  const next = index.paragraphs[i + 1];
+  if (next && (ctrl || place.at === lengthOf(current)))
+    return { paragraph: next.id, at: ctrl ? 0 : lengthOf(next) };
+  return { paragraph: current.id, at: lengthOf(current) };
 }

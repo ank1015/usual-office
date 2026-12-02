@@ -283,6 +283,7 @@ export function deleteForward(
   sheet: string,
   selection: DocSelection,
   word = false,
+  trailingSpaces = true,
 ): Edit | undefined {
   const removed = deleteSelection(index, sheet, selection);
   if (removed !== undefined) return removed;
@@ -291,7 +292,7 @@ export function deleteForward(
   if (paragraph === undefined) return undefined;
   const text = textOf(paragraph);
   if (focus.at < text.length) {
-    const to = word ? nextWord(text, focus.at) : nextCharacter(text, focus.at);
+    const to = word ? nextWord(text, focus.at, trailingSpaces) : nextCharacter(text, focus.at);
     return {
       ops: [{ type: 'deleteText', sheet, paragraph: paragraph.id, from: focus.at, to }],
       selection,

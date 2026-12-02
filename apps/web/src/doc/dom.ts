@@ -301,6 +301,56 @@ export function lineBounds(piece: HTMLElement, scale: number): number[] {
   return bounds;
 }
 
+/** Move to the neighboring drawn line in reading order, keeping x relative to the column. */
+export function columnLine(root: HTMLElement, down: boolean, preferredX?: number) {
+  const sel = root.ownerDocument.getSelection();
+  const node = sel?.focusNode;
+  if (!sel || !node) return;
+  const el = node instanceof Element ? node : node.parentElement;
+  const piece = el?.closest<HTMLElement>('p[data-column]');
+  if (!piece || !root.contains(piece)) return;
+  const range = new Range();
+  range.setStart(node, sel.focusOffset);
+  range.collapse(true);
+  const box = piece.getBoundingClientRect();
+  const scale = box.width / (piece.offsetWidth || box.width);
+  const caret = range.getClientRects()[0] ?? el?.closest('.doc-break-end')?.getBoundingClientRect();
+  const x = preferredX ?? (caret ? caret.left - box.left : 0);
+  let bounds = lineBounds(piece, scale);
+  const middle = caret ? (caret.top + caret.bottom) / 2 : box.top;
+  const end = bounds.findIndex((y, i) => i > 0 && y > middle);
+  let line = (end < 0 ? bounds.length - 2 : end - 1) + (down ? 1 : -1);
+  let target = piece;
+  if (line < 0 || line >= bounds.length - 1) {
+    const pieces = [...root.querySelectorAll<HTMLElement>('p[data-p]')];
+    const next = pieces[pieces.indexOf(piece) + (down ? 1 : -1)];
+    if (!next?.hasAttribute('data-column')) return;
+    target = next;
+    bounds = lineBounds(next, scale);
+    line = down ? 0 : bounds.length - 2;
+  }
+  const top = bounds[line];
+  const bottom = bounds[line + 1];
+  if (top === undefined || bottom === undefined) return;
+  let y = (top + bottom) / 2;
+  const canvas = root.closest('.doc-canvas');
+  if (canvas) {
+    // A column can start a screen above the caret. Point hit-testing requires a visible line.
+    const viewport = canvas.getBoundingClientRect();
+    const ruler = canvas.querySelector('.doc-ruler-bar')?.getBoundingClientRect().height ?? 0;
+    const scroll = canvas.scrollTop;
+    canvas.scrollTop +=
+      Math.min(0, top - viewport.top - ruler) + Math.max(0, bottom - viewport.bottom);
+    const targetBox = target.getBoundingClientRect();
+    const hitX = Math.min(targetBox.right - 1, targetBox.left + x);
+    canvas.scrollLeft +=
+      Math.min(0, hitX - viewport.left - 1) + Math.max(0, hitX - viewport.right + 1);
+    y -= canvas.scrollTop - scroll;
+  }
+  const place = placeInPiece(root, target, target.getBoundingClientRect().left + x, y);
+  return place && { place, x };
+}
+
 /** Screen bounds are valid for this drawing only. Index the pieces by their cumulative
  * line counts so each page break searches only the piece containing that line. */
 export function measureLines(pieces: readonly HTMLElement[], scale: number) {
