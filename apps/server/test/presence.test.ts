@@ -1,12 +1,12 @@
 // Where each one is (presence, packages/core/src/protocol.ts): devices' presence passed on by
-// their room, kept with each connection across hibernation; and agents', from their tools,
-// driven by the SDK's MCP client on workbooks in their rooms.
+// their room, kept with each connection across hibernation; and agents', from their scripts
+// (`run`), driven by the SDK's MCP client on workbooks in their rooms.
 
 import type { Presence } from '@usual-office/core/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { MAX_PRESENCE_RANGES, PRESENCE_BURST } from '../src/rooms/presence.ts';
-import { agentLink, connect, mcpClient, ok } from './agents.ts';
+import { agentLink, connect, makeFile, mcpClient, run, script } from './agents.ts';
 import { Device, setCell, upload } from './rooms.ts';
 import { AGENT_ORIGIN, post, type Server, sessionOf, signIn, startServer } from './worker.ts';
 
@@ -339,12 +339,20 @@ describe('devices', () => {
 async function agentRoom() {
   const { tokens } = await connect(server, samEmail, 'Claude');
   const agent = await mcpClient(server, tokens.access_token);
-  const file = ((await ok(agent, 'create_file', { name: 'Budget' })).file as { id: string }).id;
-  const sheet = ((await ok(agent, 'list_sheets', { file })).sheets as { id: string }[])[0]?.id;
-  if (sheet === undefined) throw new Error('No sheet');
+  const file = await makeFile(agent, 'Budget');
   const device = await join(file, sam);
-  return { agent, file, sheet, device };
+  const { result } = await script(
+    agent,
+    `return (await workbooks.open(${JSON.stringify(file)})).sheet('Sheet1').id;`,
+  );
+  // Where it opened the file, to find its sheet.
+  await device.presence('peer');
+  return { agent, file, sheet: result as string, device };
 }
+
+/** A script that opens the file, and does `then` in it (`wb`). */
+const inFile = (file: string, then = '') =>
+  `const wb = await workbooks.open(${JSON.stringify(file)});\nconst sheet = wb.sheet('Sheet1');\n${then}`;
 
 const agentAuthor = (email: string) => ({
   id: expect.stringMatching(/^agent:/),
@@ -358,125 +366,80 @@ const one = (row: number, col: number) => ({
   endRow: row,
   endCol: col,
 });
-/** Whole rows. */
-const rows = (start: number, end: number) => ({
-  startRow: start,
-  startCol: 0,
-  endRow: end,
-  endCol: 16_383,
-});
 
 describe('agents', () => {
-  test("reading, an agent's cursor goes to the cells it read, dashed (`read`)", async () => {
+  test('opening a file, an agent is shown in it, at the top of its first tab (`read`)', async () => {
     const { agent, file, sheet, device } = await agentRoom();
-    await ok(agent, 'read_range', { file, range: 'B2:C4' });
+    await script(agent, inFile(file, "sheet.range('B2:C4').values;"));
     const { peer } = await device.presence('peer');
     expect(peer).toEqual({
       id: expect.stringMatching(/^agent:/),
       author: agentAuthor(samEmail),
       kind: 'agent',
-      presence: {
-        sheet,
-        ranges: [{ startRow: 1, startCol: 1, endRow: 3, endCol: 2 }],
-        active: { row: 1, col: 1 },
-      },
+      presence: { sheet, ranges: [one(0, 0)], active: { row: 0, col: 0 } },
       activity: 'read',
       at: expect.any(Number),
     });
     // Its ID is its envelopes' device, as its changes are credited.
     expect(peer.id).toBe(peer.author.id);
+    expect(device.unreadPresence).toEqual([]);
   });
 
-  test('writing, its cursor goes to the cells changed, once the change is placed (`write`)', async () => {
+  test('writing, its cursor goes to the cells its script changed, once the change is placed (`write`)', async () => {
     const { agent, file, sheet, device } = await agentRoom();
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'B2',
-      values: [
-        ['1', '2'],
-        ['3', '4'],
-      ],
-    });
+    await script(
+      agent,
+      inFile(
+        file,
+        `sheet.range('B2').setValues([['1', '2'], ['3', '4']]);
+         wb.ops([{ type: 'setCell', sheet: sheet.id, row: 6, col: 0, input: '6' }]);`,
+      ),
+    );
+    expect((await device.presence('peer')).peer.activity).toBe('read');
     await device.expect('change');
     const { peer } = await device.presence('peer');
     expect(peer).toMatchObject({
       kind: 'agent',
       activity: 'write',
-      presence: { sheet, ranges: [{ startRow: 1, startCol: 1, endRow: 2, endCol: 2 }] },
+      // The cells it changed, in one range around them.
+      presence: { sheet, ranges: [{ startRow: 1, startCol: 0, endRow: 6, endCol: 2 }] },
     });
     // The change came first: the cells have changed when the cursor arrives.
     expect(device.received.indexOf('change')).toBeLessThan(device.received.lastIndexOf('peer'));
+    expect(device.unreadPresence).toEqual([]);
   });
 
-  test('each tool that reads or writes cells says where; list_sheets does not', async () => {
-    const { agent, file, sheet, device } = await agentRoom();
-    const next = async () => {
-      const { peer } = await device.presence('peer');
-      return {
-        activity: peer.activity,
-        ranges: peer.presence?.ranges,
-        sheet: peer.presence?.sheet,
-      };
-    };
-
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'A1',
-      values: [
-        ['x', 'y'],
-        ['', 'x'],
-      ],
-    });
-    expect(await next()).toEqual({
-      activity: 'write',
-      ranges: [{ startRow: 0, startCol: 0, endRow: 1, endCol: 1 }],
-      sheet,
-    });
-    await ok(agent, 'list_sheets', { file });
-    await ok(agent, 'find', { file, text: 'x' });
-    expect(await next()).toEqual({ activity: 'read', ranges: [one(0, 0), one(1, 1)], sheet });
-    await ok(agent, 'sheet_summary', { file });
-    expect(await next()).toEqual({
-      activity: 'read',
-      ranges: [{ startRow: 0, startCol: 0, endRow: 1, endCol: 1 }],
-      sheet,
-    });
-    await ok(agent, 'insert_rows', { file, before: 2, count: 2 });
-    expect(await next()).toEqual({ activity: 'write', ranges: [rows(1, 2)], sheet });
-    await ok(agent, 'delete_rows', { file, from: 2, to: 3 });
-    expect(await next()).toEqual({ activity: 'write', ranges: [rows(1, 2)], sheet });
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'setCell', sheet: 'Sheet1', row: 4, col: 3, input: '5' },
-        { type: 'setCell', sheet: 'Sheet1', row: 6, col: 0, input: '6' },
-      ],
-    });
-    expect(await next()).toMatchObject({ activity: 'write', sheet });
-    // Nothing found, it is nowhere new.
-    await ok(agent, 'find', { file, text: 'nothing like it' });
-    await ok(agent, 'read_range', { file, range: 'Z9' });
-    expect(await next()).toEqual({ activity: 'read', ranges: [one(8, 25)], sheet });
+  test('a script that only lists files, or changes nothing, is not shown writing', async () => {
+    const { agent, file, device } = await agentRoom();
+    await script(agent, 'return await workbooks.list();');
+    await script(agent, inFile(file));
+    expect((await device.presence('peer')).peer.activity).toBe('read');
+    // A script that throws sends nothing: there is nothing it wrote to show.
+    const thrown = await run(agent, inFile(file, "sheet.range('A1').setValues([[1]]);\nthrow 0;"));
+    expect(thrown.isError).toBe(true);
+    expect((await device.presence('peer')).peer.activity).toBe('read');
     expect(device.unreadPresence).toEqual([]);
   });
 
   test('a change touching many ranges is shown in at most so many', async () => {
     const { agent, file, device } = await agentRoom();
-    const operations = Array.from({ length: MAX_PRESENCE_RANGES + 10 }, (_, i) => ({
+    const operations = `Array.from({ length: ${MAX_PRESENCE_RANGES + 10} }, (_, i) => ({
       type: 'setFormat',
-      sheet: 'Sheet1',
+      sheet: sheet.id,
       range: { startRow: i * 2, startCol: 0, endRow: i * 2, endCol: 0 },
       format: { bold: true },
-    }));
-    await ok(agent, 'apply_operations', { file, operations });
+    }))`;
+    await script(agent, inFile(file, `wb.ops(${operations});`));
+    await device.presence('peer');
     const { peer } = await device.presence('peer');
+    expect(peer.activity).toBe('write');
     expect(peer.presence?.ranges.length).toBeGreaterThan(0);
     expect(peer.presence?.ranges.length).toBeLessThanOrEqual(MAX_PRESENCE_RANGES);
   });
 
   test('a device that joins is sent the agents there, with what they did last', async () => {
     const { agent, file, sheet, device } = await agentRoom();
-    await ok(agent, 'read_range', { file, range: 'A1' });
+    await script(agent, inFile(file));
     const { peer } = await device.presence('peer');
     const other = await Device.open(server, file, sam);
     await other.hello(file);
@@ -487,9 +450,9 @@ describe('agents', () => {
     expect(await server.roomSql(file, 'SELECT id FROM agent_peers')).toEqual([{ id: peer.id }]);
   });
 
-  test('an agent with no tool call for a minute is gone: dropped, and devices told', async () => {
+  test('an agent with no script in the file for a minute is gone: dropped, and devices told', async () => {
     const { agent, file, device } = await agentRoom();
-    await ok(agent, 'read_range', { file, range: 'A1' });
+    await script(agent, inFile(file));
     const { peer } = await device.presence('peer');
     // A minute passes.
     await server.roomSql(file, 'UPDATE agent_peers SET at = at - 60000');
@@ -502,14 +465,14 @@ describe('agents', () => {
 
   test('a gone agent is dropped on time, with nothing else happening (an alarm)', async () => {
     const { agent, file, device } = await agentRoom();
-    await ok(agent, 'read_range', { file, range: 'A1' });
+    await script(agent, inFile(file));
     const first = (await device.presence('peer')).peer;
     // Nearly a minute passes for the first agent; another agent (an agent link) comes, and the
     // room wakes when the first one's minute is up, two seconds on.
     await server.roomSql(file, 'UPDATE agent_peers SET at = at - 58000');
     const { token } = await agentLink(server, sam, file, 'view', 'Helper');
     const helper = await mcpClient(server, token);
-    await ok(helper, 'read_range', { file, range: 'B2' });
+    await script(helper, inFile(file));
     const second = (await device.presence('peer')).peer;
     expect(second).toMatchObject({
       id: expect.stringMatching(/^link:/),
@@ -521,12 +484,12 @@ describe('agents', () => {
     expect(await server.roomSql(file, 'SELECT id FROM agent_peers')).toEqual([{ id: second.id }]);
   });
 
-  test('a tool call moves its minute on, and it stays one peer', async () => {
+  test('a script in the file moves its minute on, and it stays one peer', async () => {
     const { agent, file, device } = await agentRoom();
-    await ok(agent, 'read_range', { file, range: 'A1' });
+    await script(agent, inFile(file));
     const first = (await device.presence('peer')).peer;
     await server.roomSql(file, 'UPDATE agent_peers SET at = at - 50000');
-    await ok(agent, 'read_range', { file, range: 'A2' });
+    await script(agent, inFile(file));
     const again = (await device.presence('peer')).peer;
     expect(again.id).toBe(first.id);
     expect(await server.roomSql(file, 'SELECT id, at FROM agent_peers')).toEqual([

@@ -4,7 +4,7 @@
 import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { agentLink, connect, mcpClient, ok, refusal } from './agents.ts';
+import { agentLink, connect, makeFile, mcpClient, script, scriptError } from './agents.ts';
 import { AGENT_ORIGIN, post, type Server, signIn, startServer } from './worker.ts';
 
 let server: Server;
@@ -22,10 +22,18 @@ beforeEach(async () => {
   const sam = await connect(server, 'sam@example.com');
   session = sam.session;
   owner = await mcpClient(server, sam.tokens.access_token);
-  file = ((await ok(owner, 'create_file', { name: 'Budget' })).file as { id: string }).id;
-  other = ((await ok(owner, 'create_file', { name: 'Other' })).file as { id: string }).id;
-  await ok(owner, 'set_values', { file, anchor: 'A1', values: [['Rent', 1200]] });
+  file = await makeFile(owner, 'Budget', [['Rent', 1200]]);
+  other = await makeFile(owner, 'Other');
 });
+
+/** A range's values, as a script of the agent's reads them. */
+async function values(agent: Client, address: string): Promise<unknown> {
+  const { result } = await script(
+    agent,
+    `return (await workbooks.open(${JSON.stringify(file)})).range(${JSON.stringify(address)}).values;`,
+  );
+  return result;
+}
 
 function mcpPost(bearer: string): Promise<Response> {
   return server.fetch('/mcp', {
@@ -121,37 +129,35 @@ describe('making and stopping them', () => {
 describe('an agent with a link', () => {
   test('sees only its file, and cannot make files', async () => {
     const link = await mcpClient(server, (await agentLink(server, session, file, 'edit')).token);
-    expect(await ok(link, 'list_files')).toEqual({
-      files: [
+    expect(await script(link, 'return await workbooks.list();')).toEqual({
+      result: [
         {
           id: file,
           name: 'Budget',
-          owner: 'sam@example.com',
-          role: 'edit',
-          updatedAt: expect.any(String),
+          link: `${AGENT_ORIGIN}/#/sheet/${file}`,
+          changed: expect.any(String),
+          tabs: [{ name: 'Sheet1', kind: 'sheet' }],
+          access: 'edit',
         },
       ],
     });
-    expect(await refusal(link, 'list_sheets', { file: other })).toContain(
-      `There is no file "${other}"`,
-    );
-    expect(await refusal(link, 'create_file', { name: 'More' })).toBe(
-      'This agent has a link to one file: it cannot make new files.',
-    );
+    expect(
+      (await scriptError(link, `await workbooks.open(${JSON.stringify(other)});`)).error?.message,
+    ).toContain(`There is no file "${other}"`);
+    expect(
+      (await scriptError(link, "await workbooks.create({ name: 'More' });")).error?.message,
+    ).toContain('This agent has a link to one file: it cannot make files.');
   });
 
   test('to edit, changes the file, credited to the link for its owner', async () => {
     const { id, token } = await agentLink(server, session, file, 'edit', 'Report bot');
     const link = await mcpClient(server, token);
-    expect(await ok(link, 'set_values', { file, anchor: 'B1', values: [[1300]] })).toEqual({
-      applied: 1,
-      version: 2,
-    });
-    expect(
-      await ok(owner, 'read_range', { file, range: 'A1:B1', include: ['values'] }),
-    ).toMatchObject({
-      values: [['Rent', 1300]],
-    });
+    const { workbooks } = await script(
+      link,
+      `(await workbooks.open(${JSON.stringify(file)})).range('Sheet1!B1').setValues([[1300]]);`,
+    );
+    expect(workbooks?.[0]?.change).toEqual({ placed: true, version: 2 });
+    expect(await values(owner, 'Sheet1!A1:B1')).toEqual([['Rent', 1300]]);
     const response = await server.fetch(`/mcp/memory/changes?file=${file}`);
     const { changes } = (await response.json()) as {
       changes: { author: unknown; count: number }[];
@@ -164,25 +170,15 @@ describe('an agent with a link', () => {
 
   test('to view, reads it, and every change is refused, saying why', async () => {
     const link = await mcpClient(server, (await agentLink(server, session, file, 'view')).token);
-    expect(await ok(link, 'read_range', { file, range: 'A1:B1' })).toMatchObject({
-      values: [['Rent', 1200]],
-    });
-    expect(await ok(link, 'find', { file, text: 'rent' })).toMatchObject({
-      matches: [{ cell: 'A1' }],
-    });
-    const message = 'This agent may only view "Budget": it cannot change it.';
-    expect(await refusal(link, 'set_values', { file, anchor: 'B1', values: [[0]] })).toBe(message);
-    const op = {
-      type: 'clearCells',
-      sheet: 'Sheet1',
-      ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 1 }],
-    };
-    expect(await refusal(link, 'apply_operations', { file, operations: [op] })).toBe(message);
-    expect(await ok(owner, 'read_range', { file, range: 'B1', include: ['values'] })).toMatchObject(
-      {
-        values: [[1200]],
-      },
-    );
+    expect(await values(link, 'Sheet1!A1:B1')).toEqual([['Rent', 1200]]);
+    const message = 'Error: This agent may only view "Budget": it cannot change it.';
+    const open = `const wb = await workbooks.open(${JSON.stringify(file)});\n`;
+    expect(
+      (await scriptError(link, `${open}wb.range('Sheet1!B1').setValues([[0]]);`)).error,
+    ).toEqual({ message, line: 2 });
+    const op = "{ type: 'setCell', sheet: wb.sheet('Sheet1').id, row: 0, col: 1, input: '0' }";
+    expect((await scriptError(link, `${open}wb.ops([${op}]);`)).error?.message).toBe(message);
+    expect(await values(owner, 'Sheet1!B1')).toEqual([[1200]]);
   });
 
   test('works before OAuth is set up (no KV)', async () => {
@@ -198,7 +194,9 @@ describe('an agent with a link', () => {
         .bind(id, account)
         .run();
       const link = await mcpClient(bare, (await agentLink(bare, sam, id, 'edit')).token);
-      expect(await ok(link, 'list_files')).toMatchObject({ files: [{ id, name: 'Mine' }] });
+      expect(await script(link, 'return await workbooks.list();')).toMatchObject({
+        result: [{ id, name: 'Mine' }],
+      });
     } finally {
       await bare.dispose();
     }

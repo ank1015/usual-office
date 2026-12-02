@@ -7,10 +7,20 @@ import type { Client } from '@modelcontextprotocol/client';
 import { Workbook } from '@usual-office/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { agentLink, connect, mcpClient, ok, refusal } from './agents.ts';
+import { agentLink, connect, makeFile, mcpClient, refusal, script } from './agents.ts';
 import { AGENT_ORIGIN, type Server, startServer } from './worker.ts';
 
 const HTML = '<h1>Revenue <span id="revenue"></span></h1>';
+/** Adds a page to a file, by a script: its ID. */
+async function addPage(agent: Client, file: string, name: string, html: string): Promise<string> {
+  const { result } = await script(
+    agent,
+    `const wb = await workbooks.open(${JSON.stringify(file)});
+     return wb.addPage(${JSON.stringify(name)}, { html: ${JSON.stringify(html)} }).id;`,
+  );
+  return result as string;
+}
+
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 type Content = { type: string; text?: string; data?: string; mimeType?: string };
@@ -64,10 +74,8 @@ describe('with a browser', () => {
     const connected = await connect(server, 'sam@example.com', 'Claude');
     session = connected.session;
     agent = await mcpClient(server, connected.tokens.access_token);
-    file = ((await ok(agent, 'create_file', { name: 'Budget' })).file as { id: string }).id;
-    await ok(agent, 'set_values', { file, anchor: 'A1', values: [['Revenue', 1200]] });
-    await ok(agent, 'write_page', { file, page: 'Summary', html: HTML });
-    page = ((await ok(agent, 'read_page', { file, page: 'Summary' })) as { id: string }).id;
+    file = await makeFile(agent, 'Budget', [['Revenue', 1200]]);
+    page = await addPage(agent, file, 'Summary', HTML);
   });
 
   test('it is listed, read only, with what it gives and when to use it', async () => {
@@ -149,8 +157,8 @@ describe('with a browser', () => {
   });
 
   test("a key is for its file: never another's, and nothing once its file is gone", async () => {
-    const other = ((await ok(agent, 'create_file', { name: 'Other' })).file as { id: string }).id;
-    await ok(agent, 'write_page', { file: other, page: 'Summary', html: '<p>Other</p>' });
+    const other = await makeFile(agent, 'Other');
+    await addPage(agent, other, 'Summary', '<p>Other</p>');
     const first = keyOf((await render(agent, { file, page: 'Summary' })).report.address);
     const second = keyOf((await render(agent, { file: other, page: 'Summary' })).report.address);
     const one = (await (await server.fetch(`/api/render/${first}`)).json()) as { file: string };
@@ -190,7 +198,7 @@ describe('with a browser', () => {
       `There is no file "${file}" that this agent may open`,
     );
     // An agent link opens its one file only.
-    const other = ((await ok(agent, 'create_file', { name: 'Other' })).file as { id: string }).id;
+    const other = await makeFile(agent, 'Other');
     const { token } = await agentLink(server, session, other, 'view');
     const linked = await mcpClient(server, token);
     expect(await refusal(linked, 'render_page', { file, page: 'Summary' })).toContain(
@@ -224,8 +232,8 @@ describe('without a browser', () => {
   test("render_page says it isn't available, and makes no key", async () => {
     const { tokens } = await connect(server, 'sam@example.com', 'Claude');
     const agent = await mcpClient(server, tokens.access_token);
-    const file = ((await ok(agent, 'create_file', { name: 'Budget' })).file as { id: string }).id;
-    await ok(agent, 'write_page', { file, page: 'Summary', html: HTML });
+    const file = await makeFile(agent, 'Budget');
+    await addPage(agent, file, 'Summary', HTML);
     expect(await refusal(agent, 'render_page', { file, page: 'Summary' })).toContain(
       "Seeing pages isn't available on this server",
     );
