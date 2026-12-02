@@ -56,10 +56,22 @@ impl Workbook {
         id: &str,
         name: &str,
         #[wasm_bindgen(unchecked_param_type = "Doc")] doc: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "CommentThread[] | undefined")] comments: Option<
+            JsValue,
+        >,
     ) -> Result<Workbook, JsValue> {
         let doc: usual_core::Doc = serde_wasm_bindgen::from_value(doc)?;
         Ok(Self {
-            inner: usual_core::Workbook::from_doc(id, name, doc).map_err(error)?,
+            inner: usual_core::Workbook::from_doc_with_comments(
+                id,
+                name,
+                doc,
+                comments
+                    .map(serde_wasm_bindgen::from_value)
+                    .transpose()?
+                    .unwrap_or_default(),
+            )
+            .map_err(error)?,
         })
     }
 

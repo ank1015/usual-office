@@ -65,6 +65,9 @@ describe('a .docx as a workbook (DOCS-FILE-011)', () => {
     const sheets = workbook.sheets();
     expect(sheets.map((s) => [s.name, s.kind])).toEqual([['Word  report', 'doc']]);
     expect(bodyParagraphs(workbook.doc(sheets[0]?.id ?? '').blocks).length).toBeGreaterThan(0);
+    expect(workbook.comments(sheets[0]?.id ?? '')).toMatchObject([
+      { messages: [{ author: 'Ann', text: 'Really?' }] },
+    ]);
     expect(opened?.note).toBe('Left out: 1 break. Kept as text: 1 text box, 1 paragraph style.');
   });
 
