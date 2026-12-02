@@ -93,7 +93,9 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
     ops.push({ type: 'deleteText', sheet, paragraph: first.id, from: start.at, to: length });
   }
   const cell = index.cells.get(start.paragraph);
-  const list = cell ? cell.position.cell.paragraphs : index.doc.blocks;
+  const list =
+    cell?.position.cell.paragraphs ??
+    (index.container === undefined ? index.doc.blocks : index.paragraphs);
   const middle = list
     .slice(
       list.findIndex((p) => p.id === start.paragraph) + 1,
@@ -233,6 +235,8 @@ export function backspace(
     };
   }
   if (paragraph.list !== undefined) return { ops: [outOfList(sheet, paragraph.id)], selection };
+  const toc = adjacentContents(index, paragraph.id, -1);
+  if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
   const before = index.paragraphs[index.indexOf(paragraph.id) - 1];
   if (
     before === undefined ||
@@ -268,10 +272,20 @@ export function deleteForward(
       selection,
     };
   }
+  const toc = adjacentContents(index, paragraph.id, 1);
+  if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
   if (!next || index.cells.get(next.id)?.position !== index.cells.get(paragraph.id)?.position)
     return undefined;
   return { ops: [{ type: 'joinParagraphs', sheet, paragraph: paragraph.id }], selection };
+}
+
+function adjacentContents(index: DocIndex, paragraph: string, direction: number) {
+  if (index.container !== undefined) return undefined;
+  const blocks = index.doc.blocks;
+  const at = blocks.findIndex((block) => block.id === paragraph);
+  const next = at < 0 ? undefined : blocks[at + direction];
+  return next?.kind === 'toc' ? next : undefined;
 }
 
 /**

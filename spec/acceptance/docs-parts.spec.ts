@@ -137,3 +137,54 @@ test('[DOCS-REF-002] a long footnote continues on a new page and repaginates whe
   if (!note || !reference) throw new Error('Expected a visible note and reference');
   expect(note.y).toBeGreaterThan(reference.y + reference.height);
 });
+
+test('[DOCS-REF-001] contents and printed page numbers follow a heading across pages', async ({
+  page,
+}) => {
+  await page.keyboard.type('Introduction');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Methods');
+  await page.keyboard.press('ControlOrMeta+Alt+2');
+  await page.keyboard.press('Control+Home');
+  await tab(page, 'References');
+  await button(page, 'Insert Table of Contents').click();
+  await expect(page.getByRole('link', { name: 'Methods 1' })).toBeVisible();
+  for (let i = 0; i < 36; i++) await page.keyboard.press('Enter');
+  const entry = page.getByRole('link', { name: 'Methods 2' });
+  await expect(entry).toBeVisible();
+  await entry.click();
+  await expect(page.getByRole('group', { name: 'Document status' })).toContainText('Page 2 of 2');
+  await tab(page, 'Insert');
+  await button(page, 'Page Numbers').click();
+  await item(page, 'Top of Page').click();
+  await item(page, 'Right').click();
+  const header = page.getByRole('group', { name: 'Header, page 2', exact: true });
+  await expect(header.getByRole('paragraph')).toHaveCSS('text-align', 'right');
+  await page.emulateMedia({ media: 'print' });
+  const printed = page.getByRole('region', { name: 'Printable document' });
+  await expect(printed.getByRole('link', { name: 'Methods 2' })).toBeVisible();
+  await expect(printed.getByRole('group', { name: 'Header, page 2' })).toHaveText('2');
+});
+
+test('[DOCS-REF-002] deleting and undoing a reference renumbers the notes and restores their text', async ({
+  page,
+}) => {
+  await page.keyboard.type('One and two');
+  await tab(page, 'References');
+  await button(page, 'Insert Footnote').click();
+  await page.keyboard.type('Second source');
+  await button(page, 'Footnote 1 reference').dblclick();
+  await page.keyboard.press('Control+Home');
+  await button(page, 'Insert Footnote').click();
+  await page.keyboard.type('First source');
+  const first = page.getByRole('textbox', { name: 'Footnote 1', exact: true });
+  const second = page.getByRole('textbox', { name: 'Footnote 2', exact: true });
+  await expect(second).toHaveText('Second source');
+  await button(page, 'Footnote 1 reference').dblclick();
+  await page.keyboard.press('Delete');
+  await expect(first).toHaveText('Second source');
+  await expect(second).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(first).toHaveText('First source');
+  await expect(second).toHaveText('Second source');
+});

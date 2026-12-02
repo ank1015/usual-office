@@ -1,6 +1,7 @@
 import type { Doc, DocPart, NoteKind, Op, Paragraph, Run } from '@usual-office/core';
 import { docView, type DocFinder, setDocView } from '../docState.ts';
-import { caretAt, type DocIndex, type DocSelection, type Place } from '../model.ts';
+import { caretAt, type DocIndex, type DocSelection, type Place, textOf } from '../model.ts';
+import { moveSelection } from '../places.ts';
 import { partsOf, surfaceAt } from './indexes.ts';
 
 const field = (kind: 'page' | 'pages'): Run => ({ text: '\uFFFC', object: { kind } });
@@ -10,26 +11,51 @@ const marginParagraph = (part: DocPart): Paragraph => ({
   style: part === 'header' ? 'Header' : 'Footer',
 });
 
+/** Match the generated caption against model offsets so formatting or extra text on
+ * either side of a field survives removal. */
+function numberingRanges(p: Paragraph) {
+  const fields = new Map<number, 'page' | 'pages'>();
+  let at = 0;
+  for (const run of p.runs ?? []) {
+    const kind = run.object?.kind;
+    if (kind === 'page' || kind === 'pages') fields.set(at, kind);
+    at += run.text.length;
+  }
+  const text = textOf(p);
+  const ranges: { from: number; to: number }[] = [];
+  for (const [offset, kind] of fields) {
+    if (offset < (ranges.at(-1)?.to ?? 0)) continue;
+    const caption =
+      kind === 'page' &&
+      text.slice(Math.max(0, offset - 5), offset) === 'Page ' &&
+      text.slice(offset + 1, offset + 5) === ' of ' &&
+      fields.get(offset + 5) === 'pages';
+    ranges.push(caption ? { from: offset - 5, to: offset + 6 } : { from: offset, to: offset + 1 });
+  }
+  return ranges;
+}
+
 export function removeNumbers(doc: Doc, sheet: string): Op[] {
   const ops: Op[] = [];
   for (const part of ['header', 'footer'] as const) {
     const paragraphs = doc[part] ?? [];
-    const next = paragraphs.flatMap((p) => {
-      const runs = p.runs ?? [];
-      if (!runs.some((r) => r.object?.kind === 'page' || r.object?.kind === 'pages')) return [p];
-      if (
-        runs.length === 4 &&
-        runs[0]?.text === 'Page ' &&
-        runs[1]?.object?.kind === 'page' &&
-        runs[2]?.text === ' of ' &&
-        runs[3]?.object?.kind === 'pages'
-      )
-        return [];
-      const kept = runs.filter((r) => r.object?.kind !== 'page' && r.object?.kind !== 'pages');
-      return kept.length ? [{ ...p, runs: kept }] : [];
-    });
-    if (next.some((p, i) => p !== paragraphs[i]) || next.length !== paragraphs.length)
-      ops.push({ type: 'setDocPart', sheet, part, paragraphs: next });
+    const empty: string[] = [];
+    for (const paragraph of paragraphs) {
+      const ranges = numberingRanges(paragraph);
+      if (!ranges.length) continue;
+      if (ranges.reduce((n, r) => n + r.to - r.from, 0) === textOf(paragraph).length) {
+        empty.push(paragraph.id);
+      } else {
+        for (const range of ranges.toReversed())
+          ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, ...range });
+      }
+    }
+    if (empty.length)
+      ops.push(
+        empty.length === paragraphs.length
+          ? { type: 'setDocPart', sheet, part, paragraphs: [] }
+          : { type: 'removeParagraphs', sheet, paragraphs: empty },
+      );
   }
   return ops;
 }
@@ -72,6 +98,11 @@ export class PartCommands {
   close() {
     const body = this.body();
     if (!body) return;
+    const part = surfaceAt(body, this.#finder.selection()?.focus.paragraph)?.part;
+    if (part && 'note' in part) {
+      this.toReference(part.note.id);
+      return;
+    }
     const at = this.#returnTo;
     this.#finder.select(
       at ? { anchor: body.clamp(at.anchor), focus: body.clamp(at.focus) } : caretAt(body.start()),
@@ -104,15 +135,9 @@ export class PartCommands {
     const selection = this.#finder.selection();
     if (!body || !sheet || !selection) return;
     const ops = removeNumbers(body.doc, sheet);
-    const at = selection.focus;
-    this.#finder.perform({
-      ops,
-      selection: ops.some(
-        (op) => op.type === 'setDocPart' && body.doc[op.part]?.some((p) => p.id === at.paragraph),
-      )
-        ? caretAt(body.start())
-        : selection,
-    });
+    const index = surfaceAt(body, selection.focus.paragraph)?.index ?? body;
+    const moved = moveSelection(index, sheet, selection, ops);
+    this.#finder.perform({ ops, selection: moved.focus.paragraph ? moved : caretAt(body.start()) });
     this.#focus();
   }
 

@@ -163,9 +163,10 @@ export function DocTabStatus() {
   const { sheet } = useEditor();
   const view = useDocView();
   const { index, selection } = view;
+  const body = view.parts?.body() ?? index;
   const words = useMemo(
-    () => (index === undefined ? 0 : countWords(index.paragraphs.map(textOf).join('\n'))),
-    [index],
+    () => (body === undefined ? 0 : countWords(body.paragraphs.map(textOf).join('\n'))),
+    [body],
   );
   const selected = useMemo(() => {
     if (index === undefined || selection === undefined || collapsed(selection)) return undefined;

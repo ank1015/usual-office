@@ -6,7 +6,8 @@ import { type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
 import { pageStyles } from './DocPages.tsx';
-import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
+import { paragraphLayoutKey } from './parts/Fields.tsx';
+import type { CellValues } from './insert/cellValues.ts';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
 import { Contents, tocRow } from './parts/Contents.tsx';
 import { FieldPage, DocumentFields } from './parts/Fields.tsx';
@@ -64,7 +65,7 @@ export function DocPrintPages({
       }
       const paragraph = index.paragraph(block.id) ?? block;
       const style = styleOf(styles, paragraph);
-      const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
+      const json = paragraphLayoutKey(paragraph, index, layout, cellValues);
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>

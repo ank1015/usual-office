@@ -9,11 +9,11 @@ function collect(body: DocIndex) {
   const notes = new Map((body.doc.notes ?? []).map((note) => [note.id, note]));
   const references = new Map<string, Place>();
   for (const part of ['header', 'footer'] as const) {
-    const index = new DocIndex(body.doc, body.doc[part] ?? []);
+    const index = new DocIndex(body.doc, body.doc[part] ?? [], part);
     for (const p of index.paragraphs) byParagraph.set(p.id, { part: { margin: part }, index });
   }
   for (const note of notes.values()) {
-    const index = new DocIndex(body.doc, note.paragraphs);
+    const index = new DocIndex(body.doc, note.paragraphs, note.id);
     for (const p of index.paragraphs) byParagraph.set(p.id, { part: { note }, index });
   }
   if (notes.size) {

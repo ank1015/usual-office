@@ -26,17 +26,19 @@ function noteLines(notes: readonly MeasuredNote[]) {
 export class FootnoteLayout {
   readonly #bands = new Map<number, Band>();
   readonly #height: number;
+  #pages = 0;
   constructor(height: number) {
     this.#height = height;
   }
 
   get pages() {
-    return this.#bands.size ? Math.max(...this.#bands.keys()) + 1 : 0;
+    return this.#pages;
   }
 
   fits(page: number, bottom: number, notes: readonly MeasuredNote[] | undefined) {
     const reserved = this.#bands.get(page)?.height ?? 0;
     if (!notes?.length) return bottom + reserved <= this.#height + 0.5;
+    if (page < this.#pages - 1) return false;
     const lines = noteLines(notes);
     const total = lines.reduce((sum, line) => sum + line.height, 0);
     // Keep a note whole when it fits a fresh page. An oversized note needs room for its first line.
@@ -56,6 +58,7 @@ export class FootnoteLayout {
       if (!band) {
         band = { height: NOTE_RULE, lines: [] };
         this.#bands.set(page, band);
+        this.#pages = Math.max(this.#pages, page + 1);
       }
       band.lines.push(line);
       band.height += line.height;

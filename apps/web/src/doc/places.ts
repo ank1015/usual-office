@@ -47,6 +47,7 @@ export function moveSelection(
       op.sheet === sheet &&
       [
         'setDoc',
+        'setDocPart',
         'splitParagraph',
         'joinParagraphs',
         'insertParagraphs',
@@ -58,12 +59,14 @@ export function moveSelection(
   for (const op of ops) {
     if (!('sheet' in op) || op.sheet !== sheet) continue;
     switch (op.type) {
+      case 'insertNote':
       case 'insertText': {
+        const inserted = op.type === 'insertNote' ? '\uFFFC' : op.text;
         const old = texts.get(op.paragraph);
         if (old !== undefined)
-          texts.set(op.paragraph, old.slice(0, op.at) + op.text + old.slice(op.at));
+          texts.set(op.paragraph, old.slice(0, op.at) + inserted + old.slice(op.at));
         move((p) =>
-          p.paragraph === op.paragraph && p.at > op.at ? { ...p, at: p.at + op.text.length } : p,
+          p.paragraph === op.paragraph && p.at > op.at ? { ...p, at: p.at + inserted.length } : p,
         );
         break;
       }
@@ -78,6 +81,7 @@ export function moveSelection(
         break;
       }
       case 'splitParagraph': {
+        if (!texts.has(op.paragraph)) break;
         const text = texts.get(op.paragraph) ?? '';
         texts.set(op.id, text.slice(op.at));
         texts.set(op.paragraph, text.slice(0, op.at));
@@ -91,6 +95,7 @@ export function moveSelection(
       }
       case 'joinParagraphs': {
         const i = order.indexOf(op.paragraph) + 1;
+        if (i === 0) break;
         const next = order[i];
         if (next === undefined) break;
         const first = texts.get(op.paragraph) ?? '';
@@ -104,9 +109,11 @@ export function moveSelection(
       }
       case 'insertParagraphs': {
         const paragraphs = readingOrder(op.paragraphs);
-        if (op.in !== undefined || (op.after != null && typeof op.after !== 'string')) break;
+        const after = typeof op.after === 'string' ? op.after : undefined;
+        const container = typeof op.after === 'object' ? op.after?.in : op.in;
+        if (after === undefined ? container !== index.container : !order.includes(after)) break;
         order.splice(
-          op.after == null ? 0 : order.indexOf(op.after) + 1,
+          after === undefined ? 0 : order.indexOf(after) + 1,
           0,
           ...paragraphs.map((p) => p.id),
         );
@@ -127,7 +134,9 @@ export function moveSelection(
         for (const id of gone) texts.delete(id);
         break;
       }
+      case 'setDocPart':
       case 'setDoc': {
+        if ((op.type === 'setDocPart' ? op.part : undefined) !== index.container) break;
         const paragraphs = readingOrder('blocks' in op ? op.blocks : op.paragraphs);
         const next = new Map(paragraphs.map((p) => [p.id, textOf(p)]));
         move((p) => {
