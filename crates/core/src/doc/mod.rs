@@ -101,6 +101,12 @@ impl Workbook {
         edit(self.doc_mut(&sheet)?, op)
     }
 
+    /// Sets a document's page, checked (`is_page`) by the caller: as a file is read.
+    pub(crate) fn set_doc_page(&mut self, sheet: &str, page: DocPage) -> Result<(), Error> {
+        self.doc_mut(sheet)?.page = page;
+        Ok(())
+    }
+
     /// The operations that undo an edit to a document exactly, applied in order after it:
     /// worked out before it. `None` when it would be refused.
     pub(crate) fn doc_inverse(&self, op: &Op) -> Option<Vec<Op>> {
@@ -569,17 +575,21 @@ fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
     }
 }
 
-/// Refuses a document to put back (by a restore) that is not as a document is kept.
-pub(crate) fn check_doc(doc: &Doc) -> Result<(), Error> {
-    let page = &doc.page;
+/// Whether a page can be a document's: its width and height above 0, its margins 0 or more and
+/// leaving room between them. Every number finite.
+pub(crate) fn is_page(page: &DocPage) -> bool {
     let margins = &page.margins;
     let lengths = [page.width, page.height];
     let edges = [margins.top, margins.right, margins.bottom, margins.left];
-    if lengths.iter().any(|v| !v.is_finite() || *v <= 0.0)
-        || edges.iter().any(|v| !v.is_finite() || *v < 0.0)
-        || margins.left + margins.right >= page.width
-        || margins.top + margins.bottom >= page.height
-    {
+    lengths.iter().all(|v| v.is_finite() && *v > 0.0)
+        && edges.iter().all(|v| v.is_finite() && *v >= 0.0)
+        && margins.left + margins.right < page.width
+        && margins.top + margins.bottom < page.height
+}
+
+/// Refuses a document to put back (by a restore) that is not as a document is kept.
+pub(crate) fn check_doc(doc: &Doc) -> Result<(), Error> {
+    if !is_page(&doc.page) {
         return Err(Error::InvalidRestore(
             "a document's page to put back is not one",
         ));
