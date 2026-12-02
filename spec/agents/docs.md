@@ -174,8 +174,8 @@ instructions name documents.
   (top, right, bottom, left) may be set one at a time, in points. The engine's limits apply
   (DOCS-PAGE-102).
 - `doc.page.columns` gives the column setup (DOCS-PAGE-103), one equal column with 36-point
-  spacing by default. `doc.setPage({ columns })` changes it. A line of `\\columnbreak` in body
-  Markdown works as `\\pagebreak` into the next column.
+  spacing by default. `doc.setPage({ columns })` changes it. A line of `\columnbreak` in body
+  Markdown works as `\pagebreak` into the next column.
 - `doc.header` and `doc.footer` read as Markdown. `doc.setHeader(md)` and `doc.setFooter(md)`
   write their paragraphs (plain ones use the Header or Footer style), or clear the part with
   empty Markdown. `{page}` and `{pages}` are live fields there; escape the opening brace for
