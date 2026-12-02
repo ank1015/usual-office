@@ -100,6 +100,10 @@ export async function backUp(
   };
 }
 
+/** Deletes a file of the account's from the server, for everyone it is shared with: its owner's. */
+export const deleteServerFile = (id: string) =>
+  call<{ ok: true }>(`/api/files/${enc(id)}/delete`, {});
+
 export const getSharing = (id: string) => call<Sharing>(`/api/files/${enc(id)}/sharing`);
 
 export const invite = (id: string, email: string, role: ShareRole) =>

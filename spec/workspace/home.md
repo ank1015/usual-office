@@ -97,6 +97,14 @@ it. The copy counts as opened now: it is listed first.
 "Delete" asks first, in the page (not the browser's own dialog): a dialog named "Delete <name>?"
 with the buttons "Delete" and "Cancel". "Delete" deletes the file; "Cancel" keeps it.
 
+A file on the signed-in account is deleted there too, so that it is not listed again under "On
+your account" after a reload. When the account owns it, the dialog says so before it is deleted
+("It is deleted from your account, and for everyone it is shared with."), and "Delete" deletes it
+from the server and then from this device. When the server cannot delete it (offline, signed out,
+or it refuses), the dialog says why and the file is kept, here and on the account; a file the
+server no longer has is deleted from this device. A file shared with the account by someone else
+is deleted only from this device, and the dialog says it is still shared with you.
+
 ### WORKSPACE-HOME-012: No files
 
 With no files, the page says "No files yet" where the files would be, and "New" is there as

@@ -20,7 +20,7 @@ import {
   type SheetFile,
   updateFile,
 } from '../storage.ts';
-import { listServerFiles, type ServerFile } from '../sync/serverFiles.ts';
+import { deleteServerFile, listServerFiles, type ServerFile } from '../sync/serverFiles.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type Sort, type View } from './FileList.tsx';
 import { kindOf } from './files.ts';
@@ -42,6 +42,29 @@ const KINDS = [
   ['presentations', 'Presentations'],
   ['other files', 'Other files'],
 ] as const;
+
+/** What deleting a file does: an account's file goes from the server too (WORKSPACE-HOME-011). */
+function deleteNote(file: FileRecord): string {
+  const role = file.kind === 'sheet' ? file.server?.role : undefined;
+  if (role === 'owner') {
+    return 'This file cannot be brought back. It is deleted from your account, and for everyone it is shared with.';
+  }
+  if (role !== undefined) {
+    return 'This deletes the copy on this device. The file is still shared with you, on your account.';
+  }
+  return 'This file cannot be brought back.';
+}
+
+/** Why the server did not delete a file of the account's, said in the dialog. */
+function notDeleted(error: string): Error {
+  if (error === 'offline') {
+    return new Error(
+      "You're offline. Connect to the internet to delete this file from your account.",
+    );
+  }
+  if (error === 'signed_out') return new Error('Sign in to delete this file from your account.');
+  return new Error(`This file could not be deleted from your account (${error}). Try again.`);
+}
 
 function DeleteDialog({
   file,
@@ -84,7 +107,7 @@ function DeleteDialog({
       }}
     >
       <h2 id="delete-file-title">Delete {file.name}?</h2>
-      <p>This file cannot be brought back.</p>
+      <p>{deleteNote(file)}</p>
       {error !== undefined && <p role="alert">{error}</p>}
       <div className="dialog-buttons">
         <button
@@ -227,6 +250,16 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   }
 
   async function remove(file: FileRecord) {
+    const server = file.kind === 'sheet' ? file.server : undefined;
+    // The account's file goes from the server first: kept there, it would be listed again under
+    // "On your account". Already gone there (404), only this device's copy is left to delete.
+    if (server?.role === 'owner') {
+      const answer = await deleteServerFile(server.id);
+      if (!answer.ok && answer.status !== 404) throw notDeleted(answer.error);
+      setServerFiles(
+        (now) => now && { ...now, files: now.files.filter(({ id }) => id !== server.id) },
+      );
+    }
     await deleteFile(file.id);
     setFiles((now) => now?.filter(({ id }) => id !== file.id));
   }
