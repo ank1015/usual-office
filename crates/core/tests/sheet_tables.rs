@@ -106,3 +106,26 @@ fn undoing_a_removed_source_keeps_later_typing_in_the_document() {
     );
     assert_eq!(book.doc_sheet_table("doc", "linked").unwrap().rows.len(), 2);
 }
+
+#[test]
+fn undo_keeps_an_address_from_a_document_opened_without_its_source() {
+    let mut book = Workbook::new();
+    book.apply(op(
+        json!({"type":"addTab","id":"doc","name":"Memo","kind":"doc"}),
+    ))
+    .unwrap();
+    book.apply(op(json!({"type":"setDoc","sheet":"doc","blocks":[
+        {"kind":"paragraph","id":"p1","style":"Normal","runs":[]},
+        {"kind":"sheetTable","id":"linked","ref":"Missing!A1","formatting":true}
+    ]})))
+    .unwrap();
+    let before = file::to_json(&book);
+    for edit in [
+        json!({"type":"removeParagraphs","sheet":"doc","paragraphs":["linked"]}),
+        json!({"type":"setSheetTable","sheet":"doc","table":"linked","ref":"Sheet1!A1"}),
+    ] {
+        let reverse = book.apply_with_reverse(op(edit)).unwrap().reverse;
+        book.apply_ops_with_reverse(reverse).unwrap();
+        assert_eq!(file::to_json(&book), before);
+    }
+}
