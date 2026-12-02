@@ -156,7 +156,7 @@ export function textEdits(sheet: string, p: Paragraph, text: string, runs?: Run[
     const over = hunk.to > hunk.from ? units[hunk.from] : undefined;
     if (hunk.to > hunk.from) {
       ops.push({ type: 'deleteText', sheet, paragraph: p.id, from: hunk.from, to: hunk.to });
-      units.splice(hunk.from, hunk.to - hunk.from);
+      if (desired !== undefined) units.splice(hunk.from, hunk.to - hunk.from);
     }
     if (hunk.text === '') continue;
     const inherited = over ?? units[hunk.from > 0 ? hunk.from - 1 : 0] ?? {};
@@ -180,8 +180,12 @@ export function textEdits(sheet: string, p: Paragraph, text: string, runs?: Run[
       text: hunk.text,
       ...(marks === undefined ? {} : { marks }),
     });
-    const typed = marks ?? inherited;
-    units.splice(hunk.from, 0, ...Array.from({ length: hunk.text.length }, () => typed));
+    if (desired !== undefined) {
+      const end = hunk.from + hunk.text.length;
+      units.length += hunk.text.length;
+      units.copyWithin(end, hunk.from);
+      units.fill(marks ?? inherited, hunk.from, end);
+    }
   }
   if (desired === undefined) return ops;
   // Where the Markdown marks are not yet what they are to be, set them.

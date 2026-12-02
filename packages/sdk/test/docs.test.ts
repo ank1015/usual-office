@@ -333,6 +333,16 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
     ]);
   });
 
+  test('setText can replace a marked word with 200,000 characters', async () => {
+    const { run, book } = world();
+    await run(`${open} doc.paragraph('intro').setText('We ship in ' + 'x'.repeat(200_000) + '.');`);
+    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+      { text: 'We ship in ' },
+      { text: 'x'.repeat(200_000), bold: true },
+      { text: '.' },
+    ]);
+  });
+
   test('text typed in and appended, with marks or those before it; text formatted; style and format set', async () => {
     const { run, book } = world();
     await run(`${open}
