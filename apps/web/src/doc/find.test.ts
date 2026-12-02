@@ -1,3 +1,4 @@
+import { bodyParagraphs } from '@usual-office/core';
 import { engineVersion, type Op, type Paragraph, Workbook } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
@@ -34,7 +35,7 @@ function book(paragraphs: (string | Partial<Paragraph>)[]) {
       engine: engineVersion(),
       ops,
     }).reverse;
-  const texts = () => workbook.doc(DOC).paragraphs.map(textOf);
+  const texts = () => bodyParagraphs(workbook.doc(DOC).blocks).map(textOf);
   return { workbook, index, apply, texts };
 }
 
@@ -92,7 +93,7 @@ describe('[DOCS-FIND-003] replacing', () => {
     const index = doc.index();
     const reverse = doc.apply(replaceOps(DOC, index, findAll(index, 'cat', PLAIN), 'dog\tcow'));
     expect(doc.texts()).toEqual(['a dog cow and a dog cow', 'dog cow']);
-    expect(doc.workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
+    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([
       { text: 'a ' },
       { text: 'dog cow', bold: true },
       { text: ' and a dog cow' },

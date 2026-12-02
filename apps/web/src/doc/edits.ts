@@ -2,8 +2,7 @@
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
-import type { Indent } from './ruler.ts';
-
+import { bodyParagraphs } from '@usual-office/core';
 import type {
   DocStyle,
   MarkChanges,
@@ -18,6 +17,7 @@ import type {
 } from '@usual-office/core';
 
 import { stepDocSize } from './fontSize.ts';
+import type { Indent } from './ruler.ts';
 import {
   caretAt,
   collapsed,
@@ -755,11 +755,13 @@ function selectionOf(
         ? current
         : caretAt({ paragraph: op.paragraph, at: 0 });
     case 'insertParagraphs': {
-      const last = op.paragraphs.at(-1);
+      const paragraphs = bodyParagraphs(op.paragraphs);
+      const last = paragraphs.at(-1);
       return last === undefined ? undefined : caretAt({ paragraph: last.id, at: lengthOf(last) });
     }
     case 'setDoc': {
-      const last = op.paragraphs.at(-1);
+      const paragraphs = bodyParagraphs('blocks' in op ? op.blocks : op.paragraphs);
+      const last = paragraphs.at(-1);
       return last === undefined ? undefined : caretAt({ paragraph: last.id, at: lengthOf(last) });
     }
     default:

@@ -1,3 +1,4 @@
+import { bodyParagraphs } from '@usual-office/core';
 // Documents in scripts (spec/agents/docs.md): each test is titled by the requirement it proves.
 
 import type { Marks, Op, Paragraph } from '@usual-office/core';
@@ -36,7 +37,7 @@ function world(paragraphs: Paragraph[] = MEMO) {
 
 const open = `const wb = await workbooks.open('book-1'); const doc = wb.doc('Memo');`;
 const texts = (book: ReturnType<typeof world>['book']) =>
-  book.doc('doc-1').paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''));
+  bodyParagraphs(book.doc('doc-1').blocks).map((p) => (p.runs ?? []).map((r) => r.text).join(''));
 
 describe('[AGENTS-DOCS-001] documents in a workbook', () => {
   test('found by name or ID, among the tabs as a Doc; of another kind, refused saying which', async () => {
@@ -166,7 +167,7 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
     const { run, book, ops } = world();
     await run(`${open}
       doc.setMarkdown(doc.markdown.replace('1. Fast', '1. Fast, **really**').replace('# Goals', '# Goals\\n\\nThree of them.'));`);
-    const after = book.doc('doc-1').paragraphs;
+    const after = bodyParagraphs(book.doc('doc-1').blocks);
     expect(after.map((p) => p.id)).toEqual([
       'title',
       'intro',
@@ -205,7 +206,7 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
     expect(ops('book-1')).toEqual([]);
     await run(`${open}
       doc.setMarkdown('Launch plan\\n\\nWe ship in **April**.\\n\\n## Goals\\n\\n- Fast');`);
-    const after = book.doc('doc-1').paragraphs;
+    const after = bodyParagraphs(book.doc('doc-1').blocks);
     expect(after.map((p) => [p.id, p.style, p.list?.kind])).toEqual([
       ['title', 'Title', undefined],
       ['intro', 'Normal', undefined],
@@ -301,7 +302,7 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
   test('a document written with nothing is one empty paragraph', async () => {
     const { run, book } = world();
     await run(`${open} doc.setMarkdown('');`);
-    expect(book.doc('doc-1').paragraphs).toEqual([
+    expect(bodyParagraphs(book.doc('doc-1').blocks)).toEqual([
       { id: expect.any(String), style: 'Normal', runs: [] },
     ]);
   });
@@ -333,7 +334,7 @@ describe('[AGENTS-DOCS-005] adding paragraphs', () => {
       'Ask Ada about March.',
       'Signed',
     ]);
-    expect(book.doc('doc-1').paragraphs.at(-1)?.style).toBe('Quote');
+    expect(bodyParagraphs(book.doc('doc-1').blocks).at(-1)?.style).toBe('Quote');
   });
 
   test('appendParagraph adds one at the end; in a document as made, it is its first', async () => {
@@ -379,7 +380,7 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
       { type: 'insertText', sheet: 'doc-1', paragraph: 'intro', at: 16, text: '!', marks: {} },
       { type: 'insertText', sheet: 'doc-1', paragraph: 'intro', at: 11, text: 'early ' },
     ] satisfies Op[]);
-    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+    expect(bodyParagraphs(book.doc('doc-1').blocks)[1]?.runs).toEqual([
       { text: 'We ship in early ' },
       { text: 'March', bold: true },
       { text: '!' },
@@ -408,7 +409,7 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
       doc.paragraph('goals').style = 'heading 2';
       doc.paragraph('g1').setFormat({ list: { kind: 'bullet' } });
     `);
-    const [, intro, goals, g1] = book.doc('doc-1').paragraphs;
+    const [, intro, goals, g1] = bodyParagraphs(book.doc('doc-1').blocks);
     expect(intro).toEqual({
       id: 'intro',
       style: 'Subtitle',
@@ -438,7 +439,7 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
       p.range(p.text.length - 1).delete();
       return read;`);
     expect(result).toEqual(['Ada', 4, 7, 'end', 'Ask Ada about March.']);
-    expect(book.doc('doc-1').paragraphs[6]?.runs).toEqual([
+    expect(bodyParagraphs(book.doc('doc-1').blocks)[6]?.runs).toEqual([
       { text: 'Tell ' },
       { text: 'Ada', bold: true },
       { text: ' about March' },
@@ -451,7 +452,9 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
       { id: 'b', style: 'Normal', runs: [{ text: 'Two' }], list: { kind: 'bullet', level: 0 } },
     ]);
     await run(`${open} for (const p of doc.paragraphs) p.delete();`);
-    expect(book.doc('doc-1').paragraphs).toEqual([{ id: 'b', style: 'Normal', runs: [] }]);
+    expect(bodyParagraphs(book.doc('doc-1').blocks)).toEqual([
+      { id: 'b', style: 'Normal', runs: [] },
+    ]);
   });
 
   test('refused: line breaks in text, offsets past the end, styles and marks not there', async () => {
@@ -572,7 +575,7 @@ describe('[AGENTS-DOCS-007] finding and replacing', () => {
     const result = await run(`${open}
       return [doc.replace('March', 'April', { all: true }), doc.replace('Ada', 'Grace'), doc.replace('nothing', 'x')];`);
     expect(result).toEqual([2, 1, 0]);
-    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+    expect(bodyParagraphs(book.doc('doc-1').blocks)[1]?.runs).toEqual([
       { text: 'We ship in ' },
       { text: 'April', bold: true },
       { text: '.' },

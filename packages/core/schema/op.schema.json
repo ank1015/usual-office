@@ -473,12 +473,22 @@
       "type": "object",
       "properties": {
         "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocAfter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "in": {
           "type": ["string", "null"]
         },
         "paragraphs": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Paragraph"
+            "$ref": "#/$defs/BlockInput"
           }
         },
         "sheet": {
@@ -515,12 +525,6 @@
       "description": "Makes a document these paragraphs (at least one), its page as it was.",
       "type": "object",
       "properties": {
-        "paragraphs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Paragraph"
-          }
-        },
         "sheet": {
           "type": "string"
         },
@@ -529,7 +533,56 @@
           "const": "setDoc"
         }
       },
-      "required": ["type", "sheet", "paragraphs"]
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "blocks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DocBlock"
+              }
+            }
+          },
+          "required": ["blocks"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BlockInput"
+              }
+            }
+          },
+          "required": ["paragraphs"]
+        }
+      ],
+      "required": ["type", "sheet"]
+    },
+    {
+      "description": "Replaces the header or footer, clearing it when the list is empty.",
+      "type": "object",
+      "properties": {
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "part": {
+          "$ref": "#/$defs/DocPart"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setDocPart"
+        }
+      },
+      "required": ["type", "sheet", "part", "paragraphs"]
     },
     {
       "description": "Renames a sheet.",
@@ -2987,6 +3040,16 @@
       "type": "string",
       "enum": ["superscript", "subscript"]
     },
+    "BlockInput": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocBlock"
+        },
+        {
+          "$ref": "#/$defs/Paragraph"
+        }
+      ]
+    },
     "Border": {
       "description": "A stroke on an edge of a cell.",
       "type": "object",
@@ -3000,6 +3063,45 @@
       },
       "additionalProperties": false,
       "required": ["style", "color"]
+    },
+    "BorderEdge": {
+      "description": "One marked line segment along the top or left edge at `(row, col)`.",
+      "type": "object",
+      "properties": {
+        "border": {
+          "$ref": "#/$defs/Border"
+        },
+        "col": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["row", "col", "border"]
+    },
+    "BorderLines": {
+      "description": "Marked horizontal and vertical edges, each ordered by row then column.",
+      "type": "object",
+      "properties": {
+        "horizontal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BorderEdge"
+          }
+        },
+        "vertical": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BorderEdge"
+          }
+        }
+      },
+      "required": ["horizontal", "vertical"]
     },
     "BorderPatch": {
       "description": "Changes to the sides or inside lines of a range.",
@@ -5227,19 +5329,258 @@
       "description": "A document's content: its page, and its paragraphs in order.",
       "type": "object",
       "properties": {
+        "blocks": {
+          "description": "At least one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocBlock"
+          }
+        },
+        "footer": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "header": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DocNote"
+          }
+        },
         "page": {
           "$ref": "#/$defs/DocPage"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["page", "blocks"]
+    },
+    "DocAfter": {
+      "description": "A position between blocks or at the beginning of a nested paragraph list.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["in"]
+        }
+      ]
+    },
+    "DocBlock": {
+      "oneOf": [
+        {
+          "description": "A paragraph of a document: its ID, its style, its text in runs, and what it sets\napart from its style (what is left out is its style's).",
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "description": "The caller's, unique in its document.",
+              "type": "string"
+            },
+            "indentFirst": {
+              "description": "Points: below 0, its first line hangs.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "indentLeft": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "indentRight": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "paragraph"
+            },
+            "label": {
+              "description": "What a list paragraph shows before its text: its bullet, or its number in its\nformat. Worked out as the document is read, never kept: one given is ignored.",
+              "type": ["string", "null"]
+            },
+            "lineSpacing": {
+              "description": "A multiple of a line: 1, 1.15, 2.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphList"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "runs": {
+              "description": "Its text in pieces by their marks: none in an empty paragraph.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Run"
+              }
+            },
+            "spaceAfter": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "spaceBefore": {
+              "description": "Points.",
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "style": {
+              "description": "A style's name (`Workbook::doc_styles`).",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "style"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "indent": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DocRow"
+              }
+            },
+            "style": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "toc"
+            },
+            "levels": {
+              "type": "integer",
+              "format": "uint8",
+              "default": 3,
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id"]
+        }
+      ]
+    },
+    "DocCell": {
+      "type": "object",
+      "properties": {
+        "borders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BorderLines"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
         },
         "paragraphs": {
-          "description": "At least one.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Paragraph"
           }
+        },
+        "rowSpan": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "shading": {
+          "type": ["string", "null"]
+        },
+        "span": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "vAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
-      "required": ["page", "paragraphs"]
+      "required": ["id", "paragraphs"]
     },
     "DocMargins": {
       "description": "A page's margins, in points.",
@@ -5265,6 +5606,25 @@
       "additionalProperties": false,
       "required": ["top", "right", "bottom", "left"]
     },
+    "DocNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/NoteKind"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "kind", "paragraphs"]
+    },
     "DocPage": {
       "description": "A document's page: its size and margins, in points.",
       "type": "object",
@@ -5283,6 +5643,33 @@
       },
       "additionalProperties": false,
       "required": ["width", "height", "margins"]
+    },
+    "DocPart": {
+      "type": "string",
+      "enum": ["header", "footer"]
+    },
+    "DocRow": {
+      "type": "object",
+      "properties": {
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocCell"
+          }
+        },
+        "header": {
+          "type": ["boolean", "null"]
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "cells"]
     },
     "Drawing": {
       "type": "object",
@@ -6041,6 +6428,10 @@
       "description": "The shape of the merges to make in a range.",
       "type": "string",
       "enum": ["all", "horizontally", "vertically"]
+    },
+    "NoteKind": {
+      "type": "string",
+      "enum": ["foot", "end"]
     },
     "NumberFormat": {
       "description": "A number display kind and its optional Sheets pattern.",

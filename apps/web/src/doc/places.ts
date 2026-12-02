@@ -1,5 +1,5 @@
 // Document carets follow the engine's insertion-point rules (DOCS-MODEL-007).
-import type { Op } from '@usual-office/core';
+import { bodyParagraphs, type Op } from '@usual-office/core';
 
 import { type DocIndex, type DocSelection, type Place, samePlace, textOf } from './model.ts';
 
@@ -101,14 +101,17 @@ export function moveSelection(
         );
         break;
       }
-      case 'insertParagraphs':
+      case 'insertParagraphs': {
+        const paragraphs = bodyParagraphs(op.paragraphs);
+        if (op.in !== undefined || (op.after != null && typeof op.after !== 'string')) break;
         order.splice(
-          op.after === undefined ? 0 : order.indexOf(op.after) + 1,
+          op.after == null ? 0 : order.indexOf(op.after) + 1,
           0,
-          ...op.paragraphs.map((p) => p.id),
+          ...paragraphs.map((p) => p.id),
         );
-        for (const p of op.paragraphs) texts.set(p.id, textOf(p));
+        for (const p of paragraphs) texts.set(p.id, textOf(p));
         break;
+      }
       case 'removeParagraphs': {
         const gone = new Set(op.paragraphs);
         move((p) => {
@@ -124,11 +127,12 @@ export function moveSelection(
         break;
       }
       case 'setDoc': {
-        const next = new Map(op.paragraphs.map((p) => [p.id, textOf(p)]));
+        const paragraphs = bodyParagraphs('blocks' in op ? op.blocks : op.paragraphs);
+        const next = new Map(paragraphs.map((p) => [p.id, textOf(p)]));
         move((p) => {
           const text = next.get(p.paragraph);
           return text === undefined
-            ? { paragraph: op.paragraphs[0]?.id ?? '', at: 0 }
+            ? { paragraph: paragraphs[0]?.id ?? '', at: 0 }
             : { ...p, at: rewritten(p.at, texts.get(p.paragraph) ?? '', text) };
         });
         order = [...next.keys()];

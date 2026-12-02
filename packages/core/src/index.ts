@@ -59,6 +59,8 @@ import type {
   Drawing,
   Page,
   Doc,
+  DocBlock,
+  Paragraph,
   DocStyle,
   DocxRead,
   InsertChartData,
@@ -224,6 +226,12 @@ export type {
   ComponentFallback,
   Page,
   Doc,
+  DocBlock,
+  DocTable,
+  DocRow,
+  DocCell,
+  DocNote,
+  Toc,
   DocMargins,
   DocPage,
   DocStyle,
@@ -355,6 +363,16 @@ function call<T>(fn: () => T): T {
     }
     throw new CoreError('unknown', message);
   }
+}
+
+/** The paragraph-only editor and scripts skip table and TOC blocks. */
+export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Paragraph[] {
+  return blocks.flatMap((block) => {
+    if (!('kind' in block)) return [block];
+    if (block.kind !== 'paragraph') return [];
+    const { kind: _kind, ...paragraph } = block;
+    return [paragraph];
+  });
 }
 
 /**

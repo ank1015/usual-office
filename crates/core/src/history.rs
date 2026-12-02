@@ -581,6 +581,7 @@ impl Workbook {
             | Op::SetParagraph { sheet, .. }
             | Op::InsertParagraphs { sheet, .. }
             | Op::RemoveParagraphs { sheet, .. }
+            | Op::SetDocPart { sheet, .. }
             | Op::SetDoc { sheet, .. } => {
                 let what = match op {
                     Op::InsertText { .. } => "Typed in",

@@ -1,3 +1,4 @@
+import { bodyParagraphs } from '@usual-office/core';
 import { readFileSync } from 'node:fs';
 
 import { Workbook } from '@usual-office/core';
@@ -63,7 +64,7 @@ describe('a .docx as a workbook (DOCS-FILE-011)', () => {
     using workbook = Workbook.fromJson(opened?.content ?? '');
     const sheets = workbook.sheets();
     expect(sheets.map((s) => [s.name, s.kind])).toEqual([['Word  report', 'doc']]);
-    expect(workbook.doc(sheets[0]?.id ?? '').paragraphs.length).toBeGreaterThan(0);
+    expect(bodyParagraphs(workbook.doc(sheets[0]?.id ?? '').blocks).length).toBeGreaterThan(0);
     expect(opened?.note).toMatch(/^Left out: 1 picture, .*\. Kept as text: 1 table, /);
   });
 

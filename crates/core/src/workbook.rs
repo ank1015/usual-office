@@ -234,6 +234,7 @@ impl Workbook {
             | Op::SetParagraph { .. }
             | Op::InsertParagraphs { .. }
             | Op::RemoveParagraphs { .. }
+            | Op::SetDocPart { .. }
             | Op::SetDoc { .. }) => self.edit_doc(op).map(|_| ()),
             // Made before decision 0026: it changes nothing.
             Op::SetPageBinding {} => Ok(()),

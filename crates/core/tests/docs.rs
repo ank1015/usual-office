@@ -70,15 +70,14 @@ fn written(paragraphs: &Json) -> Workbook {
 
 /// The document's paragraphs, as JSON, as the app reads them.
 fn paragraphs(book: &Workbook) -> Json {
-    serde_json::to_value(book.doc(DOC).unwrap()).unwrap()["paragraphs"].clone()
+    serde_json::to_value(book.doc(DOC).unwrap().paragraphs().collect::<Vec<_>>()).unwrap()
 }
 
 /// Each paragraph's text, its runs joined.
 fn texts(book: &Workbook) -> Vec<String> {
     book.doc(DOC)
         .unwrap()
-        .paragraphs
-        .iter()
+        .paragraphs()
         .map(|p| p.runs.iter().map(|r| r.text.as_str()).collect())
         .collect()
 }
@@ -108,7 +107,7 @@ fn a_document_is_added_with_one_empty_paragraph_on_a_letter_page() {
         json!({
             "page": { "width": 612.0, "height": 792.0,
                 "margins": { "top": 72.0, "right": 72.0, "bottom": 72.0, "left": 72.0 } },
-            "paragraphs": [{ "id": "p1", "style": "Normal", "runs": [] }]
+            "blocks": [{ "kind": "paragraph", "id": "p1", "style": "Normal", "runs": [] }], "header": [], "footer": [], "notes": []
         })
     );
     // It has no cells.
@@ -151,7 +150,10 @@ fn a_document_is_a_tab_as_every_other() {
     assert!(book.sheets()[0].hidden);
     apply(&mut book, json!({ "type": "removeSheet", "sheet": DOC }));
     assert!(matches!(book.doc(DOC), Err(Error::UnknownSheet(_))));
-    assert_eq!(book.doc("doc-2").unwrap().paragraphs[0].id, "p1");
+    assert_eq!(
+        book.doc("doc-2").unwrap().paragraphs().next().unwrap().id,
+        "p1"
+    );
 }
 
 #[test]
@@ -213,8 +215,8 @@ fn labels(lists: &[Json]) -> Vec<Option<String>> {
     written(&Json::Array(paragraphs))
         .doc(DOC)
         .unwrap()
-        .paragraphs
-        .into_iter()
+        .paragraphs()
+        .cloned()
         .map(|p| p.label)
         .collect()
 }
@@ -858,4 +860,18 @@ fn an_edit_to_a_document_is_moved_past_other_changes_as_it_is() {
     assert_eq!(book.transform(&typed, &past), std::slice::from_ref(&typed));
     let removed = op(json!({ "type": "removeSheet", "sheet": DOC }));
     assert!(book.transform(&typed, &removed).is_empty());
+}
+
+#[test]
+fn inserting_the_first_header_paragraph_can_be_undone() {
+    let mut book = book();
+    let before = book.clone();
+    let apply = op(
+        json!({"type":"insertParagraphs", "sheet":DOC, "after":{"in":"header"},
+        "paragraphs":[{"id":"head","style":"Normal","runs":[]}]}),
+    );
+    let back = book.apply_envelope(envelope(vec![apply])).unwrap();
+    assert_eq!(book.doc(DOC).unwrap().header[0].id, "head");
+    book.apply_envelope(envelope(back.reverse)).unwrap();
+    assert_eq!(book, before);
 }

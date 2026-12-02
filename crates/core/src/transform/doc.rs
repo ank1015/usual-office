@@ -23,7 +23,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::doc::{self, Doc, MarkChanges, Marks, Paragraph, ParagraphChanges, styles, text};
+use crate::doc::{
+    self, Doc, DocBlock, MarkChanges, Marks, Paragraph, ParagraphChanges, styles, text,
+};
 use crate::{Op, Workbook};
 
 /// `op` moved past `past`, when both are edits to the same document; `None` for any other pair.
@@ -166,8 +168,11 @@ impl<'a> Mover<'a> {
                 ..
             } => self.set_paragraph(paragraph, style.as_ref(), settings.as_ref()),
             Op::InsertParagraphs {
-                after, paragraphs, ..
-            } => self.insert_paragraphs(after.as_ref(), paragraphs),
+                after,
+                container,
+                paragraphs,
+                ..
+            } => self.insert_paragraphs(after.as_ref(), container.as_ref(), paragraphs),
             Op::RemoveParagraphs { paragraphs, .. } => self.remove_paragraphs(paragraphs),
             Op::SetDoc { .. } => self.set_doc(op),
             _ => vec![op.clone()],
@@ -283,23 +288,30 @@ impl<'a> Mover<'a> {
     /// there, or first (`None`). `p` is one of the document.
     fn still_before(&self, p: &str, leaving: &[String]) -> Option<String> {
         let base = self.base?;
-        let index = base.paragraphs.iter().position(|q| q.id == p)?;
-        for q in base.paragraphs[..index].iter().rev() {
-            if leaving.contains(&q.id) {
+        let (list, index) = base.location(p).ok()?;
+        let before: Vec<_> = match list {
+            Some(key) => base.lists().find(|(k, _)| *k == key)?.1[..index]
+                .iter()
+                .map(|q| q.id.as_str())
+                .collect(),
+            None => base.blocks[..index].iter().map(DocBlock::id).collect(),
+        };
+        for id in before.into_iter().rev() {
+            if leaving.iter().any(|gone| gone == id) {
                 continue;
             }
-            if let Some(first) = self.joined_to(&q.id) {
+            if let Some(first) = self.joined_to(id) {
                 return Some(first.to_owned());
             }
-            if !self.gone(&q.id) {
-                return Some(q.id.clone());
+            if !self.gone(id) {
+                return Some(id.to_owned());
             }
         }
         None
     }
 
     fn base_paragraph(&self, p: &str) -> Option<&'a Paragraph> {
-        self.base?.paragraphs.iter().find(|q| q.id == p)
+        self.base?.paragraph(p)
     }
 
     // ─── Text ───────────────────────────────────────────────────────────────────────────────
@@ -429,7 +441,7 @@ impl<'a> Mover<'a> {
         if doc::edit(&mut doc, split).is_err() {
             return ops;
         }
-        let Some(made) = doc.paragraphs.iter().find(|q| q.id == id) else {
+        let Some(made) = doc.paragraph(id) else {
             return ops;
         };
         let style = (made.style != meant.style).then(|| meant.style.clone());
@@ -456,13 +468,13 @@ impl<'a> Mover<'a> {
         let Some(base) = self.base else {
             return join(q);
         };
-        let Some(index) = base.paragraphs.iter().position(|p| p.id == q) else {
+        let Some(first) = base.paragraph(q) else {
             return join(q);
         };
-        let Some(next) = base.paragraphs.get(index + 1) else {
+        let Some(next) = base.following(q) else {
             return join(q);
         };
-        let len = text::paragraph_length(&base.paragraphs[index]);
+        let len = text::paragraph_length(first);
         match self.past {
             // Both joined them.
             Op::JoinParagraphs { paragraph, .. } if paragraph == q => Vec::new(),
@@ -474,7 +486,7 @@ impl<'a> Mover<'a> {
             Op::SplitParagraph { paragraph, id, .. } if paragraph == q => join(id),
             // Paragraphs put between the two: the next's text goes to the end of the first.
             Op::InsertParagraphs {
-                after: Some(after),
+                after: Some(crate::DocAfter::Id(after)),
                 paragraphs,
                 ..
             } if after == q && !paragraphs.is_empty() => {
@@ -506,9 +518,9 @@ impl<'a> Mover<'a> {
             Op::SetDoc { paragraphs, .. } => {
                 let kept = paragraphs
                     .iter()
-                    .position(|p| p.id == q)
+                    .position(|p| p.id() == q)
                     .and_then(|i| paragraphs.get(i + 1))
-                    .is_some_and(|p| p.id == next.id);
+                    .is_some_and(|p| p.id() == next.id);
                 if kept { join(q) } else { Vec::new() }
             }
             _ => join(q),
@@ -583,17 +595,35 @@ impl<'a> Mover<'a> {
     /// Paragraphs put after one: after all of it when it was split, after what it was joined
     /// to, where it was when it was taken out; after those put at the same place by the earlier
     /// edit, when it was placed first.
-    fn insert_paragraphs(&self, after: Option<&String>, paragraphs: &[Paragraph]) -> Vec<Op> {
-        let mut after = after.cloned();
+    fn insert_paragraphs(
+        &self,
+        after: Option<&crate::DocAfter>,
+        container: Option<&String>,
+        paragraphs: &[DocBlock],
+    ) -> Vec<Op> {
+        let (mut after, mut container) = match after {
+            Some(crate::DocAfter::Id(id)) => (Some(id.clone()), None),
+            Some(crate::DocAfter::Start { container }) => (None, Some(container.clone())),
+            None => (None, container.cloned()),
+        };
         let mut paragraphs = paragraphs.to_vec();
         match self.past {
             Op::InsertParagraphs {
                 after: theirs,
+                container: theirs_in,
                 paragraphs: put,
                 ..
-            } if *theirs == after && self.past_first => {
+            } if self.past_first
+                && match theirs {
+                    Some(crate::DocAfter::Id(id)) => Some(id) == after.as_ref(),
+                    Some(crate::DocAfter::Start { container: key }) => {
+                        Some(key) == container.as_ref()
+                    }
+                    None => after.is_none() && theirs_in == &container,
+                } =>
+            {
                 if let Some(last) = put.last() {
-                    after = Some(last.id.clone());
+                    after = Some(last.id().to_owned());
                 }
             }
             Op::SplitParagraph { paragraph, id, .. } if after.as_ref() == Some(paragraph) => {
@@ -603,8 +633,8 @@ impl<'a> Mover<'a> {
                 paragraphs: kept, ..
             } => {
                 // A paragraph's ID is the document's once.
-                let ids: BTreeSet<&str> = kept.iter().map(|p| p.id.as_str()).collect();
-                paragraphs.retain(|p| !ids.contains(p.id.as_str()));
+                let ids: BTreeSet<&str> = kept.iter().map(DocBlock::id).collect();
+                paragraphs.retain(|p| !ids.contains(p.id()));
                 if paragraphs.is_empty() {
                     return Vec::new();
                 }
@@ -616,11 +646,13 @@ impl<'a> Mover<'a> {
                 after = Some(first.to_owned());
             } else if self.gone(&p) && self.base_paragraph(&p).is_some() {
                 after = self.still_before(&p, &[]);
+                container = self.base.and_then(|doc| doc.location(&p).ok()?.0);
             }
         }
         vec![Op::InsertParagraphs {
             sheet: self.sheet.to_owned(),
-            after,
+            container: if after.is_none() { container } else { None },
+            after: after.map(crate::DocAfter::Id),
             paragraphs,
         }]
     }
@@ -658,8 +690,9 @@ impl<'a> Mover<'a> {
                             second.label = None;
                             first_ops.push(Op::InsertParagraphs {
                                 sheet: self.sheet.to_owned(),
-                                after: self.still_before(first, &ids),
-                                paragraphs: vec![second],
+                                container: None,
+                                after: self.still_before(first, &ids).map(crate::DocAfter::Id),
+                                paragraphs: vec![DocBlock::Paragraph(second)],
                             });
                         }
                         _ => {}
@@ -670,26 +703,28 @@ impl<'a> Mover<'a> {
                 paragraphs: gone, ..
             } => {
                 let every = self.base.is_some_and(|base| {
-                    base.paragraphs
+                    base.blocks
                         .iter()
-                        .all(|p| ids.contains(&p.id) || gone.contains(&p.id))
+                        .all(|p| ids.iter().chain(gone).any(|id| id == p.id()))
                 });
                 ids.retain(|id| !gone.contains(id));
                 if ids.is_empty() {
                     return Vec::new();
                 }
-                if every && let Some(first) = self.base.and_then(|base| base.paragraphs.first()) {
+                if every && let Some(first) = self.base.and_then(|base| base.blocks.first()) {
                     return vec![Op::SetDoc {
                         sheet: self.sheet.to_owned(),
-                        paragraphs: vec![Paragraph::new(
-                            first.id.clone(),
-                            styles::NORMAL.to_owned(),
-                        )],
+                        paragraphs: crate::DocBody::Blocks {
+                            blocks: vec![DocBlock::Paragraph(Paragraph::new(
+                                first.id().to_owned(),
+                                styles::NORMAL.to_owned(),
+                            ))],
+                        },
                     }];
                 }
             }
             Op::SetDoc { paragraphs, .. } => {
-                ids.retain(|id| paragraphs.iter().any(|p| p.id == *id));
+                ids.retain(|id| paragraphs.iter().any(|p| p.id() == id));
             }
             _ => {}
         }
@@ -727,7 +762,7 @@ impl<'a> Mover<'a> {
         }
         vec![Op::SetDoc {
             sheet: self.sheet.to_owned(),
-            paragraphs: doc.paragraphs,
+            paragraphs: crate::DocBody::Blocks { blocks: doc.blocks },
         }]
     }
 }
@@ -779,12 +814,12 @@ fn steps(base: Option<&Doc>, past: &Op) -> Vec<Step> {
         }],
         Op::JoinParagraphs { paragraph, .. } => base
             .and_then(|base| {
-                let index = base.paragraphs.iter().position(|p| p.id == *paragraph)?;
-                let next = base.paragraphs.get(index + 1)?;
+                let first = base.paragraph(paragraph)?;
+                let next = base.following(paragraph)?;
                 Some(Step::Join {
                     first: paragraph.clone(),
                     next: next.id.clone(),
-                    len: text::paragraph_length(&base.paragraphs[index]),
+                    len: text::paragraph_length(first),
                 })
             })
             .into_iter()
@@ -795,11 +830,16 @@ fn steps(base: Option<&Doc>, past: &Op) -> Vec<Step> {
             .collect(),
         Op::SetDoc { paragraphs, .. } => base
             .map(|base| {
-                base.paragraphs
-                    .iter()
-                    .flat_map(|old| match paragraphs.iter().find(|new| new.id == old.id) {
-                        None => vec![Step::Gone { p: old.id.clone() }],
-                        Some(new) => rewritten(old, new),
+                base.paragraphs()
+                    .flat_map(|old| {
+                        match paragraphs
+                            .iter()
+                            .filter_map(DocBlock::paragraph)
+                            .find(|new| new.id == old.id)
+                        {
+                            None => vec![Step::Gone { p: old.id.clone() }],
+                            Some(new) => rewritten(old, new),
+                        }
                     })
                     .collect()
             })

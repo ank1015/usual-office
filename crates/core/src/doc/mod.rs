@@ -6,6 +6,13 @@
 //! what it changed (`inverse`), not by the document put back whole: undoing it then changes
 //! only that, whatever else changed in the document since.
 
+mod blocks;
+#[cfg(feature = "schema")]
+pub(crate) use blocks::BlockInput;
+pub(crate) use blocks::read_blocks;
+pub use blocks::{
+    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
+};
 mod docx;
 mod label;
 mod model;
@@ -33,10 +40,13 @@ impl Default for Doc {
     fn default() -> Self {
         Self {
             page: LETTER,
-            paragraphs: vec![Paragraph::new(
+            header: Vec::new(),
+            footer: Vec::new(),
+            notes: Vec::new(),
+            blocks: vec![DocBlock::Paragraph(Paragraph::new(
                 FIRST_PARAGRAPH.to_owned(),
                 styles::NORMAL.to_owned(),
-            )],
+            ))],
         }
     }
 }
@@ -52,6 +62,7 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetParagraph { sheet, .. }
         | Op::InsertParagraphs { sheet, .. }
         | Op::RemoveParagraphs { sheet, .. }
+        | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
         _ => None,
     }
@@ -71,7 +82,13 @@ impl Workbook {
     /// document.
     pub fn doc(&self, sheet: &str) -> Result<Doc, Error> {
         let mut doc = self.doc_of(sheet)?.clone();
-        label::label(&mut doc.paragraphs);
+        label::label(doc.blocks.iter_mut().filter_map(|block| match block {
+            DocBlock::Paragraph(p) => Some(p),
+            _ => None,
+        }));
+        for (_, list) in doc.lists_mut() {
+            label::label(list);
+        }
         Ok(doc)
     }
 
@@ -103,10 +120,18 @@ impl Workbook {
         edit(self.doc_mut(&sheet)?, op)
     }
 
-    /// Sets a document's page, checked (`is_page`) by the caller: as a file is read.
-    pub(crate) fn set_doc_page(&mut self, sheet: &str, page: DocPage) -> Result<(), Error> {
-        self.doc_mut(sheet)?.page = page;
-        Ok(())
+    pub(crate) fn load_doc(&mut self, sheet: String, mut doc: Doc) -> Result<(), Error> {
+        normalize_doc(&mut doc)?;
+        self.apply_op(Op::Restore(Box::new(crate::Restore {
+            sheets: vec![crate::SheetRestore {
+                sheet,
+                parts: crate::SheetParts {
+                    doc: Some(doc),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        })))
     }
 
     /// The operations that undo an edit to a document exactly, applied in order after it:
@@ -176,9 +201,15 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         Op::SplitParagraph {
             paragraph, at, id, ..
         } => {
-            let index = find(doc, &paragraph)?;
-            check_new_id(doc, &id, &BTreeSet::new())?;
-            let mut p = doc.paragraphs[index].clone();
+            let (list, index) = doc.location(&paragraph)?;
+            crate::objects::check_id(&id)?;
+            if doc.ids().contains(&id.as_str()) {
+                return Err(Error::DuplicateId {
+                    kind: "paragraph",
+                    id,
+                });
+            }
+            let mut p = paragraph_of(doc, &paragraph)?.clone();
             text::check_offset(&p, at)?;
             let at_end = at == text::paragraph_length(&p);
             let cut = text::cut(&mut p.runs, at);
@@ -191,21 +222,25 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             let mut new = Paragraph::new(id, style).setting_as(&p);
             new.runs = rest;
             text::normalize(&mut new.runs);
-            doc.paragraphs[index] = p;
-            doc.paragraphs.insert(index + 1, new);
+            doc.splice(
+                list.as_deref(),
+                index,
+                1,
+                vec![DocBlock::Paragraph(p), DocBlock::Paragraph(new)],
+            )?;
             Ok(true)
         }
         Op::JoinParagraphs { paragraph, .. } => {
-            let index = find(doc, &paragraph)?;
-            if index + 1 == doc.paragraphs.len() {
-                return Err(Error::InvalidDoc(format!(
+            let (list, index) = doc.location(&paragraph)?;
+            let mut p = paragraph_of(doc, &paragraph)?.clone();
+            let next = doc.following(&paragraph).ok_or_else(|| {
+                Error::InvalidDoc(format!(
                     "{paragraph:?} is the document's last paragraph: there is none after it to join"
-                )));
-            }
-            let next = doc.paragraphs.remove(index + 1);
-            let p = &mut doc.paragraphs[index];
-            p.runs.extend(next.runs);
+                ))
+            })?;
+            p.runs.extend(next.runs.clone());
             text::normalize(&mut p.runs);
+            doc.splice(list.as_deref(), index, 2, vec![DocBlock::Paragraph(p)])?;
             Ok(true)
         }
         Op::SetParagraph {
@@ -228,43 +263,54 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             })
         }
         Op::InsertParagraphs {
-            after, paragraphs, ..
+            after,
+            container,
+            paragraphs,
+            ..
         } => {
-            let at = match &after {
-                Some(after) => find(doc, after)? + 1,
-                None => 0,
+            let (list, at) = match (after, container) {
+                (Some(_), Some(_)) => return Err(Error::InvalidDoc("give after or in".into())),
+                (Some(DocAfter::Id(id)), None) => {
+                    let (list, at) = doc.location(&id)?;
+                    (list, at + 1)
+                }
+                (Some(DocAfter::Start { container }), None) => (Some(container), 0),
+                (None, container) => (container, 0),
             };
-            let new = checked_paragraphs(doc, paragraphs, false)?;
-            let changed = !new.is_empty();
-            doc.paragraphs.splice(at..at, new);
-            Ok(changed)
+            structural(doc, |d| d.splice(list.as_deref(), at, 0, paragraphs))
         }
         Op::RemoveParagraphs { paragraphs, .. } => {
-            let mut gone = BTreeSet::new();
-            for id in &paragraphs {
-                find(doc, id)?;
-                gone.insert(id.as_str());
+            let ids: BTreeSet<_> = paragraphs.iter().map(String::as_str).collect();
+            for id in &ids {
+                doc.location(id)?;
             }
-            if gone.len() == doc.paragraphs.len() {
-                return Err(Error::InvalidDoc(
-                    "a document keeps at least one paragraph: removing all of them is refused"
-                        .to_owned(),
-                ));
-            }
-            doc.paragraphs.retain(|p| !gone.contains(p.id.as_str()));
-            Ok(!gone.is_empty())
+            structural(doc, |d| {
+                d.blocks.retain(|b| !ids.contains(b.id()));
+                for (_, list) in d.lists_mut() {
+                    let occupied = !list.is_empty();
+                    list.retain(|p| !ids.contains(p.id.as_str()));
+                    if occupied && list.is_empty() {
+                        return Err(Error::InvalidDoc(
+                            "a list keeps at least one paragraph".into(),
+                        ));
+                    }
+                }
+                Ok(())
+            })
         }
-        Op::SetDoc { paragraphs, .. } => {
-            if paragraphs.is_empty() {
-                return Err(Error::InvalidDoc(
-                    "a document has at least one paragraph".to_owned(),
-                ));
+        Op::SetDocPart {
+            part, paragraphs, ..
+        } => structural(doc, |d| {
+            match part {
+                DocPart::Header => d.header = paragraphs,
+                DocPart::Footer => d.footer = paragraphs,
             }
-            let new = checked_paragraphs(doc, paragraphs, true)?;
-            let changed = new != doc.paragraphs;
-            doc.paragraphs = new;
-            Ok(changed)
-        }
+            Ok(())
+        }),
+        Op::SetDoc { paragraphs, .. } => structural(doc, |d| {
+            d.blocks = paragraphs.into_blocks();
+            Ok(())
+        }),
         _ => unreachable!("not a document's operation"),
     }
 }
@@ -274,7 +320,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
 #[allow(clippy::too_many_lines)] // One arm for each operation.
 fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let sheet = sheet_of(op)?.to_owned();
-    let paragraph_of = |id: &str| doc.paragraphs.iter().find(|p| p.id == id);
+    let paragraph_of = |id: &str| doc.paragraph(id);
     Some(match op {
         Op::InsertText {
             paragraph,
@@ -338,8 +384,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             paragraph: paragraph.clone(),
         }],
         Op::JoinParagraphs { paragraph, .. } => {
-            let index = doc.paragraphs.iter().position(|p| p.id == *paragraph)?;
-            let (first, next) = (&doc.paragraphs[index], doc.paragraphs.get(index + 1)?);
+            let (first, next) = (paragraph_of(paragraph)?, doc.following(paragraph)?);
             let mut back = vec![Op::SplitParagraph {
                 sheet: sheet.clone(),
                 paragraph: paragraph.clone(),
@@ -388,45 +433,89 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings,
             }]
         }
-        Op::InsertParagraphs { paragraphs, .. } => {
+        Op::SetDocPart { part, .. } => vec![Op::SetDocPart {
+            sheet,
+            part: *part,
+            paragraphs: part.paragraphs(doc).to_vec(),
+        }],
+        Op::InsertParagraphs {
+            paragraphs,
+            after,
+            container,
+            ..
+        } => {
+            let key = match after {
+                Some(DocAfter::Start { container }) => Some(container.as_str()),
+                _ => container.as_deref(),
+            };
+            let empty_part = match key {
+                Some("header") if doc.header.is_empty() => Some(DocPart::Header),
+                Some("footer") if doc.footer.is_empty() => Some(DocPart::Footer),
+                _ => None,
+            };
+            if let Some(part) = empty_part {
+                return Some(vec![Op::SetDocPart {
+                    sheet,
+                    part,
+                    paragraphs: Vec::new(),
+                }]);
+            }
             if paragraphs.is_empty() {
                 return Some(Vec::new());
             }
             vec![Op::RemoveParagraphs {
                 sheet,
-                paragraphs: paragraphs.iter().map(|p| p.id.clone()).collect(),
+                paragraphs: paragraphs.iter().map(|p| p.id().to_owned()).collect(),
             }]
         }
         Op::RemoveParagraphs { paragraphs, .. } => {
             // Each run of paragraphs taken out side by side, put back after the one before it.
             let gone: BTreeSet<&str> = paragraphs.iter().map(String::as_str).collect();
             let mut back: Vec<Op> = Vec::new();
-            let mut after: Option<String> = None;
-            let mut open = false;
-            for p in &doc.paragraphs {
-                if !gone.contains(p.id.as_str()) {
-                    after = Some(p.id.clone());
-                    open = false;
-                    continue;
+            let mut restore_list = |container: Option<&str>, blocks: Vec<DocBlock>| {
+                let mut after = None;
+                for b in blocks {
+                    let id = b.id().to_owned();
+                    if gone.contains(id.as_str()) {
+                        back.push(Op::InsertParagraphs {
+                            sheet: sheet.clone(),
+                            container: if after.is_none() {
+                                container.map(str::to_owned)
+                            } else {
+                                None
+                            },
+                            after: after.clone().map(DocAfter::Id),
+                            paragraphs: vec![b],
+                        });
+                    }
+                    after = Some(id);
                 }
-                if let (true, Some(Op::InsertParagraphs { paragraphs, .. })) =
-                    (open, back.last_mut())
-                {
-                    paragraphs.push(p.clone());
-                } else {
-                    back.push(Op::InsertParagraphs {
-                        sheet: sheet.clone(),
-                        after: after.clone(),
-                        paragraphs: vec![p.clone()],
-                    });
-                    open = true;
-                }
+            };
+            restore_list(None, doc.blocks.clone());
+            let removed_cells: BTreeSet<_> = doc
+                .blocks
+                .iter()
+                .filter_map(|b| match b {
+                    DocBlock::Table(t) if gone.contains(t.id.as_str()) => Some(t),
+                    _ => None,
+                })
+                .flat_map(|t| &t.rows)
+                .flat_map(|r| &r.cells)
+                .map(|c| c.id.as_str())
+                .collect();
+            for (key, list) in doc.lists().filter(|(k, _)| !removed_cells.contains(k)) {
+                restore_list(
+                    Some(key),
+                    list.iter().cloned().map(DocBlock::Paragraph).collect(),
+                );
             }
             back
         }
         Op::SetDoc { .. } => vec![Op::SetDoc {
             sheet,
-            paragraphs: doc.paragraphs.clone(),
+            paragraphs: DocBody::Blocks {
+                blocks: doc.blocks.clone(),
+            },
         }],
         _ => return None,
     })
@@ -439,32 +528,34 @@ fn one(
     id: &str,
     change: impl FnOnce(&mut Paragraph) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let index = find(doc, id)?;
-    let mut p = doc.paragraphs[index].clone();
+    let (list, index) = doc.location(id)?;
+    let old = paragraph_of(doc, id)?;
+    let mut p = old.clone();
     change(&mut p)?;
-    let changed = p != doc.paragraphs[index];
-    doc.paragraphs[index] = p;
-    Ok(changed)
+    if p == *old {
+        return Ok(false);
+    }
+    doc.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])?;
+    Ok(true)
 }
 
-/// The index of a paragraph in a document.
-fn find(doc: &Doc, id: &str) -> Result<usize, Error> {
-    doc.paragraphs
-        .iter()
-        .position(|p| p.id == id)
+fn paragraph_of<'a>(doc: &'a Doc, id: &str) -> Result<&'a Paragraph, Error> {
+    doc.paragraph(id)
         .ok_or_else(|| Error::UnknownParagraph(id.to_owned()))
 }
 
-/// Refuses an ID that is not one, or that the document (or `taken`) has.
-fn check_new_id(doc: &Doc, id: &str, taken: &BTreeSet<String>) -> Result<(), Error> {
-    crate::objects::check_id(id)?;
-    if taken.contains(id) || doc.paragraphs.iter().any(|p| p.id == id) {
-        return Err(Error::DuplicateId {
-            kind: "paragraph",
-            id: id.to_owned(),
-        });
+fn structural(
+    doc: &mut Doc,
+    change: impl FnOnce(&mut Doc) -> Result<(), Error>,
+) -> Result<bool, Error> {
+    let mut next = doc.clone();
+    change(&mut next)?;
+    normalize_doc(&mut next)?;
+    if *doc == next {
+        return Ok(false);
     }
-    Ok(())
+    *doc = next;
+    Ok(true)
 }
 
 fn check_style(style: &str) -> Result<(), Error> {
@@ -478,32 +569,64 @@ fn check_style(style: &str) -> Result<(), Error> {
 /// Paragraphs given whole (pasted, or a document written whole), as they are kept: each
 /// checked, its runs joined where their marks are the same, its label dropped. Their IDs are
 /// unique among them, and (unless they replace the document's) not the document's.
-fn checked_paragraphs(
-    doc: &Doc,
-    paragraphs: Vec<Paragraph>,
-    replacing: bool,
-) -> Result<Vec<Paragraph>, Error> {
-    let empty = Doc {
-        page: doc.page,
-        paragraphs: Vec::new(),
-    };
-    let against = if replacing { &empty } else { doc };
-    let mut taken = BTreeSet::new();
-    let mut kept = Vec::with_capacity(paragraphs.len());
-    for mut paragraph in paragraphs {
-        check_new_id(against, &paragraph.id, &taken)?;
-        taken.insert(paragraph.id.clone());
-        check_style(&paragraph.style)?;
-        check_settings(&paragraph)?;
-        for run in &mut paragraph.runs {
-            text::check_text(&run.text)?;
-            run.marks = checked_marks(std::mem::take(&mut run.marks))?;
-        }
-        text::normalize(&mut paragraph.runs);
-        paragraph.label = None;
-        kept.push(paragraph);
+pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
+    if doc.blocks.is_empty() {
+        return Err(Error::InvalidDoc(
+            "a document keeps at least one paragraph: removing all of them is refused".into(),
+        ));
     }
-    Ok(kept)
+    let mut taken = BTreeSet::new();
+    for id in doc.ids() {
+        crate::objects::check_id(id)?;
+        if !taken.insert(id) {
+            return Err(Error::DuplicateId {
+                kind: "paragraph",
+                id: id.to_owned(),
+            });
+        }
+    }
+    for b in &mut doc.blocks {
+        match b {
+            DocBlock::Paragraph(p) => normalize_paragraph(p)?,
+            DocBlock::Toc(t) if !(1..=9).contains(&t.levels) => {
+                return Err(Error::InvalidDoc(
+                    "a table of contents has 1 to 9 levels".into(),
+                ));
+            }
+            DocBlock::Table(t) if t.rows.is_empty() || t.columns.is_empty() => {
+                return Err(Error::InvalidDoc("a table keeps a row and a column".into()));
+            }
+            _ => {}
+        }
+    }
+    for (index, (key, list)) in doc.lists_mut().enumerate() {
+        if index >= 2 && matches!(key, "header" | "footer") {
+            return Err(Error::InvalidDoc(format!(
+                "{key:?} already names a document part"
+            )));
+        }
+        if list.is_empty() && index >= 2 {
+            return Err(Error::InvalidDoc(
+                "a list keeps at least one paragraph".into(),
+            ));
+        }
+        for p in list {
+            normalize_paragraph(p)?;
+        }
+    }
+    Ok(())
+}
+
+fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
+    check_style(&p.style)?;
+    check_settings(p)?;
+    for run in &mut p.runs {
+        text::check_text(&run.text)?;
+        run.marks = checked_marks(std::mem::take(&mut run.marks))?;
+    }
+    text::normalize(&mut p.runs);
+    p.label = None;
+    Ok(())
 }
 
 /// Marks as they are kept: colours as `#RRGGBB`.
@@ -596,12 +719,9 @@ pub(crate) fn check_doc(doc: &Doc) -> Result<(), Error> {
             "a document's page to put back is not one",
         ));
     }
-    if doc.paragraphs.is_empty() {
-        return Err(Error::InvalidRestore(
-            "a document to put back has no paragraph",
-        ));
-    }
-    if checked_paragraphs(doc, doc.paragraphs.clone(), true)? != doc.paragraphs {
+    let mut normalized = doc.clone();
+    normalize_doc(&mut normalized)?;
+    if normalized != *doc {
         return Err(Error::InvalidRestore(
             "a document to put back is not as a document keeps one",
         ));

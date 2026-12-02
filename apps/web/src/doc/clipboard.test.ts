@@ -1,3 +1,4 @@
+import { bodyParagraphs } from '@usual-office/core';
 import { type Paragraph, Workbook } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
@@ -57,7 +58,7 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
     const workbook = book(PARAGRAPHS);
     const styles = stylesByName(workbook.docStyles());
     // As copied: without the labels the document is read with.
-    const paragraphs = workbook.doc(DOC).paragraphs.map((paragraph) => {
+    const paragraphs = bodyParagraphs(workbook.doc(DOC).blocks).map((paragraph) => {
       const { label: _, ...rest } = paragraph;
       return rest;
     });
@@ -87,7 +88,7 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
       exact: true,
     });
     for (const op of edit?.ops ?? []) workbook.apply(op);
-    const paragraphs = workbook.doc(DOC).paragraphs;
+    const paragraphs = bodyParagraphs(workbook.doc(DOC).blocks);
     expect(paragraphs.map(textOf)).toEqual(['Start Plan', 'Do this', 'one & <two>end']);
     expect(paragraphs.map((p) => p.style)).toEqual(['Normal', 'Normal', 'Normal']);
     expect(paragraphs[1]?.runs?.[1]).toEqual({ text: 'this', bold: true, color: '#C00000' });
@@ -101,7 +102,7 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
       exact: true,
     });
     for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(workbook.doc(DOC).paragraphs.map((p) => [p.style, textOf(p)])).toEqual([
+    expect(bodyParagraphs(workbook.doc(DOC).blocks).map((p) => [p.style, textOf(p)])).toEqual([
       ['Heading 1', 'Plan'],
       ['Normal', 'Do this'],
     ]);
@@ -114,7 +115,10 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
       exact: true,
     });
     for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(workbook.doc(DOC).paragraphs.at(-1)?.list).toEqual({ kind: 'bullet', level: 0 });
+    expect(bodyParagraphs(workbook.doc(DOC).blocks).at(-1)?.list).toEqual({
+      kind: 'bullet',
+      level: 0,
+    });
   });
 
   test('text pasted takes the marks at the caret', () => {
@@ -124,7 +128,9 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
       exact: false,
     });
     for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([{ text: 'abcd', italic: true }]);
+    expect(bodyParagraphs(workbook.doc(DOC).blocks)[0]?.runs).toEqual([
+      { text: 'abcd', italic: true },
+    ]);
   });
 });
 

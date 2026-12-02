@@ -295,12 +295,13 @@ fn variant(op: &Op) -> usize {
         Op::InsertParagraphs { .. } => 129,
         Op::RemoveParagraphs { .. } => 130,
         Op::SetDoc { .. } => 131,
+        Op::SetDocPart { .. } => 132,
         // Made before decision 0026, read and never made: it has no sample.
         Op::SetPageBinding {} => unreachable!("a page's binding is never made"),
     }
 }
 
-const VARIANTS: usize = 132;
+const VARIANTS: usize = 133;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -430,6 +431,7 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1",
             "paragraphs": [{ "id": "p8", "style": "Normal", "runs": [{ "text": "New" }] }] }),
         json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["p3"] }),
+        json!({"type":"setDocPart","sheet":DOC,"part":"header","paragraphs":[{"id":"head","style":"Normal","runs":[]}]}),
         json!({ "type": "setDoc", "sheet": DOC,
             "paragraphs": [{ "id": "p1", "style": "Title", "runs": [{ "text": "Sales" }] }] }),
         json!({ "type": "renameSheet", "sheet": TWO, "name": "Numbers" }),

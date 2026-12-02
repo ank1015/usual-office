@@ -33,6 +33,7 @@ mod v18;
 mod v19;
 mod v2;
 mod v20;
+mod v21;
 mod v3;
 mod v4;
 mod v5;
@@ -57,7 +58,7 @@ pub const SITES: u32 = 18;
 pub const PAGE_COMMENTS: u32 = 19;
 /// The latest version this app reads and writes: what a workbook with a document (decision
 /// 0029) is written at.
-pub const LATEST: u32 = 20;
+pub const LATEST: u32 = 21;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
 #[derive(Deserialize)]
@@ -100,7 +101,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v20::FileRef::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v21::FileRef::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -140,6 +141,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         18 => v18::read(json),
         19 => v19::read(json),
         20 => v20::read(json),
+        21 => v21::read(json),
         v if v > LATEST => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }

@@ -123,7 +123,7 @@ fn a4_landscape() -> Json {
 }
 
 fn labels(doc: &Doc) -> Vec<Option<String>> {
-    doc.paragraphs.iter().map(|p| p.label.clone()).collect()
+    doc.paragraphs().map(|p| p.label.clone()).collect()
 }
 
 // DOCS-FILE-001 to 004, and 009
@@ -133,7 +133,7 @@ fn a_document_written_as_a_docx_is_read_back_the_same() {
     let book = written(&every_mark_setting_style_and_list(), Some(a4_landscape()));
     let (doc, left_out) = round_trip(&book);
     let original = book.doc(DOC).unwrap();
-    for (back, was) in doc.paragraphs.iter().zip(&original.paragraphs) {
+    for (back, was) in doc.paragraphs().zip(original.paragraphs()) {
         assert_eq!(back, was);
     }
     assert_eq!(doc, original);
@@ -207,7 +207,7 @@ fn a_bullet_or_format_that_is_its_level_s_own_is_read_as_left_out() {
     );
     let (doc, _) = round_trip(&book);
     assert_eq!(
-        serde_json::to_value(&doc.paragraphs).unwrap(),
+        serde_json::to_value(doc.paragraphs().collect::<Vec<_>>()).unwrap(),
         json!([
             { "id": "p1", "style": "Normal", "runs": [], "label": "○",
               "list": { "kind": "bullet", "level": 1 } },
@@ -227,7 +227,7 @@ fn lengths_and_sizes_are_written_as_word_keeps_them() {
         None,
     );
     let (doc, _) = round_trip(&book);
-    let p = &doc.paragraphs[0];
+    let p = doc.paragraphs().next().unwrap();
     assert_eq!(p.space_before, Some(1.0));
     assert_eq!(p.line_spacing, Some(1.333));
     assert_eq!(p.runs[0].marks.size, Some(10.5));
@@ -264,8 +264,7 @@ fn word() -> (Doc, DocxLeftOut) {
 fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
     let (doc, _) = word();
     let shown: Vec<Json> = doc
-        .paragraphs
-        .iter()
+        .paragraphs()
         .map(|p| {
             let mut p = serde_json::to_value(p).unwrap();
             p.as_object_mut().unwrap().remove("label");

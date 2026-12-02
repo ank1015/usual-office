@@ -100,5 +100,8 @@ export function resetDocView() {
 /** An empty document's index, for what is drawn before the first. */
 export const NO_DOC = new DocIndex({
   page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
-  paragraphs: [],
+  blocks: [],
+  header: [],
+  footer: [],
+  notes: [],
 });

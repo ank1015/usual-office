@@ -17,9 +17,10 @@ const FORMATS: [NumberingFormat; 3] = [
 ];
 
 /// Gives each list paragraph its label (DOCS-MODEL-002).
-pub(crate) fn label(paragraphs: &mut [Paragraph]) {
-    let numbers = numbers(paragraphs);
-    for (paragraph, number) in paragraphs.iter_mut().zip(numbers) {
+pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>) {
+    let mut counts = [0; LEVELS as usize];
+    for paragraph in paragraphs {
+        let number = next_number(&mut counts, paragraph);
         paragraph.label = paragraph.list.as_ref().map(|list| match list {
             ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
             ParagraphList::Number { level, format } => {
@@ -36,24 +37,26 @@ pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
     let mut counts = [0_u64; LEVELS as usize];
     paragraphs
         .iter()
-        .map(|paragraph| {
-            let Some(list) = &paragraph.list else {
-                counts = [0; LEVELS as usize];
-                return None;
-            };
-            let level = usize::from(list.level().min(LEVELS - 1));
-            for count in &mut counts[level + 1..] {
-                *count = 0;
-            }
-            match list {
-                ParagraphList::Bullet { .. } => None,
-                ParagraphList::Number { .. } => {
-                    counts[level] += 1;
-                    Some(counts[level])
-                }
-            }
-        })
+        .map(|p| next_number(&mut counts, p))
         .collect()
+}
+
+fn next_number(counts: &mut [u64; LEVELS as usize], paragraph: &Paragraph) -> Option<u64> {
+    let Some(list) = &paragraph.list else {
+        *counts = [0; LEVELS as usize];
+        return None;
+    };
+    let level = usize::from(list.level().min(LEVELS - 1));
+    for count in &mut counts[level + 1..] {
+        *count = 0;
+    }
+    match list {
+        ParagraphList::Bullet { .. } => None,
+        ParagraphList::Number { .. } => {
+            counts[level] += 1;
+            Some(counts[level])
+        }
+    }
 }
 
 /// A bullet paragraph's bullet: its own, or its level's.
