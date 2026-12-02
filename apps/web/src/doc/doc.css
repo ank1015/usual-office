@@ -635,3 +635,21 @@
 .doc-text[data-columns] > .doc-note .doc-p {
   --doc-note-inset: 1.2em;
 }
+
+.doc-drop-caret {
+  position: fixed;
+  z-index: 1000;
+  width: 2px;
+  background: #185abd;
+  pointer-events: none;
+}
+.doc-picture,
+.doc-content[data-drag-cursor='move'] [data-at] {
+  cursor: move;
+}
+.doc-content[data-drag-cursor='copy'] [data-at] {
+  cursor: copy;
+}
+.doc-content[data-drag-cursor='margin'] {
+  cursor: default;
+}

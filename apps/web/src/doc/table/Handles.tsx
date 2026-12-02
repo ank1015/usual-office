@@ -31,6 +31,7 @@ export function Handles({
       <button
         type="button"
         aria-label={label}
+        data-drag-table={cls === 'doc-table-corner' ? table.id : undefined}
         className={'doc-table-selector ' + cls}
         contentEditable={false}
         tabIndex={-1}
