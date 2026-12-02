@@ -13,7 +13,6 @@
     "wrangler": "^4.168.0"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^2.0.1",
     "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@jitl/quickjs-ng-wasmfile-release-sync": "~0.32.0",
     "@modelcontextprotocol/server": "^2.4.0",

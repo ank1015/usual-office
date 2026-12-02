@@ -330,7 +330,8 @@ export async function runScript(
           timer = setTimeout(resolve, Math.max(left, 0) + 1);
         }),
       ]);
-      clearTimeout(timer);
+      // Set by now (an executor runs at once); the Worker's clearTimeout takes no undefined.
+      if (timer !== undefined) clearTimeout(timer);
     }
   };
 

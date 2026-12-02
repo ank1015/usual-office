@@ -156,7 +156,6 @@ jobs:
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
           OAUTH_KV_ID: ${{ vars.OAUTH_KV_ID }}
-          BROWSER_RENDERING: ${{ vars.BROWSER_RENDERING }}
         run: |
           node deploy-config.ts
           if [ -n "$D1_DATABASE_ID" ]; then

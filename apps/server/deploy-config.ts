@@ -9,9 +9,6 @@
 //                     Email Service. Without it, no email: signing in answers 503.
 //   OAUTH_KV_ID       the KV namespace of the OAuth provider (agents signing in, decision
 //                     0014). Without it, agents can use agent links only.
-//   BROWSER_RENDERING `on` once the account and the API token have Browser Rendering: render_page
-//                     opens pages in it (decision 0024). Without it, render_page says it isn't
-//                     available.
 //
 //   node deploy-config.ts && wrangler deploy --config wrangler.deploy.json
 
@@ -26,15 +23,12 @@ const id = process.env['D1_DATABASE_ID'] ?? '';
 const name = process.env['D1_DATABASE_NAME'] ?? '';
 const from = process.env['EMAIL_FROM'] ?? '';
 const oauthKv = process.env['OAUTH_KV_ID'] ?? '';
-const browser = process.env['BROWSER_RENDERING'] === 'on';
 
 const database = id !== '';
 const email = database && from !== '';
 const oauth = database && oauthKv !== '';
-const { browser: binding, ...withoutBrowser } = rawConfig;
 const deployed = {
-  ...withoutBrowser,
-  ...(browser ? { browser: binding } : {}),
+  ...rawConfig,
   d1_databases: database
     ? (rawConfig.d1_databases ?? []).map((db) => ({
         ...db,
@@ -54,7 +48,5 @@ writeFileSync(join(here, 'wrangler.deploy.json'), `${JSON.stringify(deployed, nu
 process.stdout.write(
   `wrangler.deploy.json: ${database ? `D1 database ${id}` : 'no database (the API answers 503)'}, ${
     email ? `codes sent from ${from}` : 'no email'
-  }, ${oauth ? `OAuth for agents in KV ${oauthKv}` : 'no OAuth for agents (agent links only)'}, ${
-    browser ? 'Browser Rendering for render_page' : 'no browser (render_page is not available)'
-  }.\n`,
+  }, ${oauth ? `OAuth for agents in KV ${oauthKv}` : 'no OAuth for agents (agent links only)'}.\n`,
 );
