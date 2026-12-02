@@ -198,3 +198,36 @@ instructions name documents.
 - `paragraph.setLink(from, to, url)` sets the link over those offsets; `null` clears it.
 - `paragraph.insertCellValue(at, address)` inserts a live value from one cell of a sheet in
   the same workbook, given by its sheet-qualified address (such as `'Data!B2'`).
+
+## Review
+
+### AGENTS-DOCS-018: Suggesting edits
+
+`doc.suggesting` starts false for each document in a run. Setting it to true makes text
+edits and paragraph breaks from the document's Markdown, paragraph, and replace methods
+suggestions by the agent (DOCS-SUGGEST-007). Document edits in `workbook.ops` follow the
+same setting. Formatting and page setup are applied as given. A write that would change
+structures the engine cannot suggest, such as a table's grid, is refused as a whole.
+Inserting before the first paragraph of a run of paragraphs splits it at its start. The
+first half keeps the ID. Setting suggesting to false returns to editing. The setting is
+shared by handles to that document.
+
+### AGENTS-DOCS-019: Reading and deciding suggestions
+
+`doc.text` and `doc.markdown` read as if all suggestions were accepted, in either mode.
+Paragraph handles and their ranges use the stored text, including deletions. Find and replace
+skip matches touching deleted text. `doc.suggestions` gives marked spans in document order,
+each `{ id, kind, text, author, paragraph, from, to }`. Kind is `'insert'` or `'delete'`.
+Offsets are UTF-16 in the stored paragraph, named by ID. A paragraph break has text `'\n'`
+and equal offsets at the start of its new paragraph or the end of the joined paragraph.
+One ID can mark several spans. `doc.acceptSuggestions(ids?)` and
+`doc.rejectSuggestions(ids?)` decide in one change, all when IDs are omitted.
+
+### AGENTS-DOCS-020: Comments on text
+
+`paragraph.comment(from, to, text)` starts a thread on the given UTF-16 range.
+`doc.comments` gives the threads, including resolved ones. A thread has `id`, `resolved`,
+`messages` (first message and replies), `reply(text)` and `resolve()`, as a sheet's.
+Its `at` gives `{ from, to, text, deleted }`, with endpoints `{ paragraph, at }` and the
+text currently between them, joined by newlines across paragraphs. A deleted anchor
+has empty text at its former place.
