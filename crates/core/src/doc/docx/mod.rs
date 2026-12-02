@@ -176,11 +176,7 @@ impl Workbook {
             name: name.to_owned(),
             kind: SheetKind::Doc,
         })?;
-        workbook.apply_op(Op::SetDoc {
-            sheet: id.to_owned(),
-            paragraphs: doc.paragraphs,
-        })?;
-        workbook.set_doc_page(id, doc.page)?;
+        workbook.load_doc(id.to_owned(), doc)?;
         Ok(workbook)
     }
 }

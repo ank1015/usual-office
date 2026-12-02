@@ -15,6 +15,7 @@
 // write, told by the MCP endpoint) in a table of its own for a minute, until the agent is gone.
 
 import {
+  bodyParagraphs,
   CoreError,
   type Envelope,
   type SheetKind,
@@ -378,7 +379,7 @@ export class WorkbookRoom extends DurableObject<Env> {
         const text = textOfOps(
           envelope.ops,
           presence.sheet,
-          workbook.doc(presence.sheet).paragraphs,
+          bodyParagraphs(workbook.doc(presence.sheet).blocks),
         );
         // A document has no cells: its sheet's fields say A1, as the protocol asks.
         presence.ranges = [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }];

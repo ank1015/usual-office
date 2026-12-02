@@ -13,7 +13,14 @@ use crate::format::Change;
 pub struct Doc {
     pub page: DocPage,
     /// At least one.
-    pub paragraphs: Vec<Paragraph>,
+    #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
+    pub blocks: Vec<super::DocBlock>,
+    #[serde(default)]
+    pub header: Vec<Paragraph>,
+    #[serde(default)]
+    pub footer: Vec<Paragraph>,
+    #[serde(default)]
+    pub notes: Vec<super::DocNote>,
 }
 
 /// A document's page: its size and margins, in points.

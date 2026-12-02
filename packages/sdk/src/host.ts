@@ -18,7 +18,8 @@ import {
   type ConditionalRule,
   CoreError,
   type DefinedName,
-  type Doc,
+  bodyParagraphs,
+  type DocBlock,
   engineVersion,
   type MarkChanges,
   type Op,
@@ -1419,17 +1420,20 @@ const MAX_FOUND_TEXT = 1000;
 const FIRST_PARAGRAPHS = 5;
 const MAX_OUTLINE = 50;
 
-function docRef(h: ScriptHost, args: unknown[]): { open: Open; tab: SheetInfo; doc: Doc } {
+function docRef(
+  h: ScriptHost,
+  args: unknown[],
+): { open: Open; tab: SheetInfo; doc: { paragraphs: Paragraph[] } } {
   const ref = args[0] as Ref;
   const open = h.open(ref.wb);
   const tab = h.docOf(open, ref.tab);
-  return { open, tab, doc: open.book.doc(tab.id) };
+  return { open, tab, doc: { paragraphs: bodyParagraphs(open.book.doc(tab.id).blocks) } };
 }
 
 function paragraphRef(
   h: ScriptHost,
   args: unknown[],
-): { open: Open; tab: SheetInfo; doc: Doc; p: Paragraph; index: number } {
+): { open: Open; tab: SheetInfo; doc: { paragraphs: Paragraph[] }; p: Paragraph; index: number } {
   const ref = args[0] as Ref;
   const { open, tab, doc } = docRef(h, args);
   const index = doc.paragraphs.findIndex((p) => p.id === ref.paragraph);
@@ -1545,7 +1549,10 @@ function paragraphData(p: Paragraph, index: number) {
 }
 
 /** Where a paragraph is put: after the one `after` names, or before the one `before` names. */
-function anchorOf(doc: Doc, options: Record<string, unknown>): string | null {
+function anchorOf(
+  doc: { paragraphs: Paragraph[] },
+  options: Record<string, unknown>,
+): string | null {
   const named = (value: unknown, what: string) => {
     const index =
       typeof value === 'number'
@@ -1587,7 +1594,7 @@ function writeDoc(
   if (h.mode === 'script' && open.meta.access === 'edit') {
     // The paragraph operations, kept only when they make what the script wrote.
     const reverse = h.applyNow(open, written.ops);
-    const after = open.book.doc(tab.id).paragraphs;
+    const after = bodyParagraphs(open.book.doc(tab.id).blocks);
     const made =
       after.length === written.whole.length &&
       written.whole.every((wanted, i) => {
@@ -1600,7 +1607,16 @@ function writeDoc(
     }
     h.applyNow(open, reverse);
   }
-  h.change(open, [{ type: 'setDoc', sheet: tab.id, paragraphs: written.whole }]);
+  // Keep the blocks Markdown cannot express when a whole-body write is needed.
+  const replacement = written.whole.map((p) => ({ kind: 'paragraph' as const, ...p }));
+  let at = 0;
+  const body = original.flatMap<DocBlock>((block) => {
+    if (block.kind !== 'paragraph') return [block];
+    const next = replacement[at++];
+    return next === undefined ? [] : [next];
+  });
+  body.push(...replacement.slice(at));
+  h.change(open, [{ type: 'setDoc', sheet: tab.id, blocks: body }]);
 }
 
 /** Puts new paragraphs after `after`; in a document as made (one empty paragraph), in its place. */
@@ -1608,7 +1624,7 @@ function insertParagraphs(
   h: ScriptHost,
   open: Open,
   tab: SheetInfo,
-  doc: Doc,
+  doc: { paragraphs: Paragraph[] },
   after: string | null,
   paragraphs: Paragraph[],
 ): { id: string }[] {
@@ -1630,7 +1646,7 @@ function insertParagraphs(
 }
 
 function describeDoc(open: Open, tab: SheetInfo) {
-  const paragraphs = open.book.doc(tab.id).paragraphs;
+  const paragraphs = bodyParagraphs(open.book.doc(tab.id).blocks);
   const texts = paragraphs.map(textOf);
   return {
     name: tab.name,

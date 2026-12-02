@@ -193,8 +193,18 @@ pub enum Op {
     /// the paragraph `after`, or first when it is `null`.
     InsertParagraphs {
         sheet: String,
-        after: Option<String>,
-        paragraphs: Vec<crate::Paragraph>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(optional, type = "DocAfter | null | undefined")
+        )]
+        after: Option<crate::DocAfter>,
+        #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
+        #[serde(alias = "blocks", deserialize_with = "crate::doc::read_blocks")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::doc::BlockInput>"))]
+        #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
+        paragraphs: Vec<crate::DocBlock>,
     },
     /// Takes paragraphs out of a document, which keeps at least one.
     RemoveParagraphs {
@@ -204,6 +214,13 @@ pub enum Op {
     /// Makes a document these paragraphs (at least one), its page as it was.
     SetDoc {
         sheet: String,
+        #[serde(flatten)]
+        paragraphs: crate::DocBody,
+    },
+    /// Replaces the header or footer, clearing it when the list is empty.
+    SetDocPart {
+        sheet: String,
+        part: crate::DocPart,
         paragraphs: Vec<crate::Paragraph>,
     },
     /// Renames a sheet.

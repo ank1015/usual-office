@@ -362,6 +362,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
             {"id": "n1", "style": "Title", "runs": [{"text": "Top"}], "label": "ignored"},
             {"id": "n2", "style": "Subtitle", "runs": [{"text": "x"}, {"text": "y"}]}
         ]}),
+        json!({"type":"setDocPart","sheet":"doc","part":"footer","paragraphs":[{"id":"foot","style":"Normal","runs":[]}]}),
         json!({"type": "removeParagraphs", "sheet": "doc", "paragraphs": ["h", "b", "c"]}),
         json!({"type": "setDoc", "sheet": "doc", "paragraphs": [
             {"id": "z", "style": "No Spacing", "runs": [{"text": "All new", "strike": true}]}

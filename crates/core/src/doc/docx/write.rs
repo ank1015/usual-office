@@ -18,7 +18,7 @@ const MAIN: &str = "application/vnd.openxmlformats-officedocument.wordprocessing
 
 /// The document's Word file, whole.
 pub(crate) fn write(doc: &Doc, title: &str) -> Vec<u8> {
-    let lists = Lists::of(&doc.paragraphs);
+    let lists = Lists::of(&doc.paragraphs().cloned().collect::<Vec<_>>());
     let mut parts: Vec<(&str, Vec<u8>)> = vec![
         ("[Content_Types].xml", content_types(!lists.nums.is_empty())),
         ("_rels/.rels", package_relationships()),
@@ -212,7 +212,7 @@ fn font_table(doc: &Doc) -> Vec<u8> {
     for style in &all {
         fonts.insert(&style.font);
     }
-    for run in doc.paragraphs.iter().flat_map(|p| &p.runs) {
+    for run in doc.paragraphs().flat_map(|p| &p.runs) {
         if let Some(font) = &run.marks.font {
             fonts.insert(font);
         }
@@ -588,7 +588,7 @@ fn document(doc: &Doc, lists: &Lists) -> Vec<u8> {
     let mut x = xml::Writer::new();
     x.open("w:document", &[("xmlns:w", W), ("xmlns:r", R)]);
     x.open("w:body", &[]);
-    for (paragraph, list) in doc.paragraphs.iter().zip(&lists.of) {
+    for (paragraph, list) in doc.paragraphs().zip(&lists.of) {
         paragraph_element(&mut x, paragraph, *list);
     }
     let page = &doc.page;
@@ -885,7 +885,10 @@ mod tests {
     #[test]
     fn a_docx_has_the_parts_word_writes_each_well_formed_and_typed() {
         let mut doc = Doc::default();
-        doc.paragraphs[0].list = Some(number(0, None));
+        let crate::DocBlock::Paragraph(p) = &mut doc.blocks[0] else {
+            unreachable!()
+        };
+        p.list = Some(number(0, None));
         doc.page = LETTER;
         let parts = parts(&doc);
         let names: Vec<&str> = parts.iter().map(|(name, _)| name.as_str()).collect();

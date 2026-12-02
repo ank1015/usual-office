@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 
 import {
   CoreError,
@@ -194,7 +194,10 @@ describe('[DOCS-FILE-003] its paragraphs and page', () => {
   test('a page wider than tall is landscape', () => {
     using workbook = Workbook.fromDoc(DOC, 'Wide', {
       page: { width: 792, height: 612, margins: { top: 36, right: 36, bottom: 36, left: 36 } },
-      paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }],
+      blocks: [{ kind: 'paragraph', id: 'p1', style: 'Normal', runs: [] }],
+      header: [],
+      footer: [],
+      notes: [],
     });
     const document = parts(workbook.docx(DOC)).get('word/document.xml') ?? '';
     expect(document).toContain('<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>');
@@ -230,14 +233,14 @@ describe('[DOCS-FILE-005] reading it', () => {
   test('a document as setDoc takes one, with IDs p1, p2, …; and a workbook of it', () => {
     using written = book(everything);
     const read = docFromDocx(written.docx(DOC));
-    expect(read.doc.paragraphs.map((p) => p.id)).toEqual(everything.map((_, i) => `p${i + 1}`));
+    expect(read.doc.blocks.map((p) => p.id)).toEqual(everything.map((_, i) => `p${i + 1}`));
     using opened = Workbook.fromDoc('d', 'Plan', read.doc);
     expect(opened.sheets()).toEqual([
       { id: 'd', name: 'Plan', kind: 'doc', color: null, hidden: false },
     ]);
     using other = book([{ id: 'x', style: 'Normal', runs: [] }]);
-    other.apply({ type: 'setDoc', sheet: DOC, paragraphs: read.doc.paragraphs });
-    expect(other.doc(DOC).paragraphs).toEqual(opened.doc('d').paragraphs);
+    other.apply({ type: 'setDoc', sheet: DOC, blocks: read.doc.blocks });
+    expect(other.doc(DOC).blocks).toEqual(opened.doc('d').blocks);
   });
 
   test('what is not a Word file is refused, saying why', () => {
@@ -265,7 +268,11 @@ function word() {
 describe('[DOCS-FILE-006] what is read', () => {
   test("paragraphs in order, wherever they are, each with its look as Word's", () => {
     const { doc } = word();
-    expect(doc.paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
+    const paragraphs = doc.blocks.map((block) => {
+      assert(block.kind === 'paragraph', `expected paragraph at ${block.id}`);
+      return block;
+    });
+    expect(paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'Project plan',
       'Goals',
       // A tab and a line break as spaces, the field's shown page number, no hidden text.
@@ -285,14 +292,14 @@ describe('[DOCS-FILE-006] what is read', () => {
       'Said and done.',
       'Arial heading',
     ]);
-    expect(doc.paragraphs.map((p) => p.style)).toEqual([
+    expect(paragraphs.map((p) => p.style)).toEqual([
       'Title',
       'Heading 1',
       ...Array<string>(12).fill('Normal'),
       'Quote',
       'Heading 2',
     ]);
-    const marks = doc.paragraphs[2]?.runs?.filter((r) => Object.keys(r).length > 1);
+    const marks = paragraphs[2]?.runs?.filter((r) => Object.keys(r).length > 1);
     expect(marks).toEqual([
       { text: 'on time', bold: true },
       // The Emphasis character style, and its own colour.
@@ -302,15 +309,15 @@ describe('[DOCS-FILE-006] what is read', () => {
       { text: 'the site', underline: true, color: '#0563C1' },
     ]);
     // A style none of the document's: Normal, with what it set as its own.
-    expect(doc.paragraphs[9]).toMatchObject({
+    expect(paragraphs[9]).toMatchObject({
       style: 'Normal',
       spaceBefore: 6,
       runs: [{ text: 'My own style', bold: true, color: '#7030A0' }],
     });
     // Its Heading 2 is in Arial: its text says so.
-    expect(doc.paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
+    expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
     // List Paragraph has no space between its own.
-    expect(doc.paragraphs.slice(4, 9).map((p) => p.spaceAfter)).toEqual([0, 0, 0, 0, undefined]);
+    expect(paragraphs.slice(4, 9).map((p) => p.spaceAfter)).toEqual([0, 0, 0, 0, undefined]);
   });
 });
 
@@ -318,7 +325,10 @@ describe('[DOCS-FILE-007] its lists and page', () => {
   test("Word's bullets as the characters they show, its numbers in the document's formats", () => {
     const { doc } = word();
     using opened = Workbook.fromDoc(DOC, 'Word', doc);
-    const lists = opened.doc(DOC).paragraphs.filter((p) => p.list !== undefined);
+    const lists = opened
+      .doc(DOC)
+      .blocks.filter((b) => b.kind === 'paragraph')
+      .filter((p) => p.list !== undefined);
     expect(lists.map((p) => [p.list, p.label])).toEqual([
       [{ kind: 'bullet', level: 0 }, '•'],
       [{ kind: 'bullet', level: 1 }, '○'],
@@ -364,7 +374,10 @@ describe('[DOCS-FILE-009] the same, there and back', () => {
         height: 841.9,
         margins: { top: 54, right: 36.05, bottom: 54, left: 90 },
       },
-      paragraphs: everything,
+      blocks: everything.map((p) => ({ kind: 'paragraph', ...p })),
+      header: [],
+      footer: [],
+      notes: [],
     });
     const read = docFromDocx(written.docx(DOC));
     using again = Workbook.fromDoc(DOC, 'Memo', read.doc);

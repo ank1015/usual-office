@@ -75,13 +75,20 @@ pub(crate) fn read(bytes: &[u8]) -> Result<DocxRead, Error> {
     let page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
     let mut paragraphs = reader.paragraphs;
     if paragraphs.is_empty() {
-        paragraphs = Doc::default().paragraphs;
+        paragraphs = Doc::default().paragraphs().cloned().collect();
     }
     for (index, paragraph) in paragraphs.iter_mut().enumerate() {
         paragraph.id = format!("p{}", index + 1);
     }
     Ok(DocxRead {
-        doc: Doc { page, paragraphs },
+        doc: Doc {
+            page,
+            blocks: paragraphs
+                .into_iter()
+                .map(crate::DocBlock::Paragraph)
+                .collect(),
+            ..Doc::default()
+        },
         left_out: reader.left_out,
     })
 }
@@ -1204,13 +1211,13 @@ mod tests {
         ]))
         .unwrap();
         // With no styles, Word's text is Times New Roman 10, single spaced, nothing after.
-        let p = &read.doc.paragraphs[0];
+        let p = &read.doc.paragraphs().next().unwrap();
         assert_eq!(p.runs[0].text, "Strict");
         assert_eq!(p.runs[0].marks.font.as_deref(), Some("Times New Roman"));
         assert_eq!(p.runs[0].marks.size, Some(10.0));
         assert_eq!(p.line_spacing, Some(1.0));
         assert_eq!(p.space_after, Some(0.0));
-        assert_eq!(read.doc.paragraphs.len(), 2);
+        assert_eq!(read.doc.blocks.len(), 2);
         assert_eq!(read.doc.page, LETTER);
     }
 

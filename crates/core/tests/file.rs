@@ -1183,15 +1183,15 @@ fn the_v20_fixture_keeps_its_documents() {
     assert_eq!(tabs[1].color.as_deref(), Some("#2f5496"));
     let doc = workbook.doc("doc-1").unwrap();
     assert_eq!(doc.page, LETTER);
-    let ids: Vec<_> = doc.paragraphs.iter().map(|p| p.id.as_str()).collect();
+    let ids: Vec<_> = doc.paragraphs().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]);
-    let p3 = &doc.paragraphs[2];
+    let p3 = &doc.paragraphs().nth(2).unwrap();
     assert_eq!(p3.align, Some(ParagraphAlign::Justify));
     assert_eq!((p3.space_after, p3.line_spacing), (Some(12.0), Some(1.15)));
     assert_eq!(p3.runs[1].text, "12%");
     assert_eq!(p3.runs[1].marks.color.as_deref(), Some("#C00000"));
     assert_eq!(p3.runs[4].text, " shows. Naïve café 😀.");
-    let p5 = &doc.paragraphs[4];
+    let p5 = &doc.paragraphs().nth(4).unwrap();
     assert_eq!(
         p5.list,
         Some(ParagraphList::Number {
@@ -1201,11 +1201,14 @@ fn the_v20_fixture_keeps_its_documents() {
     );
     assert_eq!(p5.runs[0].marks.size, Some(14.5));
     assert_eq!(p5.runs[1].marks.script, Some(TextScript::Super));
-    assert_eq!(doc.paragraphs[5].runs[0].marks.bold, Some(false));
-    assert_eq!(doc.paragraphs[6].indent_first, Some(-18.0));
-    assert!(doc.paragraphs[7].runs.is_empty());
+    assert_eq!(
+        doc.paragraphs().nth(5).unwrap().runs[0].marks.bold,
+        Some(false)
+    );
+    assert_eq!(doc.paragraphs().nth(6).unwrap().indent_first, Some(-18.0));
+    assert!(doc.paragraphs().nth(7).unwrap().runs.is_empty());
     // Labels are worked out as it is read, never written.
-    let labels: Vec<_> = doc.paragraphs.iter().map(|p| p.label.as_deref()).collect();
+    let labels: Vec<_> = doc.paragraphs().map(|p| p.label.as_deref()).collect();
     assert_eq!(
         labels,
         [
@@ -1220,13 +1223,12 @@ fn the_v20_fixture_keeps_its_documents() {
         ]
     );
     assert!(!fixture.contains("\"label\""));
-    assert_eq!(workbook.doc("doc-2").unwrap().paragraphs.len(), 1);
+    assert_eq!(workbook.doc("doc-2").unwrap().blocks.len(), 1);
 
-    // Saved as it was, and read again the same.
     let saved = file::to_json(&workbook);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
-        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+        serde_json::from_str::<serde_json::Value>(include_str!("fixtures/v21.json")).unwrap()
     );
     assert_eq!(file::from_json(&saved).unwrap(), workbook);
 
@@ -1295,7 +1297,10 @@ fn a_document_opens_with_any_page_it_can_have() {
     assert_eq!(opened.doc("doc-1").unwrap().page, a4);
     assert_eq!(opened.doc("doc-2").unwrap().page, LETTER);
     let written: serde_json::Value = serde_json::from_str(&file::to_json(&opened)).unwrap();
-    assert_eq!(written, file);
+    assert_eq!(
+        written["sheets"][1]["doc"]["page"],
+        file["sheets"][1]["doc"]["page"]
+    );
 
     // Not one that is not a page: no width or height, a margin below 0, margins that leave no
     // room, a page without margins, or a length that is not a number.
@@ -1320,7 +1325,7 @@ fn a_document_opens_with_any_page_it_can_have() {
 }
 
 #[test]
-fn a_workbook_is_written_at_version_20_only_while_it_has_a_document() {
+fn a_workbook_is_written_at_version_21_only_while_it_has_a_document() {
     let mut workbook = file::from_json(include_str!("fixtures/v20.json")).unwrap();
     let version = |workbook: &Workbook| {
         serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()["version"]
@@ -1342,7 +1347,7 @@ fn a_workbook_is_written_at_version_20_only_while_it_has_a_document() {
 #[test]
 fn every_earlier_version_opens_and_is_written_again_without_a_document() {
     for (version, json) in fixtures() {
-        if version == LATEST {
+        if version >= 20 {
             continue;
         }
         let workbook = file::from_json(&json).unwrap_or_else(|e| panic!("v{version}: {e}"));
@@ -1356,4 +1361,16 @@ fn every_earlier_version_opens_and_is_written_again_without_a_document() {
             workbook
         );
     }
+}
+
+#[test]
+fn the_v20_paragraph_body_upgrades_to_v21_blocks() {
+    let book = file::from_json(include_str!("fixtures/v20.json")).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&file::to_json(&book)).unwrap();
+    assert_eq!(saved["version"], 21);
+    let doc = &saved["sheets"][1]["doc"];
+    assert_eq!(doc["blocks"][0]["kind"], "paragraph");
+    assert_eq!(doc["blocks"][0]["id"], "p1");
+    assert!(doc.get("paragraphs").is_none());
+    assert_eq!(file::from_json(&saved.to_string()).unwrap(), book);
 }

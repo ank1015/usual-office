@@ -2,6 +2,7 @@
 // marks and settings text and paragraphs show, their own or their style's. Pure: the engine's
 // `Doc` in, plain values out.
 
+import { bodyParagraphs } from '@usual-office/core';
 import type {
   Doc,
   DocStyle,
@@ -36,15 +37,13 @@ export function lengthOf(paragraph: Paragraph): number {
 /** A document's paragraphs by ID, with where each is. */
 export class DocIndex {
   readonly doc: Doc;
+  readonly paragraphs: Paragraph[];
   readonly #at = new Map<string, number>();
 
   constructor(doc: Doc) {
     this.doc = doc;
-    for (const [i, paragraph] of doc.paragraphs.entries()) this.#at.set(paragraph.id, i);
-  }
-
-  get paragraphs(): Paragraph[] {
-    return this.doc.paragraphs;
+    this.paragraphs = bodyParagraphs(doc.blocks);
+    for (const [i, paragraph] of this.paragraphs.entries()) this.#at.set(paragraph.id, i);
   }
 
   /** Where the paragraph is, from 0; -1 when it is not there. */
@@ -58,7 +57,7 @@ export class DocIndex {
 
   paragraph(id: string): Paragraph | undefined {
     const i = this.#at.get(id);
-    return i === undefined ? undefined : this.doc.paragraphs[i];
+    return i === undefined ? undefined : this.paragraphs[i];
   }
 
   /** -1, 0 or 1 as `a` is before, at or after `b`. */
@@ -81,7 +80,7 @@ export class DocIndex {
   between(start: Place, end: Place): Paragraph[] {
     const from = this.indexOf(start.paragraph);
     const to = this.indexOf(end.paragraph);
-    return this.doc.paragraphs.slice(from, to + 1);
+    return this.paragraphs.slice(from, to + 1);
   }
 
   /**
@@ -99,17 +98,17 @@ export class DocIndex {
 
   /** The place in the document nearest `place`: its paragraph's or, gone, the first's. */
   clamp(place: Place): Place {
-    const paragraph = this.paragraph(place.paragraph) ?? this.doc.paragraphs[0];
+    const paragraph = this.paragraph(place.paragraph) ?? this.paragraphs[0];
     if (paragraph === undefined) return place;
     return { paragraph: paragraph.id, at: Math.min(Math.max(0, place.at), lengthOf(paragraph)) };
   }
 
   start(): Place {
-    return { paragraph: this.doc.paragraphs[0]?.id ?? '', at: 0 };
+    return { paragraph: this.paragraphs[0]?.id ?? '', at: 0 };
   }
 
   end(): Place {
-    const last = this.doc.paragraphs.at(-1);
+    const last = this.paragraphs.at(-1);
     return { paragraph: last?.id ?? '', at: last === undefined ? 0 : lengthOf(last) };
   }
 }

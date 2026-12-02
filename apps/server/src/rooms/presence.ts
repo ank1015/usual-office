@@ -4,6 +4,7 @@
 
 import {
   isValidObjectId,
+  bodyParagraphs,
   type Op,
   type Paragraph,
   type Range,
@@ -240,7 +241,7 @@ export function textOfOps(
         break;
       case 'insertParagraphs':
       case 'setDoc': {
-        const last = op.paragraphs.at(-1);
+        const last = bodyParagraphs('blocks' in op ? op.blocks : op.paragraphs).at(-1);
         focus = last === undefined ? undefined : at(last.id);
         break;
       }

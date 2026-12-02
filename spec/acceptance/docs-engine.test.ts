@@ -1,7 +1,7 @@
 // The acceptance tests of spec/docs/engine.md that the engine answers: a document's model, its
 // operations, their undo, and the file.
 
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 
 import {
   CoreError,
@@ -48,8 +48,15 @@ function refused(workbook: Workbook, op: Op): string {
   throw new Error(`${JSON.stringify(op)} was not refused`);
 }
 
+function paragraphsOf(workbook: Workbook) {
+  return workbook.doc(DOC).blocks.map((block) => {
+    assert(block.kind === 'paragraph', `expected paragraph at ${block.id}`);
+    return block;
+  });
+}
+
 const texts = (workbook: Workbook) =>
-  workbook.doc(DOC).paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''));
+  paragraphsOf(workbook).map((p) => (p.runs ?? []).map((r) => r.text).join(''));
 
 describe('[DOCS-MODEL-001] adding a document', () => {
   test('one empty Normal paragraph p1 on a Letter page, after the last tab', () => {
@@ -60,7 +67,10 @@ describe('[DOCS-MODEL-001] adding a document', () => {
     ]);
     expect(workbook.doc(DOC)).toEqual({
       page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
-      paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }],
+      blocks: [{ kind: 'paragraph', id: 'p1', style: 'Normal', runs: [] }],
+      header: [],
+      footer: [],
+      notes: [],
     });
   });
 
@@ -77,7 +87,7 @@ describe('[DOCS-MODEL-001] adding a document', () => {
       ['doc-2', 'Copy of Plan', 'doc', false],
       [tabs[2]?.id, 'Sheet1', 'sheet', false],
     ]);
-    expect(workbook.doc('doc-2').paragraphs).toEqual(workbook.doc(DOC).paragraphs);
+    expect(workbook.doc('doc-2').blocks).toEqual(workbook.doc(DOC).blocks);
     workbook.apply({ type: 'removeSheet', sheet: DOC });
     expect(() => workbook.doc(DOC)).toThrow(CoreError);
   });
@@ -99,10 +109,7 @@ describe('[DOCS-MODEL-002] reading it', () => {
         runs: [{ text: 'a' }, { text: '' }, { text: 'b' }, { text: 'c', bold: true }],
       },
     ]);
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
-      { text: 'ab' },
-      { text: 'c', bold: true },
-    ]);
+    expect(paragraphsOf(workbook)[0]?.runs).toEqual([{ text: 'ab' }, { text: 'c', bold: true }]);
   });
 
   test('labels are worked out from the paragraphs before, never kept', () => {
@@ -118,7 +125,7 @@ describe('[DOCS-MODEL-002] reading it', () => {
       { id: 'i', style: 'Normal', runs: [] },
       { id: 'j', style: 'Normal', runs: [], list: { kind: 'number', level: 0 }, label: '9.' },
     ]);
-    expect(workbook.doc(DOC).paragraphs.map((p) => p.label)).toEqual([
+    expect(paragraphsOf(workbook).map((p) => p.label)).toEqual([
       '1.',
       '2.',
       'a.',
@@ -241,7 +248,7 @@ describe('[DOCS-MODEL-004] text', () => {
       text: 'Z',
       marks: { italic: true },
     });
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
+    expect(paragraphsOf(workbook)[0]?.runs).toEqual([
       { text: 'YabX', bold: true },
       { text: 'cd' },
       { text: 'Z', italic: true },
@@ -260,12 +267,12 @@ describe('[DOCS-MODEL-004] text', () => {
       to: 11,
       marks: { bold: true, color: null },
     });
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
+    expect(paragraphsOf(workbook)[0]?.runs).toEqual([
       { text: 'Hello ', color: '#FF0000' },
       { text: 'world', bold: true },
     ]);
     workbook.apply({ type: 'deleteText', sheet: DOC, paragraph: 'p1', from: 3, to: 8 });
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
+    expect(paragraphsOf(workbook)[0]?.runs).toEqual([
       { text: 'Hel', color: '#FF0000' },
       { text: 'rld', bold: true },
     ]);
@@ -280,15 +287,15 @@ describe('[DOCS-MODEL-005] paragraphs', () => {
     ]);
     workbook.apply({ type: 'splitParagraph', sheet: DOC, paragraph: 'h', at: 4, id: 'n' });
     workbook.apply({ type: 'splitParagraph', sheet: DOC, paragraph: 'h', at: 2, id: 'm' });
-    expect(workbook.doc(DOC).paragraphs.map((p) => [p.id, p.style])).toEqual([
+    expect(paragraphsOf(workbook).map((p) => [p.id, p.style])).toEqual([
       ['h', 'Heading 1'],
       ['m', 'Heading 1'],
       ['n', 'Normal'],
       ['b', 'Normal'],
     ]);
     workbook.apply({ type: 'joinParagraphs', sheet: DOC, paragraph: 'n' });
-    expect(workbook.doc(DOC).paragraphs.slice(2)).toEqual([
-      { id: 'n', style: 'Normal', runs: [{ text: 'Body', italic: true }] },
+    expect(workbook.doc(DOC).blocks.slice(2)).toEqual([
+      { kind: 'paragraph', id: 'n', style: 'Normal', runs: [{ text: 'Body', italic: true }] },
     ]);
     expect(refused(workbook, { type: 'joinParagraphs', sheet: DOC, paragraph: 'n' })).toBe(
       'invalid_doc',
@@ -310,8 +317,9 @@ describe('[DOCS-MODEL-005] paragraphs', () => {
       paragraph: 'p1',
       settings: { spaceAfter: null },
     });
-    expect(workbook.doc(DOC).paragraphs).toEqual([
+    expect(workbook.doc(DOC).blocks).toEqual([
       {
+        kind: 'paragraph',
         id: 'p1',
         style: 'Quote',
         runs: [],
@@ -339,7 +347,7 @@ describe('[DOCS-MODEL-005] paragraphs', () => {
         { id: 'c', style: 'Normal', runs: [] },
       ],
     });
-    expect(workbook.doc(DOC).paragraphs.map((p) => p.id)).toEqual(['a', 'p1', 'b', 'c']);
+    expect(workbook.doc(DOC).blocks.map((p) => p.id)).toEqual(['a', 'p1', 'b', 'c']);
     workbook.apply({ type: 'removeParagraphs', sheet: DOC, paragraphs: ['p1', 'c'] });
     expect(texts(workbook)).toEqual(['First', 'Last']);
     expect(
@@ -456,7 +464,7 @@ function both(paragraphs: Paragraph[], later: Op, earlier: Op): string[][] {
   two.apply(later);
   for (const op of made.transform(earlier, later, false)) two.apply(op);
   expect(two.doc(DOC)).toEqual(one.doc(DOC));
-  return one.doc(DOC).paragraphs.map((p) => [p.id, (p.runs ?? []).map((r) => r.text).join('')]);
+  return paragraphsOf(one).map((p) => [p.id, (p.runs ?? []).map((r) => r.text).join('')]);
 }
 
 describe('[DOCS-MODEL-007] changes made at the same time', () => {
@@ -493,10 +501,7 @@ describe('[DOCS-MODEL-007] changes made at the same time', () => {
     const moved = workbook.transform(bold, past);
     workbook.apply(past);
     for (const op of moved) workbook.apply(op);
-    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
-      { text: 'ab' },
-      { text: 'cd', bold: true },
-    ]);
+    expect(paragraphsOf(workbook)[0]?.runs).toEqual([{ text: 'ab' }, { text: 'cd', bold: true }]);
   });
 
   test('after a split, what was at or after its offset is in the new paragraph', () => {

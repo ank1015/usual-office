@@ -296,7 +296,7 @@ fn undo_after_another_typed_in_the_paragraph_takes_out_only_what_it_typed() {
     let (undo, _) = cross(&book, &typed.reverse, &theirs);
     let done = applied(&book, &[&theirs[..], &undo].concat()).unwrap();
     assert_eq!(
-        document(&done)["paragraphs"][2]["runs"],
+        document(&done)["blocks"][2]["runs"],
         json!([{ "text": "So: Three~ four", "italic": false }])
     );
 }
@@ -340,8 +340,7 @@ fn after_both(book: &Workbook, later: Json, earlier: Json) -> Vec<(String, Strin
     let done = applied(book, &[&[earlier][..], &moved].concat()).unwrap();
     done.doc(DOC)
         .unwrap()
-        .paragraphs
-        .iter()
+        .paragraphs()
         .map(|p| {
             (
                 p.id.clone(),
@@ -401,7 +400,7 @@ fn text_taken_out_and_put_in_at_once() {
     let (moved, _) = cross(&book, &[edit(bold)], &[edit(cut(4, 7))]);
     let done = applied(&book, &[&[edit(cut(4, 7))][..], &moved].concat()).unwrap();
     assert_eq!(
-        document(&done)["paragraphs"][0]["runs"],
+        document(&done)["blocks"][0]["runs"],
         json!([{ "text": "ab" }, { "text": "cd", "bold": true }])
     );
 }

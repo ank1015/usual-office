@@ -552,13 +552,7 @@ fn read_doc(workbook: &mut Workbook, sheet: String, doc: Doc) -> Result<(), Erro
             "a document's page has a width and height above 0, and margins 0 or more that leave room between them",
         ));
     }
-    workbook.set_doc_page(&sheet, doc.page).map_err(invalid)?;
-    workbook
-        .apply(Op::SetDoc {
-            sheet,
-            paragraphs: doc.paragraphs,
-        })
-        .map_err(invalid)?;
+    workbook.load_doc(sheet, doc).map_err(invalid)?;
     Ok(())
 }
 
