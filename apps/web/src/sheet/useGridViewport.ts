@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
+import type { TabPosition } from './tabPosition.ts';
 import { clamp, COLUMN_HEADER, MAX_SCROLL_EXTENT, ROW_HEADER } from './gridGeometry.ts';
 
 type ScrollAxis = {
@@ -9,6 +10,8 @@ type ScrollAxis = {
   nativeMax: number;
   logicalMax: number;
 };
+
+export type GridScroll = { x: ScrollAxis; y: ScrollAxis };
 
 function readAxis(
   native: number,
@@ -69,10 +72,10 @@ export type GridExtent = { usedWidth: number; usedHeight: number; width: number;
  * scaled (CSS `zoom`), and the scroll offsets and the view's size are divided by it here, so that
  * everything else measures the grid unscaled.
  */
-export function useGridViewport(extent: GridExtent, zoom = 1) {
+export function useGridViewport(extent: GridExtent, zoom: number, position: TabPosition) {
   const ref = useRef<HTMLDivElement>(null);
   const anchors = useRef<{ x?: ScrollAxis; y?: ScrollAxis }>({});
-  const [view, setView] = useState({ x: emptyAxis, y: emptyAxis });
+  const [view, setView] = useState(() => position.saved.grid ?? { x: emptyAxis, y: emptyAxis });
   // While a scroll bar's thumb is dragged, the extent stays as it was when the drag began.
   const [held, setHeld] = useState<{ width: number; height: number }>();
   const total = { width: ROW_HEADER + extent.width, height: COLUMN_HEADER + extent.height };
@@ -100,6 +103,7 @@ export function useGridViewport(extent: GridExtent, zoom = 1) {
 
   const sync = useCallback(() => {
     const next = read();
+    position.keep({ grid: next });
     // Once the native scrollbar has moved independently, its old exact target no longer applies.
     const { x, y } = anchors.current;
     if (x && !sameAxis(x, next.x)) delete anchors.current.x;
@@ -107,7 +111,7 @@ export function useGridViewport(extent: GridExtent, zoom = 1) {
     setView((previous) =>
       sameAxis(previous.x, next.x) && sameAxis(previous.y, next.y) ? previous : next,
     );
-  }, [read]);
+  }, [read, position]);
 
   // A new zoom keeps the same cells at the top left.
   useLayoutEffect(() => {
@@ -119,30 +123,39 @@ export function useGridViewport(extent: GridExtent, zoom = 1) {
     grid.scrollTo((grid.scrollLeft / was) * zoom, (grid.scrollTop / was) * zoom);
   }, [zoom]);
 
+  const scrollTo = useCallback(
+    (left: number, top: number) => {
+      const grid = ref.current;
+      if (!grid) return;
+      const current = read();
+      const x = scrollAxis(current.x, left);
+      const y = scrollAxis(current.y, top);
+      if (x.logical === current.x.logical && y.logical === current.y.logical) return;
+      grid.scrollTo(x.native * zoom, y.native * zoom);
+      // One native pixel can span several logical pixels. Remember the exact keyboard target.
+      anchors.current = {
+        x: { ...x, native: grid.scrollLeft / zoom },
+        y: { ...y, native: grid.scrollTop / zoom },
+      };
+      sync();
+    },
+    [read, sync, zoom],
+  );
+
+  const initial = useRef(position.saved.grid);
   useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
+    if (initial.current) {
+      const { x, y } = initial.current;
+      initial.current = undefined;
+      scrollTo(x.logical, y.logical);
+    }
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(grid);
     return () => observer.disconnect();
-  }, [sync]);
-
-  function scrollTo(left: number, top: number) {
-    const grid = ref.current;
-    if (!grid) return;
-    const current = read();
-    const x = scrollAxis(current.x, left);
-    const y = scrollAxis(current.y, top);
-    if (x.logical === current.x.logical && y.logical === current.y.logical) return;
-    grid.scrollTo(x.native * zoom, y.native * zoom);
-    // One native pixel can span several logical pixels. Remember the exact keyboard target.
-    anchors.current = {
-      x: { ...x, native: grid.scrollLeft / zoom },
-      y: { ...y, native: grid.scrollTop / zoom },
-    };
-    sync();
-  }
+  }, [sync, scrollTo]);
 
   /** Keeps the extent as it is (a thumb is dragged), or lets it follow the view again. */
   function hold(holding: boolean) {

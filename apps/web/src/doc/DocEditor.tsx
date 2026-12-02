@@ -36,7 +36,7 @@ const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs:
 
 export function DocEditor() {
   const editor = useEditor();
-  const { workbook, sheet, version, onTravel, onReceive, keyboard } = editor;
+  const { workbook, sheet, version, position, onTravel, onReceive, keyboard } = editor;
   const view = useDocView();
   const link = usePresenceLink();
   const peers = usePeers();
@@ -108,7 +108,7 @@ export function DocEditor() {
     return detach;
   }, [control, activeSurface]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
-  useLayoutEffect(() => control.open(sheet), [control, sheet]);
+  useLayoutEffect(() => control.open(sheet, position), [control, sheet, position]);
   useLayoutEffect(() => {
     setDocView({
       actions: control.actions,
@@ -158,6 +158,22 @@ export function DocEditor() {
     () => control.afterDrawing(selected, layout, index),
     [control, selected, layout, index],
   );
+
+  // A distant scroll offset may only fit once pagination has drawn the later pages.
+  const initialScroll = useRef(position.saved.scroll);
+  useLayoutEffect(() => {
+    const area = canvas.current;
+    const saved = initialScroll.current;
+    if (!area || !saved) return;
+    area.scrollTo(saved.left, saved.top);
+    if (area.scrollTop === saved.top || layout !== NOT_LAID_OUT) initialScroll.current = undefined;
+  }, [layout]);
+  useLayoutEffect(() => {
+    const area = canvas.current;
+    return () => {
+      if (area) position.keep({ scroll: { left: area.scrollLeft, top: area.scrollTop } });
+    };
+  }, [position]);
 
   if (doc === undefined || index === undefined) return null;
   const drawing = {

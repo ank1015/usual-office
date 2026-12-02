@@ -7,6 +7,25 @@
   background: var(--x-surface);
 }
 
+.page-tab[inert] {
+  position: fixed;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.page-tab[inert] .page-stage {
+  box-sizing: border-box;
+  width: var(--kept-width);
+  height: var(--kept-height);
+}
+
+@media print {
+  .page-tab[inert] {
+    display: none;
+  }
+}
+
 .page-stage {
   display: flex;
   flex: 1 1 auto;
