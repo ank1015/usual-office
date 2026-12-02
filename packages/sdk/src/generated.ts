@@ -524,6 +524,13 @@ interface Page extends Tab {
   setHtml(html: string): Problems;
   /** Changes one exact piece: refused if \`oldText\` is not there, or is there twice without \`all\`. */
   editHtml(oldText: string, newText: string, options?: { all?: boolean }): Problems;
+  /**
+   * A link to this page alone, as people see it, read only, good for an hour: open it in a
+   * browser to look at and try the page. Each load shows the workbook as it is then (this
+   * script's changes once it ends). Whoever has the link sees the workbook's data while it
+   * lasts: don't share it.
+   */
+  preview(): Promise<{ url: string; expires: string }>;
   readonly comments: Thread[];
 }
 
@@ -780,8 +787,9 @@ export const CLIENT = `// The client: the objects a script or a page works with 
 // where scripts and pages run: QuickJS in the Worker, a page's frame in the app. Evaluated, it
 // defines \`globalThis.__usual\` (see the end of this file).
 //
-// Two modes: in a script, \`call\` gives the value (or throws), except for \`workbooks.*\`, which give
-// promises; in a page, every \`call\` gives a promise, and only the Page* part of the API is there.
+// Two modes: in a script, \`call\` gives the value (or throws), except for \`workbooks.*\` and
+// \`page.preview\`, which the server answers with promises; in a page, every \`call\` gives a
+// promise, and only the Page* part of the API is there.
 
 (function (global) {
   'use strict';
@@ -1456,6 +1464,10 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     editHtml(oldText, newText, options) {
       return callOf(this, 'page.editHtml', [oldText, newText, options]);
     }
+    /** A promise: the server makes the link (it keeps the link's key). */
+    preview() {
+      return callOf(this, 'page.preview');
+    }
   }
 
   /** A range's reference with one more narrowing step. */
@@ -1791,7 +1803,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
   global['__usual'] = {
     /**
      * What a script is given: \`workbooks\` and \`help\`. \`call\` gives each call's result at once,
-     * except \`workbooks.*\`'s, which it gives as promises.
+     * except \`workbooks.*\`'s and \`page.preview\`'s, which it gives as promises.
      */
     scriptGlobals(call) {
       const cx = { call: call, page: false };

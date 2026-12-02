@@ -120,6 +120,10 @@ describe("a page's workbook", () => {
     expect(() =>
       host.call('range.setFormat', [{ wb: 'page-book', address: 'Data!A1' }, {}]),
     ).toThrow('range.setFormat is not for pages');
+    // A link to a page is the server's, for scripts: a page has none.
+    expect(() => host.call('page.preview', [{ wb: 'page-book', tab: 'page-1' }])).toThrow(
+      'There is no page.preview.',
+    );
     await expect(run(`await workbook.range('A1').values;`)).rejects.toThrow(
       'does not name its sheet',
     );

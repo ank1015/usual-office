@@ -520,6 +520,13 @@ interface Page extends Tab {
   setHtml(html: string): Problems;
   /** Changes one exact piece: refused if `oldText` is not there, or is there twice without `all`. */
   editHtml(oldText: string, newText: string, options?: { all?: boolean }): Problems;
+  /**
+   * A link to this page alone, as people see it, read only, good for an hour: open it in a
+   * browser to look at and try the page. Each load shows the workbook as it is then (this
+   * script's changes once it ends). Whoever has the link sees the workbook's data while it
+   * lasts: don't share it.
+   */
+  preview(): Promise<{ url: string; expires: string }>;
   readonly comments: Thread[];
 }
 

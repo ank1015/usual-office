@@ -106,6 +106,22 @@ describe('pages', () => {
     expect((html as string).match(/<p class="x">/g)).toHaveLength(3);
   });
 
+  test('preview is a promise of a link, which the server makes for the page named', async () => {
+    const { run, previews, ops } = world();
+    const result = await run(`${open}
+      const pending = live.preview();
+      const isPromise = typeof pending.then === 'function';
+      return { isPromise, ...(await pending) };
+    `);
+    expect(result).toEqual({
+      isPromise: true,
+      url: 'https://usualoffice.com/#/render/key-1',
+      expires: '2026-12-01T10:00:00.000Z',
+    });
+    expect(previews).toEqual([{ wb: 'book-1', tab: 'page-1' }]);
+    expect(ops('book-1')).toEqual([]);
+  });
+
   test('threads are read, replied to and resolved; a sheet gets a new one', async () => {
     const { run, ops } = world();
     const result = await run(`${open}
