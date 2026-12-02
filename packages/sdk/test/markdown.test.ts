@@ -145,6 +145,81 @@ Text with \\*stars\\*, snake_case, a \\[bracket] and 2 < 3, <u>u</u> as \\<u>.
     for (const runs of cases) expect(inlineOf(inlineMarkdown(runs))).toEqual(runs);
   });
 
+  test('reads and writes adjacent bold and italic spans', () => {
+    const cases = [
+      {
+        markdown: '***a***b***c***',
+        runs: [
+          { text: 'a', bold: true, italic: true },
+          { text: 'b' },
+          { text: 'c', bold: true, italic: true },
+        ],
+      },
+      {
+        markdown: '**a**b**c**',
+        runs: [{ text: 'a', bold: true }, { text: 'b' }, { text: 'c', bold: true }],
+      },
+      {
+        markdown: '*a*b*c*',
+        runs: [{ text: 'a', italic: true }, { text: 'b' }, { text: 'c', italic: true }],
+      },
+      {
+        markdown: '***a***b**c**',
+        runs: [{ text: 'a', bold: true, italic: true }, { text: 'b' }, { text: 'c', bold: true }],
+      },
+      {
+        markdown: '**a***b*',
+        runs: [
+          { text: 'a', bold: true },
+          { text: 'b', italic: true },
+        ],
+      },
+      {
+        markdown: '*a***b**',
+        runs: [
+          { text: 'a', italic: true },
+          { text: 'b', bold: true },
+        ],
+      },
+      {
+        markdown: '*a**b**c*',
+        runs: [
+          { text: 'a', italic: true },
+          { text: 'b', bold: true, italic: true },
+          { text: 'c', italic: true },
+        ],
+      },
+    ];
+    for (const { markdown, runs } of cases) {
+      expect(inlineOf(markdown), markdown).toEqual(runs);
+      expect(inlineOf(inlineMarkdown(runs)), markdown).toEqual(runs);
+    }
+  });
+
+  test('export disambiguates touching emphasis spans and emphasized punctuation', () => {
+    const cases = [
+      [
+        { text: 'a', bold: true, italic: true },
+        { text: 'b', bold: true },
+        { text: 'c', bold: true, italic: true },
+      ],
+      [
+        { text: 'a', bold: true },
+        { text: 'b', italic: true },
+        { text: 'c', bold: true, italic: true },
+        { text: 'd', italic: true },
+      ],
+      [{ text: 'a', bold: true }, { text: 'b', bold: true, underline: true }, { text: 'c' }],
+      [{ text: 'a' }, { text: '!', bold: true }, { text: 'b' }],
+      [{ text: 'a' }, { text: 'code', italic: true, font: 'Consolas' }, { text: 'b' }],
+      [{ text: 'literal<!---->text' }],
+    ];
+    for (const runs of cases) {
+      const markdown = inlineMarkdown(runs);
+      expect(inlineOf(markdown), markdown).toEqual(runs);
+    }
+  });
+
   test('Title, Subtitle and No Spacing are written as plain paragraphs; empty ones are left out', () => {
     expect(
       docMarkdown([

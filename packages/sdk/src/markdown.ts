@@ -28,7 +28,8 @@ type MdMarks = { bold?: true; italic?: true; strike?: true; underline?: true; co
 const PUNCTUATION = /^[!-/:-@[-`{-~]$/;
 const SPACE = /\s/;
 const ALNUM = /[\p{L}\p{N}]/u;
-/** The deepest a span may nest: past it, delimiters are text. */
+const EMPHASIS_SEPARATOR = '<!---->';
+/** Limit recursion through links, underline and strike spans. */
 const MAX_DEPTH = 16;
 
 // ─── Reading ────────────────────────────────────────────────────────────────────────────────
@@ -68,40 +69,112 @@ export function normalRuns(runs: Run[]): Run[] {
 }
 
 type Piece = [string, MdMarks];
-type Delimiter = '**' | '__' | '~~' | '*' | '_';
-const OPENERS: Delimiter[] = ['**', '__', '~~', '*', '_'];
-const MARK_OF: Record<Delimiter, keyof MdMarks> = {
-  '**': 'bold',
-  __: 'bold',
-  '~~': 'strike',
-  '*': 'italic',
-  _: 'italic',
+type Emphasis = 'bold' | 'italic';
+type Delimiter = {
+  marker: '*' | '_';
+  length: number;
+  remaining: number;
+  canOpen: boolean;
+  canClose: boolean;
+  opens: Emphasis[];
+  closes: Emphasis[];
 };
+type Inline = Piece | Delimiter;
 
-function opensAt(src: string, i: number, d: Delimiter): boolean {
-  if (!src.startsWith(d, i)) return false;
-  const after = src[i + d.length];
-  if (after === undefined || SPACE.test(after)) return false;
-  // `_` inside a word (snake_case, x__y__z) is not emphasis.
-  if (d[0] === '_') {
-    let start = i;
-    while (src[start - 1] === '_') start--;
-    if (ALNUM.test(src[start - 1] ?? '')) return false;
-  }
-  return true;
+const PUNCT_BEFORE = /[\p{P}\p{S}]$/u;
+const PUNCT_AFTER = /^[\p{P}\p{S}]/u;
+const TEXT_BEFORE = /[^\s\p{P}\p{S}]$/u;
+const TEXT_AFTER = /^[^\s\p{P}\p{S}]/u;
+
+function delimiterAt(src: string, i: number, marker: Delimiter['marker']): Delimiter {
+  let end = i + 1;
+  while (src[end] === marker) end++;
+  const before = src.slice(Math.max(0, i - 2), i);
+  const after = src.slice(end, end + 2);
+  const spaceBefore = i === 0 || SPACE.test(src[i - 1] ?? '');
+  const spaceAfter = end === src.length || SPACE.test(src[end] ?? '');
+  const punctBefore = PUNCT_BEFORE.test(before);
+  const punctAfter = PUNCT_AFTER.test(after);
+  const left = !spaceAfter && (!punctAfter || spaceBefore || punctBefore);
+  const right = !spaceBefore && (!punctBefore || spaceAfter || punctAfter);
+  const length = end - i;
+  return {
+    marker,
+    length,
+    remaining: length,
+    canOpen: left && (marker === '*' || !right || punctBefore),
+    canClose: right && (marker === '*' || !left || punctAfter),
+    opens: [],
+    closes: [],
+  };
 }
 
-function closesAt(src: string, i: number, closer: string): boolean {
-  if (!src.startsWith(closer, i)) return false;
-  if (closer === '</u>') return true;
-  const before = src[i - 1];
-  if (before === undefined || SPACE.test(before)) return false;
-  if (closer[0] === '_') {
-    let end = i + closer.length;
-    while (src[end] === '_') end++;
-    if (ALNUM.test(src[end] ?? '')) return false;
+/** Pair emphasis delimiter runs, then apply their marks to the text between them. */
+function emphasized(inlines: Inline[], marks: MdMarks): Piece[] {
+  if (inlines.every((inline) => Array.isArray(inline))) return inlines;
+  const openers: { index: number; delimiter: Delimiter }[] = [];
+  // A search that found no opener need not visit the same candidates for a similar closer.
+  const floors = new Map<string, number>();
+  for (const [index, closer] of inlines.entries()) {
+    if (Array.isArray(closer)) continue;
+    if (closer.canClose) {
+      const key = `${closer.marker}:${closer.canOpen}:${closer.length % 3}`;
+      const floor = floors.get(key) ?? -1;
+      while (closer.remaining > 0) {
+        let at = openers.length - 1;
+        let opener: Delimiter | undefined;
+        for (; at >= 0; at--) {
+          const entry = openers[at];
+          if (entry === undefined || entry.index <= floor) break;
+          const candidate = entry.delimiter;
+          if (candidate.marker !== closer.marker) continue;
+          // A run that can both open and close cannot steal a delimiter from a nested span.
+          if (
+            (candidate.canClose || closer.canOpen) &&
+            (candidate.length + closer.length) % 3 === 0 &&
+            (candidate.length % 3 !== 0 || closer.length % 3 !== 0)
+          ) {
+            continue;
+          }
+          opener = candidate;
+          break;
+        }
+        if (opener === undefined) {
+          floors.set(key, openers.at(-1)?.index ?? -1);
+          break;
+        }
+        const count = opener.remaining >= 2 && closer.remaining >= 2 ? 2 : 1;
+        const mark = count === 2 ? 'bold' : 'italic';
+        opener.remaining -= count;
+        closer.remaining -= count;
+        opener.opens.push(mark);
+        closer.closes.push(mark);
+        openers.length = at + Number(opener.remaining > 0);
+      }
+    }
+    if (closer.canOpen && closer.remaining > 0) openers.push({ index, delimiter: closer });
   }
-  return true;
+
+  const pieces: Piece[] = [];
+  const active = { bold: 0, italic: 0 };
+  for (const inline of inlines) {
+    if (!Array.isArray(inline)) for (const mark of inline.closes) active[mark]--;
+    const [text, inner] = Array.isArray(inline)
+      ? inline
+      : [inline.marker.repeat(inline.remaining), marks];
+    if (text !== '') {
+      pieces.push([
+        text,
+        {
+          ...inner,
+          ...(active.bold > 0 ? { bold: true } : {}),
+          ...(active.italic > 0 ? { italic: true } : {}),
+        },
+      ]);
+    }
+    if (!Array.isArray(inline)) for (const mark of inline.opens) active[mark]++;
+  }
+  return pieces;
 }
 
 /** `[text](url)` at `i` (at its `[`): where its text is, and where it ends. */
@@ -138,28 +211,21 @@ function span(
   marks: MdMarks,
   depth: number,
 ): { end: number; pieces: Piece[] } | undefined {
-  const pieces: Piece[] = [];
+  const inlines: Inline[] = [];
   let text = '';
   const flush = () => {
-    if (text !== '') pieces.push([text, marks]);
+    if (text !== '') inlines.push([text, marks]);
     text = '';
   };
   while (i < src.length) {
     const c = src[i] ?? '';
-    if (closer !== undefined && closesAt(src, i, closer)) {
-      // `*a**b**c*`: a single closer that starts a double opener is that opener, if it closes.
-      const double = `${closer}${closer}` as Delimiter;
-      if (closer.length === 1 && src.startsWith(double, i)) {
-        const inner = span(src, i + 2, double, { ...marks, [MARK_OF[double]]: true }, depth + 1);
-        if (inner !== undefined && inner.pieces.length > 0) {
-          flush();
-          pieces.push(...inner.pieces);
-          i = inner.end;
-          continue;
-        }
-      }
+    if (
+      closer !== undefined &&
+      src.startsWith(closer, i) &&
+      (closer === '</u>' || (i > 0 && !SPACE.test(src[i - 1] ?? '')))
+    ) {
       flush();
-      return { end: i + closer.length, pieces };
+      return { end: i + closer.length, pieces: emphasized(inlines, marks) };
     }
     if (c === '\\' && PUNCTUATION.test(src[i + 1] ?? '')) {
       text += src[i + 1];
@@ -186,7 +252,7 @@ function span(
         code = code.slice(1, -1);
       }
       flush();
-      if (code !== '') pieces.push([code, { ...marks, code: true }]);
+      if (code !== '') inlines.push([code, { ...marks, code: true }]);
       i = close + n;
       continue;
     }
@@ -194,10 +260,14 @@ function span(
       const inner = span(src, i + 3, '</u>', { ...marks, underline: true }, depth + 1);
       if (inner !== undefined) {
         flush();
-        pieces.push(...inner.pieces);
+        for (const piece of inner.pieces) inlines.push(piece);
         i = inner.end;
         continue;
       }
+    }
+    if (src.startsWith(EMPHASIS_SEPARATOR, i)) {
+      i += EMPHASIS_SEPARATOR.length;
+      continue;
     }
     const br = /^<br\s*\/?>/i.exec(src.slice(i, i + 8));
     if (br !== null) {
@@ -217,32 +287,38 @@ function span(
       if (link !== undefined) {
         const inner = span(src.slice(link.from, link.to), 0, undefined, marks, depth + 1);
         flush();
-        pieces.push(...(inner?.pieces ?? []));
+        for (const piece of inner?.pieces ?? []) inlines.push(piece);
         i = link.end;
         continue;
       }
     }
-    let matched = false;
-    if (depth < MAX_DEPTH) {
-      for (const d of OPENERS) {
-        if (!opensAt(src, i, d) || src.indexOf(d, i + d.length) === -1) continue;
-        const inner = span(src, i + d.length, d, { ...marks, [MARK_OF[d]]: true }, depth + 1);
-        if (inner === undefined || inner.pieces.length === 0) continue;
+    if (
+      depth < MAX_DEPTH &&
+      src.startsWith('~~', i) &&
+      !SPACE.test(src[i + 2] ?? '') &&
+      src.indexOf('~~', i + 2) !== -1
+    ) {
+      const inner = span(src, i + 2, '~~', { ...marks, strike: true }, depth + 1);
+      if (inner !== undefined && inner.pieces.length > 0) {
         flush();
-        pieces.push(...inner.pieces);
+        for (const piece of inner.pieces) inlines.push(piece);
         i = inner.end;
-        matched = true;
-        break;
+        continue;
       }
     }
-    if (!matched) {
-      text += c;
-      i++;
+    if (c === '*' || c === '_') {
+      const delimiter = delimiterAt(src, i, c);
+      flush();
+      inlines.push(delimiter);
+      i += delimiter.length;
+      continue;
     }
+    text += c;
+    i++;
   }
   if (closer !== undefined) return undefined;
   flush();
-  return { end: i, pieces };
+  return { end: i, pieces: emphasized(inlines, marks) };
 }
 
 /** A paragraph's text as Markdown writes it, as runs. */
@@ -401,7 +477,7 @@ function escaped(text: string): string {
       c === '[' ||
       (c === '_' && !(ALNUM.test(before) && ALNUM.test(after))) ||
       (c === '~' && (before === '~' || after === '~')) ||
-      (c === '<' && /[A-Za-z/]/.test(after)) ||
+      (c === '<' && (/[A-Za-z/]/.test(after) || text.startsWith(EMPHASIS_SEPARATOR, i))) ||
       (c === '&' && /^&#?\w+;/.test(text.slice(i))) ||
       (c === '!' && after === '[')
     ) {
@@ -452,17 +528,40 @@ export function inlineMarkdown(runs: Run[]): string {
     }
     const trail = segment.text.slice(lead.length + core.length);
     // Close from the top down to the first mark this text does not have; open what it lacks.
-    const keep = stack.findIndex((m) => !segment.marks.includes(m));
+    const hadBold = stack.includes('bold');
+    const hadItalic = stack.includes('italic');
+    const hasBold = segment.marks.includes('bold');
+    const hasItalic = segment.marks.includes('italic');
+    // Changing emphasis mid-word can merge an opening and a closing run of asterisks.
+    const separate =
+      pending === '' &&
+      lead === '' &&
+      (hadBold || hadItalic) &&
+      (hasBold || hasItalic) &&
+      (hadBold !== hasBold || hadItalic !== hasItalic);
+    const keep = separate ? 0 : stack.findIndex((m) => !segment.marks.includes(m));
+    let closing = '';
     if (keep !== -1) {
-      for (const m of stack.splice(keep).toReversed()) out += CLOSE[m];
+      for (const m of stack.splice(keep).toReversed()) closing += CLOSE[m];
     }
-    out += pending + lead;
+    let opening = '';
     for (const m of segment.marks) {
       if (stack.includes(m)) continue;
-      out += OPEN[m];
+      opening += OPEN[m];
       stack.push(m);
     }
-    out += segment.code ? codeSpan(core) : escaped(core);
+    const body = segment.code ? codeSpan(core) : escaped(core);
+    const gap = pending + lead;
+    // A delimiter between punctuation inside the span and a word outside it needs a boundary.
+    const separateClose =
+      closing.endsWith('*') &&
+      PUNCT_BEFORE.test(closing.replace(/\*+$/, '') || out.slice(-2)) &&
+      TEXT_AFTER.test(gap || opening || body);
+    out += closing + (separate || separateClose ? EMPHASIS_SEPARATOR : gap);
+    if (opening.startsWith('*') && PUNCT_AFTER.test(body) && TEXT_BEFORE.test(out.slice(-2))) {
+      out += EMPHASIS_SEPARATOR;
+    }
+    out += opening + body;
     pending = trail;
   }
   for (const m of stack.toReversed()) out += CLOSE[m];
