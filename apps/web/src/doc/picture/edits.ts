@@ -53,7 +53,7 @@ export function pictureLimits(
   return { width: innerWidth, height: innerHeight };
 }
 
-function fit(size: DocPictureSize, limit: DocPictureSize): DocPictureSize {
+export function fitPicture(size: DocPictureSize, limit: DocPictureSize): DocPictureSize {
   const scale = Math.min(1, limit.width / size.width, limit.height / size.height);
   return { width: size.width * scale, height: size.height * scale };
 }
@@ -79,7 +79,7 @@ export function insertPictures(
       marks: {
         object: {
           ...picture,
-          ...fit(picture, pictureLimits(index, paragraph, styles, start.at + offset)),
+          ...fitPicture(picture, pictureLimits(index, paragraph, styles, start.at + offset)),
         },
       },
     });
@@ -105,7 +105,7 @@ export function editPicture(
     const object = {
       ...picture,
       ...change.replacement,
-      ...fit(change.replacement, pictureLimits(index, paragraph, styles, place.at)),
+      ...fitPicture(change.replacement, pictureLimits(index, paragraph, styles, place.at)),
     };
     return {
       ops: [
@@ -124,7 +124,7 @@ export function editPicture(
   }
   let marks: MarkChanges;
   if ('size' in change) {
-    const size = fit(change.size, pictureLimits(index, paragraph, styles, place.at));
+    const size = fitPicture(change.size, pictureLimits(index, paragraph, styles, place.at));
     if (size.width === picture.width && size.height === picture.height) return undefined;
     marks = { pictureSize: size };
   } else {

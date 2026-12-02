@@ -47,7 +47,7 @@
   pointer-events: none;
 }
 .doc-picture[data-caret='before']::after {
-  left: 0;
+  right: 100%;
 }
 .doc-picture[data-caret='after']::after {
   left: 100%;

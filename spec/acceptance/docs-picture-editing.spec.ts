@@ -171,6 +171,13 @@ test('[DOCS-PIC-104] the preview anchors the opposite corner and agrees with ind
   }
   await page.keyboard.press('ControlOrMeta+z');
   expect(await box(image(page))).toMatchObject({ width: 200, height: 20 });
+  await page.keyboard.down('Shift');
+  await drag(page, 'right', 100, 0);
+  await expect(preview).toBeVisible();
+  expect(await box(preview)).toMatchObject({ width: 300, height: 30 });
+  await page.keyboard.up('Shift');
+  await page.mouse.up();
+  expect(await box(image(page))).toMatchObject({ width: 300, height: 30 });
 });
 
 test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in place', async ({
