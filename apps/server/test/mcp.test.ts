@@ -95,6 +95,21 @@ describe('files', () => {
     ]);
   });
 
+  test('a workbook the script made is opened again by its ID or link, as the same one', async () => {
+    const { result, workbooks } = await script(
+      agent,
+      `const made = await workbooks.create({ name: 'Plan' });
+       made.sheet('Sheet1').range('A1').setValues([['first']]);
+       const again = await workbooks.open(made.link);
+       again.sheet('Sheet1').range('A2').setValues([['second']]);
+       return [again.id === made.id, again.sheet('Sheet1').range('A1:A2').values];`,
+    );
+    expect(result).toEqual([true, [['first'], ['second']]]);
+    expect(workbooks).toEqual([
+      { name: 'Plan', link: expect.any(String), change: { placed: true, version: 1 } },
+    ]);
+  });
+
   test('workbooks.list gives the files it may open, newest first, with their tabs and access', async () => {
     const shared = await sharedToView();
     const { result } = await script(agent, 'return await workbooks.list();');

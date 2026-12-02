@@ -97,8 +97,16 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
     now: () => started,
     newId: () => crypto.randomUUID(),
   });
-  const held = new Map<string, Promise<Held>>();
+  /** Each workbook the script has, by file ID: undefined once the run ended before it loaded. */
+  const held = new Map<string, Promise<Held | undefined>>();
   let over = false;
+
+  /** What the script is given of a workbook. */
+  async function metaOf(pending: Promise<Held | undefined>): Promise<WorkbookMeta> {
+    const one = await pending;
+    if (one === undefined) throw new Error('The script has ended.');
+    return one.meta;
+  }
 
   /** Keeps a workbook for the script, at most MAX_WORKBOOKS, each once. */
   function hold(id: string, load: () => Promise<Held>): Promise<WorkbookMeta> {
@@ -111,22 +119,31 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
       }
       pending = load().then((one) => {
         // The script was stopped while this loaded: nothing to give it to.
-        if (over) one.workbook.free();
-        else host.attach(one.meta, one.workbook);
+        if (over) {
+          one.workbook.free();
+          return undefined;
+        }
+        host.attach(one.meta, one.workbook);
         return one;
       });
       held.set(id, pending);
       // A load that failed may be tried again.
       pending.catch(() => held.delete(id));
     }
-    return pending.then((one) => one.meta);
+    return metaOf(pending);
+  }
+
+  /** The file an ID or link names: its ID, or the script is told there is none. */
+  async function named(idOrLink: unknown): Promise<string> {
+    if (typeof idOrLink !== 'string') throw new Error("Give a file's ID or link.");
+    const id = await fileNamed(db, idOrLink);
+    if (id === undefined) throw notFound(idOrLink);
+    return id;
   }
 
   async function opened(idOrLink: unknown): Promise<OpenWorkbook> {
-    if (typeof idOrLink !== 'string') throw new Error("Give a file's ID or link.");
-    const id = await fileNamed(db, idOrLink);
-    const found = id === undefined ? undefined : await access.open(actor, id);
-    if (found === undefined) throw notFound(idOrLink);
+    const found = await access.open(actor, await named(idOrLink));
+    if (found === undefined) throw notFound(String(idOrLink));
     return found;
   }
 
@@ -159,6 +176,9 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
     },
 
     async 'workbooks.open'([idOrLink]) {
+      // Already the script's: one it opened, or made (whose file is made when it ends).
+      const kept = held.get(await named(idOrLink));
+      if (kept !== undefined) return metaOf(kept);
       const found = await opened(idOrLink);
       return hold(found.file.id, async () => {
         const read = found.read((book, version) => ({
@@ -238,7 +258,8 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
   const loaded: Held[] = [];
   for (const pending of held.values()) {
     try {
-      loaded.push(await pending);
+      const one = await pending;
+      if (one !== undefined) loaded.push(one);
     } catch {
       // It failed to load: the script was told, and has nothing of it.
     }
