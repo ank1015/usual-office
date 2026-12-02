@@ -22,5 +22,12 @@ fi
 
 cargo build --quiet -p usual-wasm --target wasm32-unknown-unknown --profile "$profile"
 rm -rf packages/core/wasm
+
+set -- --target web --typescript
+if [ "$profile" = release ]; then
+  # Rust's function names add several MiB. Remove them after wasm-bindgen reads the
+  # linker metadata, and keep them in dev builds for stack traces.
+  set -- "$@" --remove-name-section
+fi
 wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm.wasm" \
-  --out-dir packages/core/wasm --target web --typescript
+  --out-dir packages/core/wasm "$@"
