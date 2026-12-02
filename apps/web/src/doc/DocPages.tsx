@@ -9,9 +9,10 @@
 
 import './doc.css';
 
+import type { DocPage } from '@usual-office/core';
 import type { CSSProperties, ReactNode, Ref } from 'react';
 
-import { LETTER, type PageSize, pixels } from './pages.ts';
+import { LETTER, pixels } from './pages.ts';
 
 export function DocPages({
   pages,
@@ -25,7 +26,7 @@ export function DocPages({
   pages: number;
   /** In percent. */
   zoom: number;
-  page?: PageSize | undefined;
+  page?: DocPage | undefined;
   /** What is drawn over the pages, for its editor to find where things are. */
   contentRef?: Ref<HTMLDivElement> | undefined;
   canvasRef?: Ref<HTMLDivElement> | undefined;
@@ -48,9 +49,14 @@ export function DocPages({
   );
 }
 
-export function pageStyles(page: PageSize): CSSProperties {
-  const { margins } = page;
+export function pageStyles(page: DocPage): CSSProperties {
+  const { margins, border } = page;
   return {
+    '--doc-page-color': page.color,
+    '--doc-page-border-offset': border === undefined ? undefined : `${pixels(border.offset)}px`,
+    '--doc-page-border-width': border === undefined ? undefined : `${pixels(border.width)}px`,
+    '--doc-page-border-color': border?.color,
+    '--doc-page-border-style': border?.style === 'single' ? 'solid' : border?.style,
     '--doc-page-width': `${pixels(page.width)}px`,
     '--doc-page-height': `${pixels(page.height)}px`,
     '--doc-margin-top': `${pixels(margins.top)}px`,

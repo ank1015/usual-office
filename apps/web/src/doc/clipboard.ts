@@ -8,7 +8,7 @@
 import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
 import { cssFontName } from './font.ts';
-import { deleteRange, type Edit, settingsOf } from './edits.ts';
+import { deleteRange, type Edit, settingsOf, splitParagraphOps } from './edits.ts';
 import {
   caretAt,
   type DocIndex,
@@ -202,7 +202,7 @@ export function paste(
     return id;
   };
   const tail = fresh();
-  ops.push({ type: 'splitParagraph', sheet, paragraph: start.paragraph, at: start.at, id: tail });
+  ops.push(...splitParagraphOps(sheet, into, start.at, tail));
   insertRuns(start.paragraph, start.at, first.runs ?? []);
   if (whole) ops.push(restyle(sheet, start.paragraph, first));
   const middle = paragraphs.slice(1, -1).map((p) => {

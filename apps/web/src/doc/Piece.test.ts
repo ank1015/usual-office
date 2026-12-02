@@ -23,9 +23,12 @@ test('a cached page break cannot slice between the halves of an emoji after dele
     ],
   ]);
   const text = 'BCDE😀F';
+  const paragraph = { id: 'a', style: 'Normal', runs: [{ text }] };
+  const previous = { ...paragraph, runs: [{ text: 'ABCDE😀F' }] };
   const pieces = piecesOf(
-    { id: 'a', style: 'Normal', runs: [{ text }] },
-    { pieces: breaks, pages: 2, splitText: new Map([['a', 'ABCDE😀F']]) },
+    paragraph,
+    { pieces: breaks, pages: 2, splitParagraphs: new Map([['a', JSON.stringify(previous)]]) },
+    JSON.stringify(paragraph),
   );
   expect(pieces.every((piece) => text.slice(piece.from, piece.to).isWellFormed())).toBe(true);
 });

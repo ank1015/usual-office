@@ -71,3 +71,20 @@ describe('[DOCS-PAGE-002] text runs on to the next page', () => {
     expect(sameLayout(a, c)).toBe(false);
   });
 });
+
+test('[DOCS-LAYOUT-001] explicit breaks end a page even if its next paragraph would fit', () => {
+  const layout = paginate(
+    [
+      { id: 'a', before: 0, after: 0, lines: lines(1), pageBreakBefore: true },
+      { id: 'b', before: 0, after: 0, lines: lines(4), pageBreakBefore: true },
+      { id: 'c', before: 0, after: 0, lines: lines(2), pageBreakBefore: true },
+    ],
+    HEIGHT,
+    STRIDE,
+  );
+  expect(layout.pieces.get('a')).toEqual([{ line: 0, margin: 0, page: 0 }]);
+  expect(layout.pieces.get('b')).toEqual([{ line: 0, margin: 100, page: 1 }]);
+  // The last paragraph would overflow. The manual and automatic breaks count as one.
+  expect(layout.pieces.get('c')).toEqual([{ line: 0, margin: 40, page: 2 }]);
+  expect(layout.pages).toBe(3);
+});

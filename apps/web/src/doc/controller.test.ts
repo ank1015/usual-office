@@ -14,7 +14,7 @@ const range = (from: number, to = from, paragraph = 'a') => ({
   anchor: at(from, paragraph),
   focus: at(to, paragraph),
 });
-const layout = { pages: 1, pieces: new Map(), splitText: new Map() };
+const layout = { pages: 1, pieces: new Map(), splitParagraphs: new Map() };
 const styles = new Map();
 
 afterEach(() => {

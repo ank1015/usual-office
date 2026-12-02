@@ -276,11 +276,24 @@
 
 /* The border is outside the page, so that the page is its size. */
 .doc-page {
+  position: relative;
   flex: none;
   width: var(--doc-page-width);
   height: var(--doc-page-height);
-  background: #fff;
   box-shadow: 0 0 0 1px #d2d2d2;
+}
+
+:is(.doc-page, .doc-print-page) {
+  background: var(--doc-page-color, #fff);
+}
+
+:is(.doc-page, .doc-print-page)::before {
+  position: absolute;
+  inset: var(--doc-page-border-offset, 0);
+  border: var(--doc-page-border-width, 0) var(--doc-page-border-style, none)
+    var(--doc-page-border-color, transparent);
+  content: '';
+  pointer-events: none;
 }
 
 /* What is on the pages, from the first one's top left. */
@@ -308,7 +321,7 @@
   outline: none;
 }
 
-/* Spacing is padding, never margins: margins are only where a piece is pushed to its page. */
+/* Spacing is padding so that it is measured with the paragraph and never collapses. */
 .doc-p {
   margin: 0;
 }
