@@ -197,3 +197,87 @@ fn an_empty_body_and_its_header_have_distinct_paragraph_ids() {
     assert_eq!(doc.blocks[0].id(), "p1");
     assert_eq!(doc.header[0].id, "p2");
 }
+
+#[test]
+fn docs_file_021_to_024_word_ranges_replies_and_tracked_breaks() {
+    use crate::{DocPlace, Workbook};
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+        <w:p><w:pPr><w:rPr><w:ins w:id="91" w:author="Pat" w:date="2024-01-01T12:30:00+01:30"/></w:rPr></w:pPr>
+        <w:r><w:t>🌳</w:t></w:r><w:commentRangeStart w:id="12"/>
+        <w:del w:id="5" w:author="Jan"><w:r><w:delText>old</w:delText></w:r></w:del></w:p>
+        <w:p><w:pPr><w:rPr><w:del w:id="92" w:author="Pat"/></w:rPr></w:pPr>
+        <w:ins w:id="9" w:author="Jan"><w:r><w:t>new</w:t></w:r></w:ins>
+        <w:commentRangeEnd w:id="12"/><w:r><w:commentReference w:id="12"/></w:r>
+        <w:r><w:t>!</w:t><w:commentReference w:id="17"/><w:commentReference w:id="99"/></w:r></w:p>
+        <w:p/></w:body></w:document>"#
+    );
+    let comments = format!(
+        r#"<w:comments xmlns:w="{W}" xmlns:p="{}">
+        <w:comment w:id="8" w:author="Pat"><w:p p:paraId="000000A9"><w:r><w:t>Reply</w:t></w:r></w:p></w:comment>
+        <w:comment w:id="12" w:author="Jan"><w:p p:paraId="00000001"><w:r><w:t>First</w:t></w:r></w:p>
+        <w:p p:paraId="000000AE"><w:r><w:t>Second</w:t><w:tab/><w:t>line</w:t></w:r></w:p></w:comment>
+        <w:comment w:id="17" w:author="Lee"><w:p><w:r><w:t>Point</w:t></w:r></w:p></w:comment></w:comments>"#,
+        review::W14
+    );
+    let extended = format!(
+        r#"<x:commentsEx xmlns:x="{}"><x:commentEx x:paraId="000000AE" x:done="true"/>
+        <x:commentEx x:paraId="000000A9" x:paraIdParent="000000AE"/></x:commentsEx>"#,
+        review::W15
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}">
+      <Relationship Id="r3" Type="{R}/comments" Target="../discussion/messages.xml"/>
+      <Relationship Id="r7" Type="{}" Target="../discussion/status.xml"/></Relationships>"#,
+        review::COMMENTS_EXTENDED
+    );
+    let opened = read(&docx(&[
+        ("word/document.xml", &main),
+        ("discussion/messages.xml", &comments),
+        ("discussion/status.xml", &extended),
+        ("word/_rels/document.xml.rels", &rels),
+    ]))
+    .unwrap();
+    assert_eq!(opened.left_out.comments, 1);
+    assert_eq!(opened.left_out.tracked_changes, 0);
+    assert_eq!(opened.comments.len(), 2);
+    let root = &opened.comments[0];
+    let place = |p: &str, at| {
+        Some(DocPlace {
+            paragraph: p.into(),
+            at,
+        })
+    };
+    assert_eq!(
+        (root.from.clone(), root.to.clone()),
+        (place("p1", 2), place("p2", 3))
+    );
+    assert!(root.resolved);
+    assert_eq!(root.messages[0].text, "First\nSecond\tline");
+    assert_eq!(
+        (&*root.messages[1].author, &*root.messages[1].text),
+        ("Pat", "Reply")
+    );
+    assert_eq!(opened.comments[1].from, place("p2", 4));
+    assert_eq!(opened.comments[1].to, place("p2", 4));
+    let p = opened.doc.blocks[1].paragraph().unwrap();
+    let inserted = p.inserted.as_ref().unwrap();
+    assert_eq!(inserted.id, "91");
+    assert!((inserted.time - 1_704_106_800_000.0).abs() < 0.01);
+    assert_eq!(p.joined.as_ref().unwrap().id, "92");
+    assert_eq!(p.runs[0].marks.inserted.as_ref().unwrap().id, "9");
+    let first = &opened.doc.blocks[0].paragraph().unwrap().runs[1];
+    assert_eq!(first.text, "old");
+    assert_eq!(first.marks.deleted.as_ref().unwrap().id, "5");
+    let book = Workbook::from_doc_with_comments(
+        "d",
+        "Review",
+        opened.doc.clone(),
+        opened.comments.clone(),
+    )
+    .unwrap();
+    let again = read(&book.docx("d").unwrap()).unwrap();
+    assert_eq!(again.comments, opened.comments);
+    assert_eq!(again.doc, opened.doc);
+    assert!(again.left_out.is_empty());
+}

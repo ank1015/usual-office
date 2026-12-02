@@ -4,7 +4,7 @@
 //!
 //! Dates are numbers of days, day 0 being 30 December 1899, with the time as the fraction.
 
-mod date;
+pub(crate) mod date;
 mod digits;
 mod input;
 mod pattern;

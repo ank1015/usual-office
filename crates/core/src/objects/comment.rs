@@ -25,6 +25,12 @@ pub struct Comment {
     pub edited_at: Option<f64>,
 }
 
+impl Comment {
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        check_message(Some(&self.author), &self.text, self.at)
+    }
+}
+
 /// The stored cell address or text range on which a thread starts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -190,7 +196,7 @@ impl Workbook {
             return Err(Error::Bounds("a comment's cell must be on the sheet"));
         }
         self.check_new_comment_id(&message.id)?;
-        check_message(Some(&message.author), &message.text, message.at)?;
+        message.check()?;
         self.sheets[index].objects.comments.push(CommentThread {
             id: message.id.clone(),
             row: at.row,
@@ -208,7 +214,7 @@ impl Workbook {
     pub(super) fn reply_comment(&mut self, thread: &str, message: Comment) -> Result<(), Error> {
         let found = self.thread(thread)?;
         self.check_new_comment_id(&message.id)?;
-        check_message(Some(&message.author), &message.text, message.at)?;
+        message.check()?;
         let thread = &mut self.sheets[found.sheet].objects.comments[found.thread];
         // Replying to a resolved thread reopens it, as in Sheets' comment history.
         thread.resolved = false;

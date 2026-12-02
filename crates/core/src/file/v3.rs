@@ -449,13 +449,7 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
             }
             Content::Doc(doc) => read_doc(&mut workbook, sheet.clone(), *doc)?,
         }
-        let mut ops = Vec::new();
-        for thread in comments {
-            read_thread(&mut ops, &sheet, thread)?;
-        }
-        for op in ops {
-            workbook.apply(op).map_err(invalid)?;
-        }
+        workbook.load_threads(&sheet, comments)?;
     }
     for (sheet, state) in data {
         for group in state.outlines {
@@ -895,6 +889,23 @@ fn read_objects(
         workbook.apply(op).map_err(invalid)?;
     }
     Ok(())
+}
+
+impl Workbook {
+    pub(crate) fn load_threads(
+        &mut self,
+        sheet: &str,
+        threads: Vec<CommentThread>,
+    ) -> Result<(), Error> {
+        let mut ops = Vec::new();
+        for thread in threads {
+            read_thread(&mut ops, sheet, thread)?;
+        }
+        for op in ops {
+            self.apply(op).map_err(invalid)?;
+        }
+        Ok(())
+    }
 }
 
 fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<(), Error> {

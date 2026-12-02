@@ -302,8 +302,8 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             ] },
             { "id": "p4", "style": "Normal", "align": "center", "runs": [
                 { "text": "Kept text, " },
-                { "text": "removed ", "deleted": { "id": "1", "author": "Ann", "time": 1767225600000.0 } },
-                { "text": "inserted", "inserted": { "id": "2", "author": "Ann", "time": 1767225600000.0 } },
+                { "text": "removed ", "deleted": { "id": "1", "author": "Ann", "time": 1_767_225_600_000.0 } },
+                { "text": "inserted", "inserted": { "id": "2", "author": "Ann", "time": 1_767_225_600_000.0 } },
                 { "text": "." }
             ] },
             // Word's List Paragraph has no space between its paragraphs.
