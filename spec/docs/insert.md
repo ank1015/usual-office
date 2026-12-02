@@ -91,7 +91,10 @@ follows.
 ### DOCS-LAYOUT-002: Paragraph
 
 Layout's Paragraph group: Indent "Left" and "Right" (inches) and Spacing "Before" and "After"
-(points), as Word's spin boxes, for the selected paragraphs; blank where they differ.
+(points), as Word's spin boxes, for the selected paragraphs; blank where they differ. On the
+one-row ribbon an icon stands for each field's name, which is its accessible name, and its tooltip
+reads "Indent Left", "Indent Right", "Spacing Before" or "Spacing After". Every Layout group fits at
+1280 pixels.
 
 ### DOCS-LAYOUT-003: Page background
 
