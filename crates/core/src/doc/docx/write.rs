@@ -4,7 +4,7 @@
 mod objects;
 mod parts;
 mod table;
-use super::names::note_name;
+use super::names::{note_name, note_style};
 use crate::{DocBlock, DocTableStyle, NoteKind};
 pub(crate) use parts::write;
 use parts::{Stories, open_story};
@@ -342,6 +342,23 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle]) -> Vec<u8> {
     x.empty("w:semiHidden", &[]);
     x.empty("w:unhideWhenUsed", &[]);
     x.close("w:style");
+    for kind in [NoteKind::Foot, NoteKind::End] {
+        if doc.notes.iter().any(|n| n.kind == kind) {
+            x.open(
+                "w:style",
+                &[("w:type", "character"), ("w:styleId", note_style(kind))],
+            );
+            x.empty(
+                "w:name",
+                &[("w:val", &format!("{} reference", note_name(kind)))],
+            );
+            x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
+            x.open("w:rPr", &[]);
+            x.empty("w:vertAlign", &[("w:val", "superscript")]);
+            x.close("w:rPr");
+            x.close("w:style");
+        }
+    }
     table::styles(&mut x, doc, table_styles);
     x.close("w:styles");
     x.finish()
@@ -716,6 +733,7 @@ fn paragraph_element<'a>(
     }
     if let Some(kind) = note {
         x.open("w:r", &[]);
+        run_properties(x, &Marks::default(), Some(note_style(kind)));
         x.empty(&format!("w:{}Ref", note_name(kind)), &[]);
         x.close("w:r");
     }
@@ -740,11 +758,11 @@ fn toggle(x: &mut xml::Writer, name: &str, on: Option<bool>) {
 /// A run, its marks in the order Word's schema has them. A highlight that is one of Word's
 /// colours is Word's highlight; any other is shading of that exact colour, which every app
 /// shows behind the text as a highlight is.
-fn run_properties(x: &mut xml::Writer, marks: &Marks) {
-    if *marks != Marks::default() {
+fn run_properties(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) {
+    if *marks != Marks::default() || style.is_some() {
         x.open("w:rPr", &[]);
-        if marks.link.is_some() {
-            x.empty("w:rStyle", &[("w:val", "Hyperlink")]);
+        if let Some(style) = style {
+            x.empty("w:rStyle", &[("w:val", style)]);
         }
         if let Some(font) = &marks.font {
             fonts(x, font);

@@ -145,10 +145,26 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<DocxRead, Error> {
     read(bytes)
 }
 
-fn resolve_cells(book: &Workbook, sheet: &str, p: &mut super::Paragraph) -> Result<(), Error> {
+fn resolve_objects(
+    book: &Workbook,
+    sheet: &str,
+    p: &mut super::Paragraph,
+    notes: &std::collections::BTreeSet<String>,
+) -> Result<(), Error> {
     for run in &mut p.runs {
+        if let Some(super::DocObject::Note { note }) = &run.marks.object
+            && !notes.contains(note)
+        {
+            return Err(Error::InvalidDoc(format!(
+                "a note reference has no note {note:?}"
+            )));
+        }
         if let Some(super::DocObject::Cell { reference }) = &run.marks.object {
-            run.text = book.doc_text(sheet, reference)?;
+            run.text = match book.doc_text(sheet, reference) {
+                Ok(display) => display,
+                Err(Error::UnknownSheet(_) | Error::NotAGrid(_)) => "#REF!".into(),
+                Err(error) => return Err(error),
+            };
             run.marks.object = None;
         }
     }
@@ -165,14 +181,15 @@ impl Workbook {
     /// document.
     pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, Error> {
         let mut doc = self.doc_of(sheet)?.clone();
+        let notes = doc.notes.iter().map(|n| n.id.clone()).collect();
         for block in &mut doc.blocks {
             if let crate::DocBlock::Paragraph(p) = block {
-                resolve_cells(self, sheet, p)?;
+                resolve_objects(self, sheet, p, &notes)?;
             }
         }
         for (_, list) in doc.lists_mut() {
             for p in list {
-                resolve_cells(self, sheet, p)?;
+                resolve_objects(self, sheet, p, &notes)?;
             }
         }
         super::references::labels(&mut doc);

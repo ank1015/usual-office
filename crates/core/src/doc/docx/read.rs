@@ -3,6 +3,13 @@
 //! as its own formatting, what makes it look as it did; its lists; its page. What a document
 //! has no place for is left out, and counted.
 
+mod fields;
+mod parts;
+mod table;
+use super::R;
+use super::names::{A, EMU, IMAGES, PIC, TABLE_STYLES, WP, note_name};
+use crate::{DocBlock, DocNote, DocObject, NoteKind, Toc};
+use parts::Links;
 use std::collections::HashMap;
 
 use super::{
@@ -30,93 +37,7 @@ fn invalid(why: impl Into<String>) -> Error {
 /// Reads a .docx.
 pub(crate) fn read(bytes: &[u8]) -> Result<DocxRead, Error> {
     let archive = Archive::new(bytes).map_err(invalid)?;
-    let part = |name: &str| -> Result<Option<Element>, Error> {
-        match archive.read(name).map_err(invalid)? {
-            Some(bytes) => xml::parse(&bytes)
-                .map(Some)
-                .map_err(|why| invalid(format!("{name}: {why}"))),
-            None => Ok(None),
-        }
-    };
-    // The document part is where the package's relationships say, as Word finds it.
-    let main = part("_rels/.rels")?
-        .and_then(|rels| target(&rels, "officeDocument", ""))
-        .unwrap_or_else(|| "word/document.xml".to_owned());
-    let document = part(&main)?.ok_or_else(|| invalid("it has no document part"))?;
-    let (folder, file) = main.rsplit_once('/').unwrap_or(("", main.as_str()));
-    let rels = part(&format!("{folder}/_rels/{file}.rels"))?;
-    let related = |kind: &str| rels.as_ref().and_then(|rels| target(rels, kind, folder));
-    let theme = match related("theme") {
-        Some(name) => part(&name)?,
-        None => None,
-    };
-    let styles = match related("styles") {
-        Some(name) => part(&name)?,
-        None => None,
-    };
-    let numbering = match related("numbering") {
-        Some(name) => part(&name)?,
-        None => None,
-    };
-    let body = document
-        .child(W, "body")
-        .ok_or_else(|| invalid("its document part has no body"))?;
-    let mut reader = Reader {
-        styles: Styles::new(styles.as_ref(), theme.as_ref()),
-        numbering: Numbering::new(numbering.as_ref()),
-        ours: styles::all(),
-        paragraphs: Vec::new(),
-        left_out: DocxLeftOut::default(),
-        fields: Vec::new(),
-        contexts: Vec::new(),
-    };
-    reader.blocks(body);
-    reader.contextual_spacing();
-    let page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
-    let mut paragraphs = reader.paragraphs;
-    if paragraphs.is_empty() {
-        paragraphs = Doc::default().paragraphs().cloned().collect();
-    }
-    for (index, paragraph) in paragraphs.iter_mut().enumerate() {
-        paragraph.id = format!("p{}", index + 1);
-    }
-    Ok(DocxRead {
-        doc: Doc {
-            page,
-            blocks: paragraphs
-                .into_iter()
-                .map(crate::DocBlock::Paragraph)
-                .collect(),
-            ..Doc::default()
-        },
-        left_out: reader.left_out,
-    })
-}
-
-/// The part a relationship of a kind points to, from the folder of the part it is of.
-fn target(rels: &Element, kind: &str, folder: &str) -> Option<String> {
-    let found = rels.elements().find(|r| {
-        r.is(PACKAGE_RELATIONSHIPS, "Relationship")
-            && r.attr("", "TargetMode") != Some("External")
-            && r.attr("", "Type")
-                .and_then(|t| t.rsplit('/').next())
-                .is_some_and(|t| t == kind)
-    })?;
-    let target = found.attr("", "Target")?;
-    if let Some(absolute) = target.strip_prefix('/') {
-        return Some(absolute.to_owned());
-    }
-    let mut path: Vec<&str> = folder.split('/').filter(|s| !s.is_empty()).collect();
-    for piece in target.split('/') {
-        match piece {
-            ".." => {
-                path.pop();
-            }
-            "." | "" => {}
-            piece => path.push(piece),
-        }
-    }
-    Some(path.join("/"))
+    parts::document(&archive)
 }
 
 /// An element's `w:val`.
@@ -166,6 +87,9 @@ fn page_of(section: &Element) -> Option<DocPage> {
             bottom: length(margins, "bottom", LETTER.margins.bottom),
             left: length(margins, "left", LETTER.margins.left),
         },
+        header_distance: length(margins, "header", LETTER.header_distance),
+        footer_distance: length(margins, "footer", LETTER.footer_distance),
+        border: parts::border(section),
         ..LETTER
     };
     is_page(&page).then_some(page)
@@ -218,6 +142,7 @@ struct ParagraphProps {
     level: Option<u8>,
     /// No space between it and the paragraphs of its style beside it.
     contextual: Option<bool>,
+    page_break: Option<bool>,
 }
 
 impl ParagraphProps {
@@ -230,7 +155,7 @@ impl ParagraphProps {
             };
         }
         take!(
-            align, left, right, first, before, after, line, num, level, contextual
+            align, left, right, first, before, after, line, num, level, contextual, page_break
         );
     }
 }
@@ -362,6 +287,7 @@ fn paragraph_props(ppr: &Element) -> ParagraphProps {
                         .map(|v| from_units(v, LINES));
                 }
             }
+            "pageBreakBefore" => props.page_break = Some(on(e)),
             "contextualSpacing" => props.contextual = Some(on(e)),
             "numPr" => {
                 if let Some(id) = e.child(W, "numId").and_then(|n| integer(n, "val")) {
@@ -391,6 +317,7 @@ struct StyleDef {
 #[derive(Debug, Default)]
 struct Styles {
     by_id: HashMap<String, StyleDef>,
+    table_names: HashMap<String, String>,
     default_paragraph: Option<String>,
     run_defaults: RunProps,
     paragraph_defaults: ParagraphProps,
@@ -425,6 +352,11 @@ impl Styles {
                 continue;
             };
             let kind = style.attr(W, "type").unwrap_or("paragraph");
+            if kind == "table"
+                && let Some(name) = style.child(W, "name").and_then(val)
+            {
+                styles.table_names.insert(id.into(), name.into());
+            }
             if kind != "paragraph" && kind != "character" {
                 continue;
             }
@@ -823,7 +755,14 @@ struct Reader {
     paragraphs: Vec<Paragraph>,
     left_out: DocxLeftOut,
     /// The fields open, each whether its instructions are being read (not shown).
-    fields: Vec<bool>,
+    fields: Vec<fields::Field>,
+    links: Links,
+    note_ids: HashMap<(String, i32), String>,
+    note_order: HashMap<String, usize>,
+    bookmarks: HashMap<String, String>,
+    anchors: HashMap<String, u32>,
+    next_paragraph: usize,
+    next_block: usize,
     /// Each paragraph's style in the file, and whether it has no space beside the paragraphs
     /// of that style.
     contexts: Vec<(Option<String>, bool)>,
@@ -836,6 +775,87 @@ struct Building<'a> {
 }
 
 impl Reader {
+    fn id(&mut self, kind: &str) -> String {
+        self.next_block += 1;
+        format!("{kind}{}", self.next_block)
+    }
+    fn paragraph_id(&mut self) -> String {
+        self.next_paragraph += 1;
+        format!("p{}", self.next_paragraph)
+    }
+    fn take_paragraphs(&mut self) -> Vec<Paragraph> {
+        self.contextual_spacing();
+        self.contexts.clear();
+        std::mem::take(&mut self.paragraphs)
+    }
+    fn paragraph_list(&mut self, parent: &Element) -> Vec<Paragraph> {
+        self.fields.clear();
+        self.blocks(parent);
+        let mut ps = self.take_paragraphs();
+        if ps.is_empty() {
+            ps.push(Paragraph::new(self.paragraph_id(), "Normal".into()));
+        }
+        ps
+    }
+    fn body(&mut self, parent: &Element, blocks: &mut Vec<DocBlock>) {
+        let children: Vec<_> = parent.elements().collect();
+        let mut at = 0;
+        while let Some(&e) = children.get(at) {
+            at += 1;
+            if e.is(W, "p") {
+                if let Some(toc) = fields::toc(e, &children[at..]) {
+                    if let Some(before) = fields::beside(e, toc.start, true) {
+                        self.paragraph(&before);
+                    }
+                    blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                    at += toc.following;
+                    blocks.push(DocBlock::Toc(Toc {
+                        id: self.id("toc"),
+                        levels: toc.levels,
+                        entries: None,
+                    }));
+                    if let Some(after) = fields::beside(children[at - 1], toc.end, false) {
+                        self.paragraph(&after);
+                    }
+                } else {
+                    self.paragraph(e);
+                }
+            } else if e.is(W, "tbl") {
+                blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                if let Some(t) = table::read(self, e) {
+                    blocks.push(DocBlock::Table(t));
+                } else {
+                    self.flat_table(e);
+                }
+            } else if e.is(W, "sdt") {
+                if let Some(c) = e.child(W, "sdtContent") {
+                    self.body(c, blocks);
+                }
+            } else if e.is(MC, "AlternateContent") {
+                if let Some(c) = e.child(MC, "Choice") {
+                    self.body(c, blocks);
+                }
+            } else if e.is(W, "customXml") || e.is(W, "ins") || e.is(W, "moveTo") {
+                if !e.is(W, "customXml") {
+                    self.left_out.tracked_changes += 1;
+                }
+                self.body(e, blocks);
+            } else if e.is(W, "del") || e.is(W, "moveFrom") {
+                self.left_out.tracked_changes += 1;
+            } else if e.is(W, "sectPr") {
+                self.section(e);
+            }
+        }
+    }
+    fn flat_table(&mut self, e: &Element) {
+        self.left_out.tables += 1;
+        for row in e.elements().filter(|r| r.is(W, "tr")) {
+            for cell in row.elements().filter(|c| c.is(W, "tc")) {
+                self.blocks(cell);
+            }
+        }
+    }
+
     /// The paragraphs of a body, a table's cell or a text box, in order.
     fn blocks(&mut self, parent: &Element) {
         for e in parent.elements() {
@@ -850,14 +870,7 @@ impl Reader {
             }
             match e.name.as_str() {
                 "p" => self.paragraph(e),
-                "tbl" => {
-                    self.left_out.tables += 1;
-                    for row in e.elements().filter(|r| r.is(W, "tr")) {
-                        for cell in row.elements().filter(|c| c.is(W, "tc")) {
-                            self.blocks(cell);
-                        }
-                    }
-                }
+                "tbl" => self.flat_table(e),
                 "sdt" => {
                     if let Some(content) = e.child(W, "sdtContent") {
                         self.blocks(content);
@@ -915,12 +928,7 @@ impl Reader {
             self.left_out.breaks += 1;
             self.section(section);
         }
-        if ppr
-            .and_then(|ppr| ppr.child(W, "pageBreakBefore"))
-            .is_some_and(on)
-        {
-            self.left_out.breaks += 1;
-        }
+        let id = self.paragraph_id();
         let (style_run, style_para) = self.styles.paragraph_style(style_id);
         let (name, kept) = self.styles.ours(style_id);
         if !kept {
@@ -934,7 +942,13 @@ impl Reader {
         let our_look = Look::of(ours);
         let look = Look::from(&style_run, &style_para);
 
-        let mut paragraph = Paragraph::new(String::new(), name.to_owned());
+        let mut paragraph = Paragraph::new(id, name.to_owned());
+        paragraph.page_break_before = direct.page_break.or(style_para.page_break);
+        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
+            if let Some(name) = e.attr(W, "name") {
+                self.bookmarks.insert(name.into(), paragraph.id.clone());
+            }
+        }
         // Its list: its own, or its style's.
         let num = direct.num.or(style_para.num).filter(|n| *n != 0);
         let level = direct.level.or(style_para.level).unwrap_or(0);
@@ -998,6 +1012,7 @@ impl Reader {
         self.content(p, &base, &mut building);
         text::normalize(&mut building.runs);
         paragraph.runs = building.runs;
+        crate::doc::blocks::upgrade_literal_runs(&mut paragraph);
         self.paragraphs.push(paragraph);
         self.contexts.push((
             style_id
@@ -1038,8 +1053,32 @@ impl Reader {
                     self.content(e, base, building);
                 }
                 "hyperlink" => {
-                    self.left_out.links += 1;
-                    self.content(e, base, building);
+                    let mut linked = base.clone();
+                    if let Some(link) = self.links.external(e) {
+                        linked.link = Some(link.to_owned());
+                    } else if let Some(anchor) =
+                        e.attr(W, "anchor").filter(|_| e.attr(R, "id").is_none())
+                    {
+                        *self.anchors.entry(anchor.into()).or_default() += 1;
+                        linked.link = Some(format!("#{anchor}"));
+                    } else {
+                        self.left_out.links += 1;
+                    }
+                    self.content(e, &linked, building);
+                }
+                "fldSimple" => {
+                    if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
+                        let marks = descendants(e)
+                            .find(|e| e.is(W, "r"))
+                            .map_or_else(|| Some(base.clone()), |r| self.marks(r, base));
+                        if let Some(marks) = marks
+                            && self.fields.iter().all(fields::Field::shown)
+                        {
+                            building.object(object, &marks);
+                        }
+                    } else {
+                        self.content(e, base, building);
+                    }
                 }
                 "sdt" => {
                     if let Some(inner) = e.child(W, "sdtContent") {
@@ -1051,19 +1090,34 @@ impl Reader {
         }
     }
 
-    fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
+    fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
         let mut props = RunProps::default();
         let rpr = r.child(W, "rPr");
         if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
             props = self.styles.character_style(style);
+            if matches!(style, "FootnoteReference" | "EndnoteReference")
+                && props.script == Some(Some(TextScript::Super))
+                && (r.child(W, "footnoteReference").is_some()
+                    || r.child(W, "endnoteReference").is_some())
+            {
+                props.script = None;
+            }
+            if base.link.is_some() && style.eq_ignore_ascii_case("Hyperlink") {
+                if props.underline == Some(true) {
+                    props.underline = None;
+                }
+                if props.color.as_deref() == Some("#0563C1") {
+                    props.color = None;
+                }
+            }
         }
         if let Some(rpr) = rpr {
             props.under(&run_props(rpr, &self.styles.theme));
         }
         if props.hidden == Some(true) {
-            return;
+            return None;
         }
-        let marks = Marks {
+        Some(Marks {
             bold: props.bold.or(base.bold),
             italic: props.italic.or(base.italic),
             underline: props.underline.or(base.underline),
@@ -1073,10 +1127,16 @@ impl Reader {
             size: props.size.or(base.size),
             color: props.color.or_else(|| base.color.clone()),
             highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
+            link: base.link.clone(),
             ..Marks::default()
+        })
+    }
+    fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
+        let Some(marks) = self.marks(r, base) else {
+            return;
         };
         let mut text = String::new();
-        self.run_content(r, &mut text, building);
+        self.run_content(r, &mut text, &marks, building);
         if !text.is_empty() {
             building.runs.push(Run { text, marks });
         }
@@ -1086,19 +1146,27 @@ impl Reader {
         &mut self,
         parent: &'a Element,
         text: &mut String,
+        marks: &Marks,
         building: &mut Building<'a>,
     ) {
         for e in parent.elements() {
             if e.ns == MC && e.name == "AlternateContent" {
                 if let Some(choice) = e.child(MC, "Choice") {
-                    self.run_content(choice, text, building);
+                    self.run_content(choice, text, marks, building);
                 }
                 continue;
             }
             if e.ns != W {
                 continue;
             }
-            let shown = !self.fields.iter().any(|instructions| *instructions);
+            let shown = self.fields.iter().all(fields::Field::shown);
+            if e.is(W, "t")
+                && !shown
+                && let Some(object) = fields::cached_object(&mut self.fields)
+            {
+                building.flush(text, marks);
+                building.object(object, marks);
+            }
             match e.name.as_str() {
                 "t" if shown => {
                     for node in &e.children {
@@ -1126,37 +1194,84 @@ impl Reader {
                         text.push(c);
                     }
                 }
-                "fldChar" => match e.attr(W, "fldCharType") {
-                    Some("begin") => self.fields.push(true),
-                    Some("separate") => {
-                        if let Some(last) = self.fields.last_mut() {
-                            *last = false;
-                        }
-                    }
-                    Some("end") => {
-                        self.fields.pop();
-                    }
-                    _ => {}
-                },
-                "drawing" | "pict" | "object" => {
-                    let boxes = text_boxes(e);
-                    if boxes.is_empty() {
-                        self.left_out.pictures += 1;
-                    } else {
-                        building.boxes.extend(boxes);
+                "instrText" => {
+                    if let Some(f) = self.fields.last_mut() {
+                        f.instruction(e);
                     }
                 }
-                "footnoteReference" | "endnoteReference" => self.left_out.notes += 1,
+                "fldChar" => {
+                    if let Some(object) = fields::marker(&mut self.fields, e) {
+                        building.flush(text, marks);
+                        building.object(object, marks);
+                    }
+                }
+                "drawing" | "pict" | "object" if shown => {
+                    if let Some(object) = self.links.picture(e) {
+                        building.flush(text, marks);
+                        building.object(object, marks);
+                    } else {
+                        let boxes = text_boxes(e);
+                        if boxes.is_empty() {
+                            self.left_out.pictures += 1;
+                        } else {
+                            building.boxes.extend(boxes);
+                        }
+                    }
+                }
+                "footnoteReference" | "endnoteReference" if shown => {
+                    let key = e.name.trim_end_matches("Reference");
+                    if let Some(note) = e
+                        .attr(W, "id")
+                        .and_then(|s| s.parse().ok())
+                        .and_then(|i| self.note_ids.get(&(key.into(), i)))
+                    {
+                        building.flush(text, marks);
+                        let next = self.note_order.len();
+                        self.note_order.entry(note.clone()).or_insert(next);
+                        building.object(DocObject::Note { note: note.clone() }, marks);
+                    } else {
+                        self.left_out.notes += 1;
+                    }
+                }
                 "commentReference" => self.left_out.comments += 1,
                 "ruby" => {
                     if let Some(base) = e.child(W, "rubyBase") {
-                        self.run_content(base, text, building);
+                        self.run_content(base, text, marks, building);
                     }
                 }
                 _ => {}
             }
         }
     }
+}
+
+impl Building<'_> {
+    fn flush(&mut self, text: &mut String, marks: &Marks) {
+        if !text.is_empty() {
+            self.runs.push(Run {
+                text: std::mem::take(text),
+                marks: marks.clone(),
+            });
+        }
+    }
+    fn object(&mut self, object: DocObject, marks: &Marks) {
+        self.runs.push(Run {
+            text: "￼".into(),
+            marks: Marks {
+                object: Some(object),
+                ..marks.clone()
+            },
+        });
+    }
+}
+
+fn descendants(root: &Element) -> impl Iterator<Item = &Element> {
+    let mut stack = vec![root];
+    std::iter::from_fn(move || {
+        let e = stack.pop()?;
+        stack.extend(e.elements().collect::<Vec<_>>().into_iter().rev());
+        Some(e)
+    })
 }
 
 /// The text boxes in a drawing: their content, each once (a drawing's fallback for older apps
@@ -1181,62 +1296,4 @@ fn text_boxes(drawing: &Element) -> Vec<&Element> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ooxml::zip;
-
-    fn docx(parts: &[(&str, &str)]) -> Vec<u8> {
-        let mut out = zip::Writer::default();
-        for (name, text) in parts {
-            out.add(name, text.as_bytes());
-        }
-        out.finish()
-    }
-
-    #[test]
-    fn a_zip_without_a_document_is_refused() {
-        let error = read(&docx(&[("[Content_Types].xml", "<Types/>")])).unwrap_err();
-        assert_eq!(error.code(), "invalid_docx");
-        assert!(error.to_string().contains("no document part"), "{error}");
-    }
-
-    #[test]
-    fn a_document_found_where_its_relationships_say_without_styles_is_word_s_defaults() {
-        let read = read(&docx(&[
-            (
-                "_rels/.rels",
-                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" Target="/main/doc.xml"/></Relationships>"#,
-            ),
-            (
-                "main/doc.xml",
-                r#"<d:document xmlns:d="http://purl.oclc.org/ooxml/wordprocessingml/main"><d:body><d:p><d:r><d:t>Strict</d:t></d:r></d:p><d:p/></d:body></d:document>"#,
-            ),
-        ]))
-        .unwrap();
-        // With no styles, Word's text is Times New Roman 10, single spaced, nothing after.
-        let p = &read.doc.paragraphs().next().unwrap();
-        assert_eq!(p.runs[0].text, "Strict");
-        assert_eq!(p.runs[0].marks.font.as_deref(), Some("Times New Roman"));
-        assert_eq!(p.runs[0].marks.size, Some(10.0));
-        assert_eq!(p.line_spacing, Some(1.0));
-        assert_eq!(p.space_after, Some(0.0));
-        assert_eq!(read.doc.blocks.len(), 2);
-        assert_eq!(read.doc.page, LETTER);
-    }
-
-    #[test]
-    fn word_s_bullets_in_its_symbol_fonts_are_read_as_what_they_show() {
-        assert_eq!(bullet_char('\u{F0B7}', Some("Symbol")), '•');
-        assert_eq!(bullet_char('o', Some("Courier New")), '○');
-        assert_eq!(bullet_char('\u{F0A7}', Some("Wingdings")), '▪');
-        assert_eq!(bullet_char('\u{F0D8}', Some("Wingdings")), '➢');
-        assert_eq!(bullet_char('\u{F0FC}', Some("Wingdings")), '✓');
-        assert_eq!(bullet_char('\u{F081}', Some("Wingdings 2")), '○');
-        assert_eq!(
-            bullet_char('\u{F0E0}', Some("Wingdings")),
-            '•',
-            "one not known"
-        );
-        assert_eq!(bullet_char('–', None), '–');
-    }
-}
+mod tests;

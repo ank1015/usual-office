@@ -27,10 +27,21 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         _ => None,
     };
     if let Some(instr) = field {
-        x.open("w:fldSimple", &[("w:instr", instr)]);
+        // Word computes these when it paginates. The engine has no page layout.
+        x.open("w:fldSimple", &[("w:instr", instr), ("w:dirty", "true")]);
     }
     x.open("w:r", &[]);
-    run_properties(x, marks);
+    let style = if marks.link.is_some() {
+        Some("Hyperlink")
+    } else if let Some(DocObject::Note { note }) = &marks.object {
+        stories
+            .notes
+            .get(note.as_str())
+            .map(|(kind, _)| super::note_style(*kind))
+    } else {
+        None
+    };
+    run_properties(x, marks, style);
     match &marks.object {
         Some(DocObject::Picture {
             format,

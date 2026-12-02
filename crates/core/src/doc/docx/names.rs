@@ -29,3 +29,10 @@ pub(super) fn note_name(kind: NoteKind) -> &'static str {
         NoteKind::End => "endnote",
     }
 }
+
+pub(super) fn note_style(kind: NoteKind) -> &'static str {
+    match kind {
+        NoteKind::Foot => "FootnoteReference",
+        NoteKind::End => "EndnoteReference",
+    }
+}
