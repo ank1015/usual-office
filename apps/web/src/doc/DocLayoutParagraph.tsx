@@ -2,7 +2,6 @@ import type { DocStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 
 import { Group } from '../sheet/ribbon/controls.tsx';
-import { DocGroupBody } from './DocHome.tsx';
 import { docView } from './docState.ts';
 import { setParagraphMeasure } from './edits.ts';
 import {
@@ -75,16 +74,14 @@ export function LayoutParagraph({
 
   return (
     <Group name="Paragraph">
-      <DocGroupBody name="Paragraph">
-        <div className="doc-layout-paragraph" role="group" aria-label="Indent">
-          <span>Indent</span>
-          {INDENT.map((field) => box(field, 'in'))}
-        </div>
-        <div className="doc-layout-paragraph" role="group" aria-label="Spacing">
-          <span>Spacing</span>
-          {SPACING.map((field) => box(field, 'pt'))}
-        </div>
-      </DocGroupBody>
+      <div className="doc-layout-paragraph" role="group" aria-label="Indent">
+        <span>Indent</span>
+        {INDENT.map((field) => box(field, 'in'))}
+      </div>
+      <div className="doc-layout-paragraph" role="group" aria-label="Spacing">
+        <span>Spacing</span>
+        {SPACING.map((field) => box(field, 'pt'))}
+      </div>
     </Group>
   );
 }

@@ -1,7 +1,6 @@
 import { openCommentsPane } from '../../sheet/comments/CommentsPane.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../sheet/ribbon/controls.tsx';
 import { closePane, usePaneId } from '../../sheet/ribbon/hosts.tsx';
-import { DocGroupBody } from '../DocHome.tsx';
 import { setDocView, useDocView } from '../docState.ts';
 import { markups, modes, newComment, selectRange } from './actions.ts';
 import { adjacent } from './ranges.ts';
@@ -9,11 +8,11 @@ import { useReview } from './useReview.ts';
 
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
   const { mode } = useDocView();
-  const menu = (
+  return (
     <MenuButton
       label={tracking ? 'Track Changes' : mode}
-      text={mode}
-      icon={tracking ? undefined : 'review:edit-note'}
+      text={tracking ? 'Track Changes' : mode}
+      icon="review:edit-note"
       menu={() =>
         modes.map((choice) => ({
           label: choice,
@@ -22,14 +21,6 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
         }))
       }
     />
-  );
-  return tracking ? (
-    <div className="doc-markup-choice">
-      <span>Track Changes</span>
-      {menu}
-    </div>
-  ) : (
-    menu
   );
 }
 function NewCommentButton() {
@@ -59,43 +50,35 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
   }
   return (
     <Group name="Comments">
-      <DocGroupBody name="Comments">
-        <div className="doc-review-tools">
-          <NewCommentButton />
-          {!insert && (
-            <>
-              <Button
-                label="Previous"
-                icon="review:previous-comment"
-                text
-                disabled={!threads.length}
-                onClick={() => step(-1)}
-              />
-              <Button
-                label="Next"
-                icon="review:next-comment"
-                text
-                disabled={!threads.length}
-                onClick={() => step(1)}
-              />
-              <Button
-                label="Delete"
-                icon="review:delete-comment"
-                text
-                disabled={!thread || viewing}
-                onClick={() => thread && editor.apply({ type: 'deleteComment', id: thread.id })}
-              />
-              <Button
-                label="Show Comments"
-                icon="review:show-comments"
-                text
-                pressed={pane === 'comments'}
-                onClick={() => (pane === 'comments' ? closePane() : openCommentsPane())}
-              />
-            </>
-          )}
-        </div>
-      </DocGroupBody>
+      <NewCommentButton />
+      {!insert && (
+        <>
+          <Button
+            label="Previous"
+            icon="review:previous-comment"
+            disabled={!threads.length}
+            onClick={() => step(-1)}
+          />
+          <Button
+            label="Next"
+            icon="review:next-comment"
+            disabled={!threads.length}
+            onClick={() => step(1)}
+          />
+          <Button
+            label="Delete"
+            icon="review:delete-comment"
+            disabled={!thread || viewing}
+            onClick={() => thread && editor.apply({ type: 'deleteComment', id: thread.id })}
+          />
+          <Button
+            label="Show Comments"
+            icon="review:show-comments"
+            pressed={pane === 'comments'}
+            onClick={() => (pane === 'comments' ? closePane() : openCommentsPane())}
+          />
+        </>
+      )}
     </Group>
   );
 }
@@ -113,67 +96,59 @@ export function TrackingGroup() {
   return (
     <>
       <Group name="Markup">
-        <DocGroupBody name="Markup">
-          <label className="doc-markup-choice">
-            Markup view
-            <select
-              value={view.markup}
-              onChange={(e) => {
-                const markup = markups.find((m) => m === e.target.value);
-                if (markup) setDocView({ markup });
-                editor.focusGrid();
-              }}
-            >
-              {markups.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-        </DocGroupBody>
+        <select
+          className="doc-markup-choice"
+          aria-label="Markup view"
+          value={view.markup}
+          onChange={(e) => {
+            const markup = markups.find((m) => m === e.target.value);
+            if (markup) setDocView({ markup });
+            editor.focusGrid();
+          }}
+        >
+          {markups.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
       </Group>
       <Group name="Tracking">
-        <DocGroupBody name="Tracking">
-          <ModeMenu tracking />
-          <div className="doc-review-tools">
-            {(['Accept', 'Reject'] as const).map((label) => {
-              const accept = label === 'Accept';
-              const one = () => current && decide(accept, [current.id]);
-              return (
-                <SplitButton
-                  key={label}
-                  label={label}
-                  icon={accept ? 'review:accept-change' : 'review:delete-note'}
-                  text
-                  disabled={!current || viewing}
-                  arrowDisabled={!changes.length || viewing}
-                  onClick={one}
-                  menu={() => [
-                    { label: label + ' This Change', disabled: !current || viewing, run: one },
-                    {
-                      label: label + ' All Changes',
-                      disabled: !changes.length || viewing,
-                      run: () => decide(accept),
-                    },
-                  ]}
-                />
-              );
-            })}
-            <Button
-              label="Previous"
-              icon="review:previous-note"
+        <ModeMenu tracking />
+
+        {(['Accept', 'Reject'] as const).map((label) => {
+          const accept = label === 'Accept';
+          const one = () => current && decide(accept, [current.id]);
+          return (
+            <SplitButton
+              key={label}
+              label={label}
+              icon={accept ? 'review:accept-change' : 'review:delete-note'}
               text
-              disabled={!changes.length}
-              onClick={() => step(-1)}
+              disabled={!current || viewing}
+              arrowDisabled={!changes.length || viewing}
+              onClick={one}
+              menu={() => [
+                { label: label + ' This Change', disabled: !current || viewing, run: one },
+                {
+                  label: label + ' All Changes',
+                  disabled: !changes.length || viewing,
+                  run: () => decide(accept),
+                },
+              ]}
             />
-            <Button
-              label="Next"
-              icon="review:next-note"
-              text
-              disabled={!changes.length}
-              onClick={() => step(1)}
-            />
-          </div>
-        </DocGroupBody>
+          );
+        })}
+        <Button
+          label="Previous"
+          icon="review:previous-note"
+          disabled={!changes.length}
+          onClick={() => step(-1)}
+        />
+        <Button
+          label="Next"
+          icon="review:next-note"
+          disabled={!changes.length}
+          onClick={() => step(1)}
+        />
       </Group>
     </>
   );

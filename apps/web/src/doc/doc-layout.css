@@ -1,31 +1,7 @@
-.doc-layout-ribbon .doc-group-body {
-  gap: 2px;
-}
-
-.doc-layout-ribbon .doc-group-body > .x-btn {
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 4px;
-  min-width: 43px;
-  height: 70px;
-  padding: 5px 4px 0;
-  text-align: center;
-}
-
-.doc-layout-ribbon .x-btn > .x-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.doc-layout-ribbon .x-btn[data-tip='Page Borders'],
-.doc-layout-ribbon .x-btn[data-tip='Page Color'] {
-  width: 48px;
-  white-space: normal;
-}
-
 .doc-layout-paragraph {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 4px;
 }
 
@@ -36,13 +12,12 @@
 
 .doc-layout-measure {
   position: relative;
-  min-width: 132px;
   font-size: 12px;
 }
 
 .doc-layout-measure > label {
   display: grid;
-  grid-template-columns: 1fr 76px;
+  grid-template-columns: auto 64px;
   align-items: center;
   gap: 4px;
 }
@@ -51,7 +26,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 14px;
   align-items: center;
-  height: 24px;
+  height: 28px;
   padding-inline: 5px 13px;
   border: 1px solid var(--x-stroke);
   border-radius: 4px;

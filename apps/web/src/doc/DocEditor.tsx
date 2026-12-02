@@ -130,7 +130,7 @@ export function DocEditor() {
         const ruler = viewport.querySelector('.doc-ruler-bar');
         const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
         const width = fitZoom(viewport.clientWidth - 2, pixels(paperWidth));
-        const onePage = fitZoom(height - 2, pixels(paperHeight) + PAGE_GAP * 2);
+        const onePage = fitZoom(height - PAGE_GAP * 2 - 2, pixels(paperHeight));
         setZoom(sheet, axis === 'width' ? width : Math.min(onePage, width));
       },
     });

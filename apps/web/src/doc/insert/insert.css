@@ -1,28 +1,3 @@
-.doc-ribbon .doc-insert-control .x-btn {
-  flex-direction: column;
-  justify-content: flex-start;
-  width: 52px;
-  height: 70px;
-  gap: 4px;
-  padding: 4px 3px 0;
-}
-
-.doc-ribbon .doc-insert-control .x-icon {
-  width: 23px;
-  height: 23px;
-}
-
-.doc-ribbon .doc-insert-control .x-chevron .x-icon {
-  width: 12px;
-  height: 12px;
-}
-
-.doc-ribbon .doc-insert-control .x-btn-text {
-  white-space: normal;
-  text-align: center;
-  line-height: 16px;
-}
-
 .doc-link {
   cursor: text;
   text-decoration: none;

@@ -37,12 +37,14 @@ export function DocPages({
   return (
     <div ref={canvasRef} className="doc-canvas" role="region" aria-label="Document pages">
       {ruler}
-      <div className="doc-pages" style={style}>
-        {Array.from({ length: Math.max(1, pages) }, (_, i) => (
-          <div key={i} className="doc-page" aria-hidden="true" />
-        ))}
-        <div ref={contentRef} className="doc-content">
-          {children}
+      <div className="doc-page-inset">
+        <div className="doc-pages" style={style}>
+          {Array.from({ length: Math.max(1, pages) }, (_, i) => (
+            <div key={i} className="doc-page" aria-hidden="true" />
+          ))}
+          <div ref={contentRef} className="doc-content">
+            {children}
+          </div>
         </div>
       </div>
     </div>
