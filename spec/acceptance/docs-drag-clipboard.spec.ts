@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { addDocument, newDocument, paragraphs, text } from './doc-fixtures.ts';
+import { addDocument, newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 test.beforeEach(async ({ page }) => newDocument(page));
@@ -35,8 +35,8 @@ async function paste(page: Page, html: string, plain = '') {
   await text(page).evaluate(
     (el, [rich, raw]) => {
       const data = new DataTransfer();
-      data.setData('text/html', rich!);
-      data.setData('text/plain', raw!);
+      data.setData('text/html', rich ?? '');
+      data.setData('text/plain', raw ?? '');
       el.dispatchEvent(
         new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
       );
@@ -72,7 +72,8 @@ test('[DOCS-DRAG-002] move and copy a picture between paragraphs', async ({ page
   await page.keyboard.insertText('target');
   const img = text(page).getByRole('img').first();
   async function center() {
-    const b = (await img.boundingBox())!;
+    const b = await img.boundingBox();
+    if (!b) throw Error('Expected the picture');
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   }
   await img.click();
@@ -127,11 +128,26 @@ test('[DOCS-DRAG-005] sheet cells and cut passage retain table structure across 
   page,
 }) => {
   await page.keyboard.insertText('before');
-  await paste(
-    page,
-    '<table><tr><td>Red</td><td>42</td></tr><tr><td>Blue</td><td>73</td></tr></table>',
-    'Red\t42\nBlue\t73',
-  );
+  await tab(page, 'Sheet1').click({ position: { x: 8, y: 8 } });
+  const grid = page.getByRole('grid', { name: 'Sheet', exact: true });
+  for (const [ref, value] of [
+    ['A1', 'Red'],
+    ['B1', '42'],
+    ['A2', 'Blue'],
+    ['B2', '73'],
+  ] as const) {
+    await grid.getByRole('gridcell', { name: ref, exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'Cell input' });
+    await input.fill(value);
+    await input.press('Enter');
+  }
+  await grid.getByRole('gridcell', { name: 'A1', exact: true }).click();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+c');
+  await tab(page, 'Document1').click({ position: { x: 8, y: 8 } });
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+v');
   const cells = text(page).getByRole('cell');
   await expect(cells).toHaveText(['Red', '42', 'Blue', '73']);
   await paragraphs(page).last().click();
@@ -160,6 +176,10 @@ test('[DOCS-DRAG-006] captions, embedded image and hyperlink paste together', as
   await expect(p).toHaveText('BeforeAfter');
   await expect(p.getByRole('img')).toBeVisible();
   await expect(p.getByText('After', { exact: true })).toHaveCSS('font-size', '26.6667px');
+  await expect(p.getByRole('link', { name: 'After' })).toHaveAttribute(
+    'href',
+    'https://example.com',
+  );
   await page.keyboard.press('ControlOrMeta+Alt+v');
   await expect(page.getByRole('dialog', { name: 'Paste Special' })).toBeVisible();
 });
@@ -193,7 +213,7 @@ for (const [name, key] of [
   ['Header, page 1', ''],
   ['Footer, page 1', ''],
   ['Footnote 1', 'f'],
-  ['Endnote 1', 'd'],
+  ['Endnote i', 'd'],
 ] as const) {
   test('[DOCS-DRAG-001] dragging within ' + name, async ({ page }) => {
     if (key) await page.keyboard.press('ControlOrMeta+Alt+' + key);
@@ -219,7 +239,8 @@ test('[DOCS-DRAG-002] the corner handle moves and copies the whole table', async
   const tbl = text(page).getByRole('table').first();
   async function handle() {
     await tbl.hover();
-    const b = (await tbl.getByRole('button', { name: 'Select table', exact: true }).boundingBox())!;
+    const b = await tbl.getByRole('button', { name: 'Select table', exact: true }).boundingBox();
+    if (!b) throw Error('Expected the table handle');
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   }
   await drag(page, await handle(), await point(paragraphs(page).first(), 0));
@@ -228,4 +249,147 @@ test('[DOCS-DRAG-002] the corner handle moves and copies the whole table', async
   await drag(page, await handle(), await point(paragraphs(page).last(), 5));
   await page.keyboard.up('Alt');
   await expect(text(page).getByRole('cell')).toHaveText(['cell', 'cell']);
+});
+
+test('[DOCS-DRAG-002] dragging up to a picture includes it with the preceding text', async ({
+  page,
+}) => {
+  await paste(page, '<p>Before' + imageHtml + 'After</p>');
+  const img = text(page).getByRole('img');
+  await expect(img).toBeVisible();
+  const box = await img.boundingBox();
+  if (!box) throw Error('Expected the picture');
+  await drag(page, await point(paragraphs(page).first(), 2), {
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+  });
+  const html = await text(page).evaluate((el) => {
+    const data = new DataTransfer();
+    el.dispatchEvent(
+      new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+    return data.getData('text/html');
+  });
+  expect(html).toContain('fore');
+  expect(html).toContain('<img');
+  expect(html).not.toContain('After');
+});
+
+test('[DOCS-DRAG-003] a text file drops between the pointed characters', async ({ page }) => {
+  await page.keyboard.insertText('ab');
+  const pos = await point(paragraphs(page).first(), 1);
+  await text(page).evaluate((el, { x, y }) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['one\ntwo'], 'words.txt', { type: 'text/plain' }));
+    el.dispatchEvent(
+      new DragEvent('drop', {
+        clientX: x,
+        clientY: y,
+        dataTransfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, pos);
+  await expect(paragraphs(page)).toHaveText(['aone', 'twob']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraphs(page)).toHaveText(['ab']);
+});
+
+test('[DOCS-DRAG-004] a margin drag takes complete lines and keeps scrolling at the edge', async ({
+  page,
+}) => {
+  const lines = Array.from({ length: 75 }, (_, i) => 'Paragraph ' + (i + 1));
+  await paste(page, '', lines.join('\n'));
+  await expect(paragraphs(page)).toHaveCount(lines.length);
+  await page.keyboard.press('Control+Home');
+  await paragraphs(page).first().scrollIntoViewIfNeeded();
+  const start = await point(paragraphs(page).first(), 0);
+  const end = await point(paragraphs(page).nth(1), 3);
+  await page.mouse.move(start.x - 20, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await expect.poll(() => selected(page)).toMatch(/^Paragraph 1\s+Paragraph 2$/);
+  const view = page.getByRole('region', { name: 'Document pages' });
+  const bounds = await view.boundingBox();
+  if (!bounds) throw Error('Expected the scroll area');
+  await page.mouse.move(end.x, bounds.y + bounds.height - 1);
+  await expect.poll(() => selected(page)).toContain('Paragraph 40');
+  await page.mouse.up();
+});
+
+test('[DOCS-DRAG-006] a picture file and a formatted caption paste in one step', async ({
+  page,
+}) => {
+  await text(page).evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData('text/html', '<p><b>Caption</b></p>');
+    data.items.add(
+      new File(['<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12"/>'], 'clip.svg', {
+        type: 'image/svg+xml',
+      }),
+    );
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(paragraphs(page)).toHaveText(['Caption']);
+  await expect(text(page).getByRole('img')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraphs(page)).toHaveText(['']);
+  await expect(text(page).getByRole('img')).toHaveCount(0);
+});
+
+test('[DOCS-DRAG-001] a multiline backward selection moves once and undo restores its direction', async ({
+  page,
+}) => {
+  await paste(page, '', 'leftABC\nDEFright\ntarget');
+  const ps = paragraphs(page);
+  await drag(page, await point(ps.nth(1), 3), await point(ps.first(), 4));
+  await drag(page, await point(ps.first(), 5), await point(ps.last(), 6));
+  await expect(ps).toHaveText(['leftright', 'targetABC', 'DEF']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(ps).toHaveText(['leftABC', 'DEFright', 'target']);
+  await expect.poll(() => selected(page)).toMatch(/^ABC\s+DEF$/);
+  await expect
+    .poll(() => page.evaluate(() => getSelection()?.anchorNode?.textContent))
+    .toBe('DEFright');
+});
+
+test('[DOCS-DRAG-005] a plain TSV range retains empty cells and columns', async ({ page }) => {
+  await paste(page, '', 'Red\t\t42\nBlue\tgreen\t73');
+  await expect(text(page).getByRole('cell')).toHaveText(['Red', '', '42', 'Blue', 'green', '73']);
+});
+
+test('[DOCS-DRAG-006] Paste Special inserts the chosen clipboard representation', async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob(['<p><b>formatted</b></p>'], { type: 'text/html' }),
+        'text/plain': new Blob(['plain'], { type: 'text/plain' }),
+      }),
+    ]),
+  );
+  await page.keyboard.press('ControlOrMeta+Alt+v');
+  const dialog = page.getByRole('dialog', { name: 'Paste Special' });
+  await dialog
+    .getByRole('combobox', { name: 'Paste as' })
+    .selectOption({ label: 'Keep Text Only' });
+  await dialog.getByRole('button', { name: 'Paste', exact: true }).click();
+  await expect(paragraphs(page)).toHaveText(['plain']);
+});
+
+test('[DOCS-DRAG-007] undoing a multiline insertion resumes typing at the original offset', async ({
+  page,
+}) => {
+  await page.keyboard.insertText('alpha charlie');
+  const p = paragraphs(page).first();
+  const pos = await point(p, 6);
+  await page.mouse.click(pos.x, pos.y);
+  await paste(page, '', 'one\ntwo');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.insertText('!');
+  await expect(p).toHaveText('alpha !charlie');
 });
