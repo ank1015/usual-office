@@ -179,7 +179,7 @@ export function CommentCard() {
         <NewComment
           key={`new:${target.row}:${target.col}`}
           editor={editor}
-          at={target}
+          at={{ row: target.row, col: target.col }}
           onDone={done}
           onCancel={close}
         />
