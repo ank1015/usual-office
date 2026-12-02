@@ -1,6 +1,7 @@
 import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
 import { type FileRecord, readSheet } from '../storage.ts';
+import { docxWorkbook, isDocx, withoutDocx } from './docx.ts';
 import { opening } from './opening.ts';
 
 async function readWorkbook(file: File): Promise<string | undefined> {
@@ -23,7 +24,10 @@ async function readWorkbook(file: File): Promise<string | undefined> {
   }
 }
 
-export async function importFile(file: File, now: number): Promise<FileRecord> {
+/** A file added to the workspace, and what the app says of it: what a .docx left out. */
+export type Imported = { record: FileRecord; note?: string };
+
+export async function importFile(file: File, now: number): Promise<Imported> {
   const metadata = {
     id: crypto.randomUUID(),
     name: file.name,
@@ -35,14 +39,30 @@ export async function importFile(file: File, now: number): Promise<FileRecord> {
     const content = await readWorkbook(file);
     if (content !== undefined) {
       return {
-        ...metadata,
-        kind: 'sheet',
-        name: file.name.slice(0, -7) || 'Untitled spreadsheet',
-        content,
+        record: {
+          ...metadata,
+          kind: 'sheet',
+          name: file.name.slice(0, -7) || 'Untitled spreadsheet',
+          content,
+        },
       };
     }
   }
-  return { ...metadata, kind: 'upload', content: file };
+  // A Word file opens as a workbook whose one tab is its document (DOCS-FILE-011); one the
+  // engine cannot read is kept as it is.
+  if (isDocx(file.name)) {
+    const opened = docxWorkbook(new Uint8Array(await file.arrayBuffer()), file.name);
+    if (opened !== undefined) {
+      const record: FileRecord = {
+        ...metadata,
+        kind: 'sheet',
+        name: withoutDocx(file.name),
+        content: opened.content,
+      };
+      return opened.note === undefined ? { record } : { record, note: opened.note };
+    }
+  }
+  return { record: { ...metadata, kind: 'upload', content: file } };
 }
 
 export async function downloadFile(id: string): Promise<void> {

@@ -181,14 +181,19 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       setStatus('');
       async function storeUploads() {
         const now = Date.now();
-        const added = await Promise.all(chosen.map((file) => importFile(file, now)));
+        const imported = await Promise.all(chosen.map((file) => importFile(file, now)));
+        const added = imported.map(({ record }) => record);
         // Don't queue a batch after the upgrade alert tells the user to close other tabs.
         if (isUpgradeBlocked()) return;
         await addFiles(added);
         add(added);
-        setStatus(
-          chosen.length === 1 ? `Uploaded ${chosen[0]?.name}` : `${chosen.length} files uploaded`,
+        // What a .docx left out, said after it (DOCS-FILE-011).
+        const notes = imported.flatMap(({ note }, i) =>
+          note === undefined ? [] : [chosen.length === 1 ? note : `${chosen[i]?.name}: ${note}`],
         );
+        const said =
+          chosen.length === 1 ? `Uploaded ${chosen[0]?.name}` : `${chosen.length} files uploaded`;
+        setStatus([said, ...notes].join('. '));
         await keepStorage();
       }
       void storeUploads().catch(report);

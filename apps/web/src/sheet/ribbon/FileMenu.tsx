@@ -6,12 +6,14 @@
 import { Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { DOCX_TYPE } from '../../file/docx.ts';
 import { importFile } from '../../file/transfer.ts';
 import { navigate } from '../../route.ts';
 import { addFiles, type FileRecord, keepStorage, lastOpened, listFiles } from '../../storage.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { type FileInfo, useFileInfo } from '../fileInfo.ts';
 import { openPanel } from '../panels.ts';
+import { showToastWhenOpened } from '../toast.tsx';
 import { openVersionHistory } from '../versions/VersionHistory.tsx';
 import { RibbonDialog, RibbonField } from './controls.tsx';
 import { fileName, saveBlob, saveWorkbook } from './download.ts';
@@ -118,14 +120,18 @@ function newSheetRecord(name: string, content: string): FileRecord {
 function openFromDevice(report: (cause: unknown) => void) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.usheet,application/json';
+  input.accept = `.usheet,application/json,.docx,${DOCX_TYPE}`;
   input.hidden = true;
   input.addEventListener('cancel', () => input.remove());
   input.addEventListener('change', () => {
     const chosen = input.files?.[0];
     input.remove();
     if (chosen === undefined) return;
-    void importFile(chosen, Date.now()).then((record) => addAndOpen(record, report), report);
+    void importFile(chosen, Date.now()).then(({ record, note }) => {
+      // What a .docx had that its document does not, said as it opens (DOCS-FILE-011).
+      if (note !== undefined) showToastWhenOpened(note);
+      return addAndOpen(record, report);
+    }, report);
   });
   // In the page while the picker is open, as browsers expect of a file input.
   document.body.append(input);
@@ -133,6 +139,23 @@ function openFromDevice(report: (cause: unknown) => void) {
 }
 
 const workspace = () => navigate({ page: 'workspace' });
+
+/** Export's Word file, while a document's tab is open (DOCS-FILE-010). */
+function docxEntry(editor: Editor): MenuEntry[] {
+  const tab = editor.sheets.find((s) => s.id === editor.sheet);
+  if (tab?.kind !== 'doc') return [];
+  return [
+    {
+      label: 'Download as Word Document (.docx)',
+      icon: 'layout:docx',
+      run: () =>
+        saveBlob(
+          new Blob([editor.workbook.docx(tab.id)], { type: DOCX_TYPE }),
+          fileName(tab.name, 'docx'),
+        ),
+    },
+  ];
+}
 
 function when(ms: number) {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -334,6 +357,7 @@ export function fileMenu(
           icon: 'layout:download',
           run: () => saveWorkbook(editor.workbook.toJson(), name),
         },
+        ...docxEntry(editor),
         {
           label: 'Download as CSV UTF-8 (.csv)',
           icon: 'layout:csv',

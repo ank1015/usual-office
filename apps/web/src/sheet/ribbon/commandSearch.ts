@@ -60,6 +60,7 @@ const SYNONYMS: Record<string, string[]> = {
   'download as csv utf 8 csv': ['csv', 'comma separated', 'export csv', 'download'],
   'download as pdf pdf': ['pdf', 'save as pdf', 'export pdf'],
   'download as workbook usheet': ['download', 'export'],
+  'download as word document docx': ['docx', 'word', 'save as word', 'export word'],
   'create a copy in the workspace': ['duplicate file', 'make a copy', 'copy file'],
   rename: ['rename file', 'file name', 'rename workbook', 'title'],
   'version history': [
