@@ -665,17 +665,19 @@ test.describe('together', () => {
 
 test('[SHEETS-TABS-006] a document keeps its scroll and caret separately', async ({ page }) => {
   await newDocument(page);
+  await page.keyboard.type('First page');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await page.keyboard.type('ac');
   await page.keyboard.press('ArrowLeft');
   const canvas = page.getByRole('region', { name: 'Document pages' });
   const top = () => canvas.evaluate((el) => el.scrollTop);
-  await canvas.evaluate((el) => el.scrollTo(0, 300));
-  await expect.poll(top).toBe(300);
+  await canvas.evaluate((el) => el.scrollTo(0, 1050));
+  await expect.poll(top).toBe(1050);
   await addDocument(page);
   await expect(text(page)).toBeFocused();
   await page.keyboard.type('another');
   await tab(page, 'Document1').click();
-  await expect.poll(top).toBe(300);
+  await expect.poll(top).toBe(1050);
   await page.keyboard.type('b');
-  await expect(paragraphs(page)).toHaveText(['abc']);
+  await expect(paragraphs(page)).toHaveText(['First page', 'abc']);
 });
