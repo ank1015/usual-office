@@ -420,8 +420,8 @@ export class Workbook implements Disposable {
    * A new workbook whose one tab is a document, of this ID and name, with this content and on
    * its page: as a Word file read with `docFromDocx` opens.
    */
-  static fromDoc(id: string, name: string, doc: Doc): Workbook {
-    return new Workbook(call(() => WasmWorkbook.fromDoc(id, name, doc))).#clocked();
+  static fromDoc(id: string, name: string, doc: Doc, comments?: CommentThread[]): Workbook {
+    return new Workbook(call(() => WasmWorkbook.fromDoc(id, name, doc, comments))).#clocked();
   }
 
   /**

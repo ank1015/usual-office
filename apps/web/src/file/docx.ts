@@ -69,6 +69,6 @@ export function docxWorkbook(
     if (error instanceof CoreError && error.code === 'invalid_docx') return undefined;
     throw error;
   }
-  using workbook = Workbook.fromDoc(crypto.randomUUID(), tabName(name), read.doc);
+  using workbook = Workbook.fromDoc(crypto.randomUUID(), tabName(name), read.doc, read.comments);
   return { content: workbook.toJson(), note: leftOutNote(read.leftOut) };
 }
