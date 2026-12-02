@@ -22,3 +22,46 @@
   text-align: center;
   line-height: 16px;
 }
+
+.doc-link {
+  cursor: text;
+}
+
+.doc-insert-dialog {
+  --x-green: #185abd;
+  --x-green-hover: #124a9d;
+  --x-green-pressed: #0f3c80;
+}
+
+.doc-symbol-tiles .x-tile,
+.doc-emoji-picker .x-tile {
+  justify-content: center;
+  min-width: 32px;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.doc-emoji-picker {
+  padding: 4px;
+}
+
+.doc-emoji-picker input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.doc-emoji-results {
+  width: 250px;
+  max-height: min(330px, 55vh);
+  overflow: auto;
+}
+
+.doc-emoji-results .x-tiles {
+  justify-content: start;
+}

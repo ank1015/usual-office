@@ -1,7 +1,7 @@
 // Between the document as drawn and its model: where a place in the DOM is in the text (a
 // paragraph's ID and offset) and back, and where the browser put each line. Each piece of a
 // paragraph is a `<p data-p="ID" data-from data-to>` (`DocEditor.tsx`), its text in
-// `<span data-at>`s, one a run (or the part of one in the piece), an empty one a `<br>`.
+// elements with `data-at`, one a run (or the part of one in the piece), an empty one a `<br>`.
 
 import type { DocSelection, Place } from './model.ts';
 
@@ -21,7 +21,7 @@ const numberOf = (element: HTMLElement, key: string) => Number(element.dataset[k
 
 function runOf(node: Node | null): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
-  return element?.closest<HTMLElement>('span[data-at]') ?? null;
+  return element?.closest<HTMLElement>('[data-at]') ?? null;
 }
 
 /** Where the text before a piece's `count` first children ends. */
@@ -88,7 +88,7 @@ export function domOf(
 ): { node: Node; offset: number } | undefined {
   const piece = pieceAt(pieces.get(place.paragraph) ?? [], place.at);
   if (piece === undefined) return undefined;
-  for (const run of piece.querySelectorAll<HTMLElement>('span[data-at]')) {
+  for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
     const start = numberOf(run, 'at');
     const text = run.firstChild;
     const length = run.textContent?.length ?? 0;
@@ -256,7 +256,7 @@ export function measureLines(pieces: readonly HTMLElement[], scale: number) {
     if (local === 0) return numberOf(piece, 'from');
     const below = bounds[local] ?? 0;
     const range = new Range();
-    for (const run of piece.querySelectorAll<HTMLElement>('span[data-at]')) {
+    for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
       const text = run.firstChild;
       if (text === null || text.nodeType !== Node.TEXT_NODE) continue;
       const length = text.textContent?.length ?? 0;
