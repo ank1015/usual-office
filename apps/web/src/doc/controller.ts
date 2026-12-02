@@ -17,11 +17,8 @@ import type { TabPosition } from '../sheet/tabPosition.ts';
 import type { Editor } from '../sheet/editor.tsx';
 import { IS_MAC } from '../sheet/ribbon/menu.tsx';
 import {
-  copied,
   documentFragment,
   type Fragment,
-  fragmentHtml,
-  fragmentText,
   fromDataTransfer,
   htmlFragment,
   paste,
@@ -64,6 +61,12 @@ import {
 } from './edits.ts';
 import { locateCellParagraphs } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
+import {
+  clipboardSelection,
+  clipboardBlocks,
+  cutSelection,
+  pasteBlocks,
+} from './table/clipboard.ts';
 import { tableEndOp, withTableEnd } from './table/blocks.ts';
 import { cellSelection, selectedTable } from './table/commands.ts';
 import { openCellMenu, tableKey } from './table/keys.ts';
@@ -381,20 +384,28 @@ export class DocController {
     const drawn = this.#drawn;
     const index = this.#current();
     const at = this.#selection();
-    if (drawn === undefined || index === undefined || at === undefined || collapsed(at)) return;
+    const linked = docView().sheetTable;
+    if (
+      drawn === undefined ||
+      index === undefined ||
+      at === undefined ||
+      (!linked && collapsed(at))
+    )
+      return;
     const current = this.#bookmark(at);
-    const paragraphs = copied(index, at);
+    const { text, html } = clipboardSelection(index, at, drawn.styles, linked);
     try {
       const item = new ClipboardItem({
-        'text/plain': new Blob([fragmentText(paragraphs)], { type: 'text/plain' }),
-        'text/html': new Blob([fragmentHtml(paragraphs, drawn.styles)], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }),
       });
       await navigator.clipboard.write([item]);
     } catch {
       // The browser did not copy the text, so a cut must leave it in place.
       return;
     }
-    if (cut && current()) this.#perform(deleteSelection(index, drawn.editor.sheet, at));
+    if (cut && current() && linked === docView().sheetTable)
+      this.#perform(cutSelection(index, drawn.editor.sheet, at, linked));
   }
 
   async #insertPictures(files: File[], at = this.#selection(), current?: () => boolean) {
@@ -458,6 +469,11 @@ export class DocController {
   }
 
   #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>) {
+    const blocks = html && clipboardBlocks(html);
+    if (blocks) {
+      this.#on((index, at, sheet) => this.#perform(pasteBlocks(index, sheet, at, blocks)));
+      return;
+    }
     const ours = html ? documentFragment(html) : undefined;
     if (ours === undefined) {
       const files = pictures.length > 0 ? pictures : html ? embeddedPictures(html) : [];
@@ -1067,11 +1083,12 @@ export class DocController {
   #onCopy(e: ClipboardEvent, cut: boolean) {
     e.preventDefault();
     this.#on((index, at, sheet, styles) => {
-      if (collapsed(at) || e.clipboardData === null) return;
-      const paragraphs = copied(index, at);
-      e.clipboardData.setData('text/plain', fragmentText(paragraphs));
-      e.clipboardData.setData('text/html', fragmentHtml(paragraphs, styles));
-      if (cut) this.#perform(deleteSelection(index, sheet, at));
+      const linked = docView().sheetTable;
+      if ((!linked && collapsed(at)) || !e.clipboardData) return;
+      const { text, html } = clipboardSelection(index, at, styles, linked);
+      e.clipboardData.setData('text/plain', text);
+      e.clipboardData.setData('text/html', html);
+      if (cut && this.#perform(cutSelection(index, sheet, at, linked))) this.focusText();
     });
   }
 

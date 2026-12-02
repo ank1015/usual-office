@@ -152,7 +152,7 @@ export function fragmentHtml(paragraphs: readonly Paragraph[], styles: Styles): 
   return `<div ${ATTRIBUTE}="${data}">${parts.join('')}</div>`;
 }
 
-function isParagraph(value: unknown): value is Paragraph {
+export function isParagraph(value: unknown): value is Paragraph {
   if (typeof value !== 'object' || value === null) return false;
   const { id, style, runs } = value as Record<string, unknown>;
   if (typeof id !== 'string' || typeof style !== 'string') return false;
