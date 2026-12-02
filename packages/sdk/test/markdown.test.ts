@@ -95,6 +95,14 @@ over two lines.
     ]);
   });
 
+  test('code spans at the start of a paragraph do not open fenced blocks', () => {
+    const blocks = [
+      { style: 'Normal', runs: [{ text: '``code', font: 'Consolas' }] },
+      { style: 'Normal', runs: [{ text: 'Next paragraph.' }] },
+    ];
+    expect(markdownBlocks(docMarkdown(withIds(blocks)))).toEqual(blocks);
+  });
+
   test('read back as Markdown, a document is what was written', () => {
     const written = `# Plan for 2027
 

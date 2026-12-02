@@ -303,7 +303,11 @@ export function markdownBlocks(markdown: string): Block[] {
       continue;
     }
     const fenced = FENCE.exec(line);
-    if (fenced !== null) {
+    // A backtick fence's info string cannot itself contain backticks.
+    if (
+      fenced !== null &&
+      (fenced[0].includes('~') || !line.slice(fenced[0].length).includes('`'))
+    ) {
       end();
       indents = [];
       fence = fenced[1];
