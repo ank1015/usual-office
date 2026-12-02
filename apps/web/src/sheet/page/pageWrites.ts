@@ -143,41 +143,37 @@ const cellsOf = (r: Range) => (r.endRow - r.startRow + 1) * (r.endCol - r.startC
  * `MAX_WRITE_BATCH` cells: more is refused, as `usual.setCells` refuses them.
  */
 export function changedBy(ops: readonly Op[]): DataRange[] {
-  const typed = new Map<string, { row: number; col: number }[]>();
+  const typed = new Map<string, Range[]>();
   const cleared: DataRange[] = [];
   for (const op of ops) {
     if (op.type === 'setCell') {
+      const one = { startRow: op.row, startCol: op.col, endRow: op.row, endCol: op.col };
       const cells = typed.get(op.sheet) ?? [];
-      cells.push({ row: op.row, col: op.col });
+      cells.push(one);
       typed.set(op.sheet, cells);
     } else if (op.type === 'clearSelection' || op.type === 'clearCells') {
       for (const range of op.ranges) cleared.push({ sheet: op.sheet, range });
     }
   }
-  const changed: DataRange[] = [];
-  for (const [sheet, cells] of typed) {
-    const range = {
-      startRow: Math.min(...cells.map((c) => c.row)),
-      startCol: Math.min(...cells.map((c) => c.col)),
-      endRow: Math.max(...cells.map((c) => c.row)),
-      endCol: Math.max(...cells.map((c) => c.col)),
-    };
-    const unique = new Set(cells.map((c) => `${c.row}:${c.col}`)).size;
-    if (unique === cellsOf(range)) changed.push({ sheet, range });
-    else
-      changed.push(
-        ...cells.map((c) => ({
-          sheet,
-          range: { startRow: c.row, startCol: c.col, endRow: c.row, endCol: c.col },
-        })),
-      );
-  }
-  changed.push(...cleared);
-  const count = changed.reduce((n, c) => n + cellsOf(c.range), 0);
+  const count =
+    [...typed.values()].reduce((n, cells) => n + cells.length, 0) +
+    cleared.reduce((n, c) => n + cellsOf(c.range), 0);
   if (count > MAX_WRITE_BATCH) {
     throw new Error(`At most ${MAX_WRITE_BATCH} cells can be changed at once; this is ${count}`);
   }
-  return changed;
+  const changed: DataRange[] = [];
+  for (const [sheet, cells] of typed) {
+    const box = cells.reduce((a, c) => ({
+      startRow: Math.min(a.startRow, c.startRow),
+      startCol: Math.min(a.startCol, c.startCol),
+      endRow: Math.max(a.endRow, c.endRow),
+      endCol: Math.max(a.endCol, c.endCol),
+    }));
+    const unique = new Set(cells.map((c) => `${c.startRow}:${c.startCol}`)).size;
+    if (unique === cellsOf(box)) changed.push({ sheet, range: box });
+    else changed.push(...cells.map((range) => ({ sheet, range })));
+  }
+  return [...changed, ...cleared];
 }
 
 /** The operations of a page's change, as one change, and the cells it changes. */

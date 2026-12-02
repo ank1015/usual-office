@@ -1,10 +1,11 @@
 // A page, running in its frame (decision 0021): it reads the workbook's sheets through its
 // `workbook` (decision 0027, `pageWorkbook.ts`), and `window.usual` for pages written before, by
 // their cells' addresses (decision 0026), over a port of its own, and is told each time the
-// workbook (`workbook.onChange`), or the ranges it read with `usual` (`usual.onChange`), change. It changes cells only while the person viewing it has just clicked
-// or typed in it (decision 0024: `pageWrites.ts`), and says what it read and changed for the Data
-// pane (`pageData.ts`). In Edit mode (decision 0022) it says what is selected, and the edits made
-// in it, which are applied here; the changes to its HTML are made in it in place where they can be.
+// workbook changes (`workbook.onChange`), or the ranges it read with `usual` (`usual.onChange`).
+// It changes cells only while the person viewing it has just clicked or typed in it (decision
+// 0024: `pageWrites.ts`), and says what it read and changed for the Data pane (`pageData.ts`).
+// In Edit mode (decision 0022) it says what is selected, and the edits made in it, which are
+// applied here; the changes to its HTML are made in it in place where they can be.
 
 import type { DataRange, Op, Page, Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
