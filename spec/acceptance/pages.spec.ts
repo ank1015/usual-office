@@ -39,7 +39,7 @@ test('[PAGES-TAB-001] Add adds an HTML artifact, Page1, and opens it', async ({ 
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Add' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Sheet', 'HTML artifact']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Sheet', 'HTML artifact', 'Document']);
   await menu.getByRole('menuitem', { name: 'HTML artifact' }).click();
   await expect(tab(page, 'Page1')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
