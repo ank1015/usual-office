@@ -45,7 +45,7 @@ export function DocPrintPages({
         continue;
       }
       const style = styleOf(styles, paragraph);
-      const json = JSON.stringify(paragraph);
+      const json = JSON.stringify(index.paragraph(paragraph.id) ?? paragraph);
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <Piece
