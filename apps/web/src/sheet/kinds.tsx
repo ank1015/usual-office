@@ -5,6 +5,8 @@
 import type { SheetKind } from '@usual-office/core';
 import type { ComponentType } from 'react';
 
+import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
+
 import { StatusBar } from './bottom/StatusBar.tsx';
 import { CommentCard } from './comments/CommentCard.tsx';
 import { type Editor, useEditor } from './editor.tsx';
@@ -49,18 +51,6 @@ function SheetOver() {
   );
 }
 
-function DocBody() {
-  return (
-    <div className="page-tab" role="region" aria-label="Document">
-      <div className="page-stage">
-        <div className="page-empty">
-          <p>Documents are coming soon.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // Each is looked up as it is drawn, not as this module loads: the ribbon's modules come back
 // here (Version History shows a tab too).
 export const TAB_VIEWS: Record<SheetKind, TabView> = {
@@ -77,11 +67,11 @@ export const TAB_VIEWS: Record<SheetKind, TabView> = {
     Status: () => <PageStatus />,
     Over: () => null,
   },
-  // A document: its editor is still to come.
+  // A document (decision 0029): its text on its pages, edited as in Word.
   doc: {
-    Ribbon: () => null,
-    Body: DocBody,
-    Status: () => null,
+    Ribbon: () => <DocTabRibbon />,
+    Body: () => <DocTabBody />,
+    Status: () => <DocTabStatus />,
     Over: () => null,
   },
 };

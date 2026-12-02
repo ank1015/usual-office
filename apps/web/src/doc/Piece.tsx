@@ -1,0 +1,135 @@
+// A piece of a paragraph as drawn (`DocEditor.tsx`): its text from one offset to another, on
+// one page, a `<p>` with its runs as spans, set as its style and its own settings make it.
+
+import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
+import { type CSSProperties, memo } from 'react';
+
+import { lengthOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { pixels } from './pages.ts';
+
+/** A line's height in Calibri, of its size: Word's single line spacing. */
+const LINE = 1.22;
+
+/** A font as CSS names it, with what has its metrics where it is not installed. */
+export function fontFamily(font: string): string {
+  const name = `"${font.replace(/["\\]/g, '')}"`;
+  return font.startsWith('Calibri') ? `${name}, Carlito, sans-serif` : `${name}, sans-serif`;
+}
+
+const px = (points: number) => `${pixels(points)}px`;
+
+function runStyle(style: DocStyle, marks: Marks): CSSProperties {
+  const css: CSSProperties = {};
+  if (marks.font !== undefined) css.fontFamily = fontFamily(marks.font);
+  if (marks.size !== undefined) css.fontSize = `${marks.size}pt`;
+  if (marks.color !== undefined) css.color = marks.color;
+  if (marks.bold !== undefined) css.fontWeight = marks.bold ? 700 : 400;
+  if (marks.italic !== undefined) css.fontStyle = marks.italic ? 'italic' : 'normal';
+  const lines = [marks.underline === true && 'underline', marks.strike === true && 'line-through'];
+  const decoration = lines.filter(Boolean).join(' ');
+  if (decoration !== '') css.textDecorationLine = decoration;
+  if (marks.highlight !== undefined) css.backgroundColor = marks.highlight;
+  if (marks.script !== undefined) {
+    css.verticalAlign = marks.script === 'sub' ? 'sub' : 'super';
+    // Word draws sub- and superscript at two thirds of the size.
+    css.fontSize = `${((marks.size ?? style.size) * 2) / 3}pt`;
+  }
+  return css;
+}
+
+export type PieceProps = {
+  paragraph: Paragraph;
+  /** The paragraph as JSON: drawn again only when it changes. */
+  json: string;
+  style: DocStyle;
+  from: number;
+  to: number;
+  first: boolean;
+  last: boolean;
+  /** Pixels it is pushed down by, to the top of its page's text. */
+  margin: number;
+};
+
+export const Piece = memo(
+  function Piece({ paragraph, style, from, to, first, last, margin }: PieceProps) {
+    const shown = shownParagraph(style, paragraph);
+    const css: CSSProperties = {
+      marginTop: margin === 0 ? undefined : margin,
+      paddingTop: first ? px(shown.spaceBefore) : 0,
+      paddingBottom: last ? px(shown.spaceAfter) : 0,
+      paddingLeft: px(shown.indentLeft),
+      paddingRight: px(shown.indentRight),
+      textIndent: first ? px(shown.indentFirst) : 0,
+      textAlign: shown.align,
+      // A piece the paragraph goes on from is its lines but the last: justified to the end.
+      textAlignLast: !last && shown.align === 'justify' ? 'justify' : undefined,
+      fontFamily: fontFamily(style.font),
+      fontSize: `${style.size}pt`,
+      color: style.color,
+      fontWeight: style.bold === true ? 700 : 400,
+      fontStyle: style.italic === true ? 'italic' : 'normal',
+      letterSpacing: style.letterSpacing === undefined ? undefined : `${style.letterSpacing}pt`,
+      lineHeight: LINE * shown.lineSpacing,
+      ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
+    };
+    const runs = runsIn(paragraph, from, to);
+    return (
+      <p
+        className="doc-p"
+        data-p={paragraph.id}
+        data-from={from}
+        data-to={to}
+        data-label={first ? paragraph.label : undefined}
+        style={css}
+      >
+        {runs.length === 0 ? (
+          <br />
+        ) : (
+          runs.map((run) => (
+            <span key={run.from} data-at={run.from} style={runStyle(style, run.marks)}>
+              {run.text}
+            </span>
+          ))
+        )}
+      </p>
+    );
+  },
+  (a, b) =>
+    a.json === b.json &&
+    a.style === b.style &&
+    a.from === b.from &&
+    a.to === b.to &&
+    a.first === b.first &&
+    a.last === b.last &&
+    a.margin === b.margin,
+);
+
+/** Where each paragraph's pieces start in its text, from the pages' layout. */
+export type PieceAt = { from: number; margin: number; page: number };
+export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
+export type PageLayout = { pieces: Pieces; pages: number };
+
+const ONE_PIECE: readonly PieceAt[] = [{ from: 0, margin: 0, page: 0 }];
+
+/** The pieces of each paragraph as drawn: its text between where each starts. */
+export function piecesOf(paragraph: Paragraph, pieces: Pieces) {
+  const at = pieces.get(paragraph.id) ?? ONE_PIECE;
+  const length = lengthOf(paragraph);
+  // A piece starting past the text (it got shorter) is dropped until laid out again.
+  const kept = at.filter((p, i) => i === 0 || (p.from > 0 && p.from < length));
+  return kept.map((piece, i) => ({
+    ...piece,
+    from: i === 0 ? 0 : piece.from,
+    to: kept[i + 1]?.from ?? length,
+    first: i === 0,
+    last: i === kept.length - 1,
+  }));
+}
+
+/** The page (from 0) a place is on. */
+export function pageOf(pieces: Pieces, place: Place): number {
+  const at = pieces.get(place.paragraph) ?? ONE_PIECE;
+  let page = at[0]?.page ?? 0;
+  for (const piece of at) if (piece.from <= place.at && piece.from > 0) page = piece.page;
+  return page;
+}

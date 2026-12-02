@@ -1,0 +1,319 @@
+// Between the document as drawn and its model: where a place in the DOM is in the text (a
+// paragraph's ID and offset) and back, and where the browser put each line. Each piece of a
+// paragraph is a `<p data-p="ID" data-from data-to>` (`DocEditor.tsx`), its text in
+// `<span data-at>`s, one a run (or the part of one in the piece), an empty one a `<br>`.
+
+import type { DocSelection, Place } from './model.ts';
+
+/** The pieces drawn of each paragraph, in order. */
+export function piecesById(root: HTMLElement): Map<string, HTMLElement[]> {
+  const pieces = new Map<string, HTMLElement[]>();
+  for (const element of root.querySelectorAll<HTMLElement>('p[data-p]')) {
+    const id = element.dataset['p'] ?? '';
+    const list = pieces.get(id);
+    if (list === undefined) pieces.set(id, [element]);
+    else list.push(element);
+  }
+  return pieces;
+}
+
+const numberOf = (element: HTMLElement, key: string) => Number(element.dataset[key] ?? 0);
+
+function runOf(node: Node | null): HTMLElement | null {
+  const element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+  return element?.closest<HTMLElement>('span[data-at]') ?? null;
+}
+
+/** Where the text before a piece's `count` first children ends. */
+function afterChildren(piece: HTMLElement, count: number): number {
+  let at = numberOf(piece, 'from');
+  for (const child of [...piece.childNodes].slice(0, count)) {
+    if (child instanceof HTMLElement && child.dataset['at'] !== undefined) {
+      at = numberOf(child, 'at') + (child.textContent?.length ?? 0);
+    }
+  }
+  return at;
+}
+
+/** The place in the text a DOM place is at, or undefined when it is not in the text. */
+export function placeOf(root: HTMLElement, node: Node, offset: number): Place | undefined {
+  if (node === root) {
+    // Between pieces: at the start of the one after, or the end of the last.
+    const pieces = [...root.querySelectorAll<HTMLElement>('p[data-p]')];
+    const next = root.childNodes[offset];
+    const piece = next instanceof HTMLElement ? next.closest<HTMLElement>('p[data-p]') : null;
+    if (piece !== null) return { paragraph: piece.dataset['p'] ?? '', at: numberOf(piece, 'from') };
+    const last = pieces.at(-1);
+    return last === undefined
+      ? undefined
+      : { paragraph: last.dataset['p'] ?? '', at: numberOf(last, 'to') };
+  }
+  const element = node instanceof HTMLElement ? node : node.parentElement;
+  const piece = element?.closest<HTMLElement>('p[data-p]');
+  if (piece === null || piece === undefined || !root.contains(piece)) return undefined;
+  const paragraph = piece.dataset['p'] ?? '';
+  if (node === piece) return { paragraph, at: afterChildren(piece, offset) };
+  const run = runOf(node);
+  if (run === null) return { paragraph, at: numberOf(piece, 'from') };
+  const length = run.textContent?.length ?? 0;
+  if (node.nodeType === Node.TEXT_NODE) {
+    // Only the run's own text counts: what a keyboard composing put beside it is not in it yet.
+    let before = 0;
+    for (const child of run.childNodes) {
+      if (child === node) break;
+      before += child.textContent?.length ?? 0;
+    }
+    return { paragraph, at: numberOf(run, 'at') + Math.min(length, before + offset) };
+  }
+  return { paragraph, at: numberOf(run, 'at') + (offset > 0 ? length : 0) };
+}
+
+/** The piece a place is drawn in: at a piece's end, the next one's start when it goes on there. */
+function pieceAt(pieces: readonly HTMLElement[], at: number): HTMLElement | undefined {
+  for (const [i, piece] of pieces.entries()) {
+    const to = numberOf(piece, 'to');
+    if (at < to || i === pieces.length - 1) return piece;
+    if (at === to && numberOf(pieces[i + 1] as HTMLElement, 'from') > at) return piece;
+  }
+  return undefined;
+}
+
+/** The DOM place of a place in the text, or undefined when its paragraph is not drawn. */
+export function domOf(
+  pieces: ReadonlyMap<string, HTMLElement[]>,
+  place: Place,
+): { node: Node; offset: number } | undefined {
+  const piece = pieceAt(pieces.get(place.paragraph) ?? [], place.at);
+  if (piece === undefined) return undefined;
+  for (const run of piece.querySelectorAll<HTMLElement>('span[data-at]')) {
+    const start = numberOf(run, 'at');
+    const text = run.firstChild;
+    const length = run.textContent?.length ?? 0;
+    if (place.at >= start && place.at <= start + length && text !== null) {
+      return { node: text, offset: Math.min(place.at - start, text.textContent?.length ?? 0) };
+    }
+  }
+  return { node: piece, offset: 0 };
+}
+
+/** The document's selection as the DOM has it, or undefined when it is not in the text. */
+export function readSelection(root: HTMLElement): DocSelection | undefined {
+  const selection = root.ownerDocument.getSelection();
+  if (selection === null || selection.rangeCount === 0) return undefined;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (anchorNode === null || focusNode === null) return undefined;
+  if (!root.contains(anchorNode) || !root.contains(focusNode)) return undefined;
+  const anchor = placeOf(root, anchorNode, anchorOffset);
+  const focus = placeOf(root, focusNode, focusOffset);
+  return anchor === undefined || focus === undefined ? undefined : { anchor, focus };
+}
+
+/** A range of the DOM (the browser's target ranges) in the text. */
+export function selectionOfRange(root: HTMLElement, range: StaticRange): DocSelection | undefined {
+  const anchor = placeOf(root, range.startContainer, range.startOffset);
+  const focus = placeOf(root, range.endContainer, range.endOffset);
+  return anchor === undefined || focus === undefined ? undefined : { anchor, focus };
+}
+
+/** Puts the DOM's selection where the document's is; false when a paragraph is not drawn. */
+export function writeSelection(root: HTMLElement, selection: DocSelection): boolean {
+  const pieces = piecesById(root);
+  const anchor = domOf(pieces, selection.anchor);
+  const focus = domOf(pieces, selection.focus);
+  if (anchor === undefined || focus === undefined) return false;
+  const dom = root.ownerDocument.getSelection();
+  if (dom === null) return false;
+  if (
+    dom.anchorNode === anchor.node &&
+    dom.anchorOffset === anchor.offset &&
+    dom.focusNode === focus.node &&
+    dom.focusOffset === focus.offset
+  ) {
+    return true;
+  }
+  dom.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+  return true;
+}
+
+/** A DOM range over the text from one place to another. */
+export function rangeOf(
+  pieces: ReadonlyMap<string, HTMLElement[]>,
+  from: Place,
+  to: Place,
+): Range | undefined {
+  const start = domOf(pieces, from);
+  const end = domOf(pieces, to);
+  if (start === undefined || end === undefined) return undefined;
+  const range = new Range();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return range;
+}
+
+/** The place nearest a point on the screen, in the text. */
+export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | undefined {
+  const pieces = [...root.querySelectorAll<HTMLElement>('p[data-p]')];
+  if (pieces.length === 0) return undefined;
+  // The piece nearest the point up and down, the point brought inside it.
+  let best = pieces[0] as HTMLElement;
+  let distance = Infinity;
+  for (const piece of pieces) {
+    const box = piece.getBoundingClientRect();
+    const d = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+    if (d < distance) {
+      distance = d;
+      best = piece;
+    }
+    if (d === 0) break;
+  }
+  const box = best.getBoundingClientRect();
+  const inX = Math.min(Math.max(x, box.left + 1), box.right - 1);
+  const inY = Math.min(Math.max(y, box.top + 1), box.bottom - 1);
+  const doc = root.ownerDocument;
+  const position = doc.caretPositionFromPoint?.(inX, inY);
+  if (position !== null && position !== undefined && best.contains(position.offsetNode)) {
+    return placeOf(root, position.offsetNode, position.offset);
+  }
+  const range = doc.caretRangeFromPoint?.(inX, inY);
+  if (range !== null && range !== undefined && best.contains(range.startContainer)) {
+    return placeOf(root, range.startContainer, range.startOffset);
+  }
+  return {
+    paragraph: best.dataset['p'] ?? '',
+    at: y > box.bottom ? numberOf(best, 'to') : numberOf(best, 'from'),
+  };
+}
+
+type Box = { top: number; bottom: number };
+
+/** The lines of a piece, top to bottom, each as high as the text on it reaches. */
+function linesOf(piece: HTMLElement): Box[] {
+  const range = new Range();
+  range.selectNodeContents(piece);
+  const boxes = [...range.getClientRects()]
+    .filter((r) => r.height > 0 && r.width >= 0)
+    .toSorted((a, b) => a.top - b.top);
+  const lines: Box[] = [];
+  for (const box of boxes) {
+    const last = lines.at(-1);
+    // A box below the line so far starts the next one; one beside it (a larger run) is on it.
+    if (last !== undefined && box.top < last.bottom - 0.5) {
+      last.bottom = Math.max(last.bottom, box.bottom);
+      last.top = Math.min(last.top, box.top);
+    } else {
+      lines.push({ top: box.top, bottom: box.bottom });
+    }
+  }
+  return lines;
+}
+
+/** Where each line of a piece starts and ends, its content's top to its bottom, on screen. */
+function lineBounds(piece: HTMLElement, scale: number): number[] {
+  const box = piece.getBoundingClientRect();
+  const style = getComputedStyle(piece);
+  // The padding is in CSS pixels; the box is as shown, zoomed (`scale`).
+  const top = box.top + Number.parseFloat(style.paddingTop) * scale;
+  const bottom = box.bottom - Number.parseFloat(style.paddingBottom) * scale;
+  const lines = linesOf(piece);
+  if (lines.length <= 1) return [top, bottom];
+  const bounds = [top];
+  for (let i = 1; i < lines.length; i++) {
+    bounds.push(((lines[i - 1]?.bottom ?? top) + (lines[i]?.top ?? bottom)) / 2);
+  }
+  bounds.push(bottom);
+  return bounds;
+}
+
+/** Each line's height of a paragraph drawn in these pieces, in CSS pixels. */
+export function lineHeights(pieces: readonly HTMLElement[], scale: number): number[] {
+  const heights: number[] = [];
+  for (const piece of pieces) {
+    const bounds = lineBounds(piece, scale);
+    for (let i = 1; i < bounds.length; i++) {
+      heights.push(((bounds[i] ?? 0) - (bounds[i - 1] ?? 0)) / scale);
+    }
+  }
+  return heights;
+}
+
+/** The offset in its paragraph's text where line `line` (from 0) of these pieces starts. */
+export function lineStart(
+  pieces: readonly HTMLElement[],
+  line: number,
+  scale: number,
+): number | undefined {
+  let first = 0;
+  for (const piece of pieces) {
+    const bounds = lineBounds(piece, scale);
+    const count = bounds.length - 1;
+    if (line >= first + count) {
+      first += count;
+      continue;
+    }
+    const local = line - first;
+    if (local === 0) return numberOf(piece, 'from');
+    const below = bounds[local] ?? 0;
+    const range = new Range();
+    for (const run of piece.querySelectorAll<HTMLElement>('span[data-at]')) {
+      const text = run.firstChild;
+      if (text === null || text.nodeType !== Node.TEXT_NODE) continue;
+      const length = text.textContent?.length ?? 0;
+      range.selectNodeContents(text);
+      const rects = range.getClientRects();
+      const last = rects[rects.length - 1];
+      if (last === undefined || last.bottom <= below) continue;
+      // The first character below the line's top: where the line starts.
+      let lo = 0;
+      let hi = length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        range.setStart(text, mid);
+        range.setEnd(text, Math.min(length, mid + 1));
+        const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+        if (rect.top >= below - 1) hi = mid;
+        else lo = mid + 1;
+      }
+      if (lo < length) {
+        const code = text.textContent?.charCodeAt(lo) ?? 0;
+        // Not between the two halves of a character.
+        const at = code >= 0xdc00 && code <= 0xdfff ? lo - 1 : lo;
+        return numberOf(run, 'at') + at;
+      }
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** The boxes of the text from one place to another, or its caret's, on screen. */
+export function boxesOf(
+  pieces: ReadonlyMap<string, HTMLElement[]>,
+  from: Place,
+  to: Place,
+  scale: number,
+): DOMRect[] {
+  const range = rangeOf(pieces, from, to);
+  if (range === undefined) return [];
+  if (range.collapsed) {
+    const rect = range.getClientRects()[0];
+    if (rect !== undefined) return [rect];
+    // An empty paragraph's caret: at its start, its line's height.
+    const piece = (pieces.get(to.paragraph) ?? [])[0];
+    if (piece === undefined) return [];
+    const box = piece.getBoundingClientRect();
+    const bounds = lineBounds(piece, scale);
+    const style = getComputedStyle(piece);
+    const left =
+      box.left +
+      (Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.textIndent)) * scale;
+    return [
+      new DOMRect(
+        left,
+        bounds[0] ?? box.top,
+        0,
+        (bounds[1] ?? box.bottom) - (bounds[0] ?? box.top),
+      ),
+    ];
+  }
+  return [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+}

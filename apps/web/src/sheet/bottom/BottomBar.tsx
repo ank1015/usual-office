@@ -53,6 +53,15 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
     });
   }
 
+  function addDocument() {
+    editor.apply({
+      type: 'addTab',
+      id: crypto.randomUUID(),
+      name: nextName('Document'),
+      kind: 'doc',
+    });
+  }
+
   return (
     <footer className="sheet-footer">
       <div className="sheet-bottom x-sheet-bar">
@@ -87,7 +96,7 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
           aria-label="Add"
           aria-haspopup="menu"
           aria-expanded={adding.open}
-          data-tip="Add a sheet or an HTML artifact"
+          data-tip="Add a sheet, an HTML artifact or a document"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();
@@ -118,6 +127,7 @@ export function BottomBar({ status: Status }: { status: ComponentType }) {
               entries={[
                 { label: 'Sheet', icon: 'page:sheet', run: addSheet },
                 { label: 'HTML artifact', icon: 'page:page', run: addPage },
+                { label: 'Document', icon: 'page:doc', run: addDocument },
               ]}
             />
           )}

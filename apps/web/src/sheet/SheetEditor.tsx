@@ -2,6 +2,7 @@ import { type Envelope, type Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { AccountButton } from '../account/AccountButton.tsx';
+import { resetDocView, useDocView } from '../doc/docState.ts';
 import { hrefOf } from '../route.ts';
 import { saveChanges, type SheetFile, updateFile } from '../storage.ts';
 import type { Pending } from '../sync/device.ts';
@@ -244,8 +245,15 @@ export function SheetEditor({
     if (input) input.readOnly = readOnly;
   });
   const { selected } = usePageView();
-  const onPage = editor.sheets.find((s) => s.id === editor.sheet)?.kind === 'html';
-  useReportPresence(sync?.presence, editor, onPage ? selected?.id : undefined);
+  const kind = editor.sheets.find((s) => s.id === editor.sheet)?.kind;
+  const { selection: inText, sheet: docSheet } = useDocView();
+  useReportPresence(
+    sync?.presence,
+    editor,
+    kind === 'html' ? selected?.id : undefined,
+    // In a document, where its caret is (decision 0029).
+    kind === 'doc' && docSheet === editor.sheet ? inText : undefined,
+  );
   const live = useRef(editor);
   useLayoutEffect(() => {
     live.current = editor;
@@ -304,6 +312,7 @@ export function SheetEditor({
   // their full width, their code closed.
   useState(resetViewOptions);
   useState(resetPageView);
+  useState(resetDocView);
   useState(resetPageData);
   // Closing Version History leaves the version it showed.
   useEffect(() => {

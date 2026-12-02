@@ -1,0 +1,81 @@
+// The open document as its ribbon, its status bar and the presence sent read it: the document
+// as last drawn, its selection, the marks chosen for what is typed next, its pages and its
+// zoom. How this person views it, not what the file holds: nothing of it is an operation. The
+// editor (`DocEditor.tsx`) writes it; one document is open at a time.
+
+import type { DocStyle, MarkChanges } from '@usual-office/core';
+import { useSyncExternalStore } from 'react';
+
+import type { DocRibbonActions } from './ribbonState.ts';
+import { DocIndex, type DocSelection, type Place } from './model.ts';
+import { DEFAULT_ZOOM } from './zoom.ts';
+
+export type DocView = {
+  sheet: string | undefined;
+  index: DocIndex | undefined;
+  styles: readonly DocStyle[];
+  selection: DocSelection | undefined;
+  /** Marks chosen with the caret here, for what is typed next (DOCS-EDIT-001). */
+  pending: { place: Place; marks: MarkChanges } | undefined;
+  /** The page the caret is on, from 1, of all of them. */
+  page: number;
+  pages: number;
+  /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
+  zooms: ReadonlyMap<string, number>;
+  /** What the ribbon's controls do, while a document is drawn. */
+  actions: DocRibbonActions | undefined;
+};
+
+const DEFAULTS: DocView = {
+  sheet: undefined,
+  index: undefined,
+  styles: [],
+  selection: undefined,
+  pending: undefined,
+  page: 1,
+  pages: 1,
+  zooms: new Map(),
+  actions: undefined,
+};
+
+let view = DEFAULTS;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function setDocView(next: Partial<DocView>) {
+  const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
+  if (!changed) return;
+  view = { ...view, ...next };
+  for (const listener of listeners) listener();
+}
+
+export function docView(): DocView {
+  return view;
+}
+
+export function useDocView(): DocView {
+  return useSyncExternalStore(subscribe, () => view);
+}
+
+export function zoomOf(of: DocView, sheet: string): number {
+  return of.zooms.get(sheet) ?? DEFAULT_ZOOM;
+}
+
+export function setZoom(sheet: string, zoom: number) {
+  setDocView({ zooms: new Map(view.zooms).set(sheet, zoom) });
+}
+
+/** As a workbook opens. */
+export function resetDocView() {
+  view = DEFAULTS;
+}
+
+/** An empty document's index, for what is drawn before the first. */
+export const NO_DOC = new DocIndex({
+  page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+  paragraphs: [],
+});

@@ -287,4 +287,95 @@
 .doc-content {
   position: absolute;
   inset: 16px 0;
+  cursor: text;
+}
+
+/* The text, the width of a page's text, from the first page's text's top: its pieces are
+   pushed down onto the pages they are on (`layout.ts`). */
+.doc-text {
+  position: absolute;
+  top: var(--doc-margin-top);
+  left: var(--doc-margin-left);
+  width: calc(var(--doc-page-width) - var(--doc-margin-left) - var(--doc-margin-right));
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-kerning: normal;
+}
+
+/* The caret shows where the keyboard is, as in Word: no outline round the text. */
+.editor .doc-text:focus-visible {
+  outline: none;
+}
+
+/* Spacing is padding, never margins: margins are only where a piece is pushed to its page. */
+.doc-p {
+  margin: 0;
+}
+
+/* A list paragraph's label, where its first line hangs: never in the text, so never edited. */
+.doc-p[data-label]::before {
+  display: inline-block;
+  min-width: var(--doc-hang);
+  text-indent: 0;
+  content: attr(data-label);
+}
+
+/* ─── Others in the document ───────────────────────────────────────────────────────────── */
+
+.doc-peers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.doc-peer[data-idle] {
+  opacity: 0.4;
+}
+
+.doc-peer-selection {
+  position: absolute;
+  background: var(--peer);
+  opacity: 0.25;
+}
+
+.doc-peer-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--peer);
+  pointer-events: auto;
+}
+
+/* Wider than the caret, for the pointer to find it. */
+.doc-peer-caret::before {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+}
+
+.doc-content[data-picking] .doc-peer-caret {
+  pointer-events: none;
+}
+
+.doc-peer-name {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  padding: 0 5px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--peer);
+  color: #fff;
+  font-family: var(--x-font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--x-fast) var(--x-ease);
+}
+
+.doc-peer-caret:hover .doc-peer-name,
+.doc-peer-name[data-shown] {
+  opacity: 1;
 }
