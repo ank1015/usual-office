@@ -6,7 +6,7 @@ import { useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
 import { useDocView, zoomOf } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
-import { pictureSelection, resized, type PictureChange } from './edits.ts';
+import { fitPicture, pictureSelection, resized, type PictureChange } from './edits.ts';
 import type { Picture } from './files.ts';
 import { PictureOptions } from './PictureOptions.tsx';
 import './picture.css';
@@ -130,7 +130,7 @@ function EditablePicture({
       handle,
       pointsPerPixel,
       limit,
-      size: { width: width * pointsPerPixel, height: height * pointsPerPixel },
+      size: fitPicture({ width: width * pointsPerPixel, height: height * pointsPerPixel }, limit),
       commit: editing.begin(place),
     };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -148,7 +148,8 @@ function EditablePicture({
     drag.current = undefined;
     setPreview(undefined);
     if (commit && (event.clientX !== start.x || event.clientY !== start.y)) {
-      start.commit({ size: sizeAt(event, start) });
+      // Shift can be released after the last movement. Keep the size the person saw.
+      start.commit({ size: preview?.size ?? sizeAt(event, start) });
     }
   }
 
