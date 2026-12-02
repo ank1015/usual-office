@@ -9,7 +9,7 @@
 
 import './doc.css';
 
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 
 import { LETTER, type PageSize, pixels } from './pages.ts';
 
@@ -17,12 +17,15 @@ export function DocPages({
   pages,
   zoom,
   page = LETTER,
+  contentRef,
   children,
 }: {
   pages: number;
   /** In percent. */
   zoom: number;
   page?: PageSize | undefined;
+  /** What is drawn over the pages, for its editor to find where things are. */
+  contentRef?: Ref<HTMLDivElement> | undefined;
   children?: ReactNode;
 }) {
   const { margins } = page;
@@ -41,7 +44,9 @@ export function DocPages({
         {Array.from({ length: Math.max(1, pages) }, (_, i) => (
           <div key={i} className="doc-page" aria-hidden="true" />
         ))}
-        <div className="doc-content">{children}</div>
+        <div ref={contentRef} className="doc-content">
+          {children}
+        </div>
       </div>
     </div>
   );

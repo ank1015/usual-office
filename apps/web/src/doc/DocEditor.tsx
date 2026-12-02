@@ -1,0 +1,115 @@
+// A document's text, edited as in Word (decision 0029, DOCS-EDIT): its paragraphs drawn over
+// its pages (`DocPages.tsx`) in one element the browser edits (`contenteditable`), each in
+// pieces, one a page (`layout.ts`), its runs as spans (`Piece.tsx`). Nothing typed changes the
+// DOM itself: each thing done is caught before the browser does it and made operations, applied
+// through the editor's `apply`, one change each (`controller.ts`), and the paragraphs it
+// changed are drawn again. What a keyboard in another language composes is the exception: the
+// browser draws it as it is composed, and it is put in the document when it is done.
+
+import type { Doc } from '@usual-office/core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { useEditor } from '../sheet/editor.tsx';
+import { DocController, readDoc } from './controller.ts';
+import { setDocView, useDocView, zoomOf } from './docState.ts';
+import { DocPages } from './DocPages.tsx';
+import { DocIndex, styleOf, stylesByName } from './model.ts';
+import { PeerMarks } from './PeerMarks.tsx';
+import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
+
+const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1 };
+
+export function DocEditor() {
+  const editor = useEditor();
+  const { workbook, sheet, version, onTravel, onReceive, keyboard } = editor;
+  const view = useDocView();
+  const zoom = zoomOf(view, sheet);
+  const scale = zoom / 100;
+  const root = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+
+  const [layout, setLayout] = useState(NOT_LAID_OUT);
+  const [frozen, setFrozen] = useState<Doc | undefined>(undefined);
+  // How many times each paragraph was drawn again from scratch (its pieces' `key`).
+  const [redrawn, setRedrawn] = useState<ReadonlyMap<string, number>>(new Map());
+  const [fonts, setFonts] = useState(0);
+  const [control] = useState(
+    () =>
+      new DocController({
+        setLayout,
+        setFrozen,
+        redraw: (id) => setRedrawn((old) => new Map(old).set(id, (old.get(id) ?? 0) + 1)),
+        refresh: () => setFonts((n) => n + 1),
+      }),
+  );
+
+  const fresh = useMemo(
+    () => (version >= 0 ? readDoc({ workbook, sheet }) : undefined),
+    [workbook, sheet, version],
+  );
+  const doc = frozen ?? fresh;
+  const index = useMemo(() => (doc === undefined ? undefined : new DocIndex(doc)), [doc]);
+  const styleList = useMemo(() => workbook.docStyles(), [workbook]);
+  const styles = useMemo(() => stylesByName(styleList), [styleList]);
+
+  useLayoutEffect(() => {
+    control.update({ editor, index, styles, layout, scale, page: doc?.page });
+  });
+  useLayoutEffect(() => control.attach(root.current, content.current), [control]);
+  useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
+  useLayoutEffect(() => control.open(sheet), [control, sheet]);
+  useLayoutEffect(() => {
+    setDocView({ actions: control.actions, index, styles: styleList });
+  }, [control, index, styleList]);
+  useEffect(() => onTravel(control.travelled), [control, onTravel]);
+  useEffect(() => onReceive(control.received), [control, onReceive]);
+
+  // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
+  useLayoutEffect(
+    () => control.layOut({ index, styles, scale, layout, fonts, redrawn }),
+    [control, index, styles, scale, layout, fonts, redrawn],
+  );
+  const selected = view.sheet === sheet ? view.selection : undefined;
+  useLayoutEffect(
+    () => control.afterDrawing(selected, layout, index),
+    [control, selected, layout, index],
+  );
+
+  if (doc === undefined || index === undefined) return null;
+  const pieces = index.paragraphs.flatMap((paragraph) => {
+    const style = styleOf(styles, paragraph);
+    const json = JSON.stringify(paragraph);
+    const again = redrawn.get(paragraph.id) ?? 0;
+    return piecesOf(paragraph, layout.pieces).map((piece) => (
+      <Piece
+        key={`${paragraph.id}:${piece.first ? 0 : piece.from}:${again}`}
+        paragraph={paragraph}
+        json={json}
+        style={style}
+        from={piece.from}
+        to={piece.to}
+        first={piece.first}
+        last={piece.last}
+        margin={piece.margin}
+      />
+    ));
+  });
+
+  return (
+    <DocPages pages={layout.pages} zoom={zoom} page={doc.page} contentRef={content}>
+      <div
+        ref={root}
+        className="doc-text"
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
+        aria-label="Document"
+        spellCheck
+      >
+        {pieces}
+      </div>
+      <PeerMarks root={root} index={index} layout={layout} scale={scale} />
+    </DocPages>
+  );
+}

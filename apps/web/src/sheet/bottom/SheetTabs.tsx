@@ -1,3 +1,4 @@
+import type { SheetKind } from '@usual-office/core';
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -5,6 +6,13 @@ import { TabDots } from '../presence/TabDots.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { TabMenu, type TabMenuTarget } from './TabMenu.tsx';
+
+/** Each kind's icon, on its tab and in the Add menu. */
+export const TAB_ICONS: Record<SheetKind, string> = {
+  sheet: 'page:sheet',
+  html: 'page:page',
+  doc: 'page:doc',
+};
 
 type Props = {
   onDelete: (id: string) => void;
@@ -200,7 +208,7 @@ export function SheetTabs({ onDelete }: Props) {
               {/* As wide as the name in bold, whichever tab is active: opening another sheet
                   does not move the tabs. */}
               <span className="tab-kind">
-                <Icon icon={kind === 'html' ? 'page:page' : 'page:sheet'} size={16} />
+                <Icon icon={TAB_ICONS[kind]} size={16} />
               </span>
               <span className="tab-name" data-name={name}>
                 {name}
