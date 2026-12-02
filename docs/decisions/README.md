@@ -35,6 +35,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0028 | [An agent sees a page by a preview link it opens, not a picture the server takes](0028-preview-links-not-pictures.md)               |
 | 0029 | [Documents: a tab of paragraphs, edited as text, merged by the engine](0029-documents.md)                                           |
 | 0030 | [A document's blocks (tables, a table of contents), its other parts and objects in its text](0030-documents-blocks-and-objects.md)  |
+| 0031 | [Comments on a document's text, and suggestions to accept or reject](0031-comments-and-suggestions-in-documents.md)                 |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
