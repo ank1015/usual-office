@@ -101,6 +101,20 @@ describe('devices', () => {
     expect(peers.some((p) => p.presence?.element === 'u12')).toBe(true);
   });
 
+  test('in a document, the selection in its text is passed on (decision 0029)', async () => {
+    const file = await upload(server, sam);
+    const a = await join(file, sam);
+    const b = await join(file, sam, [a]);
+    const text = { anchor: { paragraph: 'p1', at: 2 }, focus: { paragraph: 'p7a3', at: 0 } };
+    a.send({ type: 'presence', presence: { ...at(0, 0), text } });
+    expect((await b.presence('peer')).peer.presence).toEqual({ ...at(0, 0), text });
+    // Kept for one who joins after.
+    const c = await Device.open(server, file, sam);
+    await c.hello(file);
+    const { peers } = await c.presence('peers');
+    expect(peers.some((p) => p.presence?.text?.focus.paragraph === 'p7a3')).toBe(true);
+  });
+
   test("a device that joins is sent everyone else's (`peers`), and the others are told of it", async () => {
     const { file, devices } = await room(2);
     const [a, b] = devices as [Device, Device];
@@ -191,6 +205,20 @@ describe('devices', () => {
       { ...at(0, 0), element: '' },
       { ...at(0, 0), element: 'has space' },
       { ...at(0, 0), element: 7 },
+      { ...at(0, 0), text: { anchor: { paragraph: 'p1', at: 0 } } },
+      {
+        ...at(0, 0),
+        text: { anchor: { paragraph: '', at: 0 }, focus: { paragraph: 'p1', at: 0 } },
+      },
+      {
+        ...at(0, 0),
+        text: { anchor: { paragraph: 'p1', at: -1 }, focus: { paragraph: 'p1', at: 0 } },
+      },
+      {
+        ...at(0, 0),
+        text: { anchor: { paragraph: 'p1', at: 0.5 }, focus: { paragraph: 'p1', at: 0 } },
+      },
+      { ...at(0, 0), text: 'p1' },
     ];
     for (const presence of junk) {
       const device = await Device.open(server, file, sam);
