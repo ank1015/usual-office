@@ -5,6 +5,7 @@
 import init, {
   cellStyleCatalog as wasmCellStyleCatalog,
   changeDecimals as wasmChangeDecimals,
+  docFromDocx as wasmDocFromDocx,
   engineVersion as wasmEngineVersion,
   fileVersion,
   formatNumber as wasmFormatNumber,
@@ -59,6 +60,7 @@ import type {
   Page,
   Doc,
   DocStyle,
+  DocxRead,
   InsertChartData,
   PivotData,
   PivotTable,
@@ -223,6 +225,8 @@ export type {
   DocMargins,
   DocPage,
   DocStyle,
+  DocxLeftOut,
+  DocxRead,
   MarkChanges,
   Marks,
   NumberingFormat,
@@ -370,6 +374,14 @@ export class Workbook implements Disposable {
   /** The workbook a file holds, of this version or an earlier one. */
   static fromJson(json: string): Workbook {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
+  }
+
+  /**
+   * A new workbook whose one tab is a document, of this ID and name, with this content and on
+   * its page: as a Word file read with `docFromDocx` opens.
+   */
+  static fromDoc(id: string, name: string, doc: Doc): Workbook {
+    return new Workbook(call(() => WasmWorkbook.fromDoc(id, name, doc))).#clocked();
   }
 
   /**
@@ -546,6 +558,14 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.doc(sheet));
   }
 
+  /**
+   * A document's Word file (.docx): its paragraphs, styles, lists and page, as Word, Google Docs
+   * and LibreOffice open them. The same document always gives the same bytes.
+   */
+  docx(sheet: string): Uint8Array {
+    return call(() => this.#inner.docx(sheet));
+  }
+
   /** The paragraph styles a document can use, in the order the app lists them. */
   docStyles(): DocStyle[] {
     return call(() => this.#inner.docStyles());
@@ -702,6 +722,15 @@ export class Workbook implements Disposable {
   [Symbol.dispose](): void {
     this.free();
   }
+}
+
+/**
+ * A Word file (.docx) read into a document's content (`doc`, its paragraphs `p1`, `p2`, … as
+ * `setDoc` and `Workbook.fromDoc` take them), with what it had that a document cannot hold,
+ * counted (`leftOut`). Refused with `invalid_docx` when it is not a Word file this reads.
+ */
+export function docFromDocx(bytes: Uint8Array): DocxRead {
+  return call(() => wasmDocFromDocx(bytes));
 }
 
 /** A cell's address as people write it, such as `B3`. */
