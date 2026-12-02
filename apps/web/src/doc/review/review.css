@@ -102,3 +102,8 @@
 .doc-p[data-joined] + .doc-p > br {
   display: none;
 }
+
+.doc-review-card[aria-current='true'] {
+  border-color: #7252a3;
+  box-shadow: inset 3px 0 #7252a3;
+}

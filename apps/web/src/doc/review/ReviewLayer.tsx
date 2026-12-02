@@ -20,7 +20,7 @@ export function ReviewLayer({
   index: DocIndex;
   scale: number;
 }) {
-  const { editor, changes, threads, thread, view, viewing, decide } = useReview();
+  const { editor, changes, threads, thread, current, view, viewing, decide } = useReview();
   const { person, markup } = useContext(ReviewAppearance);
   const pane = usePaneId();
   const marks = useRef<HTMLDivElement>(null);
@@ -142,10 +142,17 @@ export function ReviewLayer({
               className="doc-review-card"
               role="dialog"
               aria-label="Comment"
+              aria-current={thread?.id === t.id || undefined}
               onFocus={() => setDocView({ activeThread: t.id })}
               onPointerDown={(e) => {
-                if (e.target instanceof Element && !e.target.closest('button,textarea,input'))
-                  selectRange(t);
+                if (
+                  e.target instanceof Element &&
+                  e.target.closest('button,textarea,input,select,a')
+                )
+                  return;
+                e.preventDefault();
+                selectRange(t);
+                editor.focusGrid();
                 setDocView({ activeThread: t.id });
               }}
             >
@@ -158,6 +165,14 @@ export function ReviewLayer({
             data-key={'s' + change.id}
             aria-label="Suggestion"
             className="doc-review-card doc-revision"
+            aria-current={current?.id === change.id || undefined}
+            onPointerDown={(e) => {
+              if (e.target instanceof Element && e.target.closest('button')) return;
+              e.preventDefault();
+              selectRange(change);
+              setDocView({ activeRevision: change.id });
+              editor.focusGrid();
+            }}
           >
             <div className="doc-revision-by">
               <strong style={{ color: person(change.author).color }}>
