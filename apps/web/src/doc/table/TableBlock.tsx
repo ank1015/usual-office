@@ -18,6 +18,9 @@ export function TableBlock({
   selected,
   cellValues,
   print = false,
+  linked,
+  linkedSelected,
+  selectLinked,
 }: {
   grid: TableGrid;
   part: ReturnType<typeof tablePages>[number];
@@ -27,6 +30,9 @@ export function TableBlock({
   selected?: DocSelection | undefined;
   cellValues: CellValues;
   print?: boolean;
+  linked?: string | undefined;
+  linkedSelected?: boolean;
+  selectLinked?: (() => void) | undefined;
 }) {
   const { table } = grid;
   const first =
@@ -58,7 +64,7 @@ export function TableBlock({
                 key={cell.id}
                 colSpan={p.right - p.col}
                 rowSpan={Math.min(end, p.bottom) - r}
-                data-doc-cell={!replica && !print ? cell.id : undefined}
+                data-doc-cell={!linked && !replica && !print ? cell.id : undefined}
                 data-selected={shaded.has(p) || undefined}
                 style={cellLook(cell, r, look)}
               >
@@ -88,11 +94,13 @@ export function TableBlock({
                         first
                         last
                         margin={0}
-                        replica={replica}
+                        replica={replica || !!linked}
                       />
                     );
                   })}
-                {!print && !replica && <ColumnBorder table={table} column={p.right - 1} />}
+                {!linked && !print && !replica && (
+                  <ColumnBorder table={table} column={p.right - 1} />
+                )}
               </td>
             );
           })}
@@ -104,7 +112,50 @@ export function TableBlock({
     <div style={columnStyle(part)}>
       <table
         className="doc-table"
-        aria-label="Document table"
+        aria-label={linked ? 'Sheet Table ' + linked : 'Document table'}
+        contentEditable={linked ? false : undefined}
+        data-sheet-table={linked}
+        data-linked-selected={(linked && linkedSelected) || undefined}
+        tabIndex={linked ? 0 : undefined}
+        onMouseDown={
+          linked
+            ? (e) => {
+                e.preventDefault();
+                e.currentTarget.focus({ preventScroll: true });
+              }
+            : undefined
+        }
+        onFocus={linked ? selectLinked : undefined}
+        onClick={linked ? selectLinked : undefined}
+        onPasteCapture={
+          linked
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            : undefined
+        }
+        onCutCapture={
+          linked
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            : undefined
+        }
+        onKeyDownCapture={
+          linked
+            ? (e) => {
+                if (
+                  e.key !== 'Tab' &&
+                  !((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase()))
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }
+            : undefined
+        }
         style={{
           width: width + 'pt',
           maxWidth: 'var(--doc-table-max-width)',

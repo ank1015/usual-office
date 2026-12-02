@@ -23,6 +23,7 @@ export type DocView = {
   parts: PartCommands | undefined;
   marginPage: number;
   sheet: string | undefined;
+  sheetTable: string | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
   styles: readonly DocStyle[];
@@ -64,6 +65,7 @@ const DEFAULTS: DocView = {
   parts: undefined,
   marginPage: 1,
   sheet: undefined,
+  sheetTable: undefined,
   body: undefined,
   index: undefined,
   styles: [],

@@ -4,6 +4,8 @@ import type { Part } from './indexes.ts';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
+import { setDocView } from '../docState.ts';
+import { setRibbonTab } from '../../sheet/ribbon/commands.ts';
 import { Contents } from './Contents.tsx';
 import { DocumentFields, FieldPage } from './Fields.tsx';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
@@ -15,7 +17,7 @@ export function DocumentText({
   flowRef,
   bodyRef,
 }: {
-  drawing: PartsDrawing & { tableStyles: DocTableStyle[] };
+  drawing: PartsDrawing & { tableStyles: DocTableStyle[]; selectedSheetTable: string | undefined };
   part: Part | undefined;
   flowRef: Ref<HTMLDivElement>;
   bodyRef: Ref<HTMLDivElement>;
@@ -39,6 +41,13 @@ export function DocumentText({
           aria-label="Document"
           aria-multiline="true"
           spellCheck
+          onMouseDownCapture={(e) => {
+            if (
+              drawing.selectedSheetTable &&
+              !(e.target instanceof Element && e.target.closest('[data-sheet-table]'))
+            )
+              setDocView({ sheetTable: undefined });
+          }}
           onMouseDown={(e) => {
             if (!part) return;
             e.preventDefault();
@@ -64,10 +73,22 @@ export function DocumentText({
               );
             const grid = body.tables.get(block.id);
             if (!grid) return null;
-            const look = drawing.tableStyles.find((s) => s.name === (block.style ?? 'Table Grid'));
-            return tablePages(block, layout.pieces).map((section) => (
+            const look = drawing.tableStyles.find(
+              (s) => s.name === (grid.table.style ?? 'Table Grid'),
+            );
+            return tablePages(grid.table, layout.pieces).map((section) => (
               <FieldPage key={block.id + ':' + section.start} value={section.page}>
                 <TableBlock
+                  linked={block.kind === 'sheetTable' ? block.ref : undefined}
+                  linkedSelected={drawing.selectedSheetTable === block.id}
+                  selectLinked={
+                    part === undefined
+                      ? () => {
+                          setDocView({ sheetTable: block.id });
+                          setRibbonTab({ tab: 'Table Design', collapsed: false });
+                        }
+                      : undefined
+                  }
                   grid={grid}
                   part={section}
                   styles={styles}

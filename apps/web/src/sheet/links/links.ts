@@ -56,18 +56,22 @@ function goToPlace(editor: Editor, url: string) {
   const found = resolvePlace(editor.workbook, editor.sheets, editor.sheet, url);
   if (found === undefined) return;
   const range = found.range ?? { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+  goToRange(editor, found.sheet.id, range);
+}
+
+export function goToRange(editor: Editor, sheet: string, range: Range) {
   const active = { row: range.startRow, col: range.startCol };
   const select = () => {
     // Scrolled to its first cell, then the whole range selected.
     editor.goToCell.current?.(active);
     editor.setSelection({ active, prior: [], last: range });
   };
-  if (found.sheet.id === editor.sheet) {
+  if (sheet === editor.sheet) {
     select();
     editor.focusGrid();
     return;
   }
-  editor.openSheet(found.sheet.id);
+  editor.openSheet(sheet);
   editor.setSelection({ active, prior: [], last: range });
   // The sheet's grid is made afresh: it scrolls once it is there.
   requestAnimationFrame(select);

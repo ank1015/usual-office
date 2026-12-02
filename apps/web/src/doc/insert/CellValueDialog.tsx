@@ -1,3 +1,4 @@
+import { CoreError } from '@usual-office/core';
 import { useState } from 'react';
 
 import { useEditor } from '../../sheet/editor.tsx';
@@ -10,25 +11,79 @@ import { cellAddressPart, cellSource, readCellValue } from './cellValues.ts';
 import { insertTarget, insertionMarks } from './insertEdit.ts';
 
 export function openCellValue() {
-  const target = insertTarget();
-  if (target === undefined) return;
-  openDialog((close) => <CellValueDialog editor={target.finder} close={close} />);
+  openWorkbookDialog(false);
+}
+export function openSheetTable() {
+  openWorkbookDialog(true);
 }
 
-function CellValueDialog({ editor, close }: { editor: DocFinder; close: () => void }) {
+function openWorkbookDialog(table: boolean) {
+  const target = insertTarget();
+  if (target === undefined) return;
+  if (
+    table &&
+    !target.index.doc.blocks.some(
+      (b) => b.kind === 'paragraph' && b.id === target.selection.focus.paragraph,
+    )
+  )
+    return;
+  openDialog((close) => <WorkbookDialog table={table} editor={target.finder} close={close} />);
+}
+
+function WorkbookDialog({
+  table,
+  editor,
+  close,
+}: {
+  table: boolean;
+  editor: DocFinder;
+  close: () => void;
+}) {
   const { workbook, sheet, sheets, focusGrid } = useEditor();
   const [input, setInput] = useState('');
   const ref = input.trim();
   const source = cellSource(ref, sheets);
-  const valid =
-    source !== undefined &&
-    cellAddressPart(ref) !== undefined &&
-    readCellValue(workbook, sheet, ref) !== undefined;
+  const [formatting, setFormatting] = useState(true);
+  function validRange() {
+    try {
+      workbook.docSheetRange(ref);
+      return true;
+    } catch (error) {
+      if (!(error instanceof CoreError)) throw error;
+      return false;
+    }
+  }
+  const valid = table
+    ? validRange()
+    : source !== undefined &&
+      cellAddressPart(ref) !== undefined &&
+      readCellValue(workbook, sheet, ref) !== undefined;
 
   function insert() {
     const target = insertTarget();
     if (!valid || target === undefined || target.finder !== editor) return;
     const { index, selection } = target;
+    if (table) {
+      const after = selection.focus.paragraph;
+      if (!index.doc.blocks.some((b) => b.kind === 'paragraph' && b.id === after)) return;
+      if (
+        !editor.perform({
+          ops: [
+            {
+              type: 'insertParagraphs',
+              sheet,
+              after,
+              paragraphs: [{ kind: 'sheetTable', id: crypto.randomUUID(), ref, formatting }],
+            },
+          ],
+          selection,
+        })
+      )
+        return;
+      close();
+      queueMicrotask(focusGrid);
+      return;
+    }
     const edit = typeText(index, target.sheet, selection, OBJECT_CHARACTER, {
       ...insertionMarks(index, selection),
       object: { kind: 'cell', ref },
@@ -40,16 +95,16 @@ function CellValueDialog({ editor, close }: { editor: DocFinder; close: () => vo
 
   return (
     <RibbonDialog
-      title="Insert Cell Value"
+      title={table ? 'Insert Sheet Table' : 'Insert Cell Value'}
       className="doc-insert-dialog"
       close={close}
       submit={insert}
       action="Insert"
       disabled={!valid}
     >
-      <RibbonField label="Cell">
+      <RibbonField label={table ? 'Range' : 'Cell'}>
         <input
-          placeholder="Sheet1!A1"
+          placeholder={table ? 'Data!A1:D12' : 'Sheet1!A1'}
           spellCheck={false}
           value={input}
           onChange={(e) => setInput(e.currentTarget.value)}
@@ -61,7 +116,9 @@ function CellValueDialog({ editor, close }: { editor: DocFinder; close: () => vo
           onChange={(e) => {
             const picked = sheets.find((s) => s.id === e.currentTarget.value);
             if (picked !== undefined)
-              setInput(`${sheetPrefix(picked.name)}${cellAddressPart(ref) ?? 'A1'}`);
+              setInput(
+                `${sheetPrefix(picked.name)}${table ? ref.slice(ref.lastIndexOf('!') + 1) || 'A1:B2' : (cellAddressPart(ref) ?? 'A1')}`,
+              );
           }}
         >
           <option value="" disabled>
@@ -76,6 +133,16 @@ function CellValueDialog({ editor, close }: { editor: DocFinder; close: () => vo
             ))}
         </select>
       </RibbonField>
+      {table && (
+        <label>
+          <input
+            type="checkbox"
+            checked={formatting}
+            onChange={(e) => setFormatting(e.currentTarget.checked)}
+          />{' '}
+          Use the sheet's formatting
+        </label>
+      )}
     </RibbonDialog>
   );
 }

@@ -21,6 +21,7 @@ import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
 import { readCellValues } from './insert/cellValues.ts';
+import { TableGrid } from './table/grid.ts';
 import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
@@ -70,7 +71,14 @@ export function DocEditor() {
 
   const liveIndex = useMemo(() => {
     const doc = version >= 0 ? readDoc({ workbook, sheet }) : undefined;
-    return doc === undefined ? undefined : new DocIndex(doc);
+    if (doc === undefined) return undefined;
+    const index = new DocIndex(doc);
+    // Include projected rows in page flow, while keeping their paragraphs outside the editing index.
+    for (const block of doc.blocks) {
+      if (block.kind === 'sheetTable')
+        index.tables.set(block.id, new TableGrid(workbook.docSheetTable(sheet, block.id)));
+    }
+    return index;
   }, [workbook, sheet, version]);
   // Only the drawing freezes. Peer changes still rebase the composing selection on live text.
   const index = frozen ?? liveIndex;
@@ -182,6 +190,7 @@ export function DocEditor() {
     tableStyles,
     cellValues,
     selected,
+    selectedSheetTable: view.sheetTable,
     styles,
     layout,
     commands: control.parts,

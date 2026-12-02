@@ -10,10 +10,13 @@ import {
   RibbonTab,
 } from '../../sheet/ribbon/controls.tsx';
 import { colorEntries } from '../../sheet/ribbon/home/colors.tsx';
-import { useDocView } from '../docState.ts';
+import { goToRange } from '../../sheet/links/links.ts';
+import { cellSource } from '../insert/cellValues.ts';
+import { setDocView, useDocView } from '../docState.ts';
 import { runTable } from './actions.ts';
 import {
   canMerge,
+  cellCaret,
   cellSettings,
   deleteBand,
   insertBand,
@@ -50,6 +53,88 @@ function Tile({ look }: { look: DocTableStyle }) {
   );
 }
 
+function StyleGallery({
+  looks,
+  current,
+  choose,
+}: {
+  looks: DocTableStyle[];
+  current: string;
+  choose: (style: string) => void;
+}) {
+  return (
+    <Group name="Table Styles">
+      <div className="doc-table-gallery" role="radiogroup" aria-label="Table styles">
+        {looks.map((look) => (
+          <button
+            key={look.name}
+            type="button"
+            role="radio"
+            aria-checked={look.name === current}
+            aria-label={look.name}
+            data-tip={look.name}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              choose(look.name);
+            }}
+          >
+            <Tile look={look} />
+          </button>
+        ))}
+      </div>
+    </Group>
+  );
+}
+
+export function SheetTableDesign() {
+  const editor = useEditor();
+  const { sheetTable, index, finder, mode } = useDocView();
+  const block = index?.doc.blocks.find((b) => b.id === sheetTable);
+  if (block?.kind !== 'sheetTable') return null;
+  const sheet = editor.sheet;
+  const canEdit = mode === 'Editing';
+  return (
+    <RibbonTab label="Table Design">
+      <Group name="Workbook">
+        <Button
+          label="Edit in Sheet"
+          text
+          icon="doc:cell-value"
+          disabled={!cellSource(block.ref, editor.sheets)}
+          onClick={() => {
+            const source = editor.workbook.docSheetRange(block.ref);
+            goToRange(editor, source.sheet, source.range);
+          }}
+        />
+        <Button
+          label="Convert to Table"
+          text
+          icon="insert:table"
+          disabled={!canEdit}
+          onClick={() => {
+            const table = editor.workbook.docSheetTable(sheet, block.id);
+            if (
+              finder?.perform({
+                ops: [{ type: 'convertSheetTable', sheet, block: { kind: 'table', ...table } }],
+                selection: cellCaret(table.rows[0]?.cells[0]),
+              })
+            ) {
+              setDocView({ sheetTable: undefined });
+              editor.focusGrid();
+            }
+          }}
+        />
+      </Group>
+      {!block.formatting && canEdit && (
+        <StyleGallery
+          looks={editor.workbook.docTableStyles()}
+          current={block.style ?? 'Table Grid'}
+          choose={(style) => editor.apply({ type: 'setSheetTable', sheet, table: block.id, style })}
+        />
+      )}
+    </RibbonTab>
+  );
+}
 export function TableDesign() {
   const selected = useTable();
   const { workbook, focusGrid } = useEditor();
@@ -58,27 +143,14 @@ export function TableDesign() {
   const current = selected.grid.table.style ?? 'Table Grid';
   return (
     <RibbonTab label="Table Design">
-      <Group name="Table Styles">
-        <div className="doc-table-gallery" role="radiogroup" aria-label="Table styles">
-          {looks.map((look) => (
-            <button
-              key={look.name}
-              type="button"
-              role="radio"
-              aria-checked={look.name === current}
-              aria-label={look.name}
-              data-tip={look.name}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => {
-                runTable(tableStyle(look.name));
-                focusGrid();
-              }}
-            >
-              <Tile look={look} />
-            </button>
-          ))}
-        </div>
-      </Group>
+      <StyleGallery
+        looks={looks}
+        current={current}
+        choose={(style) => {
+          runTable(tableStyle(style));
+          focusGrid();
+        }}
+      />
       <Group name="Formatting">
         <MenuButton
           label="Shading"
