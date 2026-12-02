@@ -1,6 +1,6 @@
 // How this person views a page, not what the file holds: the width it is shown at, whether its
 // code is open beside it, whether it fills the window alone (`full`, View's Full Screen), how
-// many times it was reloaded (its frame starts again on each), and Edit mode with what is
+// to restart the open frame, and Edit mode with what is
 // selected in it.
 
 import { useSyncExternalStore } from 'react';
@@ -32,7 +32,7 @@ type PageView = {
   device: Device;
   code: boolean;
   full: boolean;
-  reloads: number;
+  reload: (() => void) | undefined;
   /** Edit mode: a click selects an element instead of acting on the page. */
   edit: boolean;
   selected: Selected | undefined;
@@ -46,7 +46,7 @@ const DEFAULTS: PageView = {
   device: 'desktop',
   code: false,
   full: false,
-  reloads: 0,
+  reload: undefined,
   edit: false,
   selected: undefined,
   choose: undefined,
@@ -75,7 +75,7 @@ export function pageView(): PageView {
 }
 
 export function reloadPage() {
-  setPageView({ reloads: view.reloads + 1 });
+  view.reload?.();
 }
 
 /** As a workbook opens. */

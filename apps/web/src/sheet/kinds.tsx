@@ -3,7 +3,7 @@
 // are the open tab's. Every kind the engine has is here, or this does not compile.
 
 import type { SheetKind } from '@usual-office/core';
-import type { ComponentType } from 'react';
+import { type ComponentType, useState } from 'react';
 
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 
@@ -25,14 +25,13 @@ export type TabView = {
   /** Over the tab: its ribbon. */
   Ribbon: ComponentType;
   /** The tab itself, above the tab bar. */
-  Body: ComponentType;
+  Body: ComponentType<{ id: string }>;
   /** Under the tab bar. */
   Status: ComponentType;
   /** What opens over the tab: its menus, cards and panels. */
   Over: ComponentType;
 };
 
-/** A grid's tab starts afresh each time it is opened. */
 function SheetBody() {
   const editor = useEditor();
   return <Grid key={`${editor.sheet}:${editor.opening}`} />;
@@ -63,7 +62,7 @@ export const TAB_VIEWS: Record<SheetKind, TabView> = {
   // A page (decision 0021): over it only the panes and dialogs every tab has.
   html: {
     Ribbon: () => <PageRibbon />,
-    Body: () => <PageBody />,
+    Body: PageBody,
     Status: () => <PageStatus />,
     Over: () => null,
   },
@@ -79,4 +78,30 @@ export const TAB_VIEWS: Record<SheetKind, TabView> = {
 /** How the editor's open tab is shown. */
 export function openTab({ sheet, sheets }: Pick<Editor, 'sheet' | 'sheets'>): TabView {
   return TAB_VIEWS[sheets.find((s) => s.id === sheet)?.kind ?? 'sheet'];
+}
+
+const PAGE_LIMIT = 4;
+
+/** Recency decides which pages stay. A stable order keeps React from moving a live iframe. */
+export function TabBodies() {
+  const editor = useEditor();
+  const { sheet, sheets } = editor;
+  const tab = openTab(editor);
+  const Page = TAB_VIEWS.html.Body;
+  const [recent, setRecent] = useState<string[]>([]);
+  let kept = recent.filter((id) =>
+    sheets.some((s) => s.id === id && s.kind === 'html' && !s.hidden),
+  );
+  if (tab === TAB_VIEWS.html && kept.at(-1) !== sheet) {
+    kept = [...kept.filter((id) => id !== sheet), sheet].slice(-PAGE_LIMIT);
+  }
+  if (kept.length !== recent.length || kept.some((id, i) => id !== recent[i])) setRecent(kept);
+  return (
+    <>
+      {tab !== TAB_VIEWS.html && <tab.Body id={sheet} />}
+      {kept.toSorted().map((id) => (
+        <Page key={id} id={id} />
+      ))}
+    </>
+  );
 }

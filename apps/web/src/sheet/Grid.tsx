@@ -136,6 +136,7 @@ export function Grid() {
       height: rows.total,
     },
     zoom,
+    editor.position,
   );
   const presence = usePresenceLink();
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.

@@ -31,6 +31,7 @@ import {
   useState,
 } from 'react';
 
+import { TabPosition } from './tabPosition.ts';
 import { inPlace, moveSteps, type Step } from '../sync/moving.ts';
 import { envelope } from './changes.ts';
 import { EditStore } from './formula/editStore.ts';
@@ -85,6 +86,7 @@ export type SheetView = {
 };
 
 export type Editor = {
+  position: TabPosition;
   /** The workbook. Read it freely; change it only with `apply`. */
   workbook: Workbook;
   /** The open sheet's ID. */
@@ -130,7 +132,7 @@ export type Editor = {
   receive: (past: Op[], change: () => Changed[]) => void;
   /** A change made here was refused after it was shown (by the order): its refusal is shown. */
   refused: (envelope: Envelope, cause: unknown) => void;
-  /** Opens a sheet: its A1 selected, the keyboard on its cells. */
+  /** Opens a sheet with its last selection and the keyboard on its cells. */
   openSheet: (sheet: string) => void;
   /** Gives the keyboard back to the cells, or to the open tab's own place for it (`keyboard`). */
   focusGrid: () => void;
@@ -205,6 +207,12 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   const [sheets, setSheets] = useState(() => book.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
   const [version, setVersion] = useState(0);
+  const [positions] = useState(() => new Map<string, TabPosition>());
+  const position = useMemo(() => {
+    const kept = positions.get(sheet) ?? new TabPosition();
+    positions.set(sheet, kept);
+    return kept;
+  }, [positions, sheet]);
   const [opening, setOpening] = useState(0);
   const [selection, setSelectionState] = useState(() => single({ row: 0, col: 0 }));
   // The selection as last set, for others' changes that come between renders.
@@ -236,9 +244,18 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   }
 
   function openSheet(id: string) {
+    position.keep({ cells: latestSelection.current });
+    const kept = positions.get(id)?.saved.cells;
+    const layout = kept && book.layout(id);
+    const fits =
+      kept &&
+      layout &&
+      [kept.last, ...kept.prior].every(
+        (r) => r.endRow < layout.rowCount && r.endCol < layout.columnCount,
+      );
     setSheet(id);
-    setSelection(single({ row: 0, col: 0 }));
-    // A fresh grid selects A1 and takes focus, even when reopening the current tab.
+    setSelection(fits ? kept : single({ row: 0, col: 0 }));
+    // The newly mounted editor takes the keyboard, even when reopening the current tab.
     setOpening((n) => n + 1);
   }
 
@@ -268,7 +285,11 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   function changed(what: Changed, ops: Op[], onSheet: string) {
     // The tabs are drawn again only when the list of sheets changed.
     const now = book.sheets();
-    if (what.sheets) setSheets(now);
+    if (what.sheets) {
+      setSheets(now);
+      const ids = new Set(now.map((tab) => tab.id));
+      for (const id of positions.keys()) if (!ids.has(id)) positions.delete(id);
+    }
     setVersion((v) => v + 1);
     const added = ops.findLast(
       (op) => op.type === 'addSheet' || op.type === 'addTab' || op.type === 'duplicateSheet',
@@ -277,12 +298,12 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
       openSheet(added.id);
     } else if (!now.some((s) => s.id === onSheet && !s.hidden)) {
       openSheet(firstShown(now));
+    } else if (onSheet !== sheet) {
+      openSheet(onSheet);
     } else {
       const moved = what.on.find((change) => change.sheet === onSheet);
       const { rowCount, columnCount } =
-        onSheet !== sheet || moved?.all === true || moved?.layout === true
-          ? book.layout(onSheet)
-          : view.layout;
+        moved?.all === true || moved?.layout === true ? book.layout(onSheet) : view.layout;
       const current = latestSelection.current;
       if (
         [...current.prior, current.last].some(
@@ -290,8 +311,6 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
         )
       ) {
         openSheet(onSheet);
-      } else if (onSheet !== sheet) {
-        setSheet(onSheet);
       }
     }
   }
@@ -464,6 +483,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
 
   return {
     workbook: book,
+    position,
     sheet,
     sheets,
     view,

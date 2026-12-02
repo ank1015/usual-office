@@ -11,7 +11,7 @@ import { listVersions, readVersion, type VersionInfo } from '../../storage.ts';
 import { BottomBar } from '../bottom/BottomBar.tsx';
 import { type Editor, EditorContext, useEditorState } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
-import { openTab } from '../kinds.tsx';
+import { openTab, TabBodies } from '../kinds.tsx';
 import { saveWorkbook } from '../ribbon/download.ts';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -263,7 +263,7 @@ function ReadOnly({ workbook }: { workbook: Workbook }) {
   return (
     <EditorContext value={editor}>
       <div ref={shown} className="x-version-view">
-        <tab.Body />
+        <TabBodies />
         <BottomBar status={tab.Status} />
       </div>
     </EditorContext>

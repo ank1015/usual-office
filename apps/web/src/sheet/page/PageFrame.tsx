@@ -68,10 +68,12 @@ export function PageFrame({
   title,
   page,
   onReport,
+  active = true,
 }: {
   id: string;
   title: string;
   page: Page;
+  active?: boolean;
   /** What the page says of itself: what failed, its height, when it settled (the render view's). */
   onReport?: ((report: PageReport) => void) | undefined;
 }) {
@@ -91,9 +93,9 @@ export function PageFrame({
   const opened = useOpenFile();
   const fileId = opened?.serverId ?? opened?.fileId ?? file?.id ?? '';
   const name = file?.name ?? '';
-  const latest = useRef({ editor, page, id, viewOnly, fileId, name });
-  useEffect(() => {
-    latest.current = { editor, page, id, viewOnly, fileId, name };
+  const latest = useRef({ editor, active, id, viewOnly, fileId, name });
+  useLayoutEffect(() => {
+    latest.current = { editor, active, id, viewOnly, fileId, name };
   });
   const limit = useRef(createRateLimiter(WRITES_PER_SECOND, 1000));
   // When the person last acted in the page, as its frame says (decision 0024).
@@ -143,8 +145,8 @@ export function PageFrame({
   }, [page.html]);
 
   useEffect(() => {
-    portRef.current?.postMessage({ kind: 'edit', on: edit });
-  }, [edit]);
+    portRef.current?.postMessage({ kind: 'edit', active, on: active && edit });
+  }, [active, edit]);
 
   // Who else has an element of this page selected: outlined in their colour (decision 0022).
   const peers = usePeers();
@@ -175,9 +177,9 @@ export function PageFrame({
   }, [commentMarks]);
 
   useEffect(() => {
-    if (choose !== undefined)
+    if (active && choose !== undefined)
       portRef.current?.postMessage({ kind: 'select', id: choose.id, reveal: true });
-  }, [choose]);
+  }, [active, choose]);
 
   // After each change: the page's `workbook` is told, and `usual` whether what it read changed.
   useEffect(() => {
@@ -190,14 +192,15 @@ export function PageFrame({
     port.postMessage({ kind: 'change', version } satisfies HostMessage);
   }, [workbook, version]);
 
-  useEffect(
-    () => () => {
+  // A new frame gets a new port, even if it replaces a background page before its load event.
+  const attach = useCallback((element: HTMLIFrameElement | null) => {
+    frame.current = element;
+    if (element === null) {
       portRef.current?.close();
       portRef.current = null;
-      setPageView({ selected: undefined });
-    },
-    [],
-  );
+      if (latest.current.active) setPageView({ selected: undefined });
+    }
+  }, []);
 
   const loaded = useCallback(() => {
     const window = frame.current?.contentWindow;
@@ -213,7 +216,7 @@ export function PageFrame({
         {
           edit: pageView().edit,
           viewOnly: only,
-          acting: actingIn(frame.current, acted.current),
+          acting: latest.current.active && actingIn(frame.current, acted.current),
           allowed: () => limit.current(),
           apply: (ops) => now.apply(ops),
         },
@@ -248,6 +251,8 @@ export function PageFrame({
         reportTo.current?.(message);
         return;
       }
+      // Background pages still read the workbook, but cannot act on the visible editor.
+      if (!latest.current.active && message.kind !== 'request') return;
       if ((message as { kind: string }).kind === 'acted') {
         acted.current = performance.now();
         return;
@@ -327,13 +332,19 @@ export function PageFrame({
     });
     port.start();
     window.postMessage({ type: 'usual:init' }, '*', [channel.port2]);
-    port.postMessage({ kind: 'edit', on: pageView().edit });
+    port.postMessage({
+      kind: 'edit',
+      active: latest.current.active,
+      on: latest.current.active && pageView().edit,
+    });
     port.postMessage({ kind: 'peers', marks: sentMarks.current });
     port.postMessage({ kind: 'comments', marks: sentComments.current });
     // An element to select that the page started again for (one just inserted): it is here now.
-    const chosen = pageView().choose;
-    if (chosen !== undefined) port.postMessage({ kind: 'select', id: chosen.id, reveal: true });
-    setPageView({ selected: undefined, choose: undefined });
+    if (latest.current.active) {
+      const chosen = pageView().choose;
+      if (chosen !== undefined) port.postMessage({ kind: 'select', id: chosen.id, reveal: true });
+      setPageView({ selected: undefined, choose: undefined });
+    }
     const { editor: now } = latest.current;
     sent.current = digestOf(now.workbook, watched.current);
     port.postMessage({ kind: 'change', version: now.version } satisfies HostMessage);
@@ -342,7 +353,7 @@ export function PageFrame({
   return (
     <iframe
       key={doc}
-      ref={frame}
+      ref={attach}
       className="page-frame"
       title={title}
       sandbox="allow-scripts"

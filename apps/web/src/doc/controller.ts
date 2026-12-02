@@ -13,6 +13,7 @@ import type { Indent } from './ruler.ts';
 import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
 import type { RefObject } from 'react';
 
+import type { TabPosition } from '../sheet/tabPosition.ts';
 import type { Editor } from '../sheet/editor.tsx';
 import { IS_MAC } from '../sheet/ribbon/menu.tsx';
 import {
@@ -578,14 +579,24 @@ export class DocController {
     };
   }
 
-  /** Opened, the caret in its first paragraph (DOCS-TAB-001), the keyboard in the text. */
-  open(sheet: string): () => void {
-    const first = this.#drawn?.liveIndex?.start();
+  /** Give the text the keyboard at its saved selection, or the start on the first visit. */
+  open(sheet: string, position?: TabPosition): () => void {
+    const body = this.#drawn?.liveIndex;
+    const saved = position?.saved.text;
+    const index = surfaceAt(body, saved?.selection.focus.paragraph)?.index ?? body;
+    const selection =
+      index &&
+      (saved
+        ? {
+            anchor: index.clamp(saved.selection.anchor),
+            focus: index.clamp(saved.selection.focus),
+          }
+        : caretAt(index.start()));
     setDocView({
       sheet,
-      selection: first === undefined ? undefined : caretAt(first),
+      selection,
       pending: undefined,
-      marginPage: 1,
+      marginPage: saved?.marginPage ?? 1,
       activeThread: undefined,
       activeRevision: undefined,
       draft: undefined,
@@ -598,6 +609,8 @@ export class DocController {
     this.#root?.focus({ preventScroll: true });
     return () => {
       this.#clipboardVersion++;
+      const { selection: at, marginPage } = docView();
+      if (at) position?.keep({ text: { selection: at, marginPage } });
       setDocView({
         sheet: undefined,
         selection: undefined,

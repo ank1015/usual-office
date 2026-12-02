@@ -35,6 +35,11 @@ const EDIT = `
     'font-style', 'text-decoration-line', 'text-align', 'padding-top', 'padding-right',
     'padding-bottom', 'padding-left', 'margin-top', 'margin-bottom', 'border-radius',
     'border-top-width', 'border-top-color', 'width', 'max-width'];
+  // An inert host does not stop a cross-origin document focusing one of its own controls.
+  let background = false;
+  let wasInert = false;
+  const focusWindow = window.focus.bind(window);
+  window.focus = () => { if (!background) focusWindow(); };
   let editing = false;
   let hovered = null;
   let selected = null;
@@ -269,6 +274,11 @@ const EDIT = `
   window.addEventListener('resize', redraw);
   onHost((msg) => {
     if (msg.kind === 'edit') {
+      if (background !== !msg.active) {
+        background = !msg.active;
+        if (background) wasInert = document.documentElement.inert;
+        document.documentElement.inert = background || wasInert;
+      }
       editing = msg.on;
       if (!editing) { stopTyping(true); hovered = null; if (selected) select(null); }
       document.documentElement.style.cursor = editing ? 'default' : '';

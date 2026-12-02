@@ -3,7 +3,7 @@
 // nothing in it says so, with its code a click away.
 
 import type { Page, Workbook } from '@usual-office/core';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { TaskPaneHost } from '../ribbon/hosts.tsx';
@@ -26,16 +26,36 @@ function readPage(workbook: Workbook, sheet: string, _version: number): Page | u
   }
 }
 
-export function PageBody() {
+export function PageBody({ id: sheet }: { id: string }) {
   const editor = useEditor();
-  const { workbook, sheet, sheets, version } = editor;
-  const { device, code, full, reloads, sites } = usePageView();
+  const { workbook, sheets, version } = editor;
+  const active = sheet === editor.sheet;
+  const [reloads, reload] = useState(0);
+  const { device, code, full, sites } = usePageView();
   const data = useDataPane().open;
   const tab = sheets.find((s) => s.id === sheet);
   const page = useMemo(() => readPage(workbook, sheet, version), [workbook, sheet, version]);
 
+  // A structural HTML edit can restart a background frame. Its scripts need the same viewport
+  // they would have measured in the foreground, including the space taken by any open panes.
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!active || !el) return;
+    const rememberSize = () => {
+      const { width, height } = el.getBoundingClientRect();
+      el.style.setProperty('--kept-width', width + 'px');
+      el.style.setProperty('--kept-height', height + 'px');
+    };
+    rememberSize();
+    const observer = new ResizeObserver(rememberSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [active]);
+
   // Undo and redo, from anywhere on the page's tab but its code (which has its own).
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return;
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
@@ -47,12 +67,12 @@ export function PageBody() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor]);
+  }, [active, editor]);
 
   // Full screen: Escape leaves it (the page's frame says so for an Escape in it), and so does
   // leaving the page's tab.
   useEffect(() => {
-    if (!full) return;
+    if (!active || !full) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
@@ -60,8 +80,13 @@ export function PageBody() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [full]);
-  useEffect(() => () => setPageView({ full: false }), []);
+  }, [active, full]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    setPageView({ reload: () => reload((n) => n + 1) });
+    return () =>
+      setPageView({ reload: undefined, selected: undefined, choose: undefined, full: false });
+  }, [active]);
 
   if (page === undefined || tab === undefined) return null;
   const width = DEVICE_WIDTHS[device];
@@ -69,11 +94,13 @@ export function PageBody() {
   return (
     <div
       className="page-tab"
-      data-full={full || undefined}
+      inert={!active}
+      aria-hidden={!active || undefined}
+      data-full={(active && full) || undefined}
       role="region"
       aria-label={`Page ${tab.name}`}
     >
-      <div className="page-stage" data-device={device}>
+      <div ref={stage} className="page-stage" data-device={device}>
         {page.html.trim() === '' ? (
           <div className="page-empty">
             <p>This page is empty.</p>
@@ -87,15 +114,21 @@ export function PageBody() {
           </div>
         ) : (
           <div className="page-viewport" style={width === undefined ? undefined : { width }}>
-            <PageFrame key={`${sheet}:${reloads}`} id={sheet} title={tab.name} page={page} />
+            <PageFrame
+              key={`${sheet}:${reloads}`}
+              active={active}
+              id={sheet}
+              title={tab.name}
+              page={page}
+            />
           </div>
         )}
       </div>
-      {code && !full && <CodePane key={sheet} id={sheet} page={page} />}
-      {data && !full && <DataPane key={sheet} id={sheet} />}
-      {!full && <TaskPaneHost />}
-      {sites && <AllowedSitesDialog />}
-      {full && (
+      {active && code && !full && <CodePane key={sheet} id={sheet} page={page} />}
+      {active && data && !full && <DataPane key={sheet} id={sheet} />}
+      {active && !full && <TaskPaneHost />}
+      {active && sites && <AllowedSitesDialog />}
+      {active && full && (
         <button
           type="button"
           className="page-exit"
