@@ -1,10 +1,12 @@
 // A page's document, as its frame runs it (decision 0021): the page's own HTML, after what the
 // frame needs first. In a frame of its own (`sandbox="allow-scripts"`, no same origin), with no
-// network but the sites the workbook allows (decision 0023), and `window.usual`, its bridge to
-// the workbook, by which its scripts read and change cells by their address (decision 0026).
+// network but the sites the workbook allows (decision 0023), and its bridge to the workbook, by
+// which its scripts read and change cells by their address (decision 0026): `workbook`, the
+// scripts' API (decision 0027, `pageWorkbook.ts`), and `window.usual` for pages written before.
 
 import { bridgeShim, COMPONENT_CSP, escapeHtmlAttr } from '../component/bridge.ts';
 import { PAGE_REPORT } from './pageReport.ts';
+import { PAGE_SDK } from './pageWorkbook.ts';
 
 /**
  * The person acting in the page (a click, a key), which the host must know of to let it change
@@ -337,7 +339,7 @@ export function buildPageDoc(html: string, title: string, domains: readonly stri
   const first = [
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(pagePolicy(domains))}">`,
-    `<script>${bridgeShim(undefined, `${EDIT}\n${ACTED}\n${PAGE_REPORT}`)}</script>`,
+    `<script>${bridgeShim(undefined, `${EDIT}\n${ACTED}\n${PAGE_REPORT}\n${PAGE_SDK}`)}</script>`,
   ];
   if (!/<title[\s>]/i.test(html)) first.push(`<title>${escapeHtmlAttr(title)}</title>`);
   if (!isDocument(html)) {
