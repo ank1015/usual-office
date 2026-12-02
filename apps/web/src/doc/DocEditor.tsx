@@ -39,14 +39,14 @@ export function DocEditor() {
   const [frozen, setFrozen] = useState<Doc | undefined>(undefined);
   // How many times each paragraph was drawn again from scratch (its pieces' `key`).
   const [redrawn, setRedrawn] = useState<ReadonlyMap<string, number>>(new Map());
-  const [fonts, setFonts] = useState(0);
+  const [layoutRefresh, setLayoutRefresh] = useState(0);
   const [control] = useState(
     () =>
       new DocController({
         setLayout,
         setFrozen,
         redraw: (id) => setRedrawn((old) => new Map(old).set(id, (old.get(id) ?? 0) + 1)),
-        refresh: () => setFonts((n) => n + 1),
+        refresh: () => setLayoutRefresh((n) => n + 1),
       }),
   );
 
@@ -88,8 +88,8 @@ export function DocEditor() {
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
   useLayoutEffect(
-    () => control.layOut({ index, styles, scale, layout, fonts, redrawn }),
-    [control, index, styles, scale, layout, fonts, redrawn],
+    () => control.layOut({ index, styles, scale, layout }),
+    [control, index, styles, scale, layout, layoutRefresh, redrawn],
   );
   const selected = view.sheet === sheet ? view.selection : undefined;
   useLayoutEffect(

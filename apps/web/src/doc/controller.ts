@@ -89,7 +89,7 @@ export type Host = {
   setFrozen: (doc: Doc | undefined) => void;
   /** Draws a paragraph again from scratch (after a keyboard composed in it). */
   redraw: (paragraph: string) => void;
-  /** Lays the pages out again (the fonts changed). */
+  /** Lays the pages out again. */
   refresh: () => void;
 };
 
@@ -494,6 +494,7 @@ export class DocController {
       [root, 'drop', (e: Event) => e.preventDefault()],
       [content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
+      [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
     for (const [target, type, run] of listen) target.addEventListener(type, run as EventListener);
     return () => {
@@ -838,25 +839,28 @@ export class DocController {
     this.#host.refresh();
   };
 
+  readonly #printMediaChanged = (event: MediaQueryListEvent) => {
+    if (!event.matches) this.#host.refresh();
+  };
+
   // ---- The pages (DOCS-PAGE-002).
 
   /**
-   * Each paragraph's lines measured as drawn, and laid out on pages: after each drawing of
-   * these (`fonts` and `redrawn` say the lines may have moved).
+   * Each paragraph's lines measured as drawn, and laid out on pages.
    */
   layOut(drawing: {
     index: DocIndex | undefined;
     styles: Styles;
     scale: number;
     layout: PageLayout;
-    fonts: number;
-    redrawn: unknown;
   }) {
     const root = this.#root;
     const page = this.#drawn?.page;
     if (root === null || this.#composing !== undefined) return;
     const { index, styles, scale, layout } = drawing;
     if (index === undefined || page === undefined) return;
+    // Print hides the editor. Keep its last layout until the text can be measured again.
+    if (root.getClientRects().length === 0) return;
     const pieces = piecesById(root);
     const measured = index.paragraphs.map((paragraph) => {
       const json = JSON.stringify(paragraph);

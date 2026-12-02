@@ -218,7 +218,9 @@ test('[DOCS-REVIEW-002] Review opens workbook Changes and Version History', asyn
   const menu = page.getByRole('menu', { name: 'Changes and History' });
   await menu.getByRole('menuitem', { name: 'Show Changes' }).click();
   const changes = page.getByRole('complementary', { name: 'Changes' });
-  await expect(changes.getByText('This workbook', { exact: true })).toBeVisible();
+  await expect(
+    changes.getByText('Changes are shown for files saved to your account.', { exact: true }),
+  ).toBeVisible();
   await button(page, 'Changes and History options').click();
   await menu.getByRole('menuitem', { name: 'Version History' }).click();
   await expect(page.getByRole('complementary', { name: 'Version History' })).toBeVisible();
