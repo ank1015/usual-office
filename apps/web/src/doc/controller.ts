@@ -4,8 +4,9 @@
 // pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
+import { rangeAfter, selectionAfterReview } from './review/anchors.ts';
 import { newComment } from './review/actions.ts';
-import { suggestEdit } from './review/suggest.ts';
+import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
 import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
@@ -630,7 +631,14 @@ export class DocController {
     this.#stale = true;
     this.#clipboardVersion++;
     this.#restore = true;
-    const move = (at: DocSelection) => moveSelection(index, sheet, at, past);
+    const book = this.#editor?.workbook;
+    const review = past.some(
+      (op) => op.type === 'acceptSuggestions' || op.type === 'rejectSuggestions',
+    );
+    const move = (at: DocSelection) =>
+      review && book
+        ? selectionAfterReview(book, sheet, at, past)
+        : moveSelection(index, sheet, at, past);
     const at = keptSelection();
     if (at !== undefined) {
       const { pending } = docView();
@@ -643,10 +651,7 @@ export class DocController {
       });
     }
     const draft = docView().draft;
-    if (draft) {
-      const moved = move({ anchor: draft.from, focus: draft.to });
-      setDocView({ draft: { from: moved.anchor, to: moved.focus } });
-    }
+    if (draft && book) setDocView({ draft: rangeAfter(book, sheet, draft, past) });
     if (this.#typing !== undefined) this.#typing.caret = move(caretAt(this.#typing.caret)).focus;
     const making = this.#composing;
     if (making !== undefined) making.selection = move(making.selection);
@@ -737,10 +742,10 @@ export class DocController {
         this.#perform(backspace(index, sheet, at, true));
         return;
       case 'deleteContentForward':
-        this.#perform(deleteForward(index, sheet, at));
+        this.#perform(this.#deleteForward(index, sheet, at));
         return;
       case 'deleteWordForward':
-        this.#perform(deleteForward(index, sheet, at, true));
+        this.#perform(this.#deleteForward(index, sheet, at, true));
         return;
       case 'deleteSoftLineBackward':
       case 'deleteHardLineBackward':
@@ -751,7 +756,8 @@ export class DocController {
         const range = target();
         if (range !== undefined && !collapsed(range))
           this.#perform(deleteSelection(index, sheet, range));
-        else if (e.inputType.endsWith('Forward')) this.#perform(deleteForward(index, sheet, at));
+        else if (e.inputType.endsWith('Forward'))
+          this.#perform(this.#deleteForward(index, sheet, at));
         else this.#perform(backspace(index, sheet, at));
         return;
       }
@@ -784,6 +790,15 @@ export class DocController {
         return;
     }
   };
+
+  #deleteForward(index: DocIndex, sheet: string, at: DocSelection, word = false) {
+    return deleteForward(
+      index,
+      sheet,
+      docView().mode === 'Suggesting' ? nextUndeleted(index, at) : at,
+      word,
+    );
+  }
 
   #moveTo(place: Place, extend: boolean) {
     const root = this.#root;
@@ -932,7 +947,7 @@ export class DocController {
       this.#perform(
         e.key === 'Backspace'
           ? backspace(index, sheet, at, true)
-          : deleteForward(index, sheet, at, true),
+          : this.#deleteForward(index, sheet, at, true),
       );
       return;
     }

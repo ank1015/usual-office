@@ -9,10 +9,10 @@ import { useEditor } from '../sheet/editor.tsx';
 import { RibbonDialog, RibbonField } from '../sheet/ribbon/controls.tsx';
 import { openDialog } from '../sheet/ribbon/hosts.tsx';
 import { cleanText } from './clipboard.ts';
-import { docView } from './docState.ts';
+import { docView, useDocView } from './docState.ts';
 import { findAll, matchAt, replaceOps, selectionOf, stepMatch } from './find.ts';
 import { findState, setFind, startFinding, useFind } from './findState.ts';
-import { caretAt } from './model.ts';
+import { caretAt, runsIn } from './model.ts';
 import { moveSelection } from './places.ts';
 
 const NOT_FOUND = "We couldn't find what you were looking for.";
@@ -30,13 +30,26 @@ function now() {
   const at = finder?.selection();
   if (finder === undefined || index === undefined || at === undefined) return undefined;
   const options = { matchCase: findState().matchCase, wholeWord: findState().wholeWord };
-  return { finder, index, at, matches: findAll(index, findState().query, options) };
+  const matches = findAll(index, findState().query, options);
+  return {
+    finder,
+    index,
+    at,
+    matches:
+      docView().mode === 'Suggesting'
+        ? matches.filter((match) => {
+            const p = index.paragraph(match.paragraph);
+            return p && runsIn(p, match.from, match.to).every((r) => !r.marks.deleted);
+          })
+        : matches,
+  };
 }
 
 function ReplaceDialog({ close }: { close: () => void }) {
   const { sheet } = useEditor();
   const { query, replacement, matchCase, wholeWord } = useFind();
   const [message, setMessage] = useState('');
+  const viewing = useDocView().mode === 'Viewing';
   const none = query === '';
 
   // However it is closed, or replaced by another dialog, its matches are no longer shown.
@@ -104,10 +117,10 @@ function ReplaceDialog({ close }: { close: () => void }) {
       disabled={none}
       buttons={
         <>
-          <button type="button" disabled={none} onClick={replace}>
+          <button type="button" disabled={none || viewing} onClick={replace}>
             Replace
           </button>
-          <button type="button" disabled={none} onClick={replaceAll}>
+          <button type="button" disabled={none || viewing} onClick={replaceAll}>
             Replace All
           </button>
         </>

@@ -107,3 +107,8 @@
 .doc-p[data-joined] + .doc-p {
   display: inline;
 }
+
+.doc-p[data-joined] + .doc-p:not([data-joined]):has(+ .doc-p[data-joined])::after {
+  display: block;
+  content: '';
+}

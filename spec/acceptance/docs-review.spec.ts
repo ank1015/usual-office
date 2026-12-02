@@ -82,3 +82,61 @@ test.describe('shared review', () => {
     await context.close();
   });
 });
+
+for (const surface of ['Header', 'Footer', 'Footnote', 'Endnote', 'Table cell']) {
+  test(`[DOCS-COMMENT-002] comment and review suggested text in a ${surface.toLowerCase()}`, async ({
+    page,
+  }) => {
+    await newDocument(page);
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    if (surface === 'Header') await button(page, 'Header & Footer').click();
+    else if (surface === 'Footer')
+      await page.getByRole('group', { name: 'Footer, page 1' }).dblclick();
+    else if (surface === 'Table cell') {
+      await button(page, 'Table').click();
+      await page.getByRole('gridcell', { name: '1 x 1 Table', exact: true }).click();
+    } else
+      await page.keyboard.press(
+        surface === 'Footnote' ? 'ControlOrMeta+Alt+f' : 'ControlOrMeta+Alt+d',
+      );
+    await page.keyboard.insertText('source');
+    await choose(page, 'Editing', 'Suggesting');
+    await page.keyboard.insertText(' edited');
+    const change = page.getByRole('article', { name: 'Suggestion' });
+    await expect(change).toContainText('Inserted: edited');
+    await change.getByRole('button', { name: 'Accept' }).click();
+    await button(page, 'New Comment').click();
+    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+    await card.getByRole('textbox', { name: 'Comment' }).fill(surface + ' thread');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByRole('tab', { name: 'Review', exact: true }).click();
+    await button(page, 'Show Comments').click();
+    const list = page.getByRole('list', { name: 'Comment threads' });
+    await expect(list).toContainText('edited');
+    await expect(list).toContainText(surface + ' thread');
+  });
+}
+
+test('[DOCS-SUGGEST-005] Replace All is one reviewable change and Reject All restores the text', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('blue red blue');
+  await choose(page, 'Editing', 'Suggesting');
+  await text(page).press('ControlOrMeta+h');
+  const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
+  await dialog.getByRole('textbox', { name: 'Find what' }).fill('blue');
+  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('green');
+  await dialog.getByRole('button', { name: 'Replace All' }).click();
+  await expect(dialog.getByRole('status')).toContainText('2 replacements');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('No Markup');
+  await expect(paragraphs(page)).toHaveText(['green red green'], { useInnerText: true });
+  await button(page, 'Reject options').click();
+  await page.getByRole('menuitem', { name: 'Reject All Changes' }).click();
+  await expect(paragraphs(page)).toHaveText(['blue red blue']);
+  await text(page).press('ControlOrMeta+z');
+  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('All Markup');
+  await expect(page.getByRole('article', { name: 'Suggestion' })).toHaveCount(1);
+});
