@@ -16,36 +16,61 @@ const FORMATS: [NumberingFormat; 3] = [
     NumberingFormat::LowerRoman,
 ];
 
-/// Gives each list paragraph its label. A numbered paragraph counts the numbered paragraphs at
-/// its level before it, back to the last paragraph at a lower level or not in a list; one at a
-/// level below restarts those above it.
+/// Gives each list paragraph its label (DOCS-MODEL-002).
 pub(crate) fn label(paragraphs: &mut [Paragraph]) {
-    let mut counts = [0_u64; LEVELS as usize];
-    for paragraph in paragraphs {
-        let Some(list) = &paragraph.list else {
-            counts = [0; LEVELS as usize];
-            paragraph.label = None;
-            continue;
-        };
-        let level = usize::from(list.level().min(LEVELS - 1));
-        for count in &mut counts[level + 1..] {
-            *count = 0;
-        }
-        paragraph.label = Some(match list {
-            ParagraphList::Bullet { bullet, .. } => bullet
-                .clone()
-                .unwrap_or_else(|| BULLETS[level % BULLETS.len()].to_owned()),
-            ParagraphList::Number { format, .. } => {
-                counts[level] += 1;
-                let format = format.unwrap_or(FORMATS[level % FORMATS.len()]);
-                numbered(counts[level], format)
+    let numbers = numbers(paragraphs);
+    for (paragraph, number) in paragraphs.iter_mut().zip(numbers) {
+        paragraph.label = paragraph.list.as_ref().map(|list| match list {
+            ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
+            ParagraphList::Number { level, format } => {
+                numbered(number.unwrap_or(1), format_of(*level, *format))
             }
         });
     }
 }
 
+/// The number of each numbered paragraph, `None` for the others. A numbered paragraph counts the
+/// numbered paragraphs at its level before it, back to the last paragraph at a lower level or
+/// not in a list; one at a level below restarts those above it.
+pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
+    let mut counts = [0_u64; LEVELS as usize];
+    paragraphs
+        .iter()
+        .map(|paragraph| {
+            let Some(list) = &paragraph.list else {
+                counts = [0; LEVELS as usize];
+                return None;
+            };
+            let level = usize::from(list.level().min(LEVELS - 1));
+            for count in &mut counts[level + 1..] {
+                *count = 0;
+            }
+            match list {
+                ParagraphList::Bullet { .. } => None,
+                ParagraphList::Number { .. } => {
+                    counts[level] += 1;
+                    Some(counts[level])
+                }
+            }
+        })
+        .collect()
+}
+
+/// A bullet paragraph's bullet: its own, or its level's.
+pub(crate) fn bullet_of(level: u8, bullet: Option<&str>) -> String {
+    bullet.map_or_else(
+        || BULLETS[usize::from(level) % BULLETS.len()].to_owned(),
+        str::to_owned,
+    )
+}
+
+/// A numbered paragraph's format: its own, or its level's.
+pub(crate) fn format_of(level: u8, format: Option<NumberingFormat>) -> NumberingFormat {
+    format.unwrap_or(FORMATS[usize::from(level) % FORMATS.len()])
+}
+
 /// A number in a format: `3.`, `b)`, `(iv)`.
-fn numbered(n: u64, format: NumberingFormat) -> String {
+pub(crate) fn numbered(n: u64, format: NumberingFormat) -> String {
     use NumberingFormat as F;
     let (number, before, after) = match format {
         F::Decimal => (n.to_string(), "", "."),

@@ -93,6 +93,8 @@ pub enum Error {
     UnknownStyle(String),
     /// A document, a paragraph or text is not valid: why is said.
     InvalidDoc(String),
+    /// A file read as a Word document (.docx) is not one this reads: why is said.
+    InvalidDocx(String),
     /// A site that pages may not be allowed to reach: it, and why.
     InvalidDomain(String, &'static str),
     /// What undo would put back does not fit the workbook as it is: why is said.
@@ -145,6 +147,7 @@ impl Error {
             Self::InvalidOffset { .. } => "invalid_offset",
             Self::UnknownStyle(_) => "unknown_style",
             Self::InvalidDoc(_) => "invalid_doc",
+            Self::InvalidDocx(_) => "invalid_docx",
             Self::InvalidDomain(..) => "invalid_domain",
             Self::InvalidRestore(_) => "invalid_restore",
             Self::InvalidEnvelope(_) => "invalid_envelope",
@@ -186,6 +189,7 @@ impl fmt::Display for Error {
                 "a document has no style {name:?}: its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle and Quote"
             ),
             Self::InvalidDoc(why) => f.write_str(why),
+            Self::InvalidDocx(why) => write!(f, "not a Word document (.docx) this opens: {why}"),
             Self::InvalidFormat(why)
             | Self::Bounds(why)
             | Self::InvalidLink(why)
