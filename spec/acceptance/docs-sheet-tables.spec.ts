@@ -26,6 +26,8 @@ test('[DOCS-INSERT-010] a linked range updates from another tab and converts to 
   await input.press('Enter');
   await expect(live.getByRole('cell').first()).toHaveText('42');
   await live.getByRole('cell').first().click();
+  await page.keyboard.type('x');
+  await expect(live.getByRole('cell').first()).toHaveText('42');
   await page.getByRole('button', { name: 'Edit in Sheet' }).click();
   await expect(page.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -44,6 +46,8 @@ test('[DOCS-INSERT-010] a linked range updates from another tab and converts to 
   await page.getByRole('button', { name: 'Convert to Table' }).click();
   await expect(live).toHaveCount(0);
   await expect(page.getByRole('cell').first()).toHaveText('42');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(live.getByRole('cell').first()).toHaveText('42');
 });
 
 test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all its rows across pages', async ({
@@ -56,8 +60,10 @@ test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all 
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Sheet Table', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Sheet Table' });
-  await dialog.getByLabel('Sheet', { exact: true }).selectOption({ label: 'Sheet1' });
-  await dialog.getByLabel('Range', { exact: true }).fill('Sheet1!A1:D210');
+  await dialog
+    .getByRole('combobox', { name: 'Sheet', exact: true })
+    .selectOption({ label: 'Sheet1' });
+  await dialog.getByRole('textbox', { name: 'Range', exact: true }).fill('Sheet1!A1:D210');
   await dialog.getByRole('checkbox').uncheck();
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   const tables = page.getByRole('table', { name: 'Sheet Table Sheet1!A1:D210' });
