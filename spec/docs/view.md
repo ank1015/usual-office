@@ -65,5 +65,5 @@ carets, selections or others' marks.
 
 ### DOCS-PRINT-002: A PDF
 
-File › Export has "Download as PDF" on a document's tab: it opens the browser's print of the
+File › Export has "Download as PDF (.pdf)" on a document's tab: it opens the browser's print of the
 pages (DOCS-PRINT-001), named after the document, to save as a PDF.

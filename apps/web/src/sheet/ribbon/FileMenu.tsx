@@ -374,7 +374,7 @@ export function fileMenu(
             ),
         },
         {
-          label: documentName === undefined ? 'Download as PDF (.pdf)' : 'Download as PDF',
+          label: 'Download as PDF (.pdf)',
           icon: 'layout:pdf',
           run:
             documentName === undefined
