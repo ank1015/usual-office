@@ -35,8 +35,8 @@ use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
 use crate::{
     CellRef, ChartAnchor, ClipboardRange, ClipboardValidation, CommentThread, DataAxis, DataRange,
-    DataValidation, InsertShift, MAX_COLS, MAX_ROWS, Op, PivotSource, PivotTable, Range, Restore,
-    Slicer, ValidationCriteria, ValidationList, Workbook,
+    DataValidation, Error, InsertShift, MAX_COLS, MAX_ROWS, Op, PivotSource, PivotTable, Range,
+    Restore, Slicer, ValidationCriteria, ValidationList, Workbook,
 };
 
 use names::{Gone, Kept, Kind, On, Paste, Places, visit};
@@ -48,6 +48,49 @@ impl Workbook {
     /// on was split (a range with rows inserted in it, for a deletion).
     pub fn transform(&self, op: &Op, past: &Op) -> Vec<Op> {
         self.transform_ordered(op, past, true)
+    }
+
+    /// Moves two sequences past each other, preserving the order within each. Each pair
+    /// sees the operations before it on its own side, including paragraphs just created.
+    ///
+    /// # Errors
+    ///
+    /// An operation before another in a sequence was refused on its original workbook.
+    pub fn transform_sequences(
+        &self,
+        ops: &[Op],
+        past: &[Op],
+        past_first: bool,
+    ) -> Result<(Vec<Op>, Vec<Op>), Error> {
+        match (ops, past) {
+            ([], _) | (_, []) => Ok((ops.to_vec(), past.to_vec())),
+            ([op], [other]) => Ok((
+                self.transform_ordered(op, other, past_first),
+                self.transform_ordered(other, op, !past_first),
+            )),
+            ([_], _) => {
+                let (theirs, ours) = self.transform_sequences(past, ops, !past_first)?;
+                Ok((ours, theirs))
+            }
+            _ => {
+                let mut cursor = self.clone();
+                let mut moved = Vec::new();
+                let mut across = past.to_vec();
+                for (index, op) in ops.iter().enumerate() {
+                    let (next, after) = cursor.transform_sequences(
+                        std::slice::from_ref(op),
+                        &across,
+                        past_first,
+                    )?;
+                    moved.extend(next);
+                    across = after;
+                    if index + 1 < ops.len() {
+                        cursor.apply_op(op.clone())?;
+                    }
+                }
+                Ok((moved, across))
+            }
+        }
     }
 
     /// As [`Self::transform`], with `past_first` false when `op` is the earlier in the order

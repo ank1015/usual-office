@@ -2,7 +2,13 @@
 // from a device, how it keeps a connection's latest with the connection, and its limits.
 // Presence is never a change: nothing of it is in the file, its history or undo.
 
-import type { Op, Paragraph, Range, Touched } from '@usual-office/core';
+import {
+  isValidObjectId,
+  type Op,
+  type Paragraph,
+  type Range,
+  type Touched,
+} from '@usual-office/core';
 import type { Presence, TextPlace } from '@usual-office/core/protocol';
 
 /** A sheet's rows and columns, as the engine bounds them. */
@@ -13,8 +19,6 @@ const MAX_COLS = 16_384;
 export const MAX_PRESENCE_RANGES = 50;
 /** The longest sheet ID taken (the app's are UUIDs). */
 const MAX_SHEET_ID = 100;
-/** The longest paragraph ID taken (the app's are a few characters). */
-const MAX_PARAGRAPH_ID = 100;
 /** Past the longest text a paragraph could have in a file the server takes. */
 const MAX_TEXT_OFFSET = 1 << 30;
 /**
@@ -69,8 +73,8 @@ function rangeOf(value: unknown): Range | undefined {
 function textPlaceOf(value: unknown): TextPlace | undefined {
   if (!isRecord(value)) return undefined;
   const { paragraph, at } = value;
-  if (typeof paragraph !== 'string' || paragraph.length === 0) return undefined;
-  if (paragraph.length > MAX_PARAGRAPH_ID || !isIndex(at, MAX_TEXT_OFFSET)) return undefined;
+  if (typeof paragraph !== 'string' || !isValidObjectId(paragraph) || !isIndex(at, MAX_TEXT_OFFSET))
+    return undefined;
   return { paragraph, at };
 }
 
@@ -171,20 +175,24 @@ export function keptPresence({ s, r, a, p, e, t }: KeptPresence): Presence {
 }
 
 /**
- * Where a change was made, as an agent's cursor shows it: the first sheet it touched with a
- * range, the ranges it touched there (at most MAX_PRESENCE_RANGES), the active cell at the
+ * Where a change was made, as an agent's cursor shows it: its last write, with the
+ * ranges it touched there (at most MAX_PRESENCE_RANGES), the active cell at the
  * last one's top-left; A1 when it touched a sheet but no cells (its settings, a sheet added).
  */
-export function presenceOfTouched(touched: Touched[]): Presence | undefined {
-  const first = touched.find((t) => t.range !== undefined) ?? touched[0];
-  if (first === undefined) return undefined;
+export function presenceOfTouched(
+  touched: Touched[],
+  lastWrite: Touched | undefined,
+): Presence | undefined {
+  const target = lastWrite ?? touched.find((t) => t.range !== undefined) ?? touched[0];
+  if (target === undefined) return undefined;
   const ranges = touched
-    .filter((t) => t.sheet === first.sheet)
+    .filter((t) => t.sheet === target.sheet)
     .flatMap((t) => (t.range === undefined ? [] : [t.range]))
     .slice(0, MAX_PRESENCE_RANGES);
-  if (ranges.length === 0) ranges.push({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+  if (ranges.length === 0)
+    ranges.push(target.range ?? { startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
   const last = ranges.at(-1) ?? { startRow: 0, startCol: 0 };
-  return { sheet: first.sheet, ranges, active: { row: last.startRow, col: last.startCol } };
+  return { sheet: target.sheet, ranges, active: { row: last.startRow, col: last.startCol } };
 }
 
 const textLength = (p: Paragraph | undefined) =>

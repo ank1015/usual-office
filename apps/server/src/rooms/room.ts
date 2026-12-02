@@ -19,6 +19,7 @@ import {
   type Envelope,
   type SheetKind,
   type Summary,
+  type Touched,
   Workbook,
 } from '@usual-office/core';
 import type {
@@ -162,6 +163,7 @@ function parse(text: string): ClientMessage | undefined {
     return value as ClientMessage;
   }
   if (value['type'] === 'presence') {
+    loadEngine();
     const presence = presenceOf(value['presence']);
     return presence === undefined ? undefined : { type: 'presence', presence };
   }
@@ -347,7 +349,7 @@ export class WorkbookRoom extends DurableObject<Env> {
    * `agent`, where it wrote (its presence: `agentPresence`), so that the cells have changed when
    * its cursor arrives. Too large a change is refused as a device's is.
    */
-  async applyAsAgent(envelope: Envelope, agent?: Agent): Promise<Placement> {
+  async applyAsAgent(envelope: Envelope, base: number, agent?: Agent): Promise<Placement> {
     if (this.#fileId() === undefined) {
       return { placed: false, code: 'no_file', message: 'This room has no workbook.' };
     }
@@ -362,9 +364,13 @@ export class WorkbookRoom extends DurableObject<Env> {
       .exec<{ seq: number }>('SELECT seq FROM changes WHERE id = ?', envelope.id)
       .toArray()[0];
     if (placed !== undefined) return { placed: true, seq: placed.seq };
+    if (base !== this.#head) {
+      return { placed: false, code: 'stale', message: 'The file has changed.' };
+    }
     const result = this.#place(envelope);
     if (!result.placed) return result;
-    const presence = presenceOfTouched(result.summary.touched);
+    if (agent === undefined) return { placed: true, seq: result.seq };
+    const presence = presenceOfTouched(result.summary.touched, result.lastWrite);
     if (presence !== undefined) {
       // In a document, its caret where it last wrote.
       const workbook = this.#loaded();
@@ -379,8 +385,6 @@ export class WorkbookRoom extends DurableObject<Env> {
         presence.active = { row: 0, col: 0 };
         if (text !== undefined) presence.text = text;
       }
-    }
-    if (agent !== undefined && presence !== undefined) {
       await this.agentPresence({ ...agent, presence, activity: 'write' });
     }
     return { placed: true, seq: result.seq };
@@ -393,6 +397,7 @@ export class WorkbookRoom extends DurableObject<Env> {
    */
   async agentPresence(agent: AgentPresence): Promise<void> {
     if (this.#fileId() === undefined) return;
+    loadEngine();
     const presence = presenceOf(agent.presence);
     if (presence === undefined || presence === null) return;
     const now = Date.now();
@@ -810,11 +815,14 @@ export class WorkbookRoom extends DurableObject<Env> {
   #place(
     credited: Envelope,
     from?: WebSocket,
-  ): { placed: true; seq: number; summary: Summary } | Extract<Placement, { placed: false }> {
+  ):
+    | { placed: true; seq: number; summary: Summary; lastWrite: Touched | undefined }
+    | Extract<Placement, { placed: false }> {
     const workbook = this.#loaded();
     let summary: Summary;
+    let lastWrite: Touched | undefined;
     try {
-      summary = workbook.applyEnvelopeSummarized(credited).summary;
+      ({ summary, lastWrite } = workbook.applyEnvelopeSummarized(credited));
     } catch (error) {
       if (error instanceof CoreError) {
         return { placed: false, code: error.code, message: error.message };
@@ -883,7 +891,7 @@ export class WorkbookRoom extends DurableObject<Env> {
       this.#sinceSnapshot = { changes: 0, bytes: 0 };
     }
     this.#touch(now);
-    return { placed: true, seq, summary };
+    return { placed: true, seq, summary, lastWrite };
   }
 
   /** The workbook at `head`: in memory, or built from the latest snapshot and the changes after. */

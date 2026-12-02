@@ -52,11 +52,16 @@ pub(crate) struct Objects {
     pub(crate) insert: crate::insert::InsertObjects,
 }
 
-/// The longest ID a comment, table or chart may have.
-pub(crate) const MAX_ID_LEN: usize = 256;
+/// The longest ID of a paragraph or sheet object, in Unicode scalar values.
+const MAX_ID_LEN: usize = 256;
+
+/// Whether an ID can name a paragraph or sheet object.
+pub fn is_valid_object_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().nth(MAX_ID_LEN).is_none()
+}
 
 pub(crate) fn check_id(id: &str) -> Result<(), Error> {
-    if id.is_empty() || id.chars().count() > MAX_ID_LEN {
+    if !is_valid_object_id(id) {
         return Err(Error::InvalidId(id.to_owned()));
     }
     Ok(())

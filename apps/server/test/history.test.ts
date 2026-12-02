@@ -158,10 +158,13 @@ describe('what each change did', () => {
     const agent = { id: 'agent:claude', name: 'Claude for sam@example.com' };
     const placed = await (
       await server.room(room.file)
-    ).applyAsAgent({
-      ...change([setCell(2, 2, '42')]),
-      author: agent,
-    });
+    ).applyAsAgent(
+      {
+        ...change([setCell(2, 2, '42')]),
+        author: agent,
+      },
+      0,
+    );
     expect(placed).toEqual({ placed: true, seq: 1 });
     const [entry] = (await page(room.file)).entries;
     expect(entry).toMatchObject({ seq: 1, author: agent, items: [{ kind: 'cells', range: 'C3' }] });
@@ -287,7 +290,7 @@ describe('changes placed before summaries were kept', () => {
         i % 100 === 50
           ? [{ type: 'insertRows', sheet: SHEET, at: 0, count: 1 }]
           : [setCell(i % 7, i % 5, `v${i}`)];
-      const placed = await room.applyAsAgent(change(ops));
+      const placed = await room.applyAsAgent(change(ops), i);
       expect(placed.placed).toBe(true);
     }
     const all = async () => {

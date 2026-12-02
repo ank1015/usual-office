@@ -7,14 +7,11 @@
 //
 // - `snapshot()`: the workbook as the order has placed it, its file (`Workbook.toJson`) at its
 //   `seq`. The tools read it in this Worker's engine.
-// - `applyAsAgent(envelope)`: the envelope placed at the head of the order, as a device's change
-//   based on the head is (no `stale`: the agent read the workbook just before): applied by the
-//   engine, numbered, kept, and sent as `change` to every device; or refused, with the engine's
-//   code and message. Access is checked here, before (D1); the room trusts its Worker.
+// - `applyAsAgent(envelope, base, agent)`: places the change only on the version it was made
+//   on. A stale answer lets the run catch up and submit again. Once placed, its cursor
+//   is sent to every device as a `peer`. Access is checked in D1.
 // - `create(fileId, content, changes)`: as the files API makes a room for a new file.
 // - `tabs()`: the workbook's tabs, each one's name and kind, for a list of files.
-// - `applyAsAgent(envelope, agent)`, with the agent (its ID, its author): once placed, where it
-//   wrote is sent to every device as a `peer` (its cursor).
 // - `agentPresence(agent)`: where the agent's tools read, sent to every device as a `peer`, until
 //   it has made no tool call for a minute.
 //
@@ -24,19 +21,14 @@
 import { type Envelope, Workbook } from '@usual-office/core';
 
 import type { Env } from '../env.ts';
-import {
-  type Agent,
-  type AgentPresence,
-  MAX_SINCE,
-  type Submitted,
-  type WorkbookStore,
-} from './access.ts';
+import { type Agent, type AgentPresence, MAX_SINCE, type WorkbookStore } from './access.ts';
+import type { Submitted } from './submit.ts';
 
 /** The room's methods this needs. */
 export interface AgentRoom {
   snapshot(): Promise<{ seq: number; file: string }>;
   changesSince(seq: number, most: number): Promise<Envelope[]>;
-  applyAsAgent(envelope: Envelope, agent: Agent): Promise<Submitted>;
+  applyAsAgent(envelope: Envelope, base: number, agent: Agent): Promise<Submitted>;
   create(
     fileId: string,
     content: string,
@@ -82,7 +74,7 @@ export function roomStore(env: Env): WorkbookStore {
       return look(workbook, seq);
     },
     since: (file, version) => room(file).changesSince(version, MAX_SINCE),
-    submit: (file, envelope, agent) => room(file).applyAsAgent(envelope, agent),
+    submit: (file, envelope, base, agent) => room(file).applyAsAgent(envelope, base, agent),
     presence: (file, agent) => room(file).agentPresence(agent),
   };
 }

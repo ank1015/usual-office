@@ -9,6 +9,8 @@ import {
   MAX_WORKBOOK_BYTES,
   SNAPSHOT_CHANGES,
 } from '../src/rooms/limits.ts';
+import { metaOf, scriptWorld } from '../../../packages/sdk/test/harness.ts';
+import { submitScriptChange } from '../src/mcp/submit.ts';
 import { engineVersion, Workbook } from '@usual-office/core';
 import {
   change as offlineChange,
@@ -401,13 +403,84 @@ describe('for agents (the MCP endpoint, through RPC)', () => {
 
     const agent = offlineChange([setCell(2, 0, 'by Claude')]);
     agent.author = { id: 'agent:1', name: 'Claude, for Sam' };
-    expect(await rpc.applyAsAgent(agent)).toEqual({ placed: true, seq: 2 });
+    expect(await rpc.applyAsAgent(agent, 0)).toMatchObject({
+      placed: false,
+      code: 'stale',
+    });
+    expect(await rpc.head()).toBe(1);
+    expect(await rpc.applyAsAgent(agent, now.seq)).toEqual({ placed: true, seq: 2 });
     const sent = await a.expect('change');
     expect(sent.placed).toEqual({ seq: 2, envelope: agent });
-    // Sent again, it is where it was placed.
-    expect(await rpc.applyAsAgent(agent)).toEqual({ placed: true, seq: 2 });
-    const refused = await rpc.applyAsAgent(offlineChange([setCell(0, 0, 'x', 'nope')]));
+    // Sent again, it is where it was placed, even though the base is now stale.
+    expect(await rpc.applyAsAgent(agent, now.seq)).toEqual({ placed: true, seq: 2 });
+    const refused = await rpc.applyAsAgent(offlineChange([setCell(0, 0, 'x', 'nope')]), 2);
     expect(refused).toMatchObject({ placed: false, code: 'unknown_sheet' });
     expect(await rpc.head()).toBe(2);
+  });
+
+  test('a script replaces the word it read when someone types before it', async () => {
+    using initial = Workbook.create();
+    const sheet = 'memo';
+    const paragraph = 'intro';
+    initial.apply({ type: 'addTab', id: sheet, kind: 'doc', name: 'Memo' });
+    initial.apply({
+      type: 'setDoc',
+      sheet,
+      paragraphs: [{ id: paragraph, style: 'Normal', runs: [{ text: 'cat dog' }] }],
+    });
+    const id = await upload(server, sam, initial.toJson());
+    const target = await server.room(id);
+    const { file, seq } = await target.snapshot();
+    using book = Workbook.fromJson(file);
+    const script = scriptWorld([{ meta: metaOf(id, 'Notes'), book }]);
+    await script.run(
+      `const wb = await workbooks.open('${id}'); wb.doc('Memo').replace('dog', 'fox');`,
+    );
+
+    const device = await Device.open(server, id, sam);
+    await device.hello(id);
+    device.submit(
+      device.envelope([{ type: 'insertText', sheet, paragraph, at: 0, text: 'X' }]),
+      seq,
+    );
+    await device.expect('ack');
+    const submitted = await submitScriptChange(
+      {
+        since: (base) => target.changesSince(base, 1000),
+        submit: (envelope, base) => target.applyAsAgent(envelope, base),
+      },
+      offlineChange(script.ops(id)),
+      seq,
+      file,
+    );
+    expect(submitted).toEqual({ placed: true, seq: 2 });
+    expect((await device.expect('change')).placed.seq).toBe(2);
+    using result = Workbook.fromJson((await target.snapshot()).file);
+    expect(result.doc(sheet).paragraphs[0]?.runs).toEqual([{ text: 'Xcat fox' }]);
+
+    // Another device writes between fetching the missed changes and retrying. The retry
+    // must still name the exact version it rebased onto.
+    const second = await target.snapshot();
+    const insert = () =>
+      device.envelope([{ type: 'insertText', sheet, paragraph, at: 0, text: 'Y' }]);
+    device.submit(insert(), second.seq);
+    await device.expect('ack');
+    const raced = await submitScriptChange(
+      {
+        async since(base) {
+          const missed = await target.changesSince(base, 1000);
+          device.submit(insert(), base + missed.length);
+          await device.expect('ack');
+          return missed;
+        },
+        submit: (envelope, base) => target.applyAsAgent(envelope, base),
+      },
+      offlineChange([{ type: 'insertText', sheet, paragraph, at: 8, text: '!' }]),
+      second.seq,
+      second.file,
+    );
+    expect(raced).toMatchObject({ placed: false, code: 'stale' });
+    using latest = Workbook.fromJson((await target.snapshot()).file);
+    expect(latest.doc(sheet).paragraphs[0]?.runs).toEqual([{ text: 'YYXcat fox' }]);
   });
 });

@@ -39,9 +39,12 @@ export type Server = {
  * Written here, as the room's own types are Cloudflare's runtime's, not the tests'.
  */
 export type Room = {
+  changesSince(seq: number, most: number): Promise<Envelope[]>;
   snapshot(): Promise<{ seq: number; file: string }>;
   applyAsAgent(
     envelope: Envelope,
+    base: number,
+    agent?: { id: string; author: Envelope['author'] },
   ): Promise<{ placed: true; seq: number } | { placed: false; code: string; message: string }>;
   head(): Promise<number>;
 };

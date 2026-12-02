@@ -422,6 +422,36 @@ function pair(file = startingFile()) {
 
 const input0 = (device: Device, at: string) => device.copy.view.readRange(ONE, at).rows[0]?.[0];
 
+test('undo restores a joined paragraph and its text after a peer edits another paragraph', () => {
+  using book = Workbook.create();
+  const sheet = 'memo';
+  book.apply({ type: 'addTab', kind: 'doc', id: sheet, name: 'Memo' });
+  book.apply({
+    type: 'setDoc',
+    sheet,
+    paragraphs: ['A', 'B', 'C'].map((id) => ({ id, style: 'Normal', runs: [{ text: id }] })),
+  });
+  const { a, b, settle } = pair(book.toJson());
+  expect(
+    a.make([
+      { type: 'deleteText', sheet, paragraph: 'B', from: 0, to: 1 },
+      { type: 'joinParagraphs', sheet, paragraph: 'A' },
+    ]),
+  ).toBe(true);
+  settle();
+  expect(b.make([{ type: 'insertText', sheet, paragraph: 'C', at: 1, text: '!' }])).toBe(true);
+  settle();
+  a.undo();
+  settle();
+  for (const device of [a, b]) {
+    expect(device.copy.view.doc(sheet).paragraphs.map((p) => [p.id, p.runs])).toEqual([
+      ['A', [{ text: 'A' }]],
+      ['B', [{ text: 'B' }]],
+      ['C', [{ text: 'C!' }]],
+    ]);
+  }
+});
+
 test('a pending edit moves past a row inserted above it, and undo undoes only its own change', () => {
   const { order, a, b, settle } = pair();
   // Both at once: b's insert is placed first.

@@ -9,6 +9,7 @@ import type { Env } from '../env.ts';
 import { type Actor, authorOf, deviceOf, personOf, type Role } from './actor.ts';
 import { memoryStore } from './memory.ts';
 import { roomStore } from './room.ts';
+import type { ScriptTarget, Submitted } from './submit.ts';
 
 export type FileEntry = {
   id: string;
@@ -21,10 +22,6 @@ export type FileEntry = {
   updatedAt: number;
 };
 
-/** What happened to a change: placed in the workbook's order (seen live by all), or refused. */
-export type Submitted =
-  { placed: true; seq: number } | { placed: false; code: string; message: string };
-
 /** An agent as those with the file open see it: its MCP connection or link, and its author. */
 export type Agent = {
   id: string;
@@ -36,21 +33,14 @@ export type Agent = {
 /** Where an agent is, for those with the file open: its room's `agentPresence`. */
 export type AgentPresence = Agent & { presence: Presence; activity: 'read' | 'write' };
 
-/** The most changes `since` gives: a page written after more is written as it is given. */
+/** The most placed changes a stale script can catch up with in one submission. */
 export const MAX_SINCE = 1000;
 
 /** A workbook the agent may open. */
-export interface OpenWorkbook {
+export interface OpenWorkbook extends ScriptTarget {
   readonly file: FileEntry;
   /** Reads the workbook as its order has placed it now, with its version (changes placed). */
   read<T>(look: (workbook: Workbook, version: number) => T): Promise<T>;
-  /** The changes placed after `version`, in order, at most `MAX_SINCE`. */
-  since(version: number): Promise<Envelope[]>;
-  /**
-   * Submits a change, at the head of the order. Only with `edit`. Once placed, those with the
-   * file open are shown the agent's cursor where it wrote.
-   */
-  submit(envelope: Envelope): Promise<Submitted>;
   /** Shows those with the file open the agent's cursor where it read. */
   readAt(sheet: string, ranges: Range[]): Promise<void>;
 }
@@ -83,7 +73,7 @@ export interface WorkbookStore {
   tabs(file: string): Promise<TabEntry[]>;
   /** Reads the workbook as placed now, with how many changes are placed (its version). */
   read<T>(file: string, look: (workbook: Workbook, version: number) => T): Promise<T>;
-  submit(file: string, envelope: Envelope, agent: Agent): Promise<Submitted>;
+  submit(file: string, envelope: Envelope, base: number, agent: Agent): Promise<Submitted>;
   /** The changes placed after `version`, in order: at most `MAX_SINCE`, the first ones. */
   since(file: string, version: number): Promise<Envelope[]>;
   presence(file: string, agent: AgentPresence): Promise<void>;
@@ -197,7 +187,7 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
         file: found,
         read: (look) => store.read(found.id, look),
         since: (version) => store.since(found.id, version),
-        async submit(envelope) {
+        async submit(envelope, base) {
           if (found.role !== 'edit') {
             return {
               placed: false,
@@ -205,7 +195,7 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
               message: 'This agent may only view this file.',
             };
           }
-          const submitted = await store.submit(found.id, envelope, agentOf(actor));
+          const submitted = await store.submit(found.id, envelope, base, agentOf(actor));
           if (submitted.placed) {
             await db
               .prepare('UPDATE files SET updated_at = ?2 WHERE id = ?1')

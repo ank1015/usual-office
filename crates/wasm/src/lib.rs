@@ -25,6 +25,14 @@ impl Workbook {
         Self::default()
     }
 
+    /// A working copy for moving sequences of operations, including the workbook's formula clock.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+
     /// The workbook a file holds. Throws when it is not one, or a newer app wrote it.
     ///
     /// # Errors
@@ -172,6 +180,27 @@ impl Workbook {
             &past,
             past_first.unwrap_or(true),
         ))?)
+    }
+
+    /// Moves two sequences past each other on their common base.
+    ///
+    /// # Errors
+    ///
+    /// An input was not a list of operations or an original prefix was refused.
+    #[wasm_bindgen(js_name = transformSequences, unchecked_return_type = "[Op[], Op[]]")]
+    pub fn transform_sequences(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Op[]")] later: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Op[]")] earlier: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let later: Vec<Op> = serde_wasm_bindgen::from_value(later)?;
+        let earlier: Vec<Op> = serde_wasm_bindgen::from_value(earlier)?;
+        Ok(to_js(
+            &self
+                .inner
+                .transform_sequences(&later, &earlier, true)
+                .map_err(error)?,
+        )?)
     }
 
     /// Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
@@ -961,4 +990,10 @@ fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsError> {
     value
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Whether an ID can name a paragraph or sheet object.
+#[wasm_bindgen(js_name = isValidObjectId)]
+pub fn is_valid_object_id(id: &str) -> bool {
+    usual_core::is_valid_object_id(id)
 }
