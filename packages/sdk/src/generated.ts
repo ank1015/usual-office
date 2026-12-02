@@ -74,25 +74,29 @@ interface Workbook {
   readonly access: 'edit' | 'view';
 
   /** Every tab, in order. */
-  readonly tabs: (Sheet | Page)[];
+  readonly tabs: (Sheet | Page | Doc)[];
   readonly sheets: Sheet[];
   readonly pages: Page[];
+  readonly docs: Doc[];
   /** Any tab, by name (any case) or ID. Throws, naming the tabs, if there is none. */
-  tab(nameOrId: string): Sheet | Page;
-  /** Throws if there is none, or it is a page. */
+  tab(nameOrId: string): Sheet | Page | Doc;
+  /** Throws if there is none, or it is a tab of another kind. */
   sheet(nameOrId: string): Sheet;
-  /** Throws if there is none, or it is a sheet. */
   page(nameOrId: string): Page;
+  doc(nameOrId: string): Doc;
   /** Placed last, or at \`at\` (from 0). */
   addSheet(name: string, options?: { at?: number }): Sheet;
   addPage(name: string, options?: { html?: string; at?: number }): Page;
+  /** A document, written from \`markdown\` (help("docs")), or one empty paragraph. */
+  addDoc(name: string, options?: { markdown?: string; at?: number }): Doc;
 
   /** A range anywhere, by an address that names its sheet ("Data!A1:B9") or a defined name. */
   range(address: string): Range;
 
   /**
    * What is in the workbook, in short: start here. Each sheet's used range, its blocks of data
-   * with their headers, tables, charts and errors; each page's size.
+   * with their headers, tables, charts and errors; each page's size; each document's words,
+   * headings and first paragraphs.
    */
   describe(): WorkbookDescription;
 
@@ -126,11 +130,16 @@ interface PageDescription {
   size: number;
 }
 
-/** A document: this API reads and writes no more of it than its tab. */
 interface DocDescription {
   name: string;
   kind: 'doc';
   hidden: boolean;
+  paragraphs: number;
+  words: number;
+  /** Its Title and headings, in order (the first 50). */
+  outline: { index: number; style: string; text: string }[];
+  /** Its first paragraphs with text, as Markdown, each cut short. */
+  first: string[];
 }
 
 /** What a change broke: formulas that now show an error because of it. */
@@ -562,6 +571,180 @@ interface Thread {
   resolve(): void;
 }
 
+// ─── Documents ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A document: paragraphs of text, laid out on pages as in Word. Each paragraph has an ID that
+ * stays as text around it changes; a place in it is an offset in its text (from 0, as
+ * JavaScript counts a string). help("docs") says how to write one that looks finished.
+ */
+interface Doc extends Tab {
+  readonly kind: 'doc';
+  readonly paragraphs: Paragraph[];
+  /** By its ID, or its index (from 0). Throws if there is none. */
+  paragraph(idOrIndex: string | number): Paragraph;
+  /** Its paragraphs' text, joined by "\\n". */
+  readonly text: string;
+  /** All of it as Markdown (help("docs")): headings, lists, quotes, bold, italic… */
+  readonly markdown: string;
+  /**
+   * Writes it whole, from Markdown. Paragraphs written as they were keep their IDs (and what
+   * Markdown cannot say: alignment, colours); one whose text changed keeps its ID too.
+   */
+  setMarkdown(markdown: string): void;
+  /**
+   * Puts the paragraphs \`markdown\` writes after a paragraph (its handle, ID or index), before
+   * one, or at the end; in a document of one empty paragraph (as made), in its place.
+   */
+  insertMarkdown(
+    markdown: string,
+    options?: { after?: Paragraph | string | number; before?: Paragraph | string | number },
+  ): Paragraph[];
+  /** A paragraph at the end (Normal unless \`style\` is given); in a document as made, its first. */
+  appendParagraph(text: string, options?: { style?: string }): Paragraph;
+  /** Where \`text\` is, in any case unless \`matchCase\`; at most 1000. Text is found in one paragraph. */
+  find(text: string, options?: { matchCase?: boolean; wholeWord?: boolean }): TextRange[];
+  /**
+   * Replaces \`text\`, the replacement taking the marks of what it replaces; refused if it is
+   * there more than once, without \`all\`. Gives back how many it replaced.
+   */
+  replace(
+    text: string,
+    replacement: string,
+    options?: { all?: boolean; matchCase?: boolean; wholeWord?: boolean },
+  ): number;
+  /** The styles its paragraphs may have, with their looks. */
+  readonly styles: DocStyle[];
+  /** What is in it, in short: its words, headings and first paragraphs. */
+  describe(): DocDescription;
+}
+
+interface Paragraph {
+  readonly id: string;
+  /** Its place in the document, from 0. */
+  readonly index: number;
+  /** One line: a paragraph has no line breaks. */
+  readonly text: string;
+  /**
+   * "Normal", "Title", "Subtitle", "Heading 1"–"Heading 6", "Quote" or "No Spacing".
+   * \`paragraph.style = …\` does what setStyle does.
+   */
+  get style(): string;
+  set style(style: string);
+  /** Its list and level, or null. */
+  readonly list: ListFormat | null;
+  /** What a list paragraph shows before its text ("•", "3.", "b)"), or null. */
+  readonly label: string | null;
+  /** Its text in pieces by their marks. */
+  readonly runs: Run[];
+  /** As Markdown, by itself. */
+  readonly markdown: string;
+  /** As it shows: what it sets, else its list's indents, else its style's. Points. */
+  readonly align: 'left' | 'center' | 'right' | 'justify';
+  readonly indentLeft: number;
+  readonly indentRight: number;
+  /** Below 0, its first line hangs. */
+  readonly indentFirst: number;
+  readonly spaceBefore: number;
+  readonly spaceAfter: number;
+  /** A multiple of a line: 1, 1.15, 2. */
+  readonly lineSpacing: number;
+
+  /** Its text, as the smallest edit that makes it: what is kept keeps its marks. */
+  setText(text: string): void;
+  /** At \`at\`, with \`marks\` (and no others) if given, else those of the text before it. */
+  insertText(at: number, text: string, marks?: TextMarks): void;
+  appendText(text: string, marks?: TextMarks): void;
+  setStyle(style: string): void;
+  /** Sets only what is given; null takes a setting out (back to its style's). */
+  setFormat(format: ParagraphFormat): void;
+  /** Marks on its text from \`from\` to \`to\`; null takes a mark out (back to its style's). */
+  formatText(from: number, to: number, marks: TextMarks): void;
+  /**
+   * A paragraph after this one, as Enter at its end then typing: this one's style (after a
+   * heading, Normal) and its list. With \`style\`, that style, in no list.
+   */
+  insertParagraphAfter(text: string, options?: { style?: string }): Paragraph;
+  /** A document keeps one paragraph: the last is emptied instead. */
+  delete(): void;
+  /** Its text from \`from\` (0 if not given) to \`to\` (its end if not given). */
+  range(from?: number, to?: number): TextRange;
+}
+
+/** A piece of a paragraph's text, as found or as asked for. */
+interface TextRange {
+  readonly paragraph: Paragraph;
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+  /** Null takes a mark out. */
+  setFormat(marks: TextMarks): void;
+  /** Its text replaced, with the marks of what was there. */
+  replace(text: string): void;
+  delete(): void;
+}
+
+/** A run of text and its marks; a mark left out is its paragraph's style's. */
+interface Run extends TextMarks {
+  text: string;
+}
+
+/** Each part is optional; null takes it out (where marks are set). */
+interface TextMarks {
+  bold?: boolean | null;
+  italic?: boolean | null;
+  underline?: boolean | null;
+  strike?: boolean | null;
+  script?: 'sub' | 'super' | null;
+  /** "Calibri", "Georgia", "Consolas" (code)… */
+  font?: string | null;
+  /** In points. */
+  size?: number | null;
+  /** Hex: "#1F3763". */
+  color?: string | null;
+  highlight?: string | null;
+}
+
+/** Each part is optional; null takes it out. Points, except lineSpacing. */
+interface ParagraphFormat {
+  align?: 'left' | 'center' | 'right' | 'justify' | null;
+  indentLeft?: number | null;
+  indentRight?: number | null;
+  indentFirst?: number | null;
+  spaceBefore?: number | null;
+  spaceAfter?: number | null;
+  lineSpacing?: number | null;
+  list?: ListFormat | null;
+}
+
+/**
+ * A bullet or numbered list, at its level (0 to 8; 0 if not given). \`bullet\` is its character
+ * ("•", "○", "▪" by level); \`format\` is "1.", "1)", "(1)", "a.", "a)", "(a)", "A.", "A)",
+ * "i.", "i)", "I." or "I)" ("1.", "a.", "i." by level).
+ */
+type ListFormat =
+  | { kind: 'bullet'; level?: number; bullet?: string }
+  | { kind: 'number'; level?: number; format?: string };
+
+/** How a style looks, unless a paragraph or its text sets otherwise. Points. */
+interface DocStyle {
+  name: string;
+  font: string;
+  size: number;
+  color: string;
+  bold?: boolean;
+  italic?: boolean;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  spaceBefore: number;
+  spaceAfter: number;
+  lineSpacing: number;
+  indentLeft?: number;
+  indentRight?: number;
+  letterSpacing?: number;
+  /** The style Enter gives the paragraph after one of this style. */
+  next?: string;
+}
+
 // ─── What a page's JavaScript has ───────────────────────────────────────────────────────────
 
 /**
@@ -578,6 +761,8 @@ interface PageWorkbook {
   readonly sheets: Promise<PageSheet[]>;
   sheet(name: string): PageSheet;
   range(address: string): PageRange;
+  /** A document, to read. */
+  doc(name: string): PageDoc;
   /** Calls \`listener\` after each change to the workbook, by anyone. Gives a function to stop. */
   onChange(listener: () => void): () => void;
 }
@@ -617,6 +802,26 @@ interface PageTable {
   column(header: string): PageRange;
   /** Only as the person clicks or types. */
   addRows(rows: (Value[] | Record<string, Value>)[]): Promise<void>;
+}
+
+/** Pages: a document, read only. */
+interface PageDoc {
+  readonly name: string;
+  readonly text: Promise<string>;
+  readonly markdown: Promise<string>;
+  /** Each as it is read: the same properties as a script's Paragraph has. */
+  readonly paragraphs: Promise<PageParagraph[]>;
+}
+
+interface PageParagraph {
+  readonly id: string;
+  readonly index: number;
+  readonly text: string;
+  readonly style: string;
+  readonly list: ListFormat | null;
+  readonly label: string | null;
+  readonly runs: Run[];
+  readonly markdown: string;
 }
 `;
 
@@ -669,6 +874,98 @@ A workbook is finished when a person opens it and understands it without asking:
 ## Before you finish
 
 Read back what you made: \`wb.describe()\` shows errors and blocks; check a few \`text\` values to see the formats as people will. Fix \`#REF!\`, \`#NAME?\` and \`#DIV/0!\` (wrap divisions: \`=IFERROR(B2/C2, 0)\`). Then tell the person what you made and where to look first.
+`,
+  docs: `# Writing a document
+
+A document is a tab of the workbook that is text in paragraphs, laid out on Letter pages as Word lays it out: a memo, a report, a plan, notes. Make one when the work is prose; keep numbers in sheets.
+
+\`\`\`js
+const doc = wb.addDoc('Launch plan', { markdown }); // a new one, written from Markdown
+const memo = wb.doc('Memo'); // one that is there
+return memo.describe(); // start here: its words, headings and first paragraphs
+\`\`\`
+
+Write it as Markdown, and change it as Markdown or a paragraph at a time:
+
+- \`doc.markdown\` reads it all; \`doc.setMarkdown(md)\` writes it all. Paragraphs written as they were stay as they are (with their comments and what Markdown cannot say, as a centred line or a colour), so read it, change the text, and write it back.
+- \`doc.insertMarkdown(md, { after: paragraph })\` (or \`before\`, or at the end) adds paragraphs; \`doc.appendParagraph(text, { style })\` one.
+- \`doc.find(text)\` gives text ranges to \`replace\`, \`setFormat\` or \`delete\`; \`doc.replace(text, replacement, { all: true })\` replaces each.
+- A paragraph: \`text\`, \`style\`, \`list\`, \`runs\`; \`setText\`, \`insertText(at, text, marks)\`, \`appendText\`, \`setStyle('Heading 2')\`, \`setFormat({ align: 'center' })\`, \`formatText(from, to, { bold: true })\`, \`insertParagraphAfter(text)\`, \`delete()\`.
+
+A paragraph is one line of text: it has no line breaks. A new line is a new paragraph.
+
+## Markdown, as a document has it
+
+| Markdown                                       | In the document                                     |
+| ---------------------------------------------- | --------------------------------------------------- |
+| \`# …\` to \`###### …\`                            | Heading 1 to Heading 6                              |
+| A paragraph (lines together, then a blank one) | Normal; its lines are joined by a space             |
+| \`- …\`, \`* …\`, \`+ …\`; \`1. …\`, \`1) …\`            | A bulleted or numbered list; indented, a level down |
+| \`> …\`                                          | Quote                                               |
+| \`**bold**\`, \`*italic*\`, \`~~strike~~\`           | Bold, italic, strikethrough                         |
+| \`<u>underlined</u>\`, \`\` \`code\` \`\`              | Underlined; code in Consolas                        |
+| \`[text](url)\`                                  | The text (links come later)                         |
+| \` \`\`\` \` fenced code                            | A No Spacing paragraph per line, in Consolas        |
+| \`---\`, pictures, tables                        | Left out (page breaks, pictures, tables come later) |
+| \`\\*\`                                           | The character itself                                |
+
+**Title, Subtitle and No Spacing have no Markdown.** They read as plain paragraphs, and stay as they are when \`setMarkdown\` writes the same text; set them on a paragraph: \`doc.paragraph(0).setStyle('Title')\`. Empty paragraphs are not in \`markdown\` either.
+
+## A document that looks finished
+
+- **Title and Subtitle at the top.** The first paragraph is the document's name, styled \`Title\`; under it a \`Subtitle\` with what it is, for whom or when ("Q3 review · Prepared for the board · March 2027"). Then the body.
+- **Structure with headings.** \`Heading 1\` for each part, \`Heading 2\` inside one; rarely deeper. Start each part with a heading, in order: never a Heading 3 straight under a Heading 1. A heading is a few words, no full stop.
+- **No fake headings.** A bold line is not a heading: people's navigation, a table of contents and readers of the file see only real ones. Make it a heading (\`## Risks\`), and keep bold for a few words inside a sentence that must not be missed.
+- **Short paragraphs.** One idea each, three to five sentences at most. The first sentence says the point.
+- **Lists for lists.** Steps in order are numbered; items in no order are bullets. Each item a line or two, all written the same way (all verbs, or all nouns), with no full stops on fragments. A list of one is a sentence.
+- **Spacing comes from the styles.** Each style has its space before and after: never put empty paragraphs between paragraphs or around headings, and never spaces to indent; nest a list item by its level.
+- **Consistent styles.** Use the styles for what they are (Quote for a quotation, not for a note); don't set fonts, sizes or colours on whole paragraphs. One emphasis: bold for what must not be missed, italic for a term or a title.
+- **Numbers from the sheets.** Quote a figure as the workbook has it, with its unit and format ("$1.2M", "31%"); a table of data belongs in a sheet, said in a sentence here.
+
+## Worked example
+
+\`\`\`js
+const wb = await workbooks.open(link);
+const total = wb.range('Summary!B2').text[0][0];
+const doc = wb.addDoc('Q3 review', {
+  markdown: \`Q3 review
+
+Sales and costs, July to September 2027
+
+## Summary
+
+Sales were **\${total}**, ahead of plan for the second quarter running. Costs held flat.
+
+## What went well
+
+- The EU launch, two weeks early
+- Renewals at 94%
+
+## Next quarter
+
+1. Hire two account managers
+2. Open the APAC price list
+3. Review the costs of support
+
+> We grew without adding cost. — Ada, finance\`,
+});
+doc.paragraph(0).setStyle('Title');
+doc.paragraph(1).setStyle('Subtitle');
+return doc.describe();
+\`\`\`
+
+Later changes go to the paragraph, or to the text found:
+
+\`\`\`js
+const doc = wb.doc('Q3 review');
+doc.replace('two weeks early', 'three weeks early');
+const next = doc.paragraphs.find((p) => p.text === 'Next quarter');
+doc.insertMarkdown('Each of these has an owner and a date in the Plan sheet.', { after: next });
+const [first] = doc.find('94%');
+first.setFormat({ bold: true });
+\`\`\`
+
+Read back what you made (\`doc.markdown\`, or \`describe()\`), then tell the person what you wrote and where.
 `,
   pages: `# Building a page
 
@@ -746,7 +1043,7 @@ A page reaches no site until the workbook allows it: \`wb.allowSite('cdn.jsdeliv
 
 Without a browser, check what the page reads: run its reads in a script (\`wb.sheet('Data').table('Orders').rows\`) to see they give what the page expects, and keep its layout to the grid and cards above.
 `,
-  run: `Runs JavaScript that works in the person's Usual Office workbooks (spreadsheets with sheets and HTML pages), and gives back what it returns and logs. Do a whole task in one script: read, decide and change in code, and return only what you need to see.
+  run: `Runs JavaScript that works in the person's Usual Office workbooks (spreadsheets with sheets, HTML pages and documents), and gives back what it returns and logs. Do a whole task in one script: read, decide and change in code, and return only what you need to see.
 
 The script is the body of an async function: use \`await\` and \`return\`. Only opening waits; after \`workbooks.open\`, every read and change is at once (no await). Changes are applied as you make them (later reads see them, formulas recalculated) and sent as one change when the script ends, one step for the person to undo. If the script throws, nothing is sent.
 
@@ -778,14 +1075,15 @@ return { made: s.name, regions: n - 1 };
 The API (\`help('api')\` for all of it):
 
 - \`workbooks\`: \`list({query?})\`, \`open(idOrLink)\`, \`create({name})\`, \`duplicate(idOrLink, {name})\`.
-- Workbook: \`describe()\`, \`tabs\`, \`sheets\`, \`pages\`, \`sheet(name)\`, \`page(name)\`, \`range('Data!A1:B9')\`, \`addSheet(name, {at?})\`, \`addPage(name, {html?})\`, \`names\`, \`addName\`, \`allowSite\`, \`ops([...])\` (the engine's operations, for what has no method).
-- Tab (sheet or page): \`rename\`, \`duplicate\`, \`delete\`, \`move\`, \`hide\`, \`show\`, \`setColor\`, \`copyTo(otherWorkbook)\`.
+- Workbook: \`describe()\`, \`tabs\`, \`sheets\`, \`pages\`, \`docs\`, \`sheet(name)\`, \`page(name)\`, \`doc(name)\`, \`range('Data!A1:B9')\`, \`addSheet(name, {at?})\`, \`addPage(name, {html?})\`, \`addDoc(name, {markdown?})\`, \`names\`, \`addName\`, \`allowSite\`, \`ops([...])\` (the engine's operations, for what has no method).
+- Tab (sheet, page or document): \`rename\`, \`duplicate\`, \`delete\`, \`move\`, \`hide\`, \`show\`, \`setColor\`, \`copyTo(otherWorkbook)\`.
 - Sheet: \`range(address)\`, \`usedRange\`, \`describe()\`, \`find(text)\`, \`insertRows(at, count)\`, \`deleteRows\`, \`insertColumns\`, \`deleteColumns\`, \`hideRows\`, \`hideColumns\`, \`freeze(rows, cols)\`, \`tables\`, \`table(name)\`, \`addTable(address, {name, style})\`, \`charts\`, \`addChart({type, data, title, at})\`, \`comments\`, \`addComment(cell, text)\`.
 - Range: \`values\`, \`formulas\`, \`text\`, \`formats\`, \`address\`, \`rowCount\`, \`columnCount\`; \`setValues(grid | value)\` (typed as a person types: \`'=SUM(B2:B9)'\`, \`'5%'\`, \`'2026-03-01'\`), \`clear()\`, \`cell(r, c)\`, \`row(i)\`, \`column(i)\`, \`offset\`, \`resize\`; \`setFormat({bold, fill, color, font, size, align, wrap, numberFormat})\`, \`setNumberFormat\`, \`setStyle('Heading 1')\`, \`setBorders('outside')\`, \`merge\`, \`setColumnWidth\`, \`autofitColumns\`, \`addConditionalFormat\`, \`setValidation\`, \`setCheckboxes\`, \`setNote\`, \`setLink\`, \`sort\`, \`copyTo\`.
 - Table: \`rows\` (objects by header), \`headers\`, \`range\`, \`dataRange\`, \`column(header)\`, \`addRows\`, \`addColumn\`, \`setStyle\`, \`resize\`, \`delete\`.
 - Page: \`html\`, \`setHtml(html)\`, \`editHtml(oldText, newText)\`, \`comments\`, \`await preview()\` (a link to open it in a browser, for an hour). A page is a whole HTML document; its own JavaScript reads the workbook with \`workbook\` (\`help('pages')\`).
+- Doc (a document of paragraphs, as in Word): \`markdown\`, \`setMarkdown(md)\`, \`insertMarkdown(md, {after?})\`, \`text\`, \`paragraphs\`, \`paragraph(idOrIndex)\`, \`appendParagraph(text, {style?})\`, \`find(text)\`, \`replace(text, replacement, {all?})\`, \`describe()\`. Paragraph: \`text\`, \`style\`, \`setText\`, \`setStyle('Heading 1')\`, \`setFormat({align})\`, \`formatText(from, to, {bold})\`, \`insertParagraphAfter(text)\`, \`delete()\`.
 
-Ask for more in a script: \`return help()\` lists the topics; \`help('Range')\` one interface; \`help('Range.setFormat')\` one method; \`help('design')\` how to make a workbook look finished (read it before making one); \`help('pages')\` how to build a page; \`help('functions')\` the formula functions; \`help('ops')\` the operations.
+Ask for more in a script: \`return help()\` lists the topics; \`help('Range')\` one interface; \`help('Range.setFormat')\` one method; \`help('design')\` how to make a workbook look finished (read it before making one); \`help('pages')\` how to build a page; \`help('docs')\` how to write a document; \`help('functions')\` the formula functions; \`help('ops')\` the operations.
 
 Rows and columns given as numbers count from 1, as the sheet labels them; offsets inside a range (\`cell\`, \`row\`, \`offset\`) count from 0. A change that breaks formulas (deleting a tab, rows, columns) gives back the formulas that now show an error, and the result lists errors the script left in each workbook: fix them in the next script. Return small results: values you need, not whole sheets.
 `,
@@ -829,7 +1127,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
 
   /** What a page has of each kind of handle (api.d.ts's Page* interfaces). */
   const PAGE = {
-    Workbook: ['name', 'sheets', 'sheet', 'range', 'onChange'],
+    Workbook: ['name', 'sheets', 'sheet', 'range', 'doc', 'onChange'],
     Sheet: ['name', 'range', 'usedRange', 'table', 'tables'],
     Range: [
       'address',
@@ -847,6 +1145,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
       'resize',
     ],
     Table: ['name', 'headers', 'rows', 'range', 'dataRange', 'column', 'addRows'],
+    Doc: ['name', 'text', 'markdown', 'paragraphs'],
   };
 
   /** Names other code asks any object for (await, printing, test libraries): never an error. */
@@ -954,6 +1253,30 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     setnote: 'setNote',
     getnamedranges: 'names',
     describe: 'describe',
+    // Documents: Office.js's Word names, and habit.
+    getdocument: 'doc',
+    document: 'doc',
+    adddocument: 'addDoc',
+    documents: 'docs',
+    body: 'paragraphs',
+    getbody: 'paragraphs',
+    html: 'markdown',
+    content: 'markdown',
+    setcontent: 'setMarkdown',
+    insertparagraph: ['insertParagraphAfter', 'appendParagraph'],
+    addparagraph: ['insertParagraphAfter', 'appendParagraph'],
+    appendmarkdown: 'insertMarkdown',
+    search: 'find',
+    findall: 'find',
+    replaceall: 'replace',
+    replacetext: 'replace',
+    font: ['formatText', 'setFormat'],
+    setfont: ['formatText', 'setFormat'],
+    setbold: ['formatText', 'setFormat'],
+    alignment: 'align',
+    setalignment: 'setFormat',
+    stylebuiltin: 'style',
+    setstylebuiltin: 'setStyle',
   };
 
   /** The members of a handle: its class's own and its bases', each a property or a method. */
@@ -1000,7 +1323,8 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     const names = Object.keys(members);
     const byLower = (wanted) => names.find((n) => n.toLowerCase() === wanted);
     const alias = ALIASES[lower];
-    if (alias && members[alias]) return alias;
+    const aliases = Array.isArray(alias) ? alias : alias ? [alias] : [];
+    for (const a of aliases) if (members[a]) return a;
     const same = byLower(lower);
     if (same) return same;
     const bare = lower.replace(/^(get|set|is)/, '');
@@ -1036,6 +1360,14 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     const members = membersOf(target, type, page);
     if (page && membersOf(target, type, false)[prop]) {
+      if (type === 'Doc') {
+        return (
+          shown +
+          ' has no ' +
+          prop +
+          ": a page reads a document's text, markdown and paragraphs, and changes no document."
+        );
+      }
       return (
         shown +
         ' has no ' +
@@ -1130,7 +1462,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
 
   function tabHandle(cx, wb, info) {
     if (info.kind === 'page') return wrap('Page', new Page(cx, { wb: wb, tab: info.id }, info));
-    if (info.kind === 'doc') return wrap('Tab', new Tab(cx, { wb: wb, tab: info.id }, info));
+    if (info.kind === 'doc') return wrap('Doc', new Doc(cx, { wb: wb, tab: info.id }, info));
     return wrap('Sheet', new Sheet(cx, { wb: wb, tab: info.id }, info));
   }
 
@@ -1185,6 +1517,11 @@ export const CLIENT = `// The client: the objects a script or a page works with 
         tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
       );
     }
+    get docs() {
+      return then(callOf(this, 'workbook.docs'), (tabs) =>
+        tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
+      );
+    }
     tab(nameOrId) {
       return then(callOf(this, 'workbook.tab', [nameOrId]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
@@ -1206,6 +1543,19 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     page(nameOrId) {
       return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.page', [nameOrId]));
     }
+    doc(nameOrId) {
+      if (this[CX].page) {
+        return wrap(
+          'Doc',
+          new Doc(
+            this[CX],
+            { wb: this[KNOWN].id, tab: String(nameOrId) },
+            { name: String(nameOrId) },
+          ),
+        );
+      }
+      return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.doc', [nameOrId]));
+    }
     addSheet(name, options) {
       return then(callOf(this, 'workbook.addSheet', [name, options]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
@@ -1213,6 +1563,11 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     addPage(name, options) {
       return then(callOf(this, 'workbook.addPage', [name, options]), (info) =>
+        tabHandle(this[CX], this[KNOWN].id, info),
+      );
+    }
+    addDoc(name, options) {
+      return then(callOf(this, 'workbook.addDoc', [name, options]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
       );
     }
@@ -1480,6 +1835,196 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     /** A promise: the server makes the link (it keeps the link's key). */
     preview() {
       return callOf(this, 'page.preview');
+    }
+  }
+
+  // ─── Documents ────────────────────────────────────────────────────────────────────────────
+
+  function paragraphHandle(cx, ref, id) {
+    return wrap('Paragraph', new Paragraph(cx, { wb: ref.wb, tab: ref.tab, paragraph: id }));
+  }
+
+  function textRangeHandle(cx, ref, found) {
+    return wrap(
+      'TextRange',
+      new TextRange(cx, {
+        wb: ref.wb,
+        tab: ref.tab,
+        paragraph: found.paragraph,
+        from: found.from,
+        to: found.to,
+        text: found.text,
+      }),
+    );
+  }
+
+  /** A paragraph given as a place: its handle, ID or index. */
+  function placeOf(value) {
+    if (value !== null && typeof value === 'object' && value[REF] && value[REF].paragraph) {
+      return value[REF].paragraph;
+    }
+    return value;
+  }
+
+  class Doc extends Tab {
+    get paragraphs() {
+      // A page has them as they are read; a script, as paragraphs to change.
+      if (this[CX].page) return callOf(this, 'doc.paragraphs');
+      return callOf(this, 'doc.paragraphs').map((p) => paragraphHandle(this[CX], this[REF], p.id));
+    }
+    paragraph(idOrIndex) {
+      const found = callOf(this, 'doc.paragraph', [idOrIndex]);
+      return paragraphHandle(this[CX], this[REF], found.id);
+    }
+    get text() {
+      return callOf(this, 'doc.text');
+    }
+    get markdown() {
+      return callOf(this, 'doc.markdown');
+    }
+    setMarkdown(markdown) {
+      return callOf(this, 'doc.setMarkdown', [markdown]);
+    }
+    insertMarkdown(markdown, options) {
+      const o = Object.assign({}, options);
+      if (o.after !== undefined) o.after = placeOf(o.after);
+      if (o.before !== undefined) o.before = placeOf(o.before);
+      return callOf(this, 'doc.insertMarkdown', [markdown, o]).map((p) =>
+        paragraphHandle(this[CX], this[REF], p.id),
+      );
+    }
+    appendParagraph(text, options) {
+      const made = callOf(this, 'doc.appendParagraph', [text, options]);
+      return paragraphHandle(this[CX], this[REF], made.id);
+    }
+    find(text, options) {
+      return callOf(this, 'doc.find', [text, options]).map((found) =>
+        textRangeHandle(this[CX], this[REF], found),
+      );
+    }
+    replace(text, replacement, options) {
+      return callOf(this, 'doc.replace', [text, replacement, options]);
+    }
+    get styles() {
+      return callOf(this, 'doc.styles');
+    }
+    describe() {
+      return callOf(this, 'doc.describe');
+    }
+  }
+
+  class Paragraph extends Handle {
+    get id() {
+      return this[REF].paragraph;
+    }
+    get index() {
+      return callOf(this, 'paragraph.index');
+    }
+    get text() {
+      return callOf(this, 'paragraph.text');
+    }
+    get style() {
+      return callOf(this, 'paragraph.style');
+    }
+    set style(style) {
+      this.setStyle(style);
+    }
+    get list() {
+      return callOf(this, 'paragraph.list');
+    }
+    get label() {
+      return callOf(this, 'paragraph.label');
+    }
+    get runs() {
+      return callOf(this, 'paragraph.runs');
+    }
+    get markdown() {
+      return callOf(this, 'paragraph.markdown');
+    }
+    get align() {
+      return callOf(this, 'paragraph.align');
+    }
+    get indentLeft() {
+      return callOf(this, 'paragraph.indentLeft');
+    }
+    get indentRight() {
+      return callOf(this, 'paragraph.indentRight');
+    }
+    get indentFirst() {
+      return callOf(this, 'paragraph.indentFirst');
+    }
+    get spaceBefore() {
+      return callOf(this, 'paragraph.spaceBefore');
+    }
+    get spaceAfter() {
+      return callOf(this, 'paragraph.spaceAfter');
+    }
+    get lineSpacing() {
+      return callOf(this, 'paragraph.lineSpacing');
+    }
+    setText(text) {
+      return callOf(this, 'paragraph.setText', [text]);
+    }
+    insertText(at, text, marks) {
+      return callOf(this, 'paragraph.insertText', [at, text, marks]);
+    }
+    appendText(text, marks) {
+      return callOf(this, 'paragraph.appendText', [text, marks]);
+    }
+    setStyle(style) {
+      return callOf(this, 'paragraph.setStyle', [style]);
+    }
+    setFormat(settings) {
+      return callOf(this, 'paragraph.setFormat', [settings]);
+    }
+    formatText(from, to, marks) {
+      return callOf(this, 'paragraph.formatText', [from, to, marks]);
+    }
+    insertParagraphAfter(text, options) {
+      const made = callOf(this, 'paragraph.insertParagraphAfter', [text, options]);
+      return paragraphHandle(this[CX], this[REF], made.id);
+    }
+    delete() {
+      return callOf(this, 'paragraph.delete');
+    }
+    range(from, to) {
+      const found = callOf(this, 'paragraph.range', [from, to]);
+      return textRangeHandle(
+        this[CX],
+        this[REF],
+        Object.assign({ paragraph: this[REF].paragraph }, found),
+      );
+    }
+    toJSON() {
+      return safely(() => callOf(this, 'paragraph.info'), { id: this[REF].paragraph });
+    }
+  }
+
+  class TextRange extends Handle {
+    get paragraph() {
+      return paragraphHandle(this[CX], this[REF], this[REF].paragraph);
+    }
+    get from() {
+      return this[REF].from;
+    }
+    get to() {
+      return this[REF].to;
+    }
+    get text() {
+      return callOf(this, 'textRange.text');
+    }
+    setFormat(marks) {
+      return callOf(this, 'textRange.setFormat', [marks]);
+    }
+    replace(text) {
+      return callOf(this, 'textRange.replace', [text]);
+    }
+    delete() {
+      return callOf(this, 'textRange.delete');
+    }
+    toJSON() {
+      const ref = this[REF];
+      return { paragraph: ref.paragraph, from: ref.from, to: ref.to, text: ref.text };
     }
   }
 

@@ -35,7 +35,7 @@
 
   /** What a page has of each kind of handle (api.d.ts's Page* interfaces). */
   const PAGE = {
-    Workbook: ['name', 'sheets', 'sheet', 'range', 'onChange'],
+    Workbook: ['name', 'sheets', 'sheet', 'range', 'doc', 'onChange'],
     Sheet: ['name', 'range', 'usedRange', 'table', 'tables'],
     Range: [
       'address',
@@ -53,6 +53,7 @@
       'resize',
     ],
     Table: ['name', 'headers', 'rows', 'range', 'dataRange', 'column', 'addRows'],
+    Doc: ['name', 'text', 'markdown', 'paragraphs'],
   };
 
   /** Names other code asks any object for (await, printing, test libraries): never an error. */
@@ -160,6 +161,30 @@
     setnote: 'setNote',
     getnamedranges: 'names',
     describe: 'describe',
+    // Documents: Office.js's Word names, and habit.
+    getdocument: 'doc',
+    document: 'doc',
+    adddocument: 'addDoc',
+    documents: 'docs',
+    body: 'paragraphs',
+    getbody: 'paragraphs',
+    html: 'markdown',
+    content: 'markdown',
+    setcontent: 'setMarkdown',
+    insertparagraph: ['insertParagraphAfter', 'appendParagraph'],
+    addparagraph: ['insertParagraphAfter', 'appendParagraph'],
+    appendmarkdown: 'insertMarkdown',
+    search: 'find',
+    findall: 'find',
+    replaceall: 'replace',
+    replacetext: 'replace',
+    font: ['formatText', 'setFormat'],
+    setfont: ['formatText', 'setFormat'],
+    setbold: ['formatText', 'setFormat'],
+    alignment: 'align',
+    setalignment: 'setFormat',
+    stylebuiltin: 'style',
+    setstylebuiltin: 'setStyle',
   };
 
   /** The members of a handle: its class's own and its bases', each a property or a method. */
@@ -206,7 +231,8 @@
     const names = Object.keys(members);
     const byLower = (wanted) => names.find((n) => n.toLowerCase() === wanted);
     const alias = ALIASES[lower];
-    if (alias && members[alias]) return alias;
+    const aliases = Array.isArray(alias) ? alias : alias ? [alias] : [];
+    for (const a of aliases) if (members[a]) return a;
     const same = byLower(lower);
     if (same) return same;
     const bare = lower.replace(/^(get|set|is)/, '');
@@ -242,6 +268,14 @@
     }
     const members = membersOf(target, type, page);
     if (page && membersOf(target, type, false)[prop]) {
+      if (type === 'Doc') {
+        return (
+          shown +
+          ' has no ' +
+          prop +
+          ": a page reads a document's text, markdown and paragraphs, and changes no document."
+        );
+      }
       return (
         shown +
         ' has no ' +
@@ -336,7 +370,7 @@
 
   function tabHandle(cx, wb, info) {
     if (info.kind === 'page') return wrap('Page', new Page(cx, { wb: wb, tab: info.id }, info));
-    if (info.kind === 'doc') return wrap('Tab', new Tab(cx, { wb: wb, tab: info.id }, info));
+    if (info.kind === 'doc') return wrap('Doc', new Doc(cx, { wb: wb, tab: info.id }, info));
     return wrap('Sheet', new Sheet(cx, { wb: wb, tab: info.id }, info));
   }
 
@@ -391,6 +425,11 @@
         tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
       );
     }
+    get docs() {
+      return then(callOf(this, 'workbook.docs'), (tabs) =>
+        tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
+      );
+    }
     tab(nameOrId) {
       return then(callOf(this, 'workbook.tab', [nameOrId]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
@@ -412,6 +451,19 @@
     page(nameOrId) {
       return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.page', [nameOrId]));
     }
+    doc(nameOrId) {
+      if (this[CX].page) {
+        return wrap(
+          'Doc',
+          new Doc(
+            this[CX],
+            { wb: this[KNOWN].id, tab: String(nameOrId) },
+            { name: String(nameOrId) },
+          ),
+        );
+      }
+      return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.doc', [nameOrId]));
+    }
     addSheet(name, options) {
       return then(callOf(this, 'workbook.addSheet', [name, options]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
@@ -419,6 +471,11 @@
     }
     addPage(name, options) {
       return then(callOf(this, 'workbook.addPage', [name, options]), (info) =>
+        tabHandle(this[CX], this[KNOWN].id, info),
+      );
+    }
+    addDoc(name, options) {
+      return then(callOf(this, 'workbook.addDoc', [name, options]), (info) =>
         tabHandle(this[CX], this[KNOWN].id, info),
       );
     }
@@ -686,6 +743,196 @@
     /** A promise: the server makes the link (it keeps the link's key). */
     preview() {
       return callOf(this, 'page.preview');
+    }
+  }
+
+  // ─── Documents ────────────────────────────────────────────────────────────────────────────
+
+  function paragraphHandle(cx, ref, id) {
+    return wrap('Paragraph', new Paragraph(cx, { wb: ref.wb, tab: ref.tab, paragraph: id }));
+  }
+
+  function textRangeHandle(cx, ref, found) {
+    return wrap(
+      'TextRange',
+      new TextRange(cx, {
+        wb: ref.wb,
+        tab: ref.tab,
+        paragraph: found.paragraph,
+        from: found.from,
+        to: found.to,
+        text: found.text,
+      }),
+    );
+  }
+
+  /** A paragraph given as a place: its handle, ID or index. */
+  function placeOf(value) {
+    if (value !== null && typeof value === 'object' && value[REF] && value[REF].paragraph) {
+      return value[REF].paragraph;
+    }
+    return value;
+  }
+
+  class Doc extends Tab {
+    get paragraphs() {
+      // A page has them as they are read; a script, as paragraphs to change.
+      if (this[CX].page) return callOf(this, 'doc.paragraphs');
+      return callOf(this, 'doc.paragraphs').map((p) => paragraphHandle(this[CX], this[REF], p.id));
+    }
+    paragraph(idOrIndex) {
+      const found = callOf(this, 'doc.paragraph', [idOrIndex]);
+      return paragraphHandle(this[CX], this[REF], found.id);
+    }
+    get text() {
+      return callOf(this, 'doc.text');
+    }
+    get markdown() {
+      return callOf(this, 'doc.markdown');
+    }
+    setMarkdown(markdown) {
+      return callOf(this, 'doc.setMarkdown', [markdown]);
+    }
+    insertMarkdown(markdown, options) {
+      const o = Object.assign({}, options);
+      if (o.after !== undefined) o.after = placeOf(o.after);
+      if (o.before !== undefined) o.before = placeOf(o.before);
+      return callOf(this, 'doc.insertMarkdown', [markdown, o]).map((p) =>
+        paragraphHandle(this[CX], this[REF], p.id),
+      );
+    }
+    appendParagraph(text, options) {
+      const made = callOf(this, 'doc.appendParagraph', [text, options]);
+      return paragraphHandle(this[CX], this[REF], made.id);
+    }
+    find(text, options) {
+      return callOf(this, 'doc.find', [text, options]).map((found) =>
+        textRangeHandle(this[CX], this[REF], found),
+      );
+    }
+    replace(text, replacement, options) {
+      return callOf(this, 'doc.replace', [text, replacement, options]);
+    }
+    get styles() {
+      return callOf(this, 'doc.styles');
+    }
+    describe() {
+      return callOf(this, 'doc.describe');
+    }
+  }
+
+  class Paragraph extends Handle {
+    get id() {
+      return this[REF].paragraph;
+    }
+    get index() {
+      return callOf(this, 'paragraph.index');
+    }
+    get text() {
+      return callOf(this, 'paragraph.text');
+    }
+    get style() {
+      return callOf(this, 'paragraph.style');
+    }
+    set style(style) {
+      this.setStyle(style);
+    }
+    get list() {
+      return callOf(this, 'paragraph.list');
+    }
+    get label() {
+      return callOf(this, 'paragraph.label');
+    }
+    get runs() {
+      return callOf(this, 'paragraph.runs');
+    }
+    get markdown() {
+      return callOf(this, 'paragraph.markdown');
+    }
+    get align() {
+      return callOf(this, 'paragraph.align');
+    }
+    get indentLeft() {
+      return callOf(this, 'paragraph.indentLeft');
+    }
+    get indentRight() {
+      return callOf(this, 'paragraph.indentRight');
+    }
+    get indentFirst() {
+      return callOf(this, 'paragraph.indentFirst');
+    }
+    get spaceBefore() {
+      return callOf(this, 'paragraph.spaceBefore');
+    }
+    get spaceAfter() {
+      return callOf(this, 'paragraph.spaceAfter');
+    }
+    get lineSpacing() {
+      return callOf(this, 'paragraph.lineSpacing');
+    }
+    setText(text) {
+      return callOf(this, 'paragraph.setText', [text]);
+    }
+    insertText(at, text, marks) {
+      return callOf(this, 'paragraph.insertText', [at, text, marks]);
+    }
+    appendText(text, marks) {
+      return callOf(this, 'paragraph.appendText', [text, marks]);
+    }
+    setStyle(style) {
+      return callOf(this, 'paragraph.setStyle', [style]);
+    }
+    setFormat(settings) {
+      return callOf(this, 'paragraph.setFormat', [settings]);
+    }
+    formatText(from, to, marks) {
+      return callOf(this, 'paragraph.formatText', [from, to, marks]);
+    }
+    insertParagraphAfter(text, options) {
+      const made = callOf(this, 'paragraph.insertParagraphAfter', [text, options]);
+      return paragraphHandle(this[CX], this[REF], made.id);
+    }
+    delete() {
+      return callOf(this, 'paragraph.delete');
+    }
+    range(from, to) {
+      const found = callOf(this, 'paragraph.range', [from, to]);
+      return textRangeHandle(
+        this[CX],
+        this[REF],
+        Object.assign({ paragraph: this[REF].paragraph }, found),
+      );
+    }
+    toJSON() {
+      return safely(() => callOf(this, 'paragraph.info'), { id: this[REF].paragraph });
+    }
+  }
+
+  class TextRange extends Handle {
+    get paragraph() {
+      return paragraphHandle(this[CX], this[REF], this[REF].paragraph);
+    }
+    get from() {
+      return this[REF].from;
+    }
+    get to() {
+      return this[REF].to;
+    }
+    get text() {
+      return callOf(this, 'textRange.text');
+    }
+    setFormat(marks) {
+      return callOf(this, 'textRange.setFormat', [marks]);
+    }
+    replace(text) {
+      return callOf(this, 'textRange.replace', [text]);
+    }
+    delete() {
+      return callOf(this, 'textRange.delete');
+    }
+    toJSON() {
+      const ref = this[REF];
+      return { paragraph: ref.paragraph, from: ref.from, to: ref.to, text: ref.text };
     }
   }
 

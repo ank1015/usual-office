@@ -1,0 +1,497 @@
+// Documents in scripts (spec/agents/docs.md): each test is titled by the requirement it proves.
+
+import type { Op, Paragraph } from '@usual-office/core';
+import { describe, expect, test } from 'vitest';
+
+import { bookOf, metaOf, pageWorld, scriptWorld } from './harness.ts';
+
+const MEMO: Paragraph[] = [
+  { id: 'title', style: 'Title', runs: [{ text: 'Launch plan' }] },
+  {
+    id: 'intro',
+    style: 'Normal',
+    runs: [{ text: 'We ship in ' }, { text: 'March', bold: true }, { text: '.' }],
+  },
+  { id: 'goals', style: 'Heading 1', runs: [{ text: 'Goals' }] },
+  { id: 'g1', style: 'Normal', runs: [{ text: 'Fast' }], list: { kind: 'number', level: 0 } },
+  { id: 'g2', style: 'Normal', runs: [{ text: 'Cheap' }], list: { kind: 'number', level: 0 } },
+  {
+    id: 'g2a',
+    style: 'Normal',
+    runs: [{ text: 'Under budget' }],
+    list: { kind: 'bullet', level: 1 },
+  },
+  { id: 'end', style: 'Normal', runs: [{ text: 'Ask Ada about March.' }], align: 'center' },
+];
+
+function world(paragraphs: Paragraph[] = MEMO) {
+  const book = bookOf({ Data: [['Region'], ['EU']] });
+  book.apply({ type: 'addTab', id: 'doc-1', name: 'Memo', kind: 'doc' });
+  book.apply({ type: 'setDoc', sheet: 'doc-1', paragraphs });
+  return { book, ...scriptWorld([{ meta: metaOf('book-1', 'Plans'), book }]) };
+}
+
+const open = `const wb = await workbooks.open('book-1'); const doc = wb.doc('Memo');`;
+const texts = (book: ReturnType<typeof world>['book']) =>
+  book.doc('doc-1').paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''));
+
+describe('[AGENTS-DOCS-001] documents in a workbook', () => {
+  test('found by name or ID, among the tabs as a Doc; of another kind, refused saying which', async () => {
+    const { run } = world();
+    expect(
+      await run(`${open}
+        return {
+          docs: wb.docs.map((d) => d.name),
+          tab: wb.tab('memo').kind,
+          byId: wb.doc('doc-1').name,
+          kinds: wb.tabs.map((t) => t.kind),
+          isDoc: typeof wb.tab('Memo').setMarkdown,
+        };`),
+    ).toEqual({
+      docs: ['Memo'],
+      tab: 'doc',
+      byId: 'Memo',
+      kinds: ['sheet', 'doc'],
+      isDoc: 'function',
+    });
+    await expect(run(`${open} wb.sheet('Memo');`)).rejects.toThrow(
+      '"Memo" is a document, not a sheet: it has no cells. workbook.doc("Memo") gives it.',
+    );
+    await expect(run(`${open} wb.page('Memo');`)).rejects.toThrow(
+      '"Memo" is a document, not a page.',
+    );
+    await expect(run(`${open} wb.doc('Data');`)).rejects.toThrow(
+      '"Data" is a sheet, not a document. workbook.sheet("Data") gives it.',
+    );
+  });
+
+  test('addDoc makes one from Markdown, placed where asked; without, one empty paragraph', async () => {
+    const { run, book, ops } = world();
+    const result = await run(`${open}
+      const notes = wb.addDoc('Notes', { markdown: '# Notes\\n\\nFirst *point*.', at: 0 });
+      const blank = wb.addDoc('Blank');
+      return { name: notes.name, index: notes.index, kind: notes.kind, md: notes.markdown, blank: blank.paragraphs.length };`);
+    expect(result).toEqual({
+      name: 'Notes',
+      index: 0,
+      kind: 'doc',
+      md: '# Notes\n\nFirst *point*.',
+      blank: 1,
+    });
+    expect(book.sheets().map((t) => t.name)).toEqual(['Notes', 'Data', 'Memo', 'Blank']);
+    expect(ops('book-1').map((op) => op.type)).toEqual(['addTab', 'setDoc', 'moveSheet', 'addTab']);
+  });
+});
+
+describe('[AGENTS-DOCS-002] reading a document', () => {
+  test('its paragraphs, each with its ID, text, style, list, label, runs and Markdown', async () => {
+    const { run } = world();
+    const result = await run(`${open}
+      const [title, intro] = doc.paragraphs;
+      const g2 = doc.paragraph('g2');
+      return {
+        count: doc.paragraphs.length,
+        title: [title.id, title.index, title.style, title.text, title.list, title.label],
+        intro: { runs: intro.runs, markdown: intro.markdown },
+        g2: [g2.index, g2.list, g2.label, g2.markdown],
+        sub: [doc.paragraph(5).label, doc.paragraph(5).markdown],
+        text: doc.text,
+      };`);
+    expect(result).toEqual({
+      count: 7,
+      title: ['title', 0, 'Title', 'Launch plan', null, null],
+      intro: {
+        runs: [{ text: 'We ship in ' }, { text: 'March', bold: true }, { text: '.' }],
+        markdown: 'We ship in **March**.',
+      },
+      g2: [4, { kind: 'number', level: 0 }, '2.', '2. Cheap'],
+      sub: ['○', '- Under budget'],
+      text: 'Launch plan\nWe ship in March.\nGoals\nFast\nCheap\nUnder budget\nAsk Ada about March.',
+    });
+  });
+
+  test("a paragraph's settings as it shows them: its own, its list's, else its style's", async () => {
+    const { run } = world();
+    const result = await run(`${open}
+      const read = (p) => [p.align, p.indentLeft, p.indentRight, p.indentFirst, p.spaceBefore, p.spaceAfter, p.lineSpacing];
+      return { end: read(doc.paragraph('end')), sub: read(doc.paragraph('g2a')), goals: read(doc.paragraph('goals')) };`);
+    expect(result).toEqual({
+      end: ['center', 0, 0, 0, 0, 8, 1.08],
+      // A list at level 1: 36 × 2 points, its first line hanging 18.
+      sub: ['left', 72, 0, -18, 0, 8, 1.08],
+      goals: ['left', 0, 0, 0, 12, 0, 1.08],
+    });
+  });
+
+  test('the whole of it as Markdown; its styles with their looks', async () => {
+    const { run } = world();
+    const result = await run(
+      `${open} return { md: doc.markdown, styles: doc.styles.map((s) => s.name), h1: doc.styles.find((s) => s.name === 'Heading 1') };`,
+    );
+    expect(result).toEqual({
+      md: 'Launch plan\n\nWe ship in **March**.\n\n# Goals\n\n1. Fast\n2. Cheap\n   - Under budget\n\nAsk Ada about March.',
+      styles: expect.arrayContaining([
+        'Normal',
+        'Title',
+        'Subtitle',
+        'Heading 1',
+        'Quote',
+        'No Spacing',
+      ]),
+      h1: expect.objectContaining({
+        font: 'Calibri Light',
+        size: 16,
+        color: '#2F5496',
+        next: 'Normal',
+      }),
+    });
+  });
+
+  test('a paragraph not there, or gone, says so', async () => {
+    const { run } = world();
+    await expect(run(`${open} doc.paragraph(9);`)).rejects.toThrow(
+      'There is no paragraph 9: the document has 7 paragraphs (indexes from 0).',
+    );
+    await expect(
+      run(`${open} const p = doc.paragraph('g1'); p.delete(); return p.text;`),
+    ).rejects.toThrow('The paragraph is not in the document any more');
+  });
+});
+
+describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
+  test('paragraphs written as they were keep their IDs and all they set; the change is the paragraphs that differ', async () => {
+    const { run, book, ops } = world();
+    await run(`${open}
+      doc.setMarkdown(doc.markdown.replace('1. Fast', '1. Fast, **really**').replace('# Goals', '# Goals\\n\\nThree of them.'));`);
+    const after = book.doc('doc-1').paragraphs;
+    expect(after.map((p) => p.id)).toEqual([
+      'title',
+      'intro',
+      'goals',
+      'n1',
+      'g1',
+      'g2',
+      'g2a',
+      'end',
+    ]);
+    // What Markdown cannot say stays: the Title, the centred paragraph.
+    expect(after[0]?.style).toBe('Title');
+    expect(after[7]?.align).toBe('center');
+    expect(ops('book-1')).toEqual([
+      { type: 'insertText', sheet: 'doc-1', paragraph: 'g1', at: 4, text: ', really', marks: {} },
+      {
+        type: 'formatText',
+        sheet: 'doc-1',
+        paragraph: 'g1',
+        from: 6,
+        to: 12,
+        marks: { bold: true },
+      },
+      {
+        type: 'insertParagraphs',
+        sheet: 'doc-1',
+        after: 'goals',
+        paragraphs: [{ id: 'n1', style: 'Normal', runs: [{ text: 'Three of them.' }] }],
+      },
+    ] satisfies Op[]);
+  });
+
+  test('paragraphs taken out are removed, one changed in its place keeps its ID; the same Markdown changes nothing', async () => {
+    const { run, book, ops } = world();
+    await run(`${open} doc.setMarkdown(doc.markdown);`);
+    expect(ops('book-1')).toEqual([]);
+    await run(`${open}
+      doc.setMarkdown('Launch plan\\n\\nWe ship in **April**.\\n\\n## Goals\\n\\n- Fast');`);
+    const after = book.doc('doc-1').paragraphs;
+    expect(after.map((p) => [p.id, p.style, p.list?.kind])).toEqual([
+      ['title', 'Title', undefined],
+      ['intro', 'Normal', undefined],
+      ['goals', 'Heading 2', undefined],
+      ['g1', 'Normal', 'bullet'],
+    ]);
+    expect(texts(book)).toEqual(['Launch plan', 'We ship in April.', 'Goals', 'Fast']);
+    expect(after[1]?.runs).toEqual([
+      { text: 'We ship in ' },
+      { text: 'April', bold: true },
+      { text: '.' },
+    ]);
+  });
+
+  test('a document written with nothing is one empty paragraph', async () => {
+    const { run, book } = world();
+    await run(`${open} doc.setMarkdown('');`);
+    expect(book.doc('doc-1').paragraphs).toEqual([
+      { id: expect.any(String), style: 'Normal', runs: [] },
+    ]);
+  });
+});
+
+describe('[AGENTS-DOCS-005] adding paragraphs', () => {
+  test('insertMarkdown after or before a paragraph, or at the end, gives the new paragraphs', async () => {
+    const { run, book } = world();
+    const result = await run(`${open}
+      const made = doc.insertMarkdown('## Risks\\n\\n- Late', { after: doc.paragraph('g2a') });
+      doc.insertMarkdown('Draft', { before: 0 });
+      doc.insertMarkdown('> Signed', {});
+      return made.map((p) => [p.style, p.text, p.index]);`);
+    expect(result).toEqual([
+      // Read after a paragraph was put before them all.
+      ['Heading 2', 'Risks', 7],
+      ['Normal', 'Late', 8],
+    ]);
+    expect(texts(book)).toEqual([
+      'Draft',
+      'Launch plan',
+      'We ship in March.',
+      'Goals',
+      'Fast',
+      'Cheap',
+      'Under budget',
+      'Risks',
+      'Late',
+      'Ask Ada about March.',
+      'Signed',
+    ]);
+    expect(book.doc('doc-1').paragraphs.at(-1)?.style).toBe('Quote');
+  });
+
+  test('appendParagraph adds one at the end; in a document as made, it is its first', async () => {
+    const { run } = world();
+    const result = await run(`${open}
+      const fresh = wb.addDoc('Fresh');
+      const t = fresh.appendParagraph('Report', { style: 'title' });
+      fresh.appendParagraph('Body text.');
+      doc.appendParagraph('PS.');
+      return { fresh: fresh.paragraphs.map((p) => [p.style, p.text]), t: t.style, last: doc.paragraph(7).text };`);
+    expect(result).toEqual({
+      fresh: [
+        ['Title', 'Report'],
+        ['Normal', 'Body text.'],
+      ],
+      t: 'Title',
+      last: 'PS.',
+    });
+  });
+
+  test("insertParagraphAfter is Enter at a paragraph's end: a heading's next is Normal, a list item's is one too", async () => {
+    const { run } = world();
+    const result = await run(`${open}
+      const a = doc.paragraph('goals').insertParagraphAfter('Below the heading');
+      const b = doc.paragraph('g2').insertParagraphAfter('Good');
+      const c = doc.paragraph('end').insertParagraphAfter('Aside', { style: 'Quote' });
+      return [a, b, c].map((p) => [p.style, p.list, p.label, p.text, p.index]);`);
+    expect(result).toEqual([
+      ['Normal', null, null, 'Below the heading', 3],
+      ['Normal', { kind: 'number', level: 0 }, '3.', 'Good', 6],
+      ['Quote', null, null, 'Aside', 9],
+    ]);
+  });
+});
+
+describe('[AGENTS-DOCS-006] editing a paragraph', () => {
+  test('setText is the smallest edit, word by word: what is kept keeps its marks', async () => {
+    const { run, ops, book } = world();
+    await run(`${open} doc.paragraph('intro').setText('We ship in early March!');`);
+    expect(ops('book-1')).toEqual([
+      { type: 'deleteText', sheet: 'doc-1', paragraph: 'intro', from: 16, to: 17 },
+      // Typed over the full stop, with its marks.
+      { type: 'insertText', sheet: 'doc-1', paragraph: 'intro', at: 16, text: '!', marks: {} },
+      { type: 'insertText', sheet: 'doc-1', paragraph: 'intro', at: 11, text: 'early ' },
+    ] satisfies Op[]);
+    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+      { text: 'We ship in early ' },
+      { text: 'March', bold: true },
+      { text: '!' },
+    ]);
+  });
+
+  test('text typed in and appended, with marks or those before it; text formatted; style and format set', async () => {
+    const { run, book } = world();
+    await run(`${open}
+      const p = doc.paragraph('intro');
+      p.insertText(0, 'Note: ', { bold: true });
+      p.appendText(' (draft)', { italic: true, color: '#C00000' });
+      p.formatText(0, 4, { bold: null, underline: true });
+      p.setStyle('Subtitle');
+      p.setFormat({ align: 'right', spaceAfter: 12, list: null });
+      doc.paragraph('goals').style = 'heading 2';
+      doc.paragraph('g1').setFormat({ list: { kind: 'bullet' } });
+    `);
+    const [, intro, goals, g1] = book.doc('doc-1').paragraphs;
+    expect(intro).toEqual({
+      id: 'intro',
+      style: 'Subtitle',
+      align: 'right',
+      spaceAfter: 12,
+      runs: [
+        { text: 'Note', underline: true },
+        { text: ': ', bold: true },
+        { text: 'We ship in ' },
+        { text: 'March', bold: true },
+        { text: '.' },
+        { text: ' (draft)', italic: true, color: '#C00000' },
+      ],
+    });
+    expect(goals?.style).toBe('Heading 2');
+    expect(g1?.list).toEqual({ kind: 'bullet', level: 0 });
+  });
+
+  test('a text range of a paragraph, formatted, replaced and deleted', async () => {
+    const { run, book } = world();
+    const result = await run(`${open}
+      const p = doc.paragraph('end');
+      const ada = p.range(4, 7);
+      const read = [ada.text, ada.from, ada.to, ada.paragraph.id, p.range().text];
+      ada.setFormat({ bold: true });
+      p.range(0, 3).replace('Tell');
+      p.range(p.text.length - 1).delete();
+      return read;`);
+    expect(result).toEqual(['Ada', 4, 7, 'end', 'Ask Ada about March.']);
+    expect(book.doc('doc-1').paragraphs[6]?.runs).toEqual([
+      { text: 'Tell ' },
+      { text: 'Ada', bold: true },
+      { text: ' about March' },
+    ]);
+  });
+
+  test('deleting paragraphs; the last one left is emptied', async () => {
+    const { run, book } = world([
+      { id: 'a', style: 'Heading 1', runs: [{ text: 'One' }] },
+      { id: 'b', style: 'Normal', runs: [{ text: 'Two' }], list: { kind: 'bullet', level: 0 } },
+    ]);
+    await run(`${open} for (const p of doc.paragraphs) p.delete();`);
+    expect(book.doc('doc-1').paragraphs).toEqual([{ id: 'b', style: 'Normal', runs: [] }]);
+  });
+
+  test('refused: line breaks in text, offsets past the end, styles and marks not there', async () => {
+    const { run } = world();
+    await expect(run(`${open} doc.paragraph(0).setText('a\\nb');`)).rejects.toThrow(
+      "The paragraph's text has no line breaks or tabs",
+    );
+    await expect(run(`${open} doc.paragraph(0).insertText(50, 'x');`)).rejects.toThrow(
+      "at (50) is past the paragraph's end: its text is 11 long.",
+    );
+    await expect(run(`${open} doc.paragraph(0).setStyle('Heading 9');`)).rejects.toThrow(
+      'There is no style "Heading 9". The styles are: "Normal"',
+    );
+    await expect(
+      run(`${open} doc.paragraph(0).formatText(0, 1, { strikethrough: true });`),
+    ).rejects.toThrow('There is no mark "strikethrough" (strike, here).');
+    await expect(run(`${open} doc.paragraph(0).getText();`)).rejects.toThrow(
+      'Paragraph has no getText. Did you mean text (a property)?',
+    );
+    await expect(run(`${open} doc.insertParagraph('x');`)).rejects.toThrow(
+      'Doc has no insertParagraph. Did you mean appendParagraph(…)?',
+    );
+  });
+});
+
+describe('[AGENTS-DOCS-007] finding and replacing', () => {
+  test('find gives text ranges, in any case unless asked; whole words if asked', async () => {
+    const { run } = world();
+    const result = await run(`${open}
+      return {
+        any: doc.find('march').map((r) => [r.paragraph.id, r.from, r.to, r.text]),
+        cased: doc.find('march', { matchCase: true }).length,
+        whole: doc.find('Fast', { wholeWord: true }).length,
+        part: doc.find('Fas', { wholeWord: true }).length,
+        json: doc.find('Ada')[0],
+      };`);
+    expect(result).toEqual({
+      any: [
+        ['intro', 11, 16, 'March'],
+        ['end', 14, 19, 'March'],
+      ],
+      cased: 0,
+      whole: 1,
+      part: 0,
+      json: { paragraph: 'end', from: 4, to: 7, text: 'Ada' },
+    });
+  });
+
+  test('replace takes the marks of what it replaces; more than one is refused without all', async () => {
+    const { run, book } = world();
+    await expect(run(`${open} doc.replace('March', 'April');`)).rejects.toThrow(
+      '"March" is in the document 2 times: give more of it, so that it is there once, or { all: true } to replace each.',
+    );
+    const result = await run(`${open}
+      return [doc.replace('March', 'April', { all: true }), doc.replace('Ada', 'Grace'), doc.replace('nothing', 'x')];`);
+    expect(result).toEqual([2, 1, 0]);
+    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+      { text: 'We ship in ' },
+      { text: 'April', bold: true },
+      { text: '.' },
+    ]);
+    expect(texts(book)[6]).toBe('Ask Grace about April.');
+  });
+
+  test('a found range changed after the text before it moved is refused, saying what to do', async () => {
+    const { run } = world();
+    await expect(
+      run(`${open}
+        const [a, b] = doc.find('a', { matchCase: true });
+        a.replace('aaa');
+        b.replace('x');`),
+    ).rejects.toThrow('is not where it was found any more');
+  });
+});
+
+describe('[AGENTS-DOCS-008] describing a document', () => {
+  test("its words, paragraphs, headings and first paragraphs; the workbook's describe has it", async () => {
+    const { run } = world();
+    const result = (await run(
+      `${open} return [doc.describe(), wb.describe().tabs[1]];`,
+    )) as unknown[];
+    expect(result[0]).toEqual({
+      name: 'Memo',
+      kind: 'doc',
+      hidden: false,
+      paragraphs: 7,
+      words: 15,
+      outline: [
+        { index: 0, style: 'Title', text: 'Launch plan' },
+        { index: 2, style: 'Heading 1', text: 'Goals' },
+      ],
+      first: ['Launch plan', 'We ship in **March**.', '# Goals', '1. Fast', '2. Cheap'],
+    });
+    expect(result[1]).toEqual(result[0]);
+  });
+});
+
+describe('[AGENTS-DOCS-009] a page reads a document', () => {
+  test('its text, Markdown and paragraphs, each read awaited; it changes none', async () => {
+    const book = bookOf({ Data: [] });
+    book.apply({ type: 'addTab', id: 'doc-1', name: 'Memo', kind: 'doc' });
+    book.apply({ type: 'setDoc', sheet: 'doc-1', paragraphs: MEMO.slice(0, 4) });
+    const { run } = pageWorld(book);
+    const result = await run(`
+      const memo = workbook.doc('Memo');
+      const paragraphs = await memo.paragraphs;
+      return {
+        name: memo.name,
+        text: await memo.text,
+        markdown: await memo.markdown,
+        last: paragraphs.slice(2).map((p) => [p.id, p.index, p.style, p.text, p.label, p.markdown]),
+        runs: paragraphs[1].runs,
+        list: paragraphs[3].list,
+      };
+    `);
+    expect(result).toEqual({
+      name: 'Memo',
+      text: 'Launch plan\nWe ship in March.\nGoals\nFast',
+      markdown: 'Launch plan\n\nWe ship in **March**.\n\n# Goals\n\n1. Fast',
+      last: [
+        ['goals', 2, 'Heading 1', 'Goals', null, '# Goals'],
+        ['g1', 3, 'Normal', 'Fast', '1.', '1. Fast'],
+      ],
+      runs: [{ text: 'We ship in ' }, { text: 'March', bold: true }, { text: '.' }],
+      list: { kind: 'number', level: 0 },
+    });
+    await expect(run(`workbook.doc('Memo').setMarkdown('x');`)).rejects.toThrow(
+      "PageDoc has no setMarkdown: a page reads a document's text, markdown and paragraphs, and changes no document.",
+    );
+    await expect(run(`await workbook.doc('Data').text;`)).rejects.toThrow(
+      '"Data" is a sheet, not a document.',
+    );
+  });
+});

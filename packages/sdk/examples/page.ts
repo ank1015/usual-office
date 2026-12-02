@@ -18,3 +18,10 @@ export function wire(input: { value: string }, onClick: (handler: () => void) =>
   });
   return workbook.onChange(() => void render(() => undefined));
 }
+
+/** A page reads a document of its workbook, as text, Markdown or paragraphs. */
+export async function notes(show: (text: string) => void) {
+  const memo = workbook.doc('Memo');
+  const headings = (await memo.paragraphs).filter((p) => p.style.startsWith('Heading'));
+  show(`${headings.length} parts, ${(await memo.text).length} characters`);
+}
