@@ -66,7 +66,13 @@ describe('[DOCS-MODEL-001] adding a document', () => {
       ['Memo', 'doc'],
     ]);
     expect(workbook.doc(DOC)).toEqual({
-      page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+      page: {
+        headerDistance: 36,
+        footerDistance: 36,
+        width: 612,
+        height: 792,
+        margins: { top: 72, right: 72, bottom: 72, left: 72 },
+      },
       blocks: [{ kind: 'paragraph', id: 'p1', style: 'Normal', runs: [] }],
       header: [],
       footer: [],
@@ -189,6 +195,9 @@ describe('[DOCS-MODEL-003] its styles', () => {
       'Title',
       'Subtitle',
       'Quote',
+      'Header',
+      'Footer',
+      'Hyperlink',
     ]);
     expect(styles[0]).toEqual({
       name: 'Normal',

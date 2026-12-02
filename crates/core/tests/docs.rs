@@ -105,7 +105,7 @@ fn a_document_is_added_with_one_empty_paragraph_on_a_letter_page() {
     assert_eq!(
         serde_json::to_value(&doc).unwrap(),
         json!({
-            "page": { "width": 612.0, "height": 792.0,
+            "page": { "headerDistance":36.0, "footerDistance":36.0, "width": 612.0, "height": 792.0,
                 "margins": { "top": 72.0, "right": 72.0, "bottom": 72.0, "left": 72.0 } },
             "blocks": [{ "kind": "paragraph", "id": "p1", "style": "Normal", "runs": [] }], "header": [], "footer": [], "notes": []
         })
@@ -333,7 +333,10 @@ fn every_document_has_word_s_built_in_styles() {
             "Heading 6",
             "Title",
             "Subtitle",
-            "Quote"
+            "Quote",
+            "Header",
+            "Footer",
+            "Hyperlink"
         ]
     );
     assert_eq!(
@@ -704,7 +707,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         say(&mut book, json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "style": "Heading 9" })),
         (
             "unknown_style",
-            "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle and Quote".into()
+            "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
         )
     );
     assert_eq!(

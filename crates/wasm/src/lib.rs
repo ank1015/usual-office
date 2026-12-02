@@ -508,6 +508,15 @@ impl Workbook {
         self.inner.docx(sheet).map_err(error)
     }
 
+    /// Reads the formatted value of a document cell reference.
+    ///
+    /// # Errors
+    /// When the document or reference is invalid.
+    #[wasm_bindgen(js_name = docText)]
+    pub fn doc_text(&self, sheet: &str, reference: &str) -> Result<String, JsError> {
+        self.inner.doc_text(sheet, reference).map_err(error)
+    }
+
     /// The styles every document has, as Word's built-in ones.
     ///
     /// # Errors

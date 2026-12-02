@@ -341,6 +341,8 @@ describe('[DOCS-FILE-007] its lists and page', () => {
   test("the last section's page: A4, 1 inch margins", () => {
     const { doc } = word();
     expect(doc.page).toEqual({
+      headerDistance: 36,
+      footerDistance: 36,
       width: 595.3,
       height: 841.9,
       margins: { top: 72, right: 72, bottom: 72, left: 72 },

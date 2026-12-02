@@ -14,6 +14,8 @@ pub use blocks::{
     DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
 };
 mod docx;
+mod page;
+pub use page::{DocBorder, DocBorderStyle, DocObject, DocPageChanges};
 mod label;
 mod model;
 pub(crate) mod styles;
@@ -62,6 +64,7 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetParagraph { sheet, .. }
         | Op::InsertParagraphs { sheet, .. }
         | Op::RemoveParagraphs { sheet, .. }
+        | Op::SetDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
         _ => None,
@@ -159,6 +162,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 text::check_offset(p, at)?;
                 text::check_text(&text)?;
                 let marks = marks.unwrap_or_else(|| text::marks_at(p, at));
+                page::check_object(&text, marks.object.as_ref())?;
                 let at = text::cut(&mut p.runs, at);
                 p.runs.insert(at, Run { text, marks });
                 text::normalize(&mut p.runs);
@@ -298,6 +302,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 Ok(())
             })
         }
+        Op::SetDocPage { settings, .. } => settings.edit(&mut doc.page),
         Op::SetDocPart {
             part, paragraphs, ..
         } => structural(doc, |d| {
@@ -433,6 +438,10 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings,
             }]
         }
+        Op::SetDocPage { settings, .. } => vec![Op::SetDocPage {
+            sheet,
+            settings: settings.undoing(&doc.page),
+        }],
         Op::SetDocPart { part, .. } => vec![Op::SetDocPart {
             sheet,
             part: *part,
@@ -622,6 +631,7 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     check_settings(p)?;
     for run in &mut p.runs {
         text::check_text(&run.text)?;
+        page::check_object(&run.text, run.marks.object.as_ref())?;
         run.marks = checked_marks(std::mem::take(&mut run.marks))?;
     }
     text::normalize(&mut p.runs);
@@ -632,6 +642,9 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
 /// Marks as they are kept: colours as `#RRGGBB`.
 fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
+    if let Some(link) = &marks.link {
+        page::check_link(link)?;
+    }
     if let Some(font) = &marks.font
         && font.trim().is_empty()
     {
@@ -703,6 +716,9 @@ fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
 /// Whether a page can be a document's: its width and height above 0, its margins 0 or more and
 /// leaving room between them. Every number finite.
 pub(crate) fn is_page(page: &DocPage) -> bool {
+    if !page::valid_decoration(page) {
+        return false;
+    }
     let margins = &page.margins;
     let lengths = [page.width, page.height];
     let edges = [margins.top, margins.right, margins.bottom, margins.left];

@@ -24,7 +24,7 @@ pub struct Doc {
 }
 
 /// A document's page: its size and margins, in points.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -32,6 +32,14 @@ pub struct DocPage {
     pub width: f64,
     pub height: f64,
     pub margins: DocMargins,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<super::DocBorder>,
+    #[serde(default = "default_distance")]
+    pub header_distance: f64,
+    #[serde(default = "default_distance")]
+    pub footer_distance: f64,
 }
 
 /// A page's margins, in points.
@@ -46,8 +54,16 @@ pub struct DocMargins {
     pub left: f64,
 }
 
+const fn default_distance() -> f64 {
+    36.0
+}
+
 /// Letter, with 1 inch margins: every document's page, as Word's in the United States.
 pub const LETTER: DocPage = DocPage {
+    header_distance: default_distance(),
+    footer_distance: default_distance(),
+    color: None,
+    border: None,
     width: 612.0,
     height: 792.0,
     margins: DocMargins {
@@ -163,6 +179,8 @@ macro_rules! marks {
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase")]
         pub struct Marks {
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub object: Option<super::DocObject>,
             $($(#[doc = $doc])*
             #[serde(default, skip_serializing_if = "Option::is_none")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -217,6 +235,7 @@ macro_rules! marks {
             /// Each mark given a value, checked as marks are.
             pub(crate) fn given(&self) -> Marks {
                 Marks {
+                    object: None,
                     $($field: match &self.$field {
                         Change::Set(value) => Some(value.clone()),
                         _ => None,
@@ -248,6 +267,7 @@ marks! {
     color: String,
     /// As `#RRGGBB`.
     highlight: String,
+    link: String,
 }
 
 /// A paragraph, and the changes to what it sets apart from its style.
@@ -389,6 +409,7 @@ paragraph! {
     /// A multiple of a line: 1, 1.15, 2.
     line_spacing: f64,
     list: ParagraphList,
+    page_break_before: bool,
 }
 
 /// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its
@@ -398,6 +419,8 @@ paragraph! {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
     pub name: String,
     pub font: String,
     /// Points.

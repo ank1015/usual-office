@@ -224,6 +224,7 @@ impl Workbook {
             | Op::SetParagraph { .. }
             | Op::InsertParagraphs { .. }
             | Op::RemoveParagraphs { .. }
+            | Op::SetDocPage { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }
             | Op::AddComment {

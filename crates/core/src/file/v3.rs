@@ -432,7 +432,7 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
         let page = match content {
             Content::Page(page) => page,
             Content::Doc(doc) => {
-                read_doc(&mut workbook, sheet, doc)?;
+                read_doc(&mut workbook, sheet, *doc)?;
                 continue;
             }
         };
@@ -539,7 +539,7 @@ fn is_sheet(kind: &SheetKind) -> bool {
 /// The content of a tab of another kind than a sheet.
 enum Content {
     Page(Page),
-    Doc(Doc),
+    Doc(Box<Doc>),
 }
 
 /// A document's paragraphs, as the operations that make them; its page is the one every
@@ -605,10 +605,11 @@ fn read_tab(
             tab.page
                 .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?,
         ),
-        SheetKind::Doc if tab.page.is_none() && tab.comments.is_empty() => Content::Doc(
-            tab.doc
-                .ok_or_else(|| invalid(format!("the document {:?} has no content", tab.name)))?,
-        ),
+        SheetKind::Doc if tab.page.is_none() && tab.comments.is_empty() => {
+            Content::Doc(Box::new(tab.doc.ok_or_else(|| {
+                invalid(format!("the document {:?} has no content", tab.name))
+            })?))
+        }
         _ => {
             return Err(invalid(format!(
                 "{:?} holds what its kind of tab does not",

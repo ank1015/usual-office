@@ -233,6 +233,10 @@ export type {
   DocNote,
   Toc,
   DocMargins,
+  DocPageChanges,
+  DocBorder,
+  DocBorderStyle,
+  DocObject,
   DocPage,
   DocStyle,
   DocxLeftOut,
@@ -607,7 +611,12 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.docx(sheet) as Uint8Array<ArrayBuffer>);
   }
 
-  /** The paragraph styles a document can use, in the order the app lists them. */
+  /** The current formatted value of a cell referenced by a document. */
+  docText(sheet: string, ref: string): string {
+    return call(() => this.#inner.docText(sheet, ref));
+  }
+
+  /** The built-in document styles, in gallery order. */
   docStyles(): DocStyle[] {
     return call(() => this.#inner.docStyles());
   }

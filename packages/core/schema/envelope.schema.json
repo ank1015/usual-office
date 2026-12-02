@@ -2597,6 +2597,9 @@
                 }
               ]
             },
+            "pageBreakBefore": {
+              "type": ["boolean", "null"]
+            },
             "runs": {
               "description": "Its text in pieces by their marks: none in an empty paragraph.",
               "type": "array",
@@ -2690,6 +2693,31 @@
         }
       ]
     },
+    "DocBorder": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "number",
+          "format": "double"
+        },
+        "style": {
+          "$ref": "#/$defs/DocBorderStyle"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "width", "color", "offset"]
+    },
+    "DocBorderStyle": {
+      "type": "string",
+      "enum": ["single", "double", "dotted", "dashed"]
+    },
     "DocCell": {
       "type": "object",
       "properties": {
@@ -2782,10 +2810,115 @@
       "additionalProperties": false,
       "required": ["id", "kind", "paragraphs"]
     },
+    "DocObject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "bytes": {
+              "type": "string"
+            },
+            "format": {
+              "$ref": "#/$defs/ImageFormat"
+            },
+            "height": {
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "picture"
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "format", "bytes", "width", "height"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pages"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cell"
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "ref"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "note"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "note"]
+        }
+      ]
+    },
     "DocPage": {
       "description": "A document's page: its size and margins, in points.",
       "type": "object",
       "properties": {
+        "border": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBorder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "footerDistance": {
+          "type": "number",
+          "format": "double",
+          "default": 36.0
+        },
+        "headerDistance": {
+          "type": "number",
+          "format": "double",
+          "default": 36.0
+        },
         "height": {
           "type": "number",
           "format": "double"
@@ -3513,6 +3646,9 @@
         "italic": {
           "type": ["boolean", "null"]
         },
+        "link": {
+          "type": ["string", "null"]
+        },
         "script": {
           "anyOf": [
             {
@@ -3557,6 +3693,19 @@
         },
         "italic": {
           "type": ["boolean", "null"]
+        },
+        "link": {
+          "type": ["string", "null"]
+        },
+        "object": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocObject"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "script": {
           "anyOf": [
@@ -4188,6 +4337,59 @@
               "required": ["paragraphs"]
             }
           ],
+          "required": ["type", "sheet"]
+        },
+        {
+          "description": "Sets the supplied page properties.",
+          "type": "object",
+          "properties": {
+            "border": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocBorder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "color": {
+              "type": ["string", "null"]
+            },
+            "footerDistance": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "headerDistance": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "height": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "margins": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocMargins"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setDocPage"
+            },
+            "width": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
           "required": ["type", "sheet"]
         },
         {
@@ -6883,6 +7085,9 @@
             }
           ]
         },
+        "pageBreakBefore": {
+          "type": ["boolean", "null"]
+        },
         "runs": {
           "description": "Its text in pieces by their marks: none in an empty paragraph.",
           "type": "array",
@@ -6957,6 +7162,9 @@
               "type": "null"
             }
           ]
+        },
+        "pageBreakBefore": {
+          "type": ["boolean", "null"]
         },
         "spaceAfter": {
           "description": "Points.",
@@ -7656,6 +7864,19 @@
         },
         "italic": {
           "type": ["boolean", "null"]
+        },
+        "link": {
+          "type": ["string", "null"]
+        },
+        "object": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocObject"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "script": {
           "anyOf": [
