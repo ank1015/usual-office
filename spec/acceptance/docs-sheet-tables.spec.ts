@@ -31,9 +31,46 @@ test('[DOCS-INSERT-010] a linked range updates from another tab and converts to 
     'aria-selected',
     'true',
   );
+  await expect(page.getByRole('gridcell', { name: 'B2', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('gridcell', { name: 'C3', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.getByRole('tab', { name: 'Document1', exact: true }).click();
   await live.getByRole('cell').first().click();
   await page.getByRole('button', { name: 'Convert to Table' }).click();
   await expect(live).toHaveCount(0);
   await expect(page.getByRole('cell').first()).toHaveText('42');
+});
+
+test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all its rows across pages', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Document' }).click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Sheet Table', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert Sheet Table' });
+  await dialog.getByLabel('Sheet', { exact: true }).selectOption({ label: 'Sheet1' });
+  await dialog.getByLabel('Range', { exact: true }).fill('Sheet1!A1:D210');
+  await dialog.getByRole('checkbox').uncheck();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  const tables = page.getByRole('table', { name: 'Sheet Table Sheet1!A1:D210' });
+  await expect(tables.getByRole('row')).toHaveCount(210);
+  await expect(tables.nth(1)).toBeVisible();
+  await tables.first().getByRole('cell').first().click();
+  await page.getByRole('radio', { name: 'Grid Table 4 - Accent 1' }).click();
+  await expect(tables.first().getByRole('cell').first()).toHaveCSS(
+    'background-color',
+    'rgb(68, 114, 196)',
+  );
+  await page.emulateMedia({ media: 'print' });
+  const printed = page.getByRole('region', { name: 'Printable document' });
+  await expect(printed.getByRole('row')).toHaveCount(210);
+  await expect(printed.getByRole('table').nth(1)).toBeVisible();
 });

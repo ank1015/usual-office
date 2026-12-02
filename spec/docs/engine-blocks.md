@@ -152,7 +152,8 @@ objects, the page's new settings. Version 20 still opens (DOCS-BLOCK-001).
 (`Data!A1:D12`). Insert it as a body block with `insertParagraphs`. `setSheetTable` sets the
 given `ref`, `formatting` or table `style` on the block named by `table`. A malformed range is
 refused. The reference follows sheet renames and rows or columns inserted or removed.
-A lost range shows one cell containing `#REF!`.
+The engine's range-read limit applies (100,000 cells). A larger range is refused on insertion
+or when setting the source. A range that grows beyond that limit or loses all its cells shows `#REF!`.
 
 `Workbook.docSheetTable(sheet, id)` gives a DocTable of the currently displayed values. With
 formatting, it carries the sheet's bold, italic, colours, fill, alignment, borders and relative
