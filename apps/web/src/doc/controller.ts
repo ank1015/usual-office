@@ -136,9 +136,6 @@ const sameSelection = (a: DocSelection | undefined, b: DocSelection) =>
 
 const keptSelection = () => docView().selection;
 
-const textWidth = (page: DocPage | undefined) =>
-  page === undefined ? undefined : page.width - page.margins.left - page.margins.right;
-
 export class DocController {
   readonly #host: Host;
   #drawn: Drawn | undefined;
@@ -207,7 +204,6 @@ export class DocController {
         if (!drawn.liveIndex?.has(id)) this.#measures.delete(id);
       }
     }
-    if (textWidth(drawn.page) !== textWidth(this.#drawn?.page)) this.#measures.clear();
     this.#drawn = drawn;
     this.#stale = false;
   }
