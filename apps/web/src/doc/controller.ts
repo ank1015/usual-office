@@ -853,6 +853,8 @@ export class DocController {
     styles: Styles;
     scale: number;
     layout: PageLayout;
+    layoutRefresh: number;
+    redrawn: unknown;
   }) {
     const root = this.#root;
     const page = this.#drawn?.page;

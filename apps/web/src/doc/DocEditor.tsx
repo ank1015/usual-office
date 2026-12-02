@@ -88,7 +88,7 @@ export function DocEditor() {
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
   useLayoutEffect(
-    () => control.layOut({ index, styles, scale, layout }),
+    () => control.layOut({ index, styles, scale, layout, layoutRefresh, redrawn }),
     [control, index, styles, scale, layout, layoutRefresh, redrawn],
   );
   const selected = view.sheet === sheet ? view.selection : undefined;
