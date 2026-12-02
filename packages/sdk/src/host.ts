@@ -10,6 +10,7 @@
 
 import {
   type CellRead,
+  type ClipboardRange,
   type CellView,
   type Chart,
   type ChartSpec,
@@ -518,7 +519,8 @@ export class ScriptHost {
   applyNow(open: Open, ops: Op[]): Op[] {
     open.count++;
     const applied = open.book.applyEnvelope({
-      id: this.#options.newId(),
+      // The host's own: the server sends what was kept as an envelope of its own.
+      id: `${open.meta.id}:${open.count}`,
       device: 'script',
       count: open.count,
       time: { unixMs: this.#options.now(), utcOffsetMinutes: 0 },
@@ -798,6 +800,61 @@ function valuesOf(read: CellRead[][]): string[][] {
       return '';
     }),
   );
+}
+
+/**
+ * The operations that paste a copied range at `dest`, as Excel's Paste (`contents`) or Paste
+ * Formats: its formats and borders, and with its contents, its cells (formulas moved as pasted),
+ * links and validation. The engine's pasteRange pastes formulas alone, or with the columns' widths.
+ */
+function pasted(source: ClipboardRange, sheet: string, dest: Range, contents: boolean): Op[] {
+  const dr = dest.startRow - source.range.startRow;
+  const dc = dest.startCol - source.range.startCol;
+  const moved = (range: Range): Range => ({
+    startRow: range.startRow + dr,
+    startCol: range.startCol + dc,
+    endRow: range.endRow + dr,
+    endCol: range.endCol + dc,
+  });
+  const ops: Op[] = [];
+  if (contents) ops.push({ type: 'clearSelection', sheet, ranges: [dest], mode: 'contents' });
+  ops.push({ type: 'clearFormat', sheet, range: dest });
+  for (const region of source.formats) {
+    ops.push({ type: 'setFormat', sheet, range: moved(region.range), format: region.format });
+  }
+  for (const line of source.borders) {
+    // A run of parallel edges: each the top (or left) of a row (or column) of cells.
+    const edges = moved(line.range);
+    const from = line.vertical ? edges.startCol : edges.startRow;
+    const to = line.vertical ? edges.endCol : edges.endRow;
+    for (let k = from; k <= to; k++) {
+      ops.push({
+        type: 'setBorders',
+        sheet,
+        range: line.vertical
+          ? { ...edges, startCol: k, endCol: k }
+          : { ...edges, startRow: k, endRow: k },
+        borders: line.vertical ? { left: line.border } : { top: line.border },
+      });
+    }
+  }
+  if (!contents) return ops;
+  for (const cell of source.cells) {
+    const row = cell.row + dr;
+    const col = cell.col + dc;
+    ops.push({ type: 'setCell', sheet, row, col, input: filled(cell.input, dr, dc) });
+    if (cell.link !== undefined) ops.push({ type: 'setLink', sheet, row, col, url: cell.link });
+  }
+  if (source.validations !== undefined && source.validations.length > 0) {
+    ops.push({
+      type: 'pasteValidations',
+      sheet,
+      at: { row: dest.startRow, col: dest.startCol },
+      source: source.range,
+      validations: source.validations,
+    });
+  }
+  return ops;
 }
 
 function autofit(r: Resolved): Op[] {
@@ -1506,14 +1563,14 @@ const METHODS: Record<string, Method> = {
   'sheet.insertRows': (h, args) => {
     const { open, sheet } = sheetRef(h, args);
     const at = int(args[1], 'at', 1);
-    const count = args[2] === undefined ? 1 : int(args[2], 'count', 1);
+    const count = args[2] === undefined || args[2] === null ? 1 : int(args[2], 'count', 1);
     h.change(open, [{ type: 'insertRows', sheet: sheet.id, at: at - 1, count }]);
     return null;
   },
   'sheet.deleteRows': (h, args) => {
     const { open, sheet } = sheetRef(h, args);
     const start = int(args[1], 'at', 1) - 1;
-    const count = args[2] === undefined ? 1 : int(args[2], 'count', 1);
+    const count = args[2] === undefined || args[2] === null ? 1 : int(args[2], 'count', 1);
     const end = start + count - 1;
     return h.breaking(open, [{ type: 'deleteRows', sheet: sheet.id, start, end }], (e) =>
       e.sheet !== sheet.id || e.row < start
@@ -1530,7 +1587,7 @@ const METHODS: Record<string, Method> = {
       fail(
         `A column is its letters ("C") or its number from 1 (3); it was ${JSON.stringify(args[1])}.`,
       );
-    const count = args[2] === undefined ? 1 : int(args[2], 'count', 1);
+    const count = args[2] === undefined || args[2] === null ? 1 : int(args[2], 'count', 1);
     h.change(open, [{ type: 'insertColumns', sheet: sheet.id, at, count }]);
     return null;
   },
@@ -1541,7 +1598,7 @@ const METHODS: Record<string, Method> = {
       fail(
         `A column is its letters ("C") or its number from 1 (3); it was ${JSON.stringify(args[1])}.`,
       );
-    const count = args[2] === undefined ? 1 : int(args[2], 'count', 1);
+    const count = args[2] === undefined || args[2] === null ? 1 : int(args[2], 'count', 1);
     const end = start + count - 1;
     return h.breaking(open, [{ type: 'deleteColumns', sheet: sheet.id, start, end }], (e) =>
       e.sheet !== sheet.id || e.col < start
@@ -1576,7 +1633,7 @@ const METHODS: Record<string, Method> = {
   'sheet.freeze': (h, args) => {
     const { open, sheet } = sheetRef(h, args);
     const rows = int(args[1], 'rows', 0);
-    const columns = args[2] === undefined ? 0 : int(args[2], 'columns', 0);
+    const columns = args[2] === undefined || args[2] === null ? 0 : int(args[2], 'columns', 0);
     h.change(open, [{ type: 'freeze', sheet: sheet.id, rows, columns }]);
     return null;
   },
@@ -1909,57 +1966,32 @@ const METHODS: Record<string, Method> = {
   'range.copyTo': (h, args) => {
     const r = rangeArgs(h, args);
     const to = h.area(r.open, args[1], r.sheet);
-    const rows = r.range.endRow - r.range.startRow;
-    const cols = r.range.endCol - r.range.startCol;
     const dest = {
       startRow: to.range.startRow,
       startCol: to.range.startCol,
-      endRow: to.range.startRow + rows,
-      endCol: to.range.startCol + cols,
+      endRow: to.range.startRow + r.range.endRow - r.range.startRow,
+      endCol: to.range.startCol + r.range.endCol - r.range.startCol,
     };
     const size = h.size(r.open, to.sheet.id);
-    if (dest.endRow >= size.rows || dest.endCol >= size.columns)
+    if (dest.endRow >= size.rows || dest.endCol >= size.columns) {
       fail('The copy would go off the sheet.');
+    }
     const only = optionsOf(args[2], 'copyTo')['only'];
-    const ops: Op[] = [];
-    if (only === 'values') {
-      valuesOf(h.read(r)).forEach((row, i) =>
-        row.forEach((input, j) =>
-          ops.push({
-            type: 'setCell',
-            sheet: to.sheet.id,
-            row: dest.startRow + i,
-            col: dest.startCol + j,
-            input,
-          }),
-        ),
-      );
-    } else if (only === 'formats') {
-      const source = r.open.book.copyRange(r.sheet.id, r.range);
-      ops.push({ type: 'clearFormat', sheet: to.sheet.id, range: dest });
-      for (const region of source.formats) {
-        ops.push({
-          type: 'setFormat',
-          sheet: to.sheet.id,
-          range: {
-            startRow: region.range.startRow - r.range.startRow + dest.startRow,
-            startCol: region.range.startCol - r.range.startCol + dest.startCol,
-            endRow: region.range.endRow - r.range.startRow + dest.startRow,
-            endCol: region.range.endCol - r.range.startCol + dest.startCol,
-          },
-          format: region.format,
-        });
-      }
-    } else if (only === undefined) {
-      const source = r.open.book.copyRange(r.sheet.id, r.range);
-      ops.push({
-        type: 'pasteRange',
-        sheet: to.sheet.id,
-        at: { row: dest.startRow, col: dest.startCol },
-        source,
-        mode: 'formulas',
-      });
-    } else fail('copyTo\'s only is "values" or "formats".');
+    if (only !== undefined && only !== 'values' && only !== 'formats') {
+      fail('copyTo\'s only is "values" or "formats".');
+    }
+    const ops =
+      only === 'values'
+        ? valuesOf(h.read(r)).flatMap((row, i) =>
+            row.map((input, j): Op => ({
+              type: 'setCell',
+              sheet: to.sheet.id,
+              row: dest.startRow + i,
+              col: dest.startCol + j,
+              input,
+            })),
+          )
+        : pasted(r.open.book.copyRange(r.sheet.id, r.range), to.sheet.id, dest, only === undefined);
     h.change(r.open, ops);
     return { sheet: to.sheet.id, address: areaText(dest, size) };
   },

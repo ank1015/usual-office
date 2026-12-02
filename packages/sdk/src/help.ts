@@ -76,7 +76,7 @@ function firstSentence(doc: string): string {
     .join(' ')
     .replaceAll(/\s+/g, ' ')
     .trim();
-  const end = flat.search(/[.:](\s|$)/);
+  const end = flat.search(/\.(\s|$)/);
   return end === -1 ? flat : flat.slice(0, end + 1);
 }
 
@@ -326,9 +326,14 @@ export function help(topic?: string): string {
       operationSchema(type) ??
       operationSchema(OPERATION_TYPES.find((o) => o.toLowerCase() === type.toLowerCase()) ?? '');
     if (schema === undefined) {
-      const near = OPERATION_TYPES.filter(
-        (o) => distance(o.toLowerCase(), type.toLowerCase()) <= 3,
-      );
+      const near = OPERATION_TYPES.map((o) => ({
+        o,
+        d: distance(o.toLowerCase(), type.toLowerCase()),
+      }))
+        .filter(({ d }) => d <= 3)
+        .toSorted((a, b) => a.d - b.d)
+        .slice(0, 3)
+        .map(({ o }) => o);
       fail(
         `There is no operation "${type}".${near.length > 0 ? ` Did you mean ${near.map((n) => `"op:${n}"`).join(' or ')}?` : ''} help("ops") lists them.`,
       );

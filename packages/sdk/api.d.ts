@@ -124,6 +124,7 @@ interface PageDescription {
 
 /** What a change broke: formulas that now show an error because of it. */
 interface Broken {
+  /** Each cell with its sheet ("Summary!B3"): a change may break formulas on other sheets. */
   formulas: { cell: string; formula: string; error: string }[];
 }
 
@@ -406,8 +407,8 @@ type ValidationRule = (
 // ─── Tables ─────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Styles: "Light 1"–"Light 21", "Medium 1"–"Medium 28", "Dark 1"–"Dark 11" (as Excel's), or
- * "none". "Medium 2" as made.
+ * Styles: "Light 1"–"Light 21", "Medium 1"–"Medium 28", "Dark 1"–"Dark 11" (as Excel's).
+ * "Medium 2" as made.
  */
 interface Table {
   readonly id: string;

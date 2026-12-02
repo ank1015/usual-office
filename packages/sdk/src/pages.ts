@@ -364,8 +364,11 @@ export function elementEdits(
   if (inTag !== undefined) {
     const id = idOf(inTag);
     if (id === undefined) return undefined;
-    const now = readTags(after).find((t) => idOf(t) === id);
-    if (now === undefined || now.name !== inTag.name) return undefined;
+    // What is now there must be that one start tag still, changed.
+    const span = after.slice(inTag.start, inTag.end + after.length - before.length);
+    const [now, ...more] = readTags(span);
+    if (now === undefined || more.length > 0 || now.end !== span.length) return undefined;
+    if (now.name !== inTag.name || idOf(now) !== id) return undefined;
     const was = new Map(
       inTag.attributes.filter((a) => a.name !== ID).map((a) => [a.name, a.value]),
     );
@@ -379,7 +382,7 @@ export function elementEdits(
       if (!is.has(name))
         ops.push({ type: 'setElementAttribute', sheet, element: id, name, value: undefined });
     }
-    return ops;
+    return ops.length === 0 ? undefined : ops;
   }
   // A change in what one element holds: the innermost with an ID around it, holding no others.
   const around = tags

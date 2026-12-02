@@ -128,6 +128,7 @@ interface PageDescription {
 
 /** What a change broke: formulas that now show an error because of it. */
 interface Broken {
+  /** Each cell with its sheet ("Summary!B3"): a change may break formulas on other sheets. */
   formulas: { cell: string; formula: string; error: string }[];
 }
 
@@ -410,8 +411,8 @@ type ValidationRule = (
 // ─── Tables ─────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Styles: "Light 1"–"Light 21", "Medium 1"–"Medium 28", "Dark 1"–"Dark 11" (as Excel's), or
- * "none". "Medium 2" as made.
+ * Styles: "Light 1"–"Light 21", "Medium 1"–"Medium 28", "Dark 1"–"Dark 11" (as Excel's).
+ * "Medium 2" as made.
  */
 interface Table {
   readonly id: string;
@@ -616,8 +617,10 @@ export const CLIENT = `// The client: the objects a script or a page works with 
   }
 
   function callOf(handle, method, args) {
-    const cx = handle[CX];
-    return cx.call(method, [handle[REF]].concat(args || []));
+    const given = (args || []).slice();
+    // What is left out is not sent: JSON would make it null, which some calls take as a value.
+    while (given.length > 0 && given[given.length - 1] === undefined) given.pop();
+    return handle[CX].call(method, [handle[REF]].concat(given));
   }
 
   // ─── Unknown members ──────────────────────────────────────────────────────────────────────
@@ -966,48 +969,52 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     get tabs() {
       return then(callOf(this, 'workbook.tabs'), (tabs) =>
-        tabs.map((info) => tabHandle(this[CX], this.id, info)),
+        tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
       );
     }
     get sheets() {
       return then(callOf(this, 'workbook.sheets'), (tabs) =>
-        tabs.map((info) => tabHandle(this[CX], this.id, info)),
+        tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
       );
     }
     get pages() {
       return then(callOf(this, 'workbook.pages'), (tabs) =>
-        tabs.map((info) => tabHandle(this[CX], this.id, info)),
+        tabs.map((info) => tabHandle(this[CX], this[KNOWN].id, info)),
       );
     }
     tab(nameOrId) {
       return then(callOf(this, 'workbook.tab', [nameOrId]), (info) =>
-        tabHandle(this[CX], this.id, info),
+        tabHandle(this[CX], this[KNOWN].id, info),
       );
     }
     sheet(nameOrId) {
       if (this[CX].page) {
         return wrap(
           'Sheet',
-          new Sheet(this[CX], { wb: this.id, tab: String(nameOrId) }, { name: String(nameOrId) }),
+          new Sheet(
+            this[CX],
+            { wb: this[KNOWN].id, tab: String(nameOrId) },
+            { name: String(nameOrId) },
+          ),
         );
       }
-      return tabHandle(this[CX], this.id, callOf(this, 'workbook.sheet', [nameOrId]));
+      return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.sheet', [nameOrId]));
     }
     page(nameOrId) {
-      return tabHandle(this[CX], this.id, callOf(this, 'workbook.page', [nameOrId]));
+      return tabHandle(this[CX], this[KNOWN].id, callOf(this, 'workbook.page', [nameOrId]));
     }
     addSheet(name, options) {
       return then(callOf(this, 'workbook.addSheet', [name, options]), (info) =>
-        tabHandle(this[CX], this.id, info),
+        tabHandle(this[CX], this[KNOWN].id, info),
       );
     }
     addPage(name, options) {
       return then(callOf(this, 'workbook.addPage', [name, options]), (info) =>
-        tabHandle(this[CX], this.id, info),
+        tabHandle(this[CX], this[KNOWN].id, info),
       );
     }
     range(address) {
-      const ref = { wb: this.id, address: String(address) };
+      const ref = { wb: this[KNOWN].id, address: String(address) };
       if (!this[CX].page) callOf(this, 'workbook.range', [address]);
       return wrap('Range', new Range(this[CX], ref));
     }
@@ -1017,13 +1024,13 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     get names() {
       return then(callOf(this, 'workbook.names'), (names) =>
         names.map((n) =>
-          wrap('NamedRange', new NamedRange(this[CX], { wb: this.id, name: n.name })),
+          wrap('NamedRange', new NamedRange(this[CX], { wb: this[KNOWN].id, name: n.name })),
         ),
       );
     }
     addName(name, refersTo, options) {
       return then(callOf(this, 'workbook.addName', [name, refersTo, options]), (n) =>
-        wrap('NamedRange', new NamedRange(this[CX], { wb: this.id, name: n.name })),
+        wrap('NamedRange', new NamedRange(this[CX], { wb: this[KNOWN].id, name: n.name })),
       );
     }
     get allowedSites() {
