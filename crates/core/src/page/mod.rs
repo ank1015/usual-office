@@ -235,6 +235,9 @@ impl Workbook {
             | Op::SetTable { .. }
             | Op::SetTableCell { .. }
             | Op::RestoreDocTable { .. }
+            | Op::SetToc { .. }
+            | Op::InsertNote { .. }
+            | Op::RestoreDocNote { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }
             | Op::AddComment {

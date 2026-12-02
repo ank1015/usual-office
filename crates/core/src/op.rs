@@ -289,6 +289,26 @@ pub enum Op {
         sheet: String,
         table: crate::DocTable,
     },
+    /// Selects the heading levels in a table of contents.
+    SetToc {
+        sheet: String,
+        toc: String,
+        levels: u8,
+    },
+    /// Inserts a note reference and its body as one edit.
+    InsertNote {
+        sheet: String,
+        paragraph: String,
+        at: u32,
+        note: crate::DocNote,
+    },
+    /// Puts back a note body removed along with its reference.
+    RestoreDocNote {
+        sheet: String,
+        id: String,
+        at: usize,
+        note: Option<crate::DocNote>,
+    },
     /// Replaces the header or footer, clearing it when the list is empty.
     SetDocPart {
         sheet: String,

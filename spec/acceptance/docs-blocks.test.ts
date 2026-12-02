@@ -255,3 +255,50 @@ test('[DOCS-TABLE-002] insert and remove bands, set properties, merge and split 
   expect(() => book.apply({ type: 'removeTableColumns', ...args, at: 0, count: 2 })).toThrow();
   expect(book.toJson()).toBe(before);
 });
+test('[DOCS-TOC-001] contents follow current headings in body and table reading order', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', after: 'p1', table: grid });
+  book.apply({ type: 'setParagraph', sheet: 'memo', paragraph: 'text-b', style: 'Heading 2' });
+  book.apply({ type: 'setParagraph', sheet: 'memo', paragraph: 'p1', style: 'Heading 1' });
+  book.apply({
+    type: 'insertParagraphs',
+    sheet: 'memo',
+    after: null,
+    paragraphs: [{ kind: 'toc', id: 'toc' }],
+  });
+  const entries = () => book.doc('memo').blocks.find((b) => b.kind === 'toc');
+  expect(entries()).toMatchObject({
+    levels: 3,
+    entries: [
+      { paragraph: 'p1', level: 1, text: '' },
+      { paragraph: 'text-b', level: 2, text: 'text-b' },
+    ],
+  });
+  book.apply({ type: 'insertText', sheet: 'memo', paragraph: 'p1', at: 0, text: 'Title' });
+  book.apply({ type: 'setToc', sheet: 'memo', toc: 'toc', levels: 1 });
+  expect(entries()).toMatchObject({ entries: [{ paragraph: 'p1', level: 1, text: 'Title' }] });
+  expect(book.toJson()).not.toContain('"entries"');
+});
+test('[DOCS-OBJECT-002] note labels follow reference order and deleting their text removes notes', () => {
+  using book = memo();
+  for (const [id, kind] of [
+    ['a', 'foot'],
+    ['b', 'end'],
+    ['c', 'foot'],
+  ] as const) {
+    book.apply({
+      type: 'insertNote',
+      sheet: 'memo',
+      paragraph: 'p1',
+      at: 0,
+      note: { id, kind, paragraphs: [p('note-' + id)] },
+    });
+  }
+  const labels = () =>
+    Object.fromEntries((book.doc('memo').notes ?? []).map((n) => [n.id, n.label]));
+  expect(labels()).toEqual({ c: '1', a: '2', b: 'i' });
+  book.apply({ type: 'deleteText', sheet: 'memo', paragraph: 'p1', from: 0, to: 1 });
+  expect(labels()).toEqual({ a: '1', b: 'i' });
+  book.apply({ type: 'setDoc', sheet: 'memo', blocks: [{ kind: 'paragraph', ...p('new') }] });
+  expect(book.doc('memo').notes).toEqual([]);
+});
