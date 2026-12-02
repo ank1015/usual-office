@@ -55,20 +55,6 @@
   font-weight: 600;
   margin-bottom: 6px;
 }
-.doc-table-insert .x-menu-button {
-  flex-direction: column;
-  height: 64px;
-  gap: 1px;
-  justify-content: center;
-}
-.doc-table-insert .x-icon {
-  width: 23px;
-  height: 23px;
-}
-.doc-table-insert .x-chevron .x-icon {
-  width: 12px;
-  height: 12px;
-}
 .doc-table-gallery {
   display: flex;
   gap: 3px;
@@ -85,8 +71,8 @@
   background: #eef4fa;
 }
 .doc-table-tile {
-  width: 53px;
-  height: 35px;
+  width: 34px;
+  height: 22px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(4, 1fr);

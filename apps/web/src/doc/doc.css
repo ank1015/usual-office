@@ -2,172 +2,10 @@
    ribbon's controls, menus and status bar are the workbook's (sheet/excel.css): here is only
    what a document has of its own. */
 
-/* ─── The ribbon: Word's Home, its groups' names under them (01: the card is y 88–182) ───── */
-
-.x-ribbon:has(.doc-ribbon) {
-  align-items: stretch;
-  height: 94px;
-}
-
-.x-ribbon:has(.doc-ribbon) .x-ribbon-end {
-  align-self: flex-end;
-  margin-bottom: 8px;
-}
-
-.x-ribbon:has(.doc-ribbon) .x-ribbon-end::before {
-  display: none;
-}
-
-.doc-ribbon {
-  height: 100%;
-  min-width: 0;
-}
-
-.doc-ribbon .x-ribbon-row {
-  align-items: stretch;
-}
-
-.doc-ribbon .x-group {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  height: auto;
-  padding-top: 2px;
-  padding-right: 4px;
-}
-
-.doc-ribbon .x-overflow {
-  justify-content: center;
-}
-
-/* The divider between groups runs their whole height, as Word's. */
-.doc-ribbon .x-group ~ .x-group::before {
-  top: 6px;
-  height: calc(100% - 12px);
-}
-
-.doc-group-body {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.doc-group-label {
-  height: 18px;
-  color: var(--x-text-3);
-  font-size: 11px;
-  line-height: 14px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.doc-rows {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-}
-
-.doc-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.doc-ribbon .x-btn {
-  min-width: 28px;
-  height: 28px;
-  padding: 0 4px;
-}
-
-.doc-ribbon .x-split-main {
-  min-width: 26px;
-  padding: 0 3px;
-}
-
-.doc-ribbon .x-split-arrow {
-  width: 14px;
-  min-width: 14px;
-  padding: 0;
-}
-
-.doc-ribbon .x-combo {
-  height: 24px;
-  margin-right: 2px;
-}
-
-/* Three small buttons one under the other: Cut, Copy, Format Painter. */
-.doc-rows:has(> :nth-child(3)) .x-btn {
-  height: 24px;
-}
-
-/* Paste: its icon large, its name and ⌄ under it. */
-.doc-large .x-split {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.doc-large .x-split-main {
-  flex-direction: column;
-  gap: 2px;
-  width: 44px;
-  height: 52px;
-  padding: 4px 0 0;
-  border-radius: 4px 4px 0 0;
-}
-
-.doc-large .x-split-main .x-icon {
-  width: 32px;
-  height: 32px;
-}
-
-.doc-large .x-split-arrow {
-  width: auto;
-  height: 16px;
-  border-radius: 0 0 4px 4px;
-}
-
-/* The Styles gallery's box: the paragraphs' style drawn in its look, its font and size under. */
-.doc-styles .x-menu-button {
-  align-items: stretch;
-  gap: 0;
-  height: 56px;
-  padding: 2px 0 2px 2px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
-}
-
-.doc-style-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 118px;
-  border: 1px solid var(--x-text-2);
-  border-radius: 4px;
-  background: var(--x-surface);
-}
-
 .doc-style-name {
-  max-width: 110px;
+  width: 62px;
   overflow: hidden;
-  color: var(--x-text);
-  font-size: 16px;
-  line-height: 22px;
   text-overflow: ellipsis;
-}
-
-.doc-style-font {
-  color: var(--x-text-2);
-  font-size: 10px;
-  line-height: 14px;
-}
-
-.doc-styles .x-chevron {
-  align-items: center;
-  padding: 0 6px;
 }
 
 .doc-styles-menu {
@@ -179,15 +17,6 @@
 }
 
 .doc-styles-menu .x-menu-icon {
-  display: none;
-}
-
-/* In the ⋯ menu, a group is its controls, without its rows or name. */
-.x-overflow-group :is(.doc-group-body, .doc-rows, .doc-row, .doc-large, .doc-styles) {
-  display: contents;
-}
-
-.x-overflow-group :is(.doc-group-label, .doc-style-box) {
   display: none;
 }
 
@@ -264,6 +93,11 @@
   background: var(--x-page);
 }
 
+/* Keep the space around the paper outside the zoomed pages, including below the ruler. */
+.doc-page-inset {
+  padding-block: 16px;
+}
+
 .doc-pages {
   position: relative;
   display: flex;
@@ -271,7 +105,6 @@
   gap: 16px;
   width: var(--doc-page-width);
   margin: 0 auto;
-  padding: 16px 0;
 }
 
 /* The border is outside the page, so that the page is its size. */
@@ -299,7 +132,7 @@
 /* What is on the pages, from the first one's top left. */
 .doc-content {
   position: absolute;
-  inset: 16px 0;
+  inset: 0;
   cursor: text;
 }
 
@@ -395,13 +228,9 @@
 
 /* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */
 
-/* Editing's Find, Replace and Select: their names beside their icons, at the left. */
-.doc-ribbon .doc-rows .x-btn-labelled {
-  justify-content: flex-start;
-}
-
 /* The pages, and the Find pane at their left, as Word's Navigation pane. */
 .doc-body {
+  margin-top: 4px;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -544,60 +373,6 @@
   min-height: 20px;
   margin: 0;
   color: var(--x-text-2);
-}
-
-/* View and Review use Word's tall buttons, with their labels below the icons. */
-.doc-view-ribbon .doc-group-body {
-  align-items: stretch;
-  gap: 2px;
-}
-
-.doc-view-ribbon .doc-group-body > .x-btn,
-.doc-view-ribbon .x-split-main {
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 66px;
-  height: 100%;
-  min-height: 62px;
-  padding: 9px 3px 3px;
-  text-align: center;
-  white-space: normal;
-}
-
-.doc-view-ribbon .x-split-main {
-  width: 78px;
-}
-
-.doc-view-ribbon .x-split-arrow {
-  align-self: stretch;
-  height: auto;
-}
-
-.doc-view-ribbon .x-btn .x-icon {
-  flex-shrink: 0;
-}
-
-.doc-zoom-picker {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 4px;
-}
-
-.doc-zoom-picker > span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.x-overflow-group .doc-zoom-picker {
-  display: contents;
-}
-
-.x-overflow-group .doc-zoom-picker > span {
-  display: none;
 }
 
 .doc-word-count dl {

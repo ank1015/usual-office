@@ -7,7 +7,6 @@ import {
   RibbonDialog,
   RibbonField,
 } from '../../sheet/ribbon/controls.tsx';
-import { DocGroupBody } from '../DocHome.tsx';
 import { useDocView } from '../docState.ts';
 import { runTable } from '../table/actions.ts';
 import { insertTable } from '../table/commands.ts';
@@ -120,43 +119,39 @@ export function TablesGroup() {
   const { focusGrid } = useEditor();
   return (
     <Group name="Tables">
-      <DocGroupBody name="Tables">
-        <div className="doc-table-insert">
-          <MenuButton
-            label="Table"
-            menuLabel="Insert Table"
-            text
-            icon="insert:table"
-            disabled={
-              !selection ||
-              !index?.doc.blocks.some(
-                (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
-              )
-            }
-            menu={() => [
-              {
-                type: 'custom',
-                label: 'Insert Table',
-                render: (close) => (
-                  <TablePicker
-                    pick={(cols, rows) => {
-                      close();
-                      runTable(insertTable(cols, rows));
-                      focusGrid();
-                    }}
-                  />
-                ),
-              },
-              { type: 'divider' },
-              {
-                label: 'Insert Table…',
-                icon: 'insert:table',
-                run: () => openDialog((close) => <TableDialog close={close} />),
-              },
-            ]}
-          />
-        </div>
-      </DocGroupBody>
+      <MenuButton
+        label="Table"
+        menuLabel="Insert Table"
+        text
+        icon="insert:table"
+        disabled={
+          !selection ||
+          !index?.doc.blocks.some(
+            (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
+          )
+        }
+        menu={() => [
+          {
+            type: 'custom',
+            label: 'Insert Table',
+            render: (close) => (
+              <TablePicker
+                pick={(cols, rows) => {
+                  close();
+                  runTable(insertTable(cols, rows));
+                  focusGrid();
+                }}
+              />
+            ),
+          },
+          { type: 'divider' },
+          {
+            label: 'Insert Table…',
+            icon: 'insert:table',
+            run: () => openDialog((close) => <TableDialog close={close} />),
+          },
+        ]}
+      />
     </Group>
   );
 }

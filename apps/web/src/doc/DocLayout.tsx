@@ -3,7 +3,6 @@ import './doc-layout.css';
 import { useEditor } from '../sheet/editor.tsx';
 import { Button, Group, MenuButton, RibbonTab } from '../sheet/ribbon/controls.tsx';
 import { openDialog } from '../sheet/ribbon/hosts.tsx';
-import { DocGroupBody } from './DocHome.tsx';
 import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
@@ -37,118 +36,112 @@ export function DocLayout() {
   }
 
   return (
-    <div className="doc-ribbon doc-layout-ribbon">
-      <RibbonTab label="Layout">
-        <Group name="Page Setup">
-          <DocGroupBody name="Page Setup">
-            <MenuButton
-              label="Margins"
-              icon="layout:margins-normal"
-              text
-              disabled={disabled}
-              menu={() => [
-                ...MARGIN_PRESETS.map(({ label, icon, margins, note }) => ({
-                  label,
-                  icon,
-                  note,
-                  checked: sameMargins(page.margins, margins),
-                  run: () => setPage({ margins }),
-                })),
-                { type: 'divider' },
-                {
-                  label: 'Custom Margins…',
-                  icon: 'layout:margins-custom',
-                  run: () =>
-                    openDialog((close) => (
-                      <CustomMargins page={page} setPage={setPage} close={close} />
-                    )),
-                },
-              ]}
-            />
-            <MenuButton
-              label="Orientation"
-              icon="layout:landscape"
-              text
-              disabled={disabled}
-              menu={() =>
-                (['Portrait', 'Landscape'] as const).map((label) => {
-                  const horizontal = label === 'Landscape';
-                  return {
-                    label,
-                    icon: `layout:${label.toLowerCase()}`,
-                    checked: landscape === horizontal,
-                    run: () => setPage(orientPaper(page, horizontal)),
-                  };
-                })
-              }
-            />
-            <MenuButton
-              label="Size"
-              icon="layout:paper"
-              text
-              disabled={disabled}
-              menu={() =>
-                PAPER_PRESETS.map(({ label, note, width, height }) => {
-                  const size = orientPaper({ width, height }, landscape);
-                  return {
-                    label,
-                    icon: 'layout:paper',
-                    note,
-                    checked: samePaper(page, size),
-                    run: () => setPage(size),
-                  };
-                })
-              }
-            />
-            <MenuButton
-              label="Breaks"
-              icon="layout:breaks"
-              text
-              disabled={disabled}
-              menu={() => [
-                { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
-              ]}
-            />
-          </DocGroupBody>
-        </Group>
-        <LayoutParagraph
-          sheet={sheet}
-          index={current}
-          selection={view.selection}
-          styles={view.styles}
-          focusGrid={focusGrid}
-        />
-        <Group name="Page Background">
-          <DocGroupBody name="Page Background">
-            <Button
-              label="Page Borders"
-              icon="layout:entire-workbook"
-              text
-              disabled={disabled}
-              onClick={() =>
+    <RibbonTab label="Layout">
+      <Group name="Page Setup">
+        <MenuButton
+          label="Margins"
+          icon="layout:margins-normal"
+          text
+          disabled={disabled}
+          menu={() => [
+            ...MARGIN_PRESETS.map(({ label, icon, margins, note }) => ({
+              label,
+              icon,
+              note,
+              checked: sameMargins(page.margins, margins),
+              run: () => setPage({ margins }),
+            })),
+            { type: 'divider' },
+            {
+              label: 'Custom Margins…',
+              icon: 'layout:margins-custom',
+              run: () =>
                 openDialog((close) => (
-                  <PageBorders border={page.border} setPage={setPage} close={close} />
-                ))
-              }
-            />
-            <MenuButton
-              label="Page Color"
-              icon="fill-color"
-              text
-              disabled={disabled}
-              menuRole="dialog"
-              menuClassName="x-color-menu"
-              menu={() =>
-                wordColorEntries((color) => setPage({ color }), {
-                  title: 'Page Color',
-                  none: 'No Color',
-                  value: page.color,
-                })
-              }
-            />
-          </DocGroupBody>
-        </Group>
-      </RibbonTab>
-    </div>
+                  <CustomMargins page={page} setPage={setPage} close={close} />
+                )),
+            },
+          ]}
+        />
+        <MenuButton
+          label="Orientation"
+          icon="layout:landscape"
+          text
+          disabled={disabled}
+          menu={() =>
+            (['Portrait', 'Landscape'] as const).map((label) => {
+              const horizontal = label === 'Landscape';
+              return {
+                label,
+                icon: `layout:${label.toLowerCase()}`,
+                checked: landscape === horizontal,
+                run: () => setPage(orientPaper(page, horizontal)),
+              };
+            })
+          }
+        />
+        <MenuButton
+          label="Size"
+          icon="layout:paper"
+          text
+          disabled={disabled}
+          menu={() =>
+            PAPER_PRESETS.map(({ label, note, width, height }) => {
+              const size = orientPaper({ width, height }, landscape);
+              return {
+                label,
+                icon: 'layout:paper',
+                note,
+                checked: samePaper(page, size),
+                run: () => setPage(size),
+              };
+            })
+          }
+        />
+        <MenuButton
+          label="Breaks"
+          icon="layout:breaks"
+          text
+          disabled={disabled}
+          menu={() => [
+            { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
+          ]}
+        />
+      </Group>
+      <LayoutParagraph
+        sheet={sheet}
+        index={current}
+        selection={view.selection}
+        styles={view.styles}
+        focusGrid={focusGrid}
+      />
+      <Group name="Page Background">
+        <Button
+          label="Page Borders"
+          icon="layout:entire-workbook"
+          text
+          disabled={disabled}
+          onClick={() =>
+            openDialog((close) => (
+              <PageBorders border={page.border} setPage={setPage} close={close} />
+            ))
+          }
+        />
+        <MenuButton
+          label="Page Color"
+          icon="fill-color"
+          text
+          disabled={disabled}
+          menuRole="dialog"
+          menuClassName="x-color-menu"
+          menu={() =>
+            wordColorEntries((color) => setPage({ color }), {
+              title: 'Page Color',
+              none: 'No Color',
+              value: page.color,
+            })
+          }
+        />
+      </Group>
+    </RibbonTab>
   );
 }

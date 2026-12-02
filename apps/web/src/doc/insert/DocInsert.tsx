@@ -15,17 +15,15 @@ import { CommentGroup } from '../review/ReviewRibbon.tsx';
 
 export function DocInsert() {
   return (
-    <div className="doc-ribbon">
-      <RibbonTab label="Insert">
-        <PagesGroup />
-        <TablesGroup />
-        <IllustrationsGroup />
-        <LinksGroup />
-        <CommentGroup insert />
-        <HeaderFooterGroup />
-        <SymbolsGroup />
-        <WorkbookGroup />
-      </RibbonTab>
-    </div>
+    <RibbonTab label="Insert">
+      <PagesGroup />
+      <TablesGroup />
+      <IllustrationsGroup />
+      <LinksGroup />
+      <CommentGroup insert />
+      <HeaderFooterGroup />
+      <SymbolsGroup />
+      <WorkbookGroup />
+    </RibbonTab>
   );
 }
