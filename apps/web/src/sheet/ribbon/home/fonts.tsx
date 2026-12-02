@@ -69,7 +69,17 @@ function Section({
   );
 }
 
-function FontList({ editor, current }: { editor: Editor; current: string | undefined }) {
+/**
+ * The list: `isCurrent` says which font is chosen (`null` is the theme's body font, the cells'
+ * default), and `onPick` is given the one chosen.
+ */
+function FontList({
+  isCurrent,
+  onPick,
+}: {
+  isCurrent: (family: string | null) => boolean;
+  onPick: (family: string | null) => void;
+}) {
   const [state, setState] = useState(folded);
   const fold = (key: keyof typeof folded) => {
     folded[key] = !folded[key];
@@ -82,9 +92,9 @@ function FontList({ editor, current }: { editor: Editor; current: string | undef
         label: name,
         ariaLabel: name,
         note,
-        checked: family === null ? current === undefined : current === family,
+        checked: isCurrent(family),
         style: { fontFamily: fontStack(name) },
-        run: () => formatSelection(editor, { fontFamily: family }),
+        run: () => onPick(family),
       }}
     />
   );
@@ -103,12 +113,23 @@ function FontList({ editor, current }: { editor: Editor; current: string | undef
   );
 }
 
-export function fontEntries(editor: Editor, current: string | undefined): MenuEntry[] {
+/** The Font box's list for any editor: a document's (`doc/DocHome.tsx`) as a sheet's. */
+export function fontListEntries(
+  isCurrent: (family: string | null) => boolean,
+  onPick: (family: string | null) => void,
+): MenuEntry[] {
   return [
     {
       type: 'custom',
       label: 'Fonts',
-      render: () => <FontList editor={editor} current={current} />,
+      render: () => <FontList isCurrent={isCurrent} onPick={onPick} />,
     },
   ];
+}
+
+export function fontEntries(editor: Editor, current: string | undefined): MenuEntry[] {
+  return fontListEntries(
+    (family) => (family === null ? current === undefined : current === family),
+    (family) => formatSelection(editor, { fontFamily: family }),
+  );
 }
