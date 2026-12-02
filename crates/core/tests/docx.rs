@@ -264,7 +264,18 @@ fn word() -> (Doc, DocxLeftOut) {
 fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
     let (doc, _) = word();
     let shown: Vec<Json> = doc
-        .paragraphs()
+        .blocks
+        .iter()
+        .flat_map(|block| match block {
+            usual_core::DocBlock::Paragraph(p) => vec![p],
+            usual_core::DocBlock::Table(t) => t
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .flat_map(|c| &c.paragraphs)
+                .collect(),
+            usual_core::DocBlock::Toc(_) => Vec::new(),
+        })
         .map(|p| {
             let mut p = serde_json::to_value(p).unwrap();
             p.as_object_mut().unwrap().remove("label");
@@ -285,9 +296,9 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 { "text": "Shaded", "highlight": "#FFDAB9" },
                 { "text": " " },
                 { "text": "marked", "highlight": "#00FF00" },
-                { "text": " page 3 of the plan, see " },
-                { "text": "the site", "underline": true, "color": "#0563C1" },
-                { "text": "." }
+                { "text": " page " },{ "text":"￼","object":{"kind":"page"} },{ "text": " of the plan, see " },
+                { "text": "the site", "link": "https://example.com/" },
+                { "text": "." },{"text":"￼","script":"super","object":{"kind":"note","note":"footnote1"}}
             ] },
             { "id": "p4", "style": "Normal", "align": "center", "runs": [
                 { "text": "Kept text, inserted." }
@@ -309,7 +320,7 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
-            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }] },
+            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
             { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
             { "id": "p15", "style": "Quote", "runs": [{ "text": "Said and done." }] },
             { "id": "p16", "style": "Heading 2", "runs": [{ "text": "Arial heading", "font": "Arial" }] }
@@ -323,21 +334,23 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
     let labels: Vec<_> = labels(&doc).into_iter().flatten().collect();
     assert_eq!(labels, ["•", "○", "▪", "1.", "a)"]);
     // A4, with Word's margins for it.
-    let a4: DocPage = serde_json::from_value(json!({ "width": 595.3, "height": 841.9,
-        "margins": { "top": 72, "right": 72, "bottom": 72, "left": 72 } }))
+    let a4: DocPage = serde_json::from_value(
+        json!({ "width": 595.3, "height": 841.9,"headerDistance":35.4,"footerDistance":35.4,
+        "margins": { "top": 72, "right": 72, "bottom": 72, "left": 72 } }),
+    )
     .unwrap();
     assert_eq!(doc.page, a4);
     assert_eq!(
         left_out,
         DocxLeftOut {
-            pictures: 1,
-            tables: 1,
+            pictures: 0,
+            tables: 0,
             text_boxes: 1,
             equations: 0,
-            notes: 1,
+            notes: 0,
             comments: 1,
-            headers_and_footers: 1,
-            links: 1,
+            headers_and_footers: 0,
+            links: 0,
             tracked_changes: 2,
             breaks: 1,
             styles: 1,

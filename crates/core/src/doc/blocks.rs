@@ -103,7 +103,7 @@ pub(crate) fn read_blocks<'de, D: serde::Deserializer<'de>>(
 
 /// Before version 21 a replacement character was ordinary text. Keep it distinct
 /// from an inline object, including when a delete is undone from serialized history.
-fn upgrade_literal_runs(p: &mut Paragraph) {
+pub(super) fn upgrade_literal_runs(p: &mut Paragraph) {
     if !p
         .runs
         .iter()

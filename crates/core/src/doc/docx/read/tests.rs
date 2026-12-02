@@ -1,0 +1,199 @@
+use super::*;
+use crate::ooxml::zip;
+
+fn docx(parts: &[(&str, &str)]) -> Vec<u8> {
+    let mut out = zip::Writer::default();
+    for (name, text) in parts {
+        out.add(name, text.as_bytes());
+    }
+    out.finish()
+}
+
+#[test]
+fn a_zip_without_a_document_is_refused() {
+    let error = read(&docx(&[("[Content_Types].xml", "<Types/>")])).unwrap_err();
+    assert_eq!(error.code(), "invalid_docx");
+    assert!(error.to_string().contains("no document part"), "{error}");
+}
+
+#[test]
+fn a_document_found_where_its_relationships_say_without_styles_is_word_s_defaults() {
+    let read = read(&docx(&[
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" Target="/main/doc.xml"/></Relationships>"#,
+            ),
+            (
+                "main/doc.xml",
+                r#"<d:document xmlns:d="http://purl.oclc.org/ooxml/wordprocessingml/main"><d:body><d:p><d:r><d:t>Strict</d:t></d:r></d:p><d:p/></d:body></d:document>"#,
+            ),
+        ]))
+        .unwrap();
+    // With no styles, Word's text is Times New Roman 10, single spaced, nothing after.
+    let p = &read.doc.paragraphs().next().unwrap();
+    assert_eq!(p.runs[0].text, "Strict");
+    assert_eq!(p.runs[0].marks.font.as_deref(), Some("Times New Roman"));
+    assert_eq!(p.runs[0].marks.size, Some(10.0));
+    assert_eq!(p.line_spacing, Some(1.0));
+    assert_eq!(p.space_after, Some(0.0));
+    assert_eq!(read.doc.blocks.len(), 2);
+    assert_eq!(read.doc.page, LETTER);
+}
+
+#[test]
+fn word_s_bullets_in_its_symbol_fonts_are_read_as_what_they_show() {
+    assert_eq!(bullet_char('\u{F0B7}', Some("Symbol")), '•');
+    assert_eq!(bullet_char('o', Some("Courier New")), '○');
+    assert_eq!(bullet_char('\u{F0A7}', Some("Wingdings")), '▪');
+    assert_eq!(bullet_char('\u{F0D8}', Some("Wingdings")), '➢');
+    assert_eq!(bullet_char('\u{F0FC}', Some("Wingdings")), '✓');
+    assert_eq!(bullet_char('\u{F081}', Some("Wingdings 2")), '○');
+    assert_eq!(
+        bullet_char('\u{F0E0}', Some("Wingdings")),
+        '•',
+        "one not known"
+    );
+    assert_eq!(bullet_char('–', None), '–');
+}
+
+#[test]
+fn docs_file_019_split_toc_instructions_and_nested_cached_fields() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+      <w:sdt><w:sdtContent>
+      <w:p><w:r><w:t>Before</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> TO</w:instrText></w:r>
+      <w:r><w:instrText>C \o "1-4" \h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>
+      <w:hyperlink w:anchor="_Toc1"><w:r><w:t>Cached heading</w:t></w:r></w:hyperlink></w:p>
+      <w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText>PAGEREF _Toc1</w:instrText>
+      <w:fldChar w:fldCharType="separate"/><w:t>3</w:t><w:fldChar w:fldCharType="end"/></w:r>
+      <w:r><w:fldChar w:fldCharType="end"/><w:t>After</w:t></w:r></w:p></w:sdtContent></w:sdt>
+      <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Current title</w:t></w:r></w:p>
+      </w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let book = crate::Workbook::from_doc("d", "Outline", read.doc).unwrap();
+    let doc = book.doc("d").unwrap();
+    assert_eq!(doc.blocks.len(), 4);
+    assert_eq!(doc.blocks[0].paragraph().unwrap().runs[0].text, "Before");
+    assert_eq!(doc.blocks[2].paragraph().unwrap().runs[0].text, "After");
+    let DocBlock::Toc(toc) = &doc.blocks[1] else {
+        panic!("expected a TOC")
+    };
+    assert_eq!(toc.levels, 4);
+    let entries = toc.entries.as_ref().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].text, "Current title");
+    assert!(read.left_out.is_empty());
+}
+
+#[test]
+fn docs_file_020_fallbacks_count_once_and_keep_the_text() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}" xmlns:wp="{WP}">
+      <w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc>
+      <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Nested cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+      <w:p><w:hyperlink r:id="bad"><w:r><w:t>Still here</w:t></w:r></w:hyperlink>
+      <w:r><w:drawing><wp:anchor/></w:drawing><w:footnoteReference w:id="9"/></w:r></w:p>
+      </w:tc></w:tr></w:tbl><w:sectPr><w:headerReference w:type="first" r:id="a"/>
+      <w:footerReference w:type="even" r:id="b"/></w:sectPr></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let DocBlock::Table(table) = &read.doc.blocks[0] else {
+        panic!("expected a table")
+    };
+    let ps = &table.rows[0].cells[0].paragraphs;
+    assert_eq!(
+        (&*ps[0].runs[0].text, &*ps[1].runs[0].text),
+        ("Nested cell", "Still here")
+    );
+    assert_eq!(
+        read.left_out,
+        DocxLeftOut {
+            tables: 1,
+            links: 1,
+            notes: 1,
+            pictures: 1,
+            headers_and_footers: 2,
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+fn docs_file_015_relationship_ids_are_local_to_the_story() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>
+        <w:p><w:hyperlink r:id="one"><w:r><w:t>Body</w:t></w:r></w:hyperlink></w:p>
+        <w:sectPr><w:footerReference w:type="default" r:id="two"/></w:sectPr>
+        </w:body></w:document>"#
+    );
+    let footer = format!(
+        r#"<w:ftr xmlns:w="{W}" xmlns:r="{R}">
+        <w:p><w:hyperlink r:id="one"><w:r><w:t>Footer</w:t></w:r></w:hyperlink>
+        <w:r><w:t> </w:t><w:fldChar w:fldCharType="begin"/><w:instrText> NUM</w:instrText>
+        <w:instrText>PAGES </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>
+        <w:r><w:rPr><w:b/></w:rPr><w:t>10</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+        </w:p></w:ftr>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}">
+        <Relationship Id="one" Type="{R}/hyperlink" Target="https://body.example/" TargetMode="External"/>
+        <Relationship Id="two" Type="{R}/footer" Target="../stories/last.xml"/></Relationships>"#
+    );
+    let footer_rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}">
+        <Relationship Id="one" Type="{R}/hyperlink" Target="mailto:footer@example.org" TargetMode="External"/></Relationships>"#
+    );
+    let read = read(&docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("stories/last.xml", &footer),
+        ("stories/_rels/last.xml.rels", &footer_rels),
+    ]))
+    .unwrap();
+    let p = read.doc.paragraphs().next().unwrap();
+    assert_eq!(
+        p.runs[0].marks.link.as_deref(),
+        Some("https://body.example/")
+    );
+    let runs = &read.doc.footer[0].runs;
+    assert_eq!(
+        runs[0].marks.link.as_deref(),
+        Some("mailto:footer@example.org")
+    );
+    assert_eq!(runs[2].marks.object, Some(DocObject::Pages));
+    assert_eq!(runs[2].marks.bold, Some(true));
+    assert!(read.left_out.is_empty());
+}
+
+#[test]
+fn replacement_characters_in_word_text_remain_literal_text() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>a￼b</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let book = crate::Workbook::from_doc("d", "Legacy", read.doc.clone()).unwrap();
+    let again = super::read(&book.docx("d").unwrap()).unwrap();
+    assert_eq!(again.doc, read.doc);
+}
+
+#[test]
+fn an_empty_body_and_its_header_have_distinct_paragraph_ids() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr></w:body></w:document>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="h" Target="header.xml" Type="{R}/header"/></Relationships>"#
+    );
+    let header = format!(r#"<w:hdr xmlns:w="{W}"><w:p/></w:hdr>"#);
+    let read = read(&docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("word/header.xml", &header),
+    ]))
+    .unwrap();
+    let book = crate::Workbook::from_doc("d", "Empty body", read.doc).unwrap();
+    let doc = book.doc("d").unwrap();
+    assert_eq!(doc.blocks[0].id(), "p1");
+    assert_eq!(doc.header[0].id, "p2");
+}
