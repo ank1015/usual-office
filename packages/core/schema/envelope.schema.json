@@ -2858,6 +2858,13 @@
           "maximum": 255,
           "minimum": 0
         },
+        "gaps": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
         "line": {
           "type": ["boolean", "null"]
         },

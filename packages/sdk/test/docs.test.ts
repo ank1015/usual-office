@@ -759,6 +759,11 @@ describe('Phase 3 documents', () => {
       doc.setMarkdown(doc.markdown);
       return [doc.page.columns, doc.markdown];`),
     ).toEqual([columns, markdown]);
+    expect(
+      await run(`${open}
+      doc.paragraph(1).insertParagraphAfter('Continued');
+      return doc.markdown;`),
+    ).toBe(markdown + '\n\nContinued');
   });
 
   test('the Markdown list follows the engine numbering across blocks and a page break', async () => {

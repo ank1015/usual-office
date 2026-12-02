@@ -693,6 +693,7 @@ interface DocColumns {
   /** Gutter in points. Omit widths for equal columns. */
   spacing: number;
   widths?: number[];
+  gaps?: number[];
   line?: boolean;
 }
 

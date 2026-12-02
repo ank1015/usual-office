@@ -95,30 +95,42 @@ fn page_of(section: &Element) -> Option<DocPage> {
         ..LETTER
     };
     if let Some(cols) = section.child(W, "cols") {
-        let count = integer(cols, "num")
-            .and_then(|n| u8::try_from(n).ok())
-            .unwrap_or(1);
         let unequal = matches!(cols.attr(W, "equalWidth"), Some("0" | "false" | "off"));
+        let children: Vec<_> = cols.elements().filter(|e| e.is(W, "col")).collect();
+        let count = if unequal {
+            u8::try_from(children.len()).ok()
+        } else {
+            integer(cols, "num").and_then(|n| u8::try_from(n).ok())
+        }
+        .unwrap_or(1);
+        let fallback = length(Some(cols), "space", 36.0);
+        let spaces: Vec<_> = children
+            .iter()
+            .take(children.len().saturating_sub(1))
+            .map(|col| length(Some(col), "space", fallback))
+            .collect();
+        let spacing = if cols.attr(W, "space").is_some() {
+            fallback
+        } else {
+            spaces.first().copied().unwrap_or(fallback)
+        };
         let columns = crate::DocColumns {
             count,
-            spacing: length(
-                if unequal {
-                    cols.child(W, "col")
-                } else {
-                    Some(cols)
-                },
-                "space",
-                36.0,
-            ),
+            spacing,
+            gaps: (unequal
+                && spaces
+                    .iter()
+                    .any(|space| (*space - spacing).abs() > f64::EPSILON))
+            .then_some(spaces),
             widths: unequal.then(|| {
-                cols.elements()
-                    .filter(|e| e.is(W, "col"))
-                    .map(|e| length(Some(e), "w", 0.0))
+                children
+                    .iter()
+                    .map(|col| length(Some(col), "w", 0.0))
                     .collect()
             }),
             line: matches!(cols.attr(W, "sep"), Some("1" | "true" | "on")).then_some(true),
         };
-        if cols.attr(W, "num").is_some()
+        if (unequal || cols.attr(W, "num").is_some())
             && columns.fits(page.width - page.margins.left - page.margins.right)
         {
             page.columns = Some(columns);
@@ -1100,6 +1112,14 @@ impl Reader {
         context: &(Option<String>, bool),
     ) {
         self.last_place = Some(building.place.clone());
+        // Word stores a tracked paragraph mark at the end of the entire paragraph.
+        if building.place.paragraph != paragraph.id
+            && let Some(mark) = self.inserted_breaks.remove(&paragraph.id)
+        {
+            self.inserted_breaks
+                .insert(building.place.paragraph.clone(), mark);
+        }
+        let last = building.place.paragraph.clone();
         building.preceding.push((
             building.place.paragraph,
             building.runs,
@@ -1110,6 +1130,9 @@ impl Reader {
             if id != paragraph.id {
                 part.page_break_before = None;
                 part.inserted = None;
+            }
+            if id != last {
+                part.joined = None;
             }
             part.id = id;
             part.column_break_before = column_break.then_some(true);

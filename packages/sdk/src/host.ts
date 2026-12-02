@@ -2778,6 +2778,16 @@ const METHODS: Record<string, Method> = {
     // As Enter at its end, then typing: its style (or the one after it) and its list.
     h.changeDocument(open, tab.id, [
       { type: 'splitParagraph', sheet: tab.id, paragraph: p.id, at: textOf(p).length, id },
+      ...(p.columnBreakBefore
+        ? [
+            {
+              type: 'setParagraph' as const,
+              sheet: tab.id,
+              paragraph: id,
+              settings: { columnBreakBefore: null },
+            },
+          ]
+        : []),
       ...(text === ''
         ? []
         : [{ type: 'insertText' as const, sheet: tab.id, paragraph: id, at: 0, text }]),

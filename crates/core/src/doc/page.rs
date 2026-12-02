@@ -14,15 +14,29 @@ pub struct DocColumns {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub widths: Option<Vec<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaps: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<bool>,
 }
 
 impl DocColumns {
+    pub(super) fn total_spacing(&self) -> f64 {
+        self.gaps.as_ref().map_or_else(
+            || self.spacing * f64::from(self.count.saturating_sub(1)),
+            |gaps| gaps.iter().sum(),
+        )
+    }
+
     pub(super) fn fits(&self, width: f64) -> bool {
         (1..=45).contains(&self.count)
             && self.spacing.is_finite()
             && self.spacing >= 0.0
-            && self.spacing * f64::from(self.count - 1) < width
+            && self.gaps.as_ref().is_none_or(|gs| {
+                self.widths.is_some()
+                    && gs.len() == usize::from(self.count - 1)
+                    && gs.iter().all(|g| g.is_finite() && *g >= 0.0)
+            })
+            && self.total_spacing() < width
             && self.widths.as_ref().is_none_or(|ws| {
                 ws.len() == usize::from(self.count)
                     && ws.iter().all(|w| w.is_finite() && *w > 0.0)
@@ -250,6 +264,12 @@ impl DocPageChanges {
         self.columns.apply_to(&mut p.columns);
         self.color.apply_to(&mut p.color);
         self.border.apply_to(&mut p.border);
+        if p.columns
+            .as_ref()
+            .is_some_and(|columns| !columns.fits(p.width - p.margins.left - p.margins.right))
+        {
+            return Err(Error::InvalidDoc("columns need a count from 1 to 45, positive widths and nonnegative gaps that leave room between the margins".into()));
+        }
         if !super::is_page(&p)
             || (!restoring
                 && (self.width.is_some() || self.height.is_some() || self.margins.is_some())

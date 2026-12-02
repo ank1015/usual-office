@@ -878,3 +878,38 @@ fn inserting_the_first_header_paragraph_can_be_undone() {
     book.apply_envelope(envelope(back.reverse)).unwrap();
     assert_eq!(book, before);
 }
+
+#[test]
+fn column_changes_validate_the_result_and_undo_only_the_columns() {
+    let mut book = book();
+    let set = |columns: Json| json!({"type":"setDocPage","sheet":DOC,"columns":columns});
+    for columns in [
+        json!({"count":0,"spacing":0}),
+        json!({"count":46,"spacing":0}),
+        json!({"count":2,"spacing":-1}),
+        json!({"count":2,"spacing":468}),
+        json!({"count":2,"spacing":36,"widths":[100]}),
+        json!({"count":2,"spacing":36,"widths":[0,120]}),
+        json!({"count":2,"spacing":36,"widths":[1,2],"gaps":[1,2]}),
+    ] {
+        assert!(matches!(
+            refused(&mut book, set(columns)),
+            Error::InvalidDoc(_)
+        ));
+    }
+    let cols = json!({"count":3,"spacing":18,"widths":[100,150,164],"gaps":[18,36],"line":true});
+    apply(&mut book, set(cols));
+    let before = book.doc(DOC).unwrap().page.columns;
+    let undo = book
+        .apply_with_reverse(op(set(Json::Null)))
+        .unwrap()
+        .reverse;
+    apply(
+        &mut book,
+        json!({"type":"setDocPage","sheet":DOC,"color":"#123456"}),
+    );
+    book.apply_ops_with_reverse(undo).unwrap();
+    let page = book.doc(DOC).unwrap().page;
+    assert_eq!(page.columns, before);
+    assert_eq!(page.color.as_deref(), Some("#123456"));
+}

@@ -283,3 +283,21 @@ fn docs_file_021_to_024_word_ranges_replies_and_tracked_breaks() {
     assert_eq!(again.doc, opened.doc);
     assert!(again.left_out.is_empty());
 }
+
+#[test]
+fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr>
+        <w:t>Left</w:t><w:br w:type="column"/><w:t>Right</w:t></w:r></w:p>
+        <w:sectPr><w:cols w:equalWidth="0"><w:col w:w="2880" w:space="720"/><w:col w:w="5760"/></w:cols></w:sectPr></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let ps: Vec<_> = read.doc.paragraphs().collect();
+    assert_eq!(ps.len(), 2);
+    assert_eq!(ps[0].runs[0].text, "Left");
+    assert_eq!(ps[1].runs[0].text, "Right");
+    assert_eq!(ps[1].runs[0].marks.bold, Some(true));
+    assert_eq!(ps[1].column_break_before, Some(true));
+    assert_eq!(read.doc.page.columns.unwrap().count, 2);
+    assert_eq!(read.left_out.breaks, 0);
+}

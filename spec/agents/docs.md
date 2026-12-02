@@ -167,10 +167,10 @@ instructions name documents.
 
 ### AGENTS-DOCS-015: Page setup, header and footer
 
-- `doc.page` gives `{ size, orientation, margins, color }`. Size is `'Letter'`, `'Legal'`,
+- `doc.page` gives `{ size, orientation, margins, color, columns }`. Size is `'Letter'`, `'Legal'`,
   `'A4'` or custom `{ width, height }` in portrait order, in points. Orientation is
   `'portrait'` or `'landscape'`. Color is hex or null for white.
-- `doc.setPage({ size?, orientation?, margins?, color? })` changes what is given; margins
+- `doc.setPage({ size?, orientation?, margins?, color?, columns? })` changes what is given; margins
   (top, right, bottom, left) may be set one at a time, in points. The engine's limits apply
   (DOCS-PAGE-102).
 - `doc.page.columns` gives the column setup (DOCS-PAGE-103), one equal column with 36-point

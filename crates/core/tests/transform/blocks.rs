@@ -47,6 +47,8 @@ fn every_document_operation_converges_with_every_other() {
         json!({"type":"removeParagraphs","sheet":DOC,"paragraphs":["grid"]}),
         json!({"type":"setDocPage","sheet":DOC,"columns":{"count":2,"spacing":36}}),
         json!({"type":"setDocPage","sheet":DOC,"columns":null}),
+        json!({"type":"setDocPage","sheet":DOC,"columns":{"count":3,"spacing":120,"line":true}}),
+        json!({"type":"setDocPage","sheet":DOC,"width":300}),
         json!({"type":"setParagraph","sheet":DOC,"paragraph":"p-a1","settings":{"columnBreakBefore":true}}),
         json!({"type":"setDocPage","sheet":DOC,"color":"#0987AB","headerDistance":42}),
         json!({"type":"setTable","sheet":DOC,"table":"grid","settings":{"style":"Table Grid","indent":15}}),
