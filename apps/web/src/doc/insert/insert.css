@@ -25,6 +25,7 @@
 
 .doc-link {
   cursor: text;
+  text-decoration: none;
 }
 
 .doc-insert-dialog {
@@ -64,4 +65,16 @@
 
 .doc-emoji-results .x-tiles {
   justify-content: start;
+}
+
+.doc-cell-value {
+  display: inline-block;
+  min-width: 0.35em;
+  max-width: 100%;
+  text-indent: 0;
+  overflow-wrap: anywhere;
+}
+
+.doc-text:focus .doc-cell-value[data-active] {
+  background-color: #e6e6e6;
 }

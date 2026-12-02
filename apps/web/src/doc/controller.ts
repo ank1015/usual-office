@@ -58,6 +58,7 @@ import {
 import { locateCellParagraphs, measureFlow } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
 import { tableKey } from './table/keys.ts';
+import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
 import { paginate, sameLayout } from './layout.ts';
@@ -946,11 +947,12 @@ export class DocController {
     layout: PageLayout;
     layoutRefresh: number;
     redrawn: unknown;
+    cellValues?: CellValues | undefined;
   }) {
     const root = this.#root;
     const page = this.#drawn?.page;
     if (root === null || this.#composing !== undefined) return;
-    const { index, styles, scale, layout } = drawing;
+    const { index, styles, scale, layout, cellValues } = drawing;
     if (index === undefined || page === undefined) return;
     // Print hides the editor. Keep its last layout until the text can be measured again.
     if (root.getClientRects().length === 0) return;
@@ -977,7 +979,7 @@ export class DocController {
       return lines;
     }
     const measured = measureFlow(index, root, scale, (paragraph) => {
-      const json = JSON.stringify(paragraph);
+      const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
       let measure = this.#measures.get(paragraph.id);
       if (measure === undefined || measure.json !== json) {
         const lines = linesOf(paragraph.id).heights;

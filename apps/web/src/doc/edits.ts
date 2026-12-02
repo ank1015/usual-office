@@ -804,9 +804,11 @@ function selectionOf(
       return caretAt({ paragraph: op.paragraph, at: joined === undefined ? 0 : lengthOf(joined) });
     }
     case 'setParagraph':
-      return before.has(op.paragraph) &&
-        after.has(current.focus.paragraph) &&
-        after.has(current.anchor.paragraph)
+      if (op.settings?.pageBreakBefore !== undefined && !before.has(op.paragraph)) {
+        // The split immediately before this set the new page's caret.
+        return undefined;
+      }
+      return after.has(current.focus.paragraph) && after.has(current.anchor.paragraph)
         ? current
         : caretAt({ paragraph: op.paragraph, at: 0 });
     case 'insertTable': {

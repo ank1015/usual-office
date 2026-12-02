@@ -9,7 +9,7 @@ export function externalAddress(address: string): string | undefined {
 
 export function linkAddress(input: string): string | undefined {
   const address = input.trim();
-  if (/^#[^\s\p{Cc}]+$/u.test(address) && [...address.slice(1)].length <= 256) return address;
+  if (/^#[^\s\p{Cc}]{1,256}$/u.test(address)) return address;
   const explicit = externalAddress(address);
   if (explicit !== undefined) return explicit;
   // Supply a scheme for host names, including a host followed by a numeric port.

@@ -1,7 +1,8 @@
 import './table.css';
 import type { DocTableStyle } from '@usual-office/core';
+import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
 import { Piece } from '../Piece.tsx';
-import { type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
+import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
 import { type TableGrid, cellsBetween } from './grid.ts';
 import { cellLook } from './borders.ts';
 import { ColumnBorder } from './ColumnBorder.tsx';
@@ -14,6 +15,7 @@ export function TableBlock({
   look,
   redrawn,
   selected,
+  cellValues,
   print = false,
 }: {
   grid: TableGrid;
@@ -22,6 +24,7 @@ export function TableBlock({
   look: DocTableStyle | undefined;
   redrawn?: ReadonlyMap<string, number>;
   selected?: DocSelection | undefined;
+  cellValues: CellValues;
   print?: boolean;
 }) {
   const { table } = grid;
@@ -69,7 +72,15 @@ export function TableBlock({
                       <Piece
                         key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
                         paragraph={paragraph}
-                        json={JSON.stringify(paragraph)}
+                        json={JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues)}
+                        cellValues={cellValues}
+                        cellCaret={
+                          !replica &&
+                          selected?.focus.paragraph === paragraph.id &&
+                          collapsed(selected)
+                            ? selected.focus.at
+                            : undefined
+                        }
                         style={headerStyle}
                         from={0}
                         to={lengthOf(paragraph)}

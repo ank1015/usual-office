@@ -17,7 +17,8 @@ import { DocPages } from './DocPages.tsx';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
-import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
+import { cellLayoutKey, readCellValues } from './insert/cellValues.ts';
+import { collapsed, DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
@@ -58,6 +59,10 @@ export function DocEditor() {
   // Only the drawing freezes. Peer changes still rebase the composing selection on live text.
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
+  const cellValues = useMemo(
+    () => readCellValues(workbook, sheet, index?.paragraphs ?? []),
+    [workbook, sheet, index],
+  );
   const styleList = useMemo(() => workbook.docStyles(), [workbook]);
   const tableStyles = useMemo(() => workbook.docTableStyles(), [workbook]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
@@ -91,8 +96,8 @@ export function DocEditor() {
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
   useLayoutEffect(
-    () => control.layOut({ index, styles, scale, layout, layoutRefresh, redrawn }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn],
+    () => control.layOut({ index, styles, scale, layout, layoutRefresh, redrawn, cellValues }),
+    [control, index, styles, scale, layout, layoutRefresh, redrawn, cellValues],
   );
   const selected = view.sheet === sheet ? view.selection : undefined;
   useLayoutEffect(
@@ -101,16 +106,17 @@ export function DocEditor() {
   );
 
   if (doc === undefined || index === undefined) return null;
-  const pieces = doc.blocks.flatMap((paragraph) => {
-    if (paragraph.kind === 'toc') return [];
-    if (paragraph.kind === 'table') {
-      const grid = index.tables.get(paragraph.id);
+  const pieces = doc.blocks.flatMap((block) => {
+    if (block.kind === 'toc') return [];
+    if (block.kind === 'table') {
+      const grid = index.tables.get(block.id);
       if (!grid) return [];
-      const look = tableStyles.find((s) => s.name === (paragraph.style ?? 'Table Grid'));
-      return tablePages(paragraph, layout.pieces).map((part) => (
+      const look = tableStyles.find((s) => s.name === (block.style ?? 'Table Grid'));
+      return tablePages(block, layout.pieces).map((part) => (
         <TableBlock
-          key={paragraph.id + ':' + part.start}
+          key={block.id + ':' + part.start}
           grid={grid}
+          cellValues={cellValues}
           part={part}
           look={look}
           styles={styles}
@@ -119,8 +125,14 @@ export function DocEditor() {
         />
       ));
     }
+    const paragraph = index.paragraph(block.id) ?? block;
     const style = styleOf(styles, paragraph);
-    const json = JSON.stringify(index.paragraph(paragraph.id) ?? paragraph);
+    const cellKey = cellLayoutKey(paragraph, cellValues);
+    const json = JSON.stringify(paragraph) + cellKey;
+    const cellCaret =
+      cellKey !== '' && selected?.focus.paragraph === paragraph.id && collapsed(selected)
+        ? selected.focus.at
+        : undefined;
     const again = redrawn.get(paragraph.id) ?? 0;
     return piecesOf(paragraph, layout, json).map((piece) => (
       <Piece
@@ -133,6 +145,8 @@ export function DocEditor() {
         first={piece.first}
         last={piece.last}
         margin={piece.margin}
+        cellValues={cellValues}
+        cellCaret={cellCaret}
       />
     ));
   });
@@ -180,6 +194,7 @@ export function DocEditor() {
         styles={styles}
         layout={layout}
         page={doc.page}
+        cellValues={cellValues}
       />
       {view.reader ? (
         <ImmersiveReader

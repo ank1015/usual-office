@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useEditor } from '../../sheet/editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
+import type { DocFinder } from '../docState.ts';
 import { insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
@@ -18,7 +19,7 @@ function LinkDialog({
   initial,
   close,
 }: {
-  editor: NonNullable<ReturnType<typeof insertTarget>>['finder'];
+  editor: DocFinder;
   initial: ReturnType<typeof linkTarget>;
   close: () => void;
 }) {
@@ -38,14 +39,16 @@ function LinkDialog({
       return;
     }
     const display = text === initial.text ? target.text : text;
-    const edit = changeLink(
-      current.index,
-      current.sheet,
-      target,
-      display.trim() === '' ? (url ?? '') : display,
-      url,
-    );
-    if (edit === undefined || !editor.perform(edit)) return;
+    if (url !== target.address || display !== target.text) {
+      const edit = changeLink(
+        current.index,
+        current.sheet,
+        target,
+        display.trim() === '' ? (url ?? '') : display,
+        url,
+      );
+      if (edit === undefined || !editor.perform(edit)) return;
+    }
     close();
     queueMicrotask(focusGrid);
   }
