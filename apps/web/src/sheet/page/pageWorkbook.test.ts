@@ -228,9 +228,7 @@ const set = (row: number, col: number): Op => ({
   col,
   input: '1',
 });
-const clear = (rows: number): Op[] => [
-  { type: 'clearSelection', sheet: 's', ranges: [area(0, 0, rows - 1, 4)], mode: 'contents' },
-];
+const typed = (n: number) => Array.from({ length: n }, (_, i) => set(i, 0));
 
 describe('the cells a page workbook change changes', () => {
   test('one rectangle when the cells fill one, the cells else, and what it clears', () => {
@@ -248,10 +246,14 @@ describe('the cells a page workbook change changes', () => {
     ).toEqual([{ sheet: 's', range: area(0, 0, 9, 1) }]);
   });
 
-  test('at most 500 cells a change', () => {
-    expect(changedBy(clear(100))).toHaveLength(1);
-    expect(() => changedBy(clear(101))).toThrow(
-      'At most 500 cells can be changed at once; this is 505',
+  test('at most 500 cells typed a change; a clear of any size is one', () => {
+    expect(changedBy(typed(500))).toHaveLength(1);
+    expect(() => changedBy(typed(501))).toThrow(
+      'At most 500 cells can be changed at once; this is 501',
     );
+    const column = area(0, 0, 1_048_575, 0);
+    expect(
+      changedBy([{ type: 'clearSelection', sheet: 's', ranges: [column], mode: 'contents' }]),
+    ).toEqual([{ sheet: 's', range: column }]);
   });
 });
