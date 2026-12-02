@@ -225,7 +225,8 @@ interface SheetDescription {
   /**
    * Its blocks of data: cells next to each other, apart from the rest by an empty row or
    * column. Each with its headers (its first row, when that is text over other values), how
-   * many rows of data, and its first rows.
+   * many rows of data, and its first rows: each value as it is, or as it is shown where a
+   * format shows it otherwise ("$1,200", "2026-03-01", "31.4%").
    */
   blocks: { address: string; headers: string[] | null; rows: number; first: Value[][] }[];
   tables: { name: string; address: string; columns: string[] }[];
@@ -241,7 +242,10 @@ interface SheetDescription {
 
 // ─── Ranges ─────────────────────────────────────────────────────────────────────────────────
 
-/** A number, text, true/false, or null for an empty cell. An error reads as its text ("#DIV/0!"). */
+/**
+ * A number, text, true/false, or null for an empty cell. An error reads as its text ("#DIV/0!");
+ * a date as its serial number, as in Excel (\`text\` gives it as shown).
+ */
 type Value = number | string | boolean | null;
 
 interface Range {
@@ -265,7 +269,8 @@ interface Range {
   readonly formats: Format[][];
 
   /**
-   * Types into the cells, as a person types: "=B2*1.05" is a formula, "5%" a percentage,
+   * Types into the cells, as a person types (rows may be of different lengths: a short one
+   * leaves the cells past its end as they are): "=B2*1.05" is a formula, "5%" a percentage,
    * "2026-03-01" a date, "'=x" the text "=x". null empties a cell.
    * - A grid the range's size fills it; on one cell, a grid fills from it, as large as it is.
    * - One value (not a grid) fills every cell; a formula is filled as Excel fills it down and

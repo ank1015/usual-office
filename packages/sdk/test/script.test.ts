@@ -97,6 +97,29 @@ describe('a script', () => {
     ).rejects.toThrow('Data!A1:B2 is 2 rows by 2 columns, and the values are 1 row by 3 columns');
   });
 
+  test('a short row of a grid leaves the cells past its end as they are', async () => {
+    const { run } = world();
+    const values = await run(`
+      const s = (await workbooks.open('book-1')).sheet('Data');
+      s.range('A1').setValues([['Region', 'Total'], ['EU']]);
+      return s.range('A1:C2').values;
+    `);
+    expect(values).toEqual([
+      ['Region', 'Total', 'Q2'],
+      ['EU', 1200, 1500],
+    ]);
+  });
+
+  test("describe gives a formatted number's first rows as shown, the rest as they are", async () => {
+    const { run } = world();
+    const first = await run(`
+      const wb = await workbooks.open('book-1');
+      wb.sheet('Data').range('B2:B4').setNumberFormat('$#,##0');
+      return wb.sheet('Data').describe().blocks[0].first[0];
+    `);
+    expect(first).toEqual(['EU', '$1,200', 1500]);
+  });
+
   test('names what there is when a sheet, a member or a table is not there', async () => {
     const { run } = world();
     await expect(run(`(await workbooks.open('book-1')).sheet('Sales');`)).rejects.toThrow(

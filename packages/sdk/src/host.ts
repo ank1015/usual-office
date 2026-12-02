@@ -667,7 +667,18 @@ function describeSheet(open: Open, sheet: SheetInfo) {
         address: rangeA1(block),
         headers: headed ? (first as string[]) : null,
         rows,
-        first: Array.from({ length: Math.min(3, rows) }, (_, i) => rowOf(start + i)),
+        // A value as it is, or, where a format shows it otherwise, as shown ("$1,200",
+        // "2026-03-01", "31.4%"): what the values are, and how they are formatted, in one.
+        first: Array.from({ length: Math.min(3, rows) }, (_, i) =>
+          Array.from({ length: width }, (_cell, j): Value => {
+            const cell = at.get(`${start + i},${block.startCol + j}`);
+            if (cell === undefined) return null;
+            const value = plain(cell.value);
+            return typeof value === 'number' && String(value) !== cell.display
+              ? cell.display
+              : value;
+          }),
+        ),
       };
     });
   const errors = cells
@@ -729,13 +740,9 @@ function typing(h: ScriptHost, r: Resolved, values: unknown): Op[] {
     }
     const grid = values as unknown[][];
     const height = grid.length;
-    const width = grid[0]?.length ?? 0;
+    // Rows may be of different lengths: a short row leaves the cells past its end as they are.
+    const width = Math.max(0, ...grid.map((row) => row.length));
     if (height === 0 || width === 0) fail('setValues was given an empty grid.');
-    if (grid.some((row) => row.length !== width)) {
-      fail(
-        `The grid's rows are of different lengths (${[...new Set(grid.map((row) => row.length))].join(', ')}): give each row ${width} values.`,
-      );
-    }
     const one = rows === 1 && cols === 1;
     if (!one && (height !== rows || width !== cols)) {
       fail(

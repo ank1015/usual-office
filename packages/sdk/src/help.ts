@@ -116,13 +116,14 @@ function readMembers(body: string): Member[] {
     }
     const end = statementEnd(body, i);
     const statement = body.slice(i, end);
-    const name = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)/.exec(statement)?.[1];
+    const name = /^(?:(?:readonly|get|set)\s+)?([A-Za-z_$][\w$]*)/.exec(statement)?.[1];
     if (name !== undefined) {
       const { doc } = docBefore(body, i);
-      members.push({
-        name,
-        text: outdent(`${doc === '' ? '' : `  ${doc.trim()}\n`}  ${statement}`),
-      });
+      const text = outdent(`${doc === '' ? '' : `  ${doc.trim()}\n`}  ${statement}`);
+      // A getter and its setter are one member, both given.
+      const known = members.find((m) => m.name === name);
+      if (known === undefined) members.push({ name, text });
+      else known.text = `${known.text}\n${text}`;
     }
     i = end;
   }
