@@ -1,4 +1,4 @@
-// The render view (decision 0024, spec/pages/data.md, PAGES-RENDER-001): the page alone, as a
+// The render view (decision 0028, spec/agents/scripts.md, AGENTS-PAGES-002): the page alone, as a
 // preview link opens it at `#/render/<key>`, from the workbook the server's API gives for the key
 // (stood in for here: the server's own tests check the key, and apps/server/e2e/render.spec.ts
 // the whole of it), and what it says in `window.usualRender`: the page's height, what went
