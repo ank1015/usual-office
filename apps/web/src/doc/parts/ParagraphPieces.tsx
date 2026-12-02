@@ -1,6 +1,6 @@
 import type { Paragraph } from '@usual-office/core';
 import { useContext } from 'react';
-import type { CellValues } from '../insert/cellValues.ts';
+import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
 import { type PageLayout, Piece, piecesOf } from '../Piece.tsx';
 import { FieldPage, DocumentFields, paragraphLayoutKey } from './Fields.tsx';
@@ -28,12 +28,7 @@ export function ParagraphPieces({
   const json =
     fields && layout
       ? paragraphLayoutKey(paragraph, fields.body, layout, cellValues)
-      : JSON.stringify([
-          paragraph,
-          (paragraph.runs ?? []).map((run) =>
-            run.object?.kind === 'cell' ? cellValues.get(run.object.ref) : null,
-          ),
-        ]);
+      : JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
   const pieces = layout
     ? piecesOf(paragraph, layout, json)
     : [{ from: 0, to: lengthOf(paragraph), first: true, last: true, page, margin: 0 }];

@@ -75,6 +75,6 @@
   overflow-wrap: anywhere;
 }
 
-.doc-text:focus .doc-cell-value[data-active] {
+[contenteditable='true']:focus .doc-cell-value[data-active] {
   background-color: #e6e6e6;
 }

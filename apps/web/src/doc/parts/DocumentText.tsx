@@ -4,9 +4,8 @@ import type { Part } from './indexes.ts';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
-import { FieldPage } from './Fields.tsx';
 import { Contents } from './Contents.tsx';
-import { DocumentFields } from './Fields.tsx';
+import { DocumentFields, FieldPage } from './Fields.tsx';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
 import { Endnotes, Footnotes, PageMargins, type PartsDrawing } from './Surfaces.tsx';
 
