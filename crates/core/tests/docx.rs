@@ -301,7 +301,10 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 { "text": "." },{"text":"￼","script":"super","object":{"kind":"note","note":"footnote1"}}
             ] },
             { "id": "p4", "style": "Normal", "align": "center", "runs": [
-                { "text": "Kept text, inserted." }
+                { "text": "Kept text, " },
+                { "text": "removed ", "deleted": { "id": "1", "author": "Ann", "time": 1767225600000.0 } },
+                { "text": "inserted", "inserted": { "id": "2", "author": "Ann", "time": 1767225600000.0 } },
+                { "text": "." }
             ] },
             // Word's List Paragraph has no space between its paragraphs.
             { "id": "p5", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
@@ -348,10 +351,10 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
             text_boxes: 1,
             equations: 0,
             notes: 0,
-            comments: 1,
+            comments: 0,
             headers_and_footers: 0,
             links: 0,
-            tracked_changes: 2,
+            tracked_changes: 0,
             breaks: 1,
             styles: 1,
         }

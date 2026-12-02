@@ -8,8 +8,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const LEFT_OUT =
-  /^Left out: 1 comment, 1 break\. Kept as text: 1 text box, 2 tracked changes, 1 paragraph style\.$/;
+const LEFT_OUT = /^Left out: 1 break\. Kept as text: 1 text box, 1 paragraph style\.$/;
 
 const tab = (page: Page, name: string) =>
   page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab', { name, exact: true });

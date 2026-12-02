@@ -34,7 +34,8 @@ are.
 ### DOCS-SUGGEST-003: In the file and in .docx
 
 Comments and suggestions are kept in the file, and written to and read from .docx as Word's
-comments and tracked changes.
+comments and tracked changes (DOCS-FILE-021 to 024). Opening the Word file keeps the threads
+and leaves each supported suggestion available to accept or reject.
 
 ### DOCS-SUGGEST-007: Making an edit as a suggestion
 
