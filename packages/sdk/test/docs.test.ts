@@ -736,6 +736,17 @@ describe('Phase 3 documents', () => {
     expect(book.doc('doc-1').page.color).toBeUndefined();
   });
 
+  test('deleting the last body paragraph still empties it beside a table', async () => {
+    const { run } = world([{ id: 'title', style: 'Title', runs: [{ text: 'Review' }] }]);
+    expect(
+      await run(`${open}
+      const p = doc.paragraph(0);
+      doc.insertTable([['Data']]);
+      p.delete();
+      return [p.id, p.text, p.style, doc.tables.length];`),
+    ).toEqual(['title', '', 'Normal', 1]);
+  });
+
   test('the table grid respects merged cells, then removing the last row removes the handle', async () => {
     const { run, book } = world([{ id: 'blank', style: 'Normal' }]);
     const id = (await run(`${open}
