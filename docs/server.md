@@ -100,29 +100,25 @@ claude mcp add --transport http usual-office-budget https://usualoffice.com/mcp 
   --header "Authorization: Bearer uoa_…"
 ```
 
-**Its tools:**
+**Its tools** (decision [0027](decisions/0027-the-scripts-api.md)):
 
-| Tool               | Takes                                                              | Gives                                                 |
-| ------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- |
-| `list_files`       | nothing                                                            | `{files: [{id, name, owner, role, updatedAt}]}`       |
-| `create_file`      | `{name}`                                                           | `{file}`; not with an agent link                      |
-| `list_sheets`      | `{file}`                                                           | `{sheets: [{id, name, hidden, used}]}`                |
-| `read_range`       | `{file, range, sheet?, include?}` (`A1:D20`, `Sheet2!B3`, `A:C`)   | `{sheet, range, values?, formulas?, formats?, text?}` |
-| `sheet_summary`    | `{file, sheet?}`                                                   | one sheet's summary, or `{sheets}`                    |
-| `find`             | `{file, text, sheet?, look_in?, match_case?, whole_cell?, limit?}` | `{matches: [{sheet, cell, value, formula?}], more}`   |
-| `set_values`       | `{file, anchor, values, sheet?}`: rows of inputs from a cell       | `{applied, version}`                                  |
-| `insert_rows`      | `{file, before, count?, sheet?}` (row numbers from 1)              | `{applied, version}`                                  |
-| `delete_rows`      | `{file, from, to?, sheet?}`                                        | `{applied, version}`                                  |
-| `apply_operations` | `{file, operations}`: operations, checked against `op.schema.json` | `{applied, version}`                                  |
-| `render_page`      | `{file, page, width?}` (320 to 1920; 1280)                         | a PNG, and `{width, height, errors, timedOut}`        |
-| `operation_schema` | `{type}`                                                           | that operation's JSON Schema                          |
+| Tool          | Takes                                                 | Gives                                                     |
+| ------------- | ----------------------------------------------------- | --------------------------------------------------------- |
+| `run`         | `{script}`: JavaScript, the body of an async function | `{result?, logs?, cut?, workbooks?}`, or `{error, logs?}` |
+| `render_page` | `{file, page, width?}` (320 to 1920; 1280)            | a PNG, and `{width, height, errors, timedOut}`            |
 
-A change is one envelope, all or none; one the engine refuses, or a malformed operation, or a
-change through a view-only link, is a tool error that says why, and changes nothing.
+A script works through the scripts' API (`packages/sdk/api.d.ts`): `workbooks` (`list`, `open` by
+ID or link, `create`, `duplicate`), `help` and `console`; nothing else, no network. It runs in
+QuickJS in the Worker (`src/mcp/sandbox.ts`), a new one per run: 30 seconds, 64 MB, at most 5
+workbooks, 200 000 characters of script; its result is cut past 20 000 characters of JSON, its
+logs past 10 000. Each workbook it opens is loaded whole into the Worker's engine; what it
+changes in one is one envelope, sent when the script ends: each workbook's `{name, link, change,
+errorsAdded?}`, `change` being `{placed, version}`, `{refused}` saying why, or `null` for none,
+and `errorsAdded` the formulas it left showing an error. A script that throws, or stops at a
+limit, sends nothing and makes no file: a tool error, `{error: {message, line?}}`.
 
-People with the file open see where the agent is (decision 0018): each tool that reads or writes
-cells (all but `list_files`, `create_file`, `list_sheets` and `operation_schema`) moves its
-cursor to the cells it read or changed, for a minute after its last tool call.
+People with the file open see where the agent is (decision 0018): at the top of the first tab of
+a file its script opened, then on the cells its change wrote, for a minute after.
 
 **Agent links**, made by a file's owner (the Share dialog's, when it has them):
 
