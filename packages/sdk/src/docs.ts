@@ -65,31 +65,8 @@ function marksByUnit(runs: Run[]): Marks[] {
   return out;
 }
 
-/** The marks of the text at `at`, as the engine gives typed text: those before, else after. */
-export function marksAt(p: Paragraph, at: number): Marks {
-  const units = marksByUnit(p.runs ?? []);
-  return units[at > 0 ? at - 1 : 0] ?? {};
-}
-
-/** The marks of the unit at `at` (the first of found text). */
-export function marksOfUnit(p: Paragraph, at: number): Marks {
-  return marksByUnit(p.runs ?? [])[at] ?? {};
-}
-
 const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
-
-/** The common start and end of two texts, never splitting a character of two units. */
-function common(a: string, b: string): { start: number; end: number } {
-  const most = Math.min(a.length, b.length);
-  let start = 0;
-  while (start < most && a[start] === b[start]) start++;
-  if (start > 0 && start < most && isHigh(a.charCodeAt(start - 1))) start--;
-  let end = 0;
-  while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
-  if (end > 0 && isLow(a.charCodeAt(a.length - end))) end--;
-  return { start, end };
-}
 
 /** What Markdown says of marks: bold, italic, underline, strike, and code (its font). */
 const mdOf = (m: Marks) =>
@@ -231,19 +208,63 @@ function styleFor(old: Paragraph, block: Block): string {
   return PLAIN_STYLES.has(old.style) && PLAIN_STYLES.has(block.style) ? old.style : block.style;
 }
 
-/** How alike two paragraphs' texts are, from 0 (nothing in common) to 1: their words in common. */
-function likeness(a: string, b: string): number {
-  if (a === b) return 1;
-  const x = a.match(TOKENS) ?? [];
-  const y = b.match(TOKENS) ?? [];
-  // Too long to compare word by word: their common start and end.
-  if (x.length * y.length > 1_000_000) {
-    const { start, end } = common(a, b);
-    return (2 * (start + end)) / (a.length + b.length);
-  }
+type ParagraphWords = { counts: Map<string, number>; total: number };
+
+function wordsOf(p: { runs?: Run[] }): ParagraphWords {
+  const text = textOf(p);
+  // A paragraph with no words can still keep its ID if its text is identical.
+  const words = text.match(/[\p{L}\p{N}_]+/gu) ?? [text];
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return { counts, total: words.length };
+}
+
+/** The fraction of the new paragraph's words that occur in the old paragraph. */
+function likeness(old: ParagraphWords, next: ParagraphWords): number {
   let shared = 0;
-  for (const [i] of align(x, y)) shared += x[i]?.length ?? 0;
-  return (2 * shared) / (a.length + b.length);
+  for (const [word, count] of next.counts) shared += Math.min(count, old.counts.get(word) ?? 0);
+  return shared / next.total;
+}
+
+type Candidate = { index: number; words: ParagraphWords };
+type WordIndex = Map<string, { candidates: Candidate[]; start: number }>;
+
+function indexWords(paragraphs: readonly Paragraph[], from: number, to: number): WordIndex {
+  const index: WordIndex = new Map();
+  for (let i = from; i < to; i++) {
+    const words = wordsOf(paragraphs[i] ?? {});
+    const candidate = { index: i, words };
+    for (const word of words.counts.keys()) {
+      const posting = index.get(word);
+      if (posting === undefined) index.set(word, { candidates: [candidate], start: 0 });
+      else posting.candidates.push(candidate);
+    }
+  }
+  return index;
+}
+
+/** The first eligible paragraph in the gap that has enough words in common. */
+function firstSimilar(index: WordIndex, next: ParagraphWords, from: number, to: number): number {
+  const checked = new Set<number>();
+  let earliest = to;
+  for (const word of next.counts.keys()) {
+    const posting = index.get(word);
+    if (posting === undefined) continue;
+    const { candidates } = posting;
+    // Successive paragraphs in this gap can only match later candidates.
+    while ((candidates[posting.start]?.index ?? to) < from) posting.start++;
+    for (let i = posting.start; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      if (candidate === undefined || candidate.index >= earliest) break;
+      if (checked.has(candidate.index)) continue;
+      checked.add(candidate.index);
+      if (likeness(candidate.words, next) >= 0.5) {
+        earliest = candidate.index;
+        break;
+      }
+    }
+  }
+  return earliest;
 }
 
 /** A paragraph as written: the engine's, without its label. */
@@ -262,8 +283,8 @@ export type Written = {
 /**
  * The document `before` written as `blocks`. Paragraphs whose Markdown is the same keep their
  * IDs and all they set (alignment, colours: what Markdown cannot say); one whose text changed is
- * paired with the old one it is most like, in its place, and keeps its ID; the rest are taken out
- * and put in.
+ * paired in order with an old one sharing at least half its words and keeps its ID; the rest
+ * are taken out and put in.
  */
 export function writeBlocks(
   sheet: string,
@@ -274,7 +295,8 @@ export function writeBlocks(
   const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
   const oldKeys = before.map(paragraphKey);
   const newKeys = wanted.map(paragraphKey);
-  const same = align(oldKeys, newKeys);
+  const oldKeySet = new Set(oldKeys);
+  const same = newKeys.some((key) => oldKeySet.has(key)) ? align(oldKeys, newKeys) : [];
   /** Each new block's old paragraph, and whether it is unchanged. */
   const pairs = new Map<number, { old: number; same: boolean }>();
   const omittedBefore = new Map<number, Paragraph[]>();
@@ -292,13 +314,13 @@ export function writeBlocks(
         for (let o = from; o < oi; o++) kept.add(o);
       }
     }
-    for (let n = lastNew + 1; n < ni; n++) {
-      const text = textOf(wanted[n] ?? { runs: [] });
-      for (let o = from; o < oi; o++) {
-        if (likeness(textOf(before[o] ?? { runs: [] }), text) >= 0.5) {
+    if (from < oi && lastNew + 1 < ni) {
+      const byWord = indexWords(before, from, oi);
+      for (let n = lastNew + 1; n < ni && from < oi; n++) {
+        const o = firstSimilar(byWord, wordsOf(wanted[n] ?? {}), from, oi);
+        if (o < oi) {
           pairs.set(n, { old: o, same: false });
           from = o + 1;
-          break;
         }
       }
     }
@@ -389,6 +411,11 @@ export const isBlank = (paragraphs: readonly Paragraph[]) =>
 
 const WORD = /[\p{L}\p{N}_]/u;
 
+function wordAt(text: string, at: number): boolean {
+  const code = text.codePointAt(at);
+  return code !== undefined && WORD.test(String.fromCodePoint(code));
+}
+
 export type Found = { paragraph: string; from: number; to: number; text: string };
 
 /** Where `text` is in the paragraphs, each paragraph's in order; at most `most`. */
@@ -401,18 +428,19 @@ export function findIn(
   const found: Found[] = [];
   const pattern = new RegExp(
     text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    options.matchCase === true ? 'g' : 'gi',
+    options.matchCase === true ? 'gu' : 'giu',
   );
   for (const p of paragraphs) {
     const body = textOf(p);
     for (const m of body.matchAll(pattern)) {
       const from = m.index;
       const to = from + m[0].length;
-      if (
-        options.wholeWord === true &&
-        (WORD.test(body[from - 1] ?? '') || WORD.test(body[to] ?? ''))
-      ) {
-        continue;
+      if (options.wholeWord === true) {
+        const previous =
+          isLow(body.charCodeAt(from - 1)) && isHigh(body.charCodeAt(from - 2))
+            ? from - 2
+            : from - 1;
+        if (wordAt(body, previous) || wordAt(body, to)) continue;
       }
       found.push({ paragraph: p.id, from, to, text: m[0] });
       if (found.length >= most) return found;
@@ -421,26 +449,36 @@ export function findIn(
   return found;
 }
 
-/** The operations that put `text` where `from`…`to` was, with the marks of what was there. */
+/** Ranges are given in document order. Each replacement takes the marks at its start. */
 export function replaceEdits(
   sheet: string,
-  p: Paragraph,
-  from: number,
-  to: number,
+  paragraphs: readonly Paragraph[],
+  ranges: readonly Pick<Found, 'paragraph' | 'from' | 'to'>[],
   text: string,
 ): Op[] {
   const ops: Op[] = [];
-  const marks = marksOfUnit(p, from);
-  if (to > from) ops.push({ type: 'deleteText', sheet, paragraph: p.id, from, to });
-  if (text !== '') {
-    ops.push({
-      type: 'insertText',
-      sheet,
-      paragraph: p.id,
-      at: from,
-      text,
-      ...(to > from ? { marks } : {}),
-    });
+  let match = ranges.length - 1;
+  // Walk back through the document so each range's original offsets still apply.
+  for (let i = paragraphs.length - 1; i >= 0 && match >= 0; i--) {
+    const p = paragraphs[i];
+    if (p === undefined || p.id !== ranges[match]?.paragraph) continue;
+    const units = text === '' ? [] : marksByUnit(p.runs ?? []);
+    let range = ranges[match];
+    while (range?.paragraph === p.id) {
+      const { from, to } = range;
+      if (to > from) ops.push({ type: 'deleteText', sheet, paragraph: p.id, from, to });
+      if (text !== '') {
+        ops.push({
+          type: 'insertText',
+          sheet,
+          paragraph: p.id,
+          at: from,
+          text,
+          ...(to > from ? { marks: units[from] ?? {} } : {}),
+        });
+      }
+      range = ranges[--match];
+    }
   }
   return ops;
 }

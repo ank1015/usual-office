@@ -2166,13 +2166,7 @@ const METHODS: Record<string, Method> = {
         `"${clip(text)}" is in the document ${found.length} times: give more of it, so that it is there once, or { all: true } to replace each.`,
       );
     }
-    const ops: Op[] = [];
-    // From the last to the first, so that each one's offsets are still where it was found.
-    for (const f of found.toReversed()) {
-      const p = doc.paragraphs.find((q) => q.id === f.paragraph);
-      if (p !== undefined) ops.push(...replaceEdits(tab.id, p, f.from, f.to, replacement));
-    }
-    h.change(open, ops);
+    h.change(open, replaceEdits(tab.id, doc.paragraphs, found, replacement));
     return found.length;
   },
   'doc.styles': (h, args) => {
@@ -2359,12 +2353,15 @@ const METHODS: Record<string, Method> = {
   },
   'textRange.replace': (h, args) => {
     const { open, tab, p, from, to } = rangeRef(h, args);
-    h.change(open, replaceEdits(tab.id, p, from, to, lineOf(args[1], 'The text')));
+    h.change(
+      open,
+      replaceEdits(tab.id, [p], [{ paragraph: p.id, from, to }], lineOf(args[1], 'The text')),
+    );
     return null;
   },
   'textRange.delete': (h, args) => {
     const { open, tab, p, from, to } = rangeRef(h, args);
-    h.change(open, replaceEdits(tab.id, p, from, to, ''));
+    h.change(open, replaceEdits(tab.id, [p], [{ paragraph: p.id, from, to }], ''));
     return null;
   },
 

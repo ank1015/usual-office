@@ -1,7 +1,9 @@
 // Documents in scripts (spec/agents/docs.md): each test is titled by the requirement it proves.
 
-import type { Op, Paragraph } from '@usual-office/core';
-import { describe, expect, test } from 'vitest';
+import type { Marks, Op, Paragraph } from '@usual-office/core';
+import { describe, expect, test, vi } from 'vitest';
+
+import { writeBlocks } from '../src/docs.ts';
 
 import { guide, help } from '../src/index.ts';
 import { bookOf, metaOf, pageWorld, scriptWorld } from './harness.ts';
@@ -216,6 +218,57 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
       { text: 'April', bold: true },
       { text: '.' },
     ]);
+  });
+
+  test('a paragraph with three of four words in common keeps its handle and alignment', async () => {
+    const { run } = world([
+      { id: 'keep', style: 'Normal', align: 'center', runs: [{ text: 'a b c short' }] },
+    ]);
+    expect(
+      await run(`${open}
+        const p = doc.paragraph(0);
+        doc.setMarkdown('a b c uncharacteristicallylong');
+        return [p.id, p.text, p.align];`),
+    ).toEqual(['keep', 'a b c uncharacteristicallylong', 'center']);
+  });
+
+  test('a changed paragraph takes the first old paragraph sharing half its words', async () => {
+    const { run } = world([
+      { id: 'too-few', style: 'Normal', runs: [{ text: 'one a b c' }] },
+      { id: 'half', style: 'Normal', runs: [{ text: 'two two three four five six seven eight' }] },
+      { id: 'later', style: 'Normal', runs: [{ text: 'two one two one' }] },
+    ]);
+    expect(
+      await run(`${open}
+        doc.setMarkdown('one one two two');
+        return doc.paragraphs.map((p) => [p.id, p.text]);`),
+    ).toEqual([['half', 'one one two two']]);
+  });
+
+  test('a rewrite with no words in common reads the old paragraphs a linear number of times', () => {
+    const count = 2_000;
+    let reads = 0;
+    const before = Array.from({ length: count }, (_, i) => ({
+      id: `old-${i}`,
+      style: 'Normal',
+      runs: [
+        {
+          get text() {
+            reads++;
+            return `old${i}`;
+          },
+        },
+      ],
+    }));
+    const blocks = Array.from({ length: count }, (_, i) => ({
+      style: 'Normal',
+      runs: [{ text: `new${i}` }],
+    }));
+    let id = 0;
+    const { ops, whole } = writeBlocks('doc-1', before, blocks, () => `new-${id++}`);
+    expect(whole).toEqual(blocks.map((block, i) => ({ id: `new-${i}`, ...block })));
+    expect(ops.map((op) => op.type)).toEqual(['insertParagraphs', 'removeParagraphs']);
+    expect(reads).toBeLessThanOrEqual(count * 10);
   });
 
   test('writing the same Markdown preserves paragraphs the export omits', async () => {
@@ -445,6 +498,70 @@ describe('[AGENTS-DOCS-007] finding and replacing', () => {
       part: 0,
       json: { paragraph: 'end', from: 4, to: 7, text: 'Ada' },
     });
+  });
+
+  test('whole-word find and replace use Unicode letters with UTF-16 offsets', async () => {
+    const { run } = world([
+      { id: 'letters', style: 'Normal', runs: [{ text: '𐐀cat cat𐐀 cat 𐐀' }] },
+    ]);
+    expect(
+      await run(`${open}
+        const ranges = (text, options) => doc.find(text, options).map((r) => [r.from, r.to, r.text]);
+        const words = ranges('cat', { wholeWord: true });
+        const folded = ranges('𐐨', { wholeWord: true });
+        const cased = ranges('𐐨', { matchCase: true });
+        const replaced = doc.replace('cat', 'dog', { all: true, wholeWord: true });
+        return { words, folded, cased, replaced, text: doc.text };`),
+    ).toEqual({
+      words: [[12, 15, 'cat']],
+      folded: [[16, 18, '𐐀']],
+      cased: [],
+      replaced: 1,
+      text: '𐐀cat cat𐐀 dog 𐐀',
+    });
+  });
+
+  test('replace all resolves a marked run once for thousands of matches', async () => {
+    const count = 4_000;
+    const sheet = 'doc-1';
+    const { run, book, host } = world([
+      {
+        id: 'first',
+        style: 'Normal',
+        runs: [
+          { text: 'x '.repeat(count), bold: true },
+          { text: 'x', italic: true },
+        ],
+      },
+      { id: 'second', style: 'Normal', runs: [{ text: 'x', underline: true }] },
+    ]);
+    const doc = book.doc(sheet);
+    const firstRun = doc.paragraphs[0]?.runs?.[0];
+    if (firstRun === undefined) throw new Error('Missing marked run');
+    let markReads = 0;
+    Object.defineProperty(firstRun, 'bold', {
+      get() {
+        markReads++;
+        return true;
+      },
+    });
+    vi.spyOn(book, 'doc').mockReturnValue(doc);
+    // Measure the SDK's operation generation separately from applying the ops in the engine.
+    const change = vi.spyOn(host, 'change').mockReturnValue([]);
+    expect(await run(`${open} return doc.replace('x', 'ab', { all: true });`)).toBe(count + 2);
+    const ops = change.mock.calls[0]?.[1] ?? [];
+    const pair = (paragraph: string, at: number, marks: Marks): Op[] => [
+      { type: 'deleteText', sheet, paragraph, from: at, to: at + 1 },
+      { type: 'insertText', sheet, paragraph, at, text: 'ab', marks },
+    ];
+    expect(ops).toHaveLength(2 * (count + 2));
+    expect(ops.slice(0, 6)).toEqual([
+      ...pair('second', 0, { underline: true }),
+      ...pair('first', count * 2, { italic: true }),
+      ...pair('first', (count - 1) * 2, { bold: true }),
+    ]);
+    expect(ops.slice(-2)).toEqual(pair('first', 0, { bold: true }));
+    expect(markReads).toBe(1);
   });
 
   test('replace takes the marks of what it replaces; more than one is refused without all', async () => {
