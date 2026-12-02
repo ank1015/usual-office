@@ -1,5 +1,37 @@
-// Insert's Header & Footer group: Header & Footer and Page Numbers (DOCS-INSERT-006, 007). Nothing yet.
+import { Button, Group, MenuButton } from '../../sheet/ribbon/controls.tsx';
+import { DocGroupBody } from '../DocHome.tsx';
+import { useDocView } from '../docState.ts';
 
 export function HeaderFooterGroup() {
-  return null;
+  const { parts } = useDocView();
+  return (
+    <Group name="Header & Footer">
+      <DocGroupBody name="Header & Footer">
+        <div className="doc-part-buttons">
+          <Button
+            label="Header & Footer"
+            icon="parts:margin"
+            text
+            onClick={() => parts?.openMargin('header')}
+          />
+          <MenuButton
+            label="Page Numbers"
+            icon="parts:number"
+            text
+            menu={() => [
+              ...(['header', 'footer'] as const).map((part) => ({
+                label: part === 'header' ? 'Top of Page' : 'Bottom of Page',
+                submenu: (['left', 'center', 'right'] as const).map((align) => ({
+                  label: align[0]?.toUpperCase() + align.slice(1),
+                  run: () => parts?.number(part, align),
+                })),
+              })),
+              { label: 'Page X of Y', run: () => parts?.number('footer', 'center', true) },
+              { label: 'Remove Page Numbers', run: () => parts?.removeNumbers() },
+            ]}
+          />
+        </div>
+      </DocGroupBody>
+    </Group>
+  );
 }

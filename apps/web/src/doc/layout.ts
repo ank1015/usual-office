@@ -5,6 +5,8 @@
 // from it is drawn there, a piece of its own pushed down to it. Lines are never cut; a line
 // taller than a page's text stays on its page.
 
+import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
+
 /** A paragraph as laid out: its space before and after, and each line's height, in pixels. */
 export type MeasuredParagraph = {
   id: string;
@@ -16,13 +18,20 @@ export type MeasuredParagraph = {
   after: number;
   lines: readonly number[];
   pageBreakBefore?: boolean | undefined;
+  footnotes?: ReadonlyMap<number, MeasuredNote[]>;
 };
 
 /**
  * A piece of a paragraph on one page: from its line `line` (0 for its start), pushed down by
  * `margin` pixels from where it would be, onto page `page` (from 0).
  */
-export type Piece = { line: number; margin: number; page: number; repeat?: boolean };
+export type Piece = {
+  line: number;
+  margin: number;
+  page: number;
+  repeat?: boolean;
+  noteTop?: number;
+};
 
 export type Layout = {
   /** Each paragraph's pieces, its first from line 0. */
@@ -47,39 +56,41 @@ export function paginate(
   // Where the next thing goes, from the first page's text's top.
   let y = 0;
   const pageTop = () => page * stride;
-  const fits = (bottom: number) => bottom <= pageTop() + height + SLACK;
+  const notes = new FootnoteLayout(height);
   for (const paragraph of paragraphs) {
     const mine: Piece[] = [];
-    const first = paragraph.lines[0] ?? 0;
-    // An explicit break already before the first paragraph has no preceding page to end.
-    const breaks = paragraph.pageBreakBefore === true && pieces.size > 0;
-    // A paragraph whose first line does not fit goes to the next page whole, its space before
-    // with it, unless it is the page's first; rows a merged cell joins go together if they fit.
-    const keep = paragraph.keepHeight ?? first;
-    const needed = keep + (paragraph.headerHeight ?? 0) <= height + SLACK ? keep : first;
-    const overflows = !fits(y + paragraph.before + needed) && y > pageTop() + SLACK;
-    if (breaks || overflows) {
-      page += 1;
-      const header = paragraph.headerHeight ?? 0;
-      const repeat = header > 0 && header + first <= height + SLACK;
-      mine.push({ line: 0, margin: pageTop() - y, page, ...(repeat && { repeat }) });
-      y = pageTop() + (repeat ? header : 0);
-    } else {
-      mine.push({ line: 0, margin: 0, page });
-    }
-    y += paragraph.before;
     for (const [i, line] of paragraph.lines.entries()) {
-      if (i > 0 && !fits(y + line) && y > pageTop() + SLACK) {
-        page += 1;
-        mine.push({ line: i, margin: pageTop() - y, page });
+      const attached = paragraph.footnotes?.get(i);
+      const occupied = line + (i === 0 ? paragraph.before : 0);
+      const previous = y;
+      const header = i === 0 ? (paragraph.headerHeight ?? 0) : 0;
+      const keep = i === 0 ? (paragraph.keepHeight ?? line) : line;
+      const needed = keep + header <= height + SLACK ? occupied + keep - line : occupied;
+      const explicit = i === 0 && paragraph.pageBreakBefore && pieces.size > 0;
+      if (explicit) {
+        page++;
         y = pageTop();
       }
-      y += line;
+      let repeat = false;
+      while (true) {
+        repeat = y !== previous && header > 0 && header + line <= height + SLACK;
+        const bottom = y - pageTop() + needed + (repeat ? header : 0);
+        if (notes.fits(page, bottom, attached) || (y <= pageTop() + SLACK && !notes.reserved(page)))
+          break;
+        page++;
+        y = pageTop();
+      }
+      if (i === 0 || y !== previous)
+        mine.push({ line: i, page, margin: y - previous, ...(repeat && { repeat }) });
+      if (repeat) y += header;
+      y += occupied;
+      notes.add(page, y - pageTop(), attached);
     }
     y += paragraph.after;
     pieces.set(paragraph.id, mine);
   }
-  return { pieces, pages: page + 1 };
+  notes.appendPieces(pieces, stride);
+  return { pieces, pages: Math.max(page + 1, notes.pages) };
 }
 
 /** Whether two layouts put every piece in the same place, to a pixel's rounding. */
@@ -95,6 +106,7 @@ export function sameLayout(a: Layout, b: Layout): boolean {
         other.line !== piece.line ||
         other.page !== piece.page ||
         other.repeat !== piece.repeat ||
+        Math.abs((other.noteTop ?? 0) - (piece.noteTop ?? 0)) > SLACK ||
         Math.abs(other.margin - piece.margin) > SLACK
       ) {
         return false;

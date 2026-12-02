@@ -11,20 +11,22 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../sheet/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
 import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
-import { TableBlock } from './table/TableBlock.tsx';
-import { tablePages } from './table/pagination.ts';
 import { DocPages } from './DocPages.tsx';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
-import { cellLayoutKey, readCellValues } from './insert/cellValues.ts';
-import { collapsed, DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
+import { readCellValues } from './insert/cellValues.ts';
+import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
 import { fitZoom } from './zoom.ts';
-import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
+import { type PageLayout } from './Piece.tsx';
+import { surfaceAt, allParagraphs } from './parts/indexes.ts';
+import { DocumentText } from './parts/DocumentText.tsx';
+import { marginName } from './parts/Surfaces.tsx';
+import './parts/parts.css';
 
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
@@ -36,6 +38,7 @@ export function DocEditor() {
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
 
   const [layout, setLayout] = useState(NOT_LAID_OUT);
@@ -61,17 +64,32 @@ export function DocEditor() {
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
   const cellValues = useMemo(
-    () => readCellValues(workbook, sheet, index?.paragraphs ?? []),
+    () => readCellValues(workbook, sheet, index ? allParagraphs(index).paragraphs : []),
     [workbook, sheet, index],
   );
   const styleList = useMemo(() => workbook.docStyles(), [workbook]);
   const tableStyles = useMemo(() => workbook.docTableStyles(), [workbook]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
 
+  const selected = view.sheet === sheet ? view.selection : undefined;
+  const surface = surfaceAt(index, selected?.focus.paragraph);
+  const part = surface?.part;
+  const margin = part && 'margin' in part ? part.margin : undefined;
+  const marginPage = Math.min(view.marginPage, layout.pages) - 1;
+  const activeSurface =
+    part && 'note' in part ? part.note.id : margin ? marginName(margin, marginPage) : undefined;
+  const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({ editor, liveIndex, styles, page: doc?.page });
   });
-  useLayoutEffect(() => control.attach(root.current, content.current), [control]);
+  useLayoutEffect(() => {
+    const target = activeSurface
+      ? content.current?.querySelector<HTMLDivElement>('[data-active-surface]')
+      : root.current;
+    const detach = control.attach(target ?? null, content.current);
+    control.focusText();
+    return detach;
+  }, [control, activeSurface]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
   useLayoutEffect(() => control.open(sheet), [control, sheet]);
   useLayoutEffect(() => {
@@ -79,10 +97,11 @@ export function DocEditor() {
       actions: control.actions,
       finder: control.finder,
       pickPicture: control.pickPicture,
-      index,
+      parts: control.parts,
+      index: editingIndex,
       styles: styleList,
     });
-  }, [control, index, styleList]);
+  }, [control, editingIndex, styleList]);
   const paperWidth = doc?.page.width;
   const paperHeight = doc?.page.height;
   useLayoutEffect(() => {
@@ -103,62 +122,38 @@ export function DocEditor() {
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
   useLayoutEffect(
-    () => control.layOut({ index, styles, scale, layout, layoutRefresh, redrawn, cellValues }),
+    () =>
+      control.layOut({
+        index,
+        styles,
+        scale,
+        layout,
+        layoutRefresh,
+        redrawn,
+        flowRoot: flow.current,
+        cellValues,
+      }),
     [control, index, styles, scale, layout, layoutRefresh, redrawn, cellValues],
   );
-  const selected = view.sheet === sheet ? view.selection : undefined;
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
     [control, selected, layout, index],
   );
 
   if (doc === undefined || index === undefined) return null;
-  const pieces = doc.blocks.flatMap((block) => {
-    if (block.kind === 'toc') return [];
-    if (block.kind === 'table') {
-      const grid = index.tables.get(block.id);
-      if (!grid) return [];
-      const look = tableStyles.find((s) => s.name === (block.style ?? 'Table Grid'));
-      return tablePages(block, layout.pieces).map((part) => (
-        <TableBlock
-          key={block.id + ':' + part.start}
-          grid={grid}
-          cellValues={cellValues}
-          part={part}
-          look={look}
-          styles={styles}
-          redrawn={redrawn}
-          selected={selected}
-        />
-      ));
-    }
-    const paragraph = index.paragraph(block.id) ?? block;
-    const style = styleOf(styles, paragraph);
-    const cellKey = cellLayoutKey(paragraph, cellValues);
-    const json = JSON.stringify(paragraph) + cellKey;
-    const cellCaret =
-      cellKey !== '' && selected?.focus.paragraph === paragraph.id && collapsed(selected)
-        ? selected.focus.at
-        : undefined;
-    const again = redrawn.get(paragraph.id) ?? 0;
-    return piecesOf(paragraph, layout, json).map((piece) => (
-      <Piece
-        key={`${paragraph.id}:${piece.first ? 0 : piece.from}:${again}`}
-        paragraph={paragraph}
-        json={json}
-        style={style}
-        from={piece.from}
-        to={piece.to}
-        first={piece.first}
-        last={piece.last}
-        margin={piece.margin}
-        cellValues={cellValues}
-        cellCaret={cellCaret}
-      />
-    ));
-  });
-
-  const active = index.paragraph(selected?.focus.paragraph ?? '');
+  const drawing = {
+    body: index,
+    tableStyles,
+    cellValues,
+    selected,
+    styles,
+    layout,
+    commands: control.parts,
+    redrawn,
+    active: part,
+    marginPage,
+  };
+  const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
@@ -170,28 +165,28 @@ export function DocEditor() {
         contentRef={content}
         canvasRef={canvas}
         ruler={
-          view.ruler && indents !== undefined ? (
-            <DocRuler
-              page={doc.page}
-              scale={scale}
-              indents={indents}
-              onIndent={control.rulerIndent}
-            />
-          ) : null
+          <>
+            {margin && (
+              <div className="doc-close-margin">
+                <button type="button" onClick={() => control.parts.close()}>
+                  Close Header and Footer
+                </button>
+              </div>
+            )}
+            {view.ruler && indents !== undefined ? (
+              <DocRuler
+                page={doc.page}
+                scale={scale}
+                indents={indents}
+                onIndent={control.rulerIndent}
+              />
+            ) : null}
+          </>
         }
       >
-        <div
-          ref={root}
-          className="doc-text"
-          contentEditable
-          suppressContentEditableWarning
-          role="textbox"
-          aria-multiline="true"
-          aria-label="Document"
-          spellCheck
-        >
-          <PictureEditing value={control.pictureEditing}>{pieces}</PictureEditing>
-        </div>
+        <PictureEditing value={control.pictureEditing}>
+          <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+        </PictureEditing>
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={root} index={index} layout={layout} />
       </DocPages>

@@ -57,12 +57,15 @@ import {
   typeText,
   withPending,
 } from './edits.ts';
-import { locateCellParagraphs, measureFlow } from './table/pagination.ts';
+import { locateCellParagraphs } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
 import { tableKey } from './table/keys.ts';
 import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
+import { PartCommands } from './parts/commands.ts';
+import { documentFlow } from './parts/flow.ts';
+import { allParagraphs, surfaceAt } from './parts/indexes.ts';
 import { paginate, sameLayout } from './layout.ts';
 import {
   caretAt,
@@ -209,11 +212,16 @@ export class DocController {
   }
 
   /** The document as it is now. */
-  #current(): DocIndex | undefined {
+  #body(): DocIndex | undefined {
     if (!this.#stale) return this.#drawn?.liveIndex;
     const editor = this.#editor;
     const read = editor === undefined ? undefined : readDoc(editor);
     return read === undefined ? undefined : new DocIndex(read);
+  }
+
+  #current(): DocIndex | undefined {
+    const body = this.#body();
+    return surfaceAt(body, keptSelection()?.focus.paragraph)?.index ?? body;
   }
 
   /** The selection: the DOM's while it is in the text as drawn, else the one kept. */
@@ -507,6 +515,12 @@ export class DocController {
     },
   };
 
+  readonly parts = new PartCommands(
+    () => this.#body(),
+    this.finder,
+    () => this.focusText(),
+  );
+
   readonly rulerIndent = (name: Indent, value: number) => {
     this.#on((index, at, sheet, styles) => {
       this.#perform(setParagraphMeasure(index, styles, sheet, at, name, value));
@@ -537,6 +551,7 @@ export class DocController {
       sheet,
       selection: first === undefined ? undefined : caretAt(first),
       pending: undefined,
+      marginPage: 1,
       ruler: false,
       reader: false,
     });
@@ -552,6 +567,7 @@ export class DocController {
         actions: undefined,
         finder: undefined,
         pickPicture: undefined,
+        parts: undefined,
         fit: undefined,
       });
     };
@@ -569,7 +585,10 @@ export class DocController {
     this.#typing = undefined;
     this.#clipboardVersion++;
     if (before === undefined || read === undefined || at === undefined) return;
-    const next = selectionAfter(before, new DocIndex(read), ops, at);
+    const after = new DocIndex(read);
+    const next = selectionAfter(allParagraphs(before), allParagraphs(after), ops, at);
+    if (!next && !after.has(at.focus.paragraph) && !surfaceAt(after, at.focus.paragraph))
+      this.#keep(caretAt(after.start()), true);
     if (next !== undefined) this.#keep(next, true);
   };
 
@@ -756,6 +775,21 @@ export class DocController {
       done();
       if ('ops' in tableMove) this.#perform(tableMove);
       else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
+      return;
+    }
+    if (e.key === 'Escape' && surfaceAt(this.#body(), at.focus.paragraph)) {
+      done();
+      this.parts.close();
+      return;
+    }
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.altKey &&
+      !e.shiftKey &&
+      (e.code === 'KeyF' || e.code === 'KeyD')
+    ) {
+      done();
+      this.parts.insertNote(e.code === 'KeyF' ? 'foot' : 'end');
       return;
     }
     if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
@@ -945,7 +979,7 @@ export class DocController {
     this.#composing = { selection: at, paragraph: start.paragraph };
     // Give the IME one insertion point so its transient DOM edits stay in one piece.
     if (!collapsed(at) && this.#root !== null) writeSelection(this.#root, caretAt(start));
-    this.#host.setFrozen(this.#current());
+    this.#host.setFrozen(this.#body());
   };
 
   readonly #compositionEnd = (e: CompositionEvent) => {
@@ -980,6 +1014,11 @@ export class DocController {
   #pageDown(e: MouseEvent, content: HTMLElement) {
     const root = this.#root;
     if (root === null || e.button !== 0 || root.contains(e.target as Node)) return;
+    if (
+      e.target instanceof Element &&
+      e.target.closest('.doc-margin, .doc-note, .doc-contents, button, [contenteditable=true]')
+    )
+      return;
     e.preventDefault();
     // Others' carets let the point through to the text under them.
     content.dataset['picking'] = 'true';
@@ -1017,8 +1056,9 @@ export class DocController {
     layoutRefresh: number;
     redrawn: unknown;
     cellValues?: CellValues | undefined;
+    flowRoot?: HTMLElement | null;
   }) {
-    const root = this.#root;
+    const root = drawing.flowRoot ?? this.#root;
     const page = this.#drawn?.page;
     if (root === null || this.#composing !== undefined) return;
     const { index, styles, scale, layout, cellValues } = drawing;
@@ -1037,7 +1077,7 @@ export class DocController {
         return;
       }
     }
-    const pieces = piecesById(root);
+    const pieces = piecesById(drawing.flowRoot?.parentElement ?? root);
     const geometry = new Map<string, ReturnType<typeof measureLines>>();
     function linesOf(id: string) {
       let lines = geometry.get(id);
@@ -1047,23 +1087,29 @@ export class DocController {
       }
       return lines;
     }
-    const measured = measureFlow(index, root, scale, (paragraph) => {
-      const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
-      let measure = this.#measures.get(paragraph.id);
-      if (measure === undefined || measure.json !== json) {
-        const lines = linesOf(paragraph.id).heights;
-        measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
-        this.#measures.set(paragraph.id, measure);
-      }
-      const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
-      return {
-        id: paragraph.id,
-        before: pixels(shown.spaceBefore),
-        after: pixels(shown.spaceAfter),
-        lines: measure.lines,
-        pageBreakBefore: paragraph.pageBreakBefore,
-      };
-    });
+    const measured = documentFlow(
+      index,
+      root.parentElement ?? root,
+      scale,
+      (paragraph) => {
+        const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
+        let measure = this.#measures.get(paragraph.id);
+        if (measure === undefined || measure.json !== json) {
+          const lines = linesOf(paragraph.id).heights;
+          measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
+          this.#measures.set(paragraph.id, measure);
+        }
+        const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
+        return {
+          id: paragraph.id,
+          before: pixels(shown.spaceBefore),
+          after: pixels(shown.spaceAfter),
+          lines: measure.lines,
+          pageBreakBefore: paragraph.pageBreakBefore,
+        };
+      },
+      (id, line) => linesOf(id).start(line),
+    );
     const height = pixels(page.height - margins.top - margins.bottom);
     const laid = paginate(measured, height, pixels(page.height) + PAGE_GAP);
     // Lines to where they start in the text, read from the paragraphs as drawn.
@@ -1082,8 +1128,7 @@ export class DocController {
           from = linesOf(id).start(piece.line);
           measure?.starts.set(piece.line, from);
         }
-        if (from !== undefined && from > 0)
-          mine.push({ from, margin: piece.margin, page: piece.page });
+        if (from !== undefined && from > 0) mine.push({ ...piece, from });
       }
       next.set(id, mine);
       if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
@@ -1111,8 +1156,12 @@ export class DocController {
   ) {
     const root = this.#root;
     if (root === null || selection === undefined || index === undefined) return;
+    const part = surfaceAt(index, selection.focus.paragraph)?.part;
     setDocView({
-      page: pageOf(layout.pieces, selection.focus) + 1,
+      page:
+        part && 'margin' in part
+          ? Math.min(docView().marginPage, layout.pages)
+          : pageOf(layout.pieces, selection.focus) + 1,
       pages: layout.pages,
       pieces: layout.pieces,
     });
@@ -1152,7 +1201,8 @@ function wordFrom(index: DocIndex, place: Place, direction: -1 | 1): Place {
 function plainLayout(x: PageLayout) {
   const pieces = new Map<string, { line: number; margin: number; page: number }[]>();
   for (const [id, at] of x.pieces) {
-    if (at.length === 1 && at[0]?.margin === 0 && at[0].page === 0) continue;
+    if (at.length === 1 && at[0]?.margin === 0 && at[0].page === 0 && at[0].noteTop === undefined)
+      continue;
     pieces.set(
       id,
       at.map((p) => ({ ...p, line: p.from })),

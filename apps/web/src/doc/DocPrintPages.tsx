@@ -8,6 +8,9 @@ import { createPortal } from 'react-dom';
 import { pageStyles } from './DocPages.tsx';
 import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
+import { Contents, tocRow } from './parts/Contents.tsx';
+import { FieldPage, DocumentFields } from './parts/Fields.tsx';
+import { Endnotes, Footnotes, PageMargins } from './parts/Surfaces.tsx';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
 /** Paper uses the editor's page breaks and text styles, at their actual size. */
@@ -29,7 +32,18 @@ export function DocPrintPages({
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
     for (const block of index.doc.blocks) {
-      if (block.kind === 'toc') continue;
+      if (block.kind === 'toc') {
+        const tocPages = new Set(
+          [undefined, ...(block.entries ?? [])].map(
+            (_, i) => layout.pieces.get(tocRow(block, i))?.[0]?.page ?? 0,
+          ),
+        );
+        for (const number of tocPages)
+          byPage[number]?.push(
+            <Contents key={block.id} toc={block} layout={layout} printPage={number} />,
+          );
+        continue;
+      }
       if (block.kind === 'table') {
         const grid = index.tables.get(block.id);
         if (!grid) continue;
@@ -53,18 +67,19 @@ export function DocPrintPages({
       const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
-          <Piece
-            key={`${paragraph.id}:${piece.from}`}
-            paragraph={paragraph}
-            json={json}
-            style={style}
-            from={piece.from}
-            to={piece.to}
-            first={piece.first}
-            last={piece.last}
-            margin={0}
-            cellValues={cellValues}
-          />,
+          <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
+            <Piece
+              paragraph={paragraph}
+              json={json}
+              style={style}
+              from={piece.from}
+              to={piece.to}
+              first={piece.first}
+              last={piece.last}
+              cellValues={cellValues}
+              margin={0}
+            />
+          </FieldPage>,
         );
       }
     }
@@ -78,11 +93,21 @@ export function DocPrintPages({
       style={pageStyles(page)}
     >
       <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
-      {pages.map((pieces, i) => (
-        <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
-          <div className="doc-text">{pieces}</div>
-        </div>
-      ))}
+      <DocumentFields value={{ body: index, pages: layout.pages }}>
+        {pages.map((pieces, i) => {
+          const drawing = { body: index, styles, layout, cellValues, printPage: i };
+          return (
+            <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
+              <div className="doc-text">
+                <FieldPage value={i}>{pieces}</FieldPage>
+                <Endnotes drawing={drawing} />
+              </div>
+              <PageMargins drawing={drawing} page={i} />
+              <Footnotes drawing={drawing} />
+            </div>
+          );
+        })}
+      </DocumentFields>
     </section>,
     document.body,
   );

@@ -22,7 +22,7 @@ export function TableBlock({
   part: ReturnType<typeof tablePages>[number];
   styles: Styles;
   look: DocTableStyle | undefined;
-  redrawn?: ReadonlyMap<string, number>;
+  redrawn?: ReadonlyMap<string, number> | undefined;
   selected?: DocSelection | undefined;
   cellValues: CellValues;
   print?: boolean;
