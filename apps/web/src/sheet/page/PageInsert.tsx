@@ -1,6 +1,6 @@
 // A page's Insert tab (decision 0022): a heading, text, a button, an image, a section or a
 // divider, and a value or a table from a sheet, which a script of its own reads by its address
-// (decision 0026). Each goes right after the selected element, or at the end of the page, and is
+// (decision 0026), with the page's `workbook` (decision 0027). Each goes right after the selected element, or at the end of the page, and is
 // then selected, in Edit mode.
 
 import { useState } from 'react';
@@ -68,7 +68,8 @@ type Bound = 'value' | 'table';
 
 /**
  * An element that shows cells of a sheet, by its address, kept up to date: a value the text its
- * cell shows, a table a row for each of the range's rows. Its script, in it, reads them.
+ * cell shows, a table a row for each of the range's rows. Its script, in it, reads them through
+ * the page's `workbook` (decision 0027): now, and after each change to the workbook.
  */
 export function fromSheet(kind: Bound, address: string): string {
   const read = escapeJsonForScript(address);
@@ -76,21 +77,26 @@ export function fromSheet(kind: Bound, address: string): string {
     return `<span><script>(() => {
   const shown = document.createTextNode('');
   document.currentScript.before(shown);
-  usual.onChange(() => usual.getCell(${read}).then((cell) => {
-    shown.data = cell.display;
-  }, usual.reportError));
+  const draw = async () => {
+    shown.data = (await workbook.range(${read}).text)[0][0];
+  };
+  draw();
+  workbook.onChange(draw);
 })();</script></span>`;
   }
   return `<table><script>(() => {
   const table = document.currentScript.parentElement;
-  usual.onChange(() => usual.getRange(${read}).then((rows) => {
+  const draw = async () => {
+    const rows = await workbook.range(${read}).text;
     const body = table.tBodies[0] || table.createTBody();
     body.replaceChildren(...rows.map((row) => {
       const tr = document.createElement('tr');
-      for (const cell of row) tr.insertCell().textContent = cell.display;
+      for (const text of row) tr.insertCell().textContent = text;
       return tr;
     }));
-  }, usual.reportError));
+  };
+  draw();
+  workbook.onChange(draw);
 })();</script></table>`;
 }
 

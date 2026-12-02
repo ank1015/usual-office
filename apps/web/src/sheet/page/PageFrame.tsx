@@ -1,11 +1,12 @@
-// A page, running in its frame (decision 0021): it reads the workbook's sheets through
-// `window.usual`, by their cells' addresses (decision 0026), over a port of its own, and is told
-// each time the ranges it read change. It changes cells only while the person viewing it has just clicked
+// A page, running in its frame (decision 0021): it reads the workbook's sheets through its
+// `workbook` (decision 0027, `pageWorkbook.ts`), and `window.usual` for pages written before, by
+// their cells' addresses (decision 0026), over a port of its own, and is told each time the
+// workbook (`workbook.onChange`), or the ranges it read with `usual` (`usual.onChange`), change. It changes cells only while the person viewing it has just clicked
 // or typed in it (decision 0024: `pageWrites.ts`), and says what it read and changed for the Data
 // pane (`pageData.ts`). In Edit mode (decision 0022) it says what is selected, and the edits made
 // in it, which are applied here; the changes to its HTML are made in it in place where they can be.
 
-import type { DataRange, Page, Workbook } from '@usual-office/core';
+import type { DataRange, Op, Page, Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -16,7 +17,8 @@ import {
   readDataRange,
 } from '../component/bridge.ts';
 import { useEditor } from '../editor.tsx';
-import { useViewOnly } from '../history/openFile.ts';
+import { useOpenFile, useViewOnly } from '../history/openFile.ts';
+import { useFileInfo } from '../fileInfo.ts';
 import { peerColor, shortName, usePeers } from '../presence/presence.tsx';
 import { useAllowedDomains } from './allowedSites.tsx';
 import { commentOnElement, useCommentMarks } from './PageComments.tsx';
@@ -24,15 +26,16 @@ import { pageChanged, pageRead, pageStarted } from './pageData.ts';
 import { buildPageDoc } from './pageDoc.ts';
 import { isPageReport, type PageReport } from './pageReport.ts';
 import { patchesBetween } from './pagePatch.ts';
+import { isPageCall, PageHost, type PageSide, WORKBOOK_CHANGED } from './pageWorkbook.ts';
 import { pageView, type Selected, setPageView, usePageView } from './pageView.ts';
 import {
   actingIn,
+  changedBy,
   isWrite,
+  makeChange,
   namedRange,
   type PageRequest,
   type PageWrite,
-  refusal,
-  TOO_FAST,
   WRITES_PER_SECOND,
   writeOps,
 } from './pageWrites.ts';
@@ -82,9 +85,14 @@ export function PageFrame({
   const watched = useRef(new Map<string, DataRange>());
   const sent = useRef<string | undefined>(undefined);
   const viewOnly = useViewOnly();
-  const latest = useRef({ editor, page, id, viewOnly });
+  // What the page's `workbook` is: the file's name, and its link.
+  const file = useFileInfo();
+  const opened = useOpenFile();
+  const fileId = opened?.serverId ?? opened?.fileId ?? file?.id ?? '';
+  const name = file?.name ?? '';
+  const latest = useRef({ editor, page, id, viewOnly, fileId, name });
   useEffect(() => {
-    latest.current = { editor, page, id, viewOnly };
+    latest.current = { editor, page, id, viewOnly, fileId, name };
   });
   const limit = useRef(createRateLimiter(WRITES_PER_SECOND, 1000));
   // When the person last acted in the page, as its frame says (decision 0024).
@@ -170,10 +178,11 @@ export function PageFrame({
       portRef.current?.postMessage({ kind: 'select', id: choose.id, reveal: true });
   }, [choose]);
 
-  // After each change: whether what it read changed.
+  // After each change: the page's `workbook` is told, and `usual` whether what it read changed.
   useEffect(() => {
     const port = portRef.current;
     if (port === null) return;
+    port.postMessage({ kind: WORKBOOK_CHANGED });
     const digest = digestOf(workbook, watched.current);
     if (digest === sent.current) return;
     sent.current = digest;
@@ -197,17 +206,36 @@ export function PageFrame({
     pageStarted(latest.current.id);
     acted.current = -Infinity;
     /** A change the page asks for: one change, the person's, made only as they act. */
-    const write = (request: PageWrite) => {
+    const make = (change: () => { ops: Op[]; changed: DataRange[] }) => {
       const { editor: now, id: tab, viewOnly: only } = latest.current;
-      const acting = actingIn(frame.current, acted.current);
-      const why = refusal({ edit: pageView().edit, viewOnly: only, acting });
-      if (why !== undefined) throw new Error(why);
-      if (!limit.current()) throw new Error(TOO_FAST);
-      const { ops, changed } = writeOps(now, request);
-      // Refused, the engine's reason is shown under the sheet, as a typed change's is.
-      if (!now.apply(ops)) throw new Error('The workbook refused the change');
+      const changed = makeChange(
+        {
+          edit: pageView().edit,
+          viewOnly: only,
+          acting: actingIn(frame.current, acted.current),
+          allowed: () => limit.current(),
+          apply: (ops) => now.apply(ops),
+        },
+        change,
+      );
       pageChanged(tab, changed);
+    };
+    const write = (request: PageWrite) => {
+      make(() => writeOps(latest.current.editor, request));
       return true;
+    };
+    // The page's `workbook`: its changes are made as `usual`'s are.
+    const pageHost = new PageHost((ops) => make(() => ({ ops, changed: changedBy(ops) })));
+    const side = (): PageSide => {
+      const { editor: now, viewOnly: only, fileId: at, name: called } = latest.current;
+      return {
+        workbook: now.workbook,
+        meta: {
+          name: called,
+          link: `${location.origin}${location.pathname}#/sheet/${at}`,
+          access: only ? 'view' : 'edit',
+        },
+      };
     };
     const channel = new MessageChannel();
     const port = channel.port1;
@@ -263,6 +291,13 @@ export function PageFrame({
       const host = { workbook: now.workbook, sheet: '', sheets: now.sheets };
       const request = message as PageRequest;
       try {
+        const asked: unknown = message;
+        if (isPageCall(asked)) {
+          const { value, read } = pageHost.call(side(), asked.name, asked.args);
+          reply({ ok: true, value });
+          if (read !== undefined) pageRead(tab, read);
+          return;
+        }
         if (isWrite(request)) {
           reply({ ok: true, value: write(request) });
           return;

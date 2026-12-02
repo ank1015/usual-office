@@ -1,8 +1,17 @@
-// What a page changes in cells (decision 0024): `usual.setCell`, `setCells` and `clearRange`.
-// Each names a sheet's cells by their address (a page has none, decision 0026), is made only
-// while the person viewing the page has just clicked or typed in it, and is one change, theirs.
+// What a page changes in cells (decision 0024): `usual.setCell`, `setCells` and `clearRange`, and
+// its `workbook`'s `setValues`, `clear` and `addRows` (decision 0027, `pageWorkbook.ts`). Each
+// names a sheet's cells by their address (a page has none, decision 0026), is made only while
+// the person viewing the page has just clicked or typed in it, and is one change, theirs
+// (`makeChange`).
 
-import { type DataRange, type Op, type SheetInfo, toA1, type Workbook } from '@usual-office/core';
+import {
+  type DataRange,
+  type Op,
+  type Range,
+  type SheetInfo,
+  toA1,
+  type Workbook,
+} from '@usual-office/core';
 
 import {
   type BridgeRequest,
@@ -96,6 +105,79 @@ export function refusal(now: {
   if (now.edit) return IN_EDIT_MODE;
   if (!now.acting) return NOT_ACTING;
   return undefined;
+}
+
+/** What a page's change is made with, as it is asked for. */
+export type Making = {
+  edit: boolean;
+  viewOnly: boolean;
+  acting: boolean;
+  /** Whether one more change fits the rate (`createRateLimiter`), counting it if it does. */
+  allowed: () => boolean;
+  /** The editor's `apply`: one change, the person's; false when the engine refused it. */
+  apply: (ops: Op[]) => boolean;
+};
+
+/**
+ * Makes a page's change, if it may be made now: else throws why not, and nothing changes. Gives
+ * the cells it changed. `change` is asked for its operations only once the change may be made.
+ */
+export function makeChange(
+  now: Making,
+  change: () => { ops: Op[]; changed: DataRange[] },
+): DataRange[] {
+  const why = refusal(now);
+  if (why !== undefined) throw new Error(why);
+  if (!now.allowed()) throw new Error(TOO_FAST);
+  const { ops, changed } = change();
+  // Refused, the engine's reason is shown under the sheet, as a typed change's is.
+  if (!now.apply(ops)) throw new Error('The workbook refused the change');
+  return changed;
+}
+
+const cellsOf = (r: Range) => (r.endRow - r.startRow + 1) * (r.endCol - r.startCol + 1);
+
+/**
+ * The cells a page's `workbook` change changes (the operations the SDK made of it): the cells it
+ * types into, as one rectangle per sheet when they fill one, and the ones it clears. At most
+ * `MAX_WRITE_BATCH` cells: more is refused, as `usual.setCells` refuses them.
+ */
+export function changedBy(ops: readonly Op[]): DataRange[] {
+  const typed = new Map<string, { row: number; col: number }[]>();
+  const cleared: DataRange[] = [];
+  for (const op of ops) {
+    if (op.type === 'setCell') {
+      const cells = typed.get(op.sheet) ?? [];
+      cells.push({ row: op.row, col: op.col });
+      typed.set(op.sheet, cells);
+    } else if (op.type === 'clearSelection' || op.type === 'clearCells') {
+      for (const range of op.ranges) cleared.push({ sheet: op.sheet, range });
+    }
+  }
+  const changed: DataRange[] = [];
+  for (const [sheet, cells] of typed) {
+    const range = {
+      startRow: Math.min(...cells.map((c) => c.row)),
+      startCol: Math.min(...cells.map((c) => c.col)),
+      endRow: Math.max(...cells.map((c) => c.row)),
+      endCol: Math.max(...cells.map((c) => c.col)),
+    };
+    const unique = new Set(cells.map((c) => `${c.row}:${c.col}`)).size;
+    if (unique === cellsOf(range)) changed.push({ sheet, range });
+    else
+      changed.push(
+        ...cells.map((c) => ({
+          sheet,
+          range: { startRow: c.row, startCol: c.col, endRow: c.row, endCol: c.col },
+        })),
+      );
+  }
+  changed.push(...cleared);
+  const count = changed.reduce((n, c) => n + cellsOf(c.range), 0);
+  if (count > MAX_WRITE_BATCH) {
+    throw new Error(`At most ${MAX_WRITE_BATCH} cells can be changed at once; this is ${count}`);
+  }
+  return changed;
 }
 
 /** The operations of a page's change, as one change, and the cells it changes. */
