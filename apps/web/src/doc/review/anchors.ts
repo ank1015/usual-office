@@ -21,5 +21,5 @@ export function selectionAfterReview(
   const point = (p: DocSelection['focus']) =>
     rangeAfter(book, sheet, { from: p, to: p }, past).from;
   const anchor = point(selection.anchor);
-  return { anchor, focus: collapsed(selection) ? anchor : point(selection.focus) };
+  return { ...selection, anchor, focus: collapsed(selection) ? anchor : point(selection.focus) };
 }

@@ -318,7 +318,10 @@ export class DocController {
     }
     const draft = docView().draft;
     const moved = draft && rangeAfter(editor.workbook, editor.sheet, draft, edit.ops);
-    if (!editor.apply(edit.ops, group === undefined ? undefined : { group: group.id }))
+    const from = this.#selection();
+    if (
+      !editor.apply(edit.ops, { group: group?.id, selection: from && { from, to: edit.selection } })
+    )
       return false;
     this.#stale = true;
     this.#clipboardVersion++;
@@ -699,7 +702,7 @@ export class DocController {
   }
 
   /** Undo and redo put the caret where the change was (DOCS-EDIT-005). */
-  readonly travelled = (ops: Op[]) => {
+  readonly travelled = (ops: Op[], saved?: DocSelection) => {
     const editor = this.#editor;
     if (editor === undefined || !ops.some((op) => 'sheet' in op && op.sheet === editor.sheet))
       return;
@@ -711,7 +714,7 @@ export class DocController {
     this.#clipboardVersion++;
     if (before === undefined || read === undefined || at === undefined) return;
     const after = new DocIndex(read);
-    const next = selectionAfter(allParagraphs(before), allParagraphs(after), ops, at);
+    const next = saved ?? selectionAfter(allParagraphs(before), allParagraphs(after), ops, at);
     if (!next && !after.has(at.focus.paragraph) && !surfaceAt(after, at.focus.paragraph))
       this.#keep(caretAt(after.start()), true);
     if (next !== undefined) this.#keep(next, true);
