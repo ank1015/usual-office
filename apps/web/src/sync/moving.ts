@@ -11,9 +11,10 @@ import { inPlace } from '@usual-office/core/moving';
 
 export { inPlace };
 
-/** A step of undo or redo: the operations that go back (or forward), and the sheet it was on. */
+/** The directed selections on either side of the stored operations. */
 export type TravelSelection = { from: DocSelection; to: DocSelection };
 
+/** A step of undo or redo: the operations that go back (or forward), and the sheet it was on. */
 export type Step = {
   selection?: TravelSelection | undefined;
   ops: Op[];
@@ -38,6 +39,8 @@ export function moveSteps(book: Workbook, steps: readonly Step[], past: Op[]): S
     if (step === undefined) continue;
     try {
       const [mine, after] = (cursor?.book ?? book).transformSequences(step.ops, theirs);
+      // The source selection lives on this workbook. The target belongs to the workbook
+      // after the stored undo or redo, where the peer's change has become `after`.
       const selection = step.selection;
       const from =
         selection && selectionAfterReview(cursor?.book ?? book, step.sheet, selection.from, theirs);
