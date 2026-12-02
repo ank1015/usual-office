@@ -82,6 +82,9 @@ export function pageChanges(page: DocPage, options: Record<string, unknown>): Do
         fail('Page columns need a count and spacing in points.');
       const { count, spacing } = columns;
       const widths = 'widths' in columns ? columns.widths : undefined;
+      const gaps = 'gaps' in columns ? columns.gaps : undefined;
+      if (gaps !== undefined && (!Array.isArray(gaps) || !gaps.every((g) => typeof g === 'number')))
+        fail('Column gaps must be numbers in points.');
       const line = 'line' in columns ? columns.line : undefined;
       if (
         widths !== undefined &&
@@ -94,6 +97,7 @@ export function pageChanges(page: DocPage, options: Record<string, unknown>): Do
         count,
         spacing,
         ...(widths !== undefined && { widths }),
+        ...(gaps !== undefined && { gaps }),
         ...(line !== undefined && { line }),
       };
     }

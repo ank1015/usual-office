@@ -678,18 +678,22 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
             ),
         ];
         if let Some(widths) = &cols.widths {
-            let available = page.width
-                - page.margins.left
-                - page.margins.right
-                - cols.spacing * f64::from(cols.count - 1);
+            let available =
+                page.width - page.margins.left - page.margins.right - cols.total_spacing();
             let total: f64 = widths.iter().sum();
             x.open("w:cols", &attrs);
-            for width in widths {
+            for (i, width) in widths.iter().enumerate() {
+                let gap = cols
+                    .gaps
+                    .as_ref()
+                    .and_then(|gs| gs.get(i))
+                    .copied()
+                    .unwrap_or(cols.spacing);
                 x.empty(
                     "w:col",
                     &[
                         ("w:w", &twips(width / total * available)),
-                        ("w:space", &space),
+                        ("w:space", &twips(gap)),
                     ],
                 );
             }
