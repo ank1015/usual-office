@@ -6,7 +6,7 @@ import type { GridScroll } from './useGridViewport.ts';
 type Position = {
   cells?: Selection;
   grid?: GridScroll;
-  text?: { selection: DocSelection; marginPage: number };
+  text?: { selection: DocSelection; marginPage: number; sheetTable?: string };
   scroll?: { left: number; top: number };
 };
 

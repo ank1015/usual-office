@@ -89,7 +89,7 @@ there is one positive width in points per column; they scale proportionally to f
 the space between the margins after spacing. With individual widths, optional `gaps` gives
 each intervening space in points, one nonnegative value per gap. Invalid settings fail with `invalid_doc`.
 `columnBreakBefore` on a paragraph starts it in the next column. A page break takes precedence.
-Files with either setting use version 23; older files open with one column.
+Files with either setting use at least version 23; older files open with one column.
 
 ## Tables
 

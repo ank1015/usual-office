@@ -568,6 +568,13 @@ export class DocController {
   readonly focusText = () => {
     const root = this.#root;
     if (root === null) return;
+    const linked = docView().sheetTable;
+    const table =
+      linked && root.querySelector<HTMLElement>(`[data-sheet-table="${CSS.escape(linked)}"]`);
+    if (table) {
+      table.focus({ preventScroll: true });
+      return;
+    }
     if (document.activeElement !== root) root.focus({ preventScroll: true });
     const at = keptSelection();
     if (at !== undefined && this.#composing === undefined) writeSelection(root, at);
@@ -596,7 +603,11 @@ export class DocController {
         : caretAt(index.start()));
     setDocView({
       sheet,
-      sheetTable: undefined,
+      sheetTable: body?.doc.blocks.some(
+        (b) => b.kind === 'sheetTable' && b.id === saved?.sheetTable,
+      )
+        ? saved?.sheetTable
+        : undefined,
       selection,
       pending: undefined,
       marginPage: saved?.marginPage ?? 1,
@@ -609,13 +620,16 @@ export class DocController {
     });
     this.#typing = undefined;
     this.#clipboardVersion++;
-    this.#root?.focus({ preventScroll: true });
+    if (docView().sheetTable) this.focusText();
+    else this.#root?.focus({ preventScroll: true });
     return () => {
       this.#clipboardVersion++;
-      const { selection: at, marginPage } = docView();
-      if (at) position?.keep({ text: { selection: at, marginPage } });
+      const { selection: at, marginPage, sheetTable } = docView();
+      if (at)
+        position?.keep({ text: { selection: at, marginPage, ...(sheetTable && { sheetTable }) } });
       setDocView({
         sheet: undefined,
+        sheetTable: undefined,
         selection: undefined,
         pending: undefined,
         actions: undefined,

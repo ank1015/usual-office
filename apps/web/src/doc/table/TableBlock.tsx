@@ -114,7 +114,7 @@ export function TableBlock({
         className="doc-table"
         aria-label={linked ? 'Sheet Table ' + linked : 'Document table'}
         contentEditable={linked ? false : undefined}
-        data-sheet-table={linked}
+        data-sheet-table={linked ? table.id : undefined}
         data-linked-selected={(linked && linkedSelected) || undefined}
         tabIndex={linked ? 0 : undefined}
         onMouseDown={
