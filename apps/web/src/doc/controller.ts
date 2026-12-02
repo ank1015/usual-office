@@ -66,6 +66,7 @@ import { pageBreakEdit } from './pageBreak.ts';
 import {
   clipboardSelection,
   clipboardBlocks,
+  sheetRange,
   cutSelection,
   pasteBlocks,
 } from './table/clipboard.ts';
@@ -109,7 +110,9 @@ import {
   selectedPictureEnd,
   type PictureChange,
 } from './picture/edits.ts';
-import { choosePicture, embeddedPictures, pictureFiles, readPicture } from './picture/files.ts';
+import { choosePicture, pictureFiles, readPicture } from './picture/files.ts';
+import { pastedPictures } from './picture/pasted.ts';
+import { openPasteSpecial } from './TextMenu.tsx';
 import { moveSelection } from './places.ts';
 import type { DocTextActions } from './ribbonState.ts';
 
@@ -485,27 +488,57 @@ export class DocController {
     const current = this.#bookmark(at);
     const contents = await readClipboard(how === 'text');
     if (contents === undefined || !current()) return;
-    this.#paste(contents);
+    this.#paste(contents, how === 'text');
     this.focusText();
   }
 
   #pasteTransfer(data: DataTransfer, plain = false) {
-    this.#paste(fromDataTransfer(data, plain));
+    this.#paste(fromDataTransfer(data, plain), plain);
   }
 
-  #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>) {
-    const blocks = html && clipboardBlocks(html);
+  #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>, plain = false) {
+    const surface = this.#current();
+    if (!surface) return;
+    const { page } = surface.doc;
+    const blocks =
+      (html ? clipboardBlocks(html) : undefined) ??
+      (!plain && !pictures.length && !html?.includes('<img') && !surface.container
+        ? sheetRange(html, text, page.width - page.margins.left - page.margins.right)
+        : undefined);
     if (blocks) {
-      this.#on((index, at, sheet) => this.#perform(pasteBlocks(index, sheet, at, blocks)));
+      this.#on((current, at, sheet) => this.#perform(pasteBlocks(current, sheet, at, blocks)));
       return;
     }
     const ours = html ? documentFragment(html) : undefined;
-    if (ours === undefined) {
-      const files = pictures.length > 0 ? pictures : html ? embeddedPictures(html) : [];
-      if (files.length > 0) {
-        void this.#insertPictures(files);
-        return;
-      }
+    if (!ours && (pictures.length || (html && /<img[\s>]/i.test(html)))) {
+      this.#on((index, at, sheet, styles) => {
+        const current = this.#bookmark(at);
+        const p = index.paragraph(at.focus.paragraph);
+        if (!p) return;
+        void pastedPictures(html, text, pictures, pictureLimits(index, p, styles, at.focus.at))
+          .then((paragraphs) => {
+            if (current() && paragraphs.some((part) => part.runs?.length)) {
+              this.#perform(
+                paste(
+                  index,
+                  sheet,
+                  at,
+                  { paragraphs, exact: false },
+                  docView().mode === 'Suggesting',
+                ),
+              );
+              this.focusText();
+            }
+          })
+          .catch((error: unknown) => {
+            if (current())
+              this.#editor?.setError({
+                operation: 'insertText',
+                message: error instanceof Error ? error.message : 'This picture could not be read.',
+              });
+          });
+      });
+      return;
     }
     if (!html && text === undefined) return;
     let fragment: Fragment =
@@ -1017,6 +1050,11 @@ export class DocController {
         const edit = pageBreakEdit(index, sheet, at);
         if (edit !== undefined) this.#perform(edit);
       } else openDocLink();
+      return;
+    }
+    if (mod && e.altKey && !e.shiftKey && e.code === 'KeyV') {
+      done();
+      openPasteSpecial(this.actions);
       return;
     }
     if (mod && !e.altKey) {

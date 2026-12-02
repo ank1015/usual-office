@@ -8,6 +8,8 @@
 import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
 import { dataUrlForImage } from '../image.ts';
+import { externalAddress } from './insert/linkAddress.ts';
+import type { Picture } from './picture/files.ts';
 import { cssFontName } from './font.ts';
 import {
   deleteRange,
@@ -119,6 +121,7 @@ function runHtml(run: Run, style: DocStyle): string {
   if (run.underline ?? false) html = `<u>${html}</u>`;
   if (run.italic ?? style.italic ?? false) html = `<i>${html}</i>`;
   if (run.bold ?? style.bold ?? false) html = `<b>${html}</b>`;
+  if (run.link) html = `<a href="${escapeAttribute(run.link)}">${html}</a>`;
   return html;
 }
 
@@ -337,7 +340,7 @@ const BLOCKS = new Set([
 ]);
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'HEAD', 'TITLE', 'META', 'TEMPLATE', 'NOSCRIPT']);
 
-type Inline = Pick<Marks, 'bold' | 'italic' | 'underline' | 'strike'>;
+type Inline = Pick<Marks, 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'size' | 'link'>;
 
 /** The marks an element gives its text, over those it is in. */
 function inlineOf(element: Element, outer: Inline): Inline {
@@ -348,7 +351,21 @@ function inlineOf(element: Element, outer: Inline): Inline {
   if (tag === 'U' || tag === 'INS') marks.underline = true;
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') marks.strike = true;
   const style = (element as HTMLElement).style as CSSStyleDeclaration | undefined;
+  if (tag === 'A') {
+    const href = externalAddress(element.getAttribute('href') ?? '');
+    if (href) marks.link = href;
+  }
   if (style !== undefined) {
+    const size = /^(\d+(?:\.\d+)?)(pt|px)$/.exec(style.fontSize);
+    if (size)
+      marks.size = Math.min(1638, Math.max(1, Number(size[1]) * (size[2] === 'pt' ? 1 : 0.75)));
+    if (style.color) {
+      const ctx = document.createElement('canvas').getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = style.color;
+        if (/^#[0-9a-f]{6}$/i.test(ctx.fillStyle)) marks.color = ctx.fillStyle;
+      }
+    }
     const weight = style.fontWeight;
     if (weight === 'bold' || weight === 'bolder' || Number(weight) >= 600) marks.bold = true;
     else if (weight === 'normal' || (weight !== '' && Number(weight) < 600)) delete marks.bold;
@@ -362,7 +379,11 @@ function inlineOf(element: Element, outer: Inline): Inline {
 }
 
 /** HTML from another app: its text in paragraphs, with the marks, headings and lists it keeps. */
-export function htmlFragment(html: string): Paragraph[] {
+export function htmlFragment(
+  html: string,
+  pictures: readonly (Picture | undefined)[] = [],
+): Paragraph[] {
+  let image = 0;
   const body = new DOMParser().parseFromString(html, 'text/html').body;
   const paragraphs: Paragraph[] = [];
   let current: { style: string; list?: Paragraph['list']; runs: Run[] } | undefined;
@@ -405,6 +426,14 @@ export function htmlFragment(html: string): Paragraph[] {
     const element = node as Element;
     const tag = element.tagName;
     if (SKIPPED.has(tag)) return;
+    if (tag === 'IMG') {
+      const picture = pictures[image++];
+      if (picture) {
+        current ??= { ...block, runs: [] };
+        current.runs.push({ text: '\uFFFC', object: picture });
+      }
+      return;
+    }
     if (tag === 'BR') {
       // A line break ends the paragraph: a paragraph has no line breaks.
       if (current === undefined) begin(block.style, block.list);
@@ -429,7 +458,8 @@ export function htmlFragment(html: string): Paragraph[] {
           list: lists.at(-1) === 'OL' ? { kind: 'number', level } : { kind: 'bullet', level },
         };
       }
-      begin(next.style, next.list);
+      if ([...element.children].some((child) => BLOCKS.has(child.tagName))) end();
+      else begin(next.style, next.list);
       for (const child of element.childNodes) walk(child, inner, next, lists);
       end();
       return;
@@ -445,14 +475,17 @@ const sameInline = (a: Inline, b: Inline) =>
   a.bold === b.bold &&
   a.italic === b.italic &&
   a.underline === b.underline &&
-  a.strike === b.strike;
+  a.strike === b.strike &&
+  a.size === b.size &&
+  a.color === b.color &&
+  a.link === b.link;
 
 /** A paragraph's runs without the spaces at its ends, and those side by side alike joined. */
 function trimRuns(runs: Run[]): Run[] {
   const joined: Run[] = [];
   for (const run of runs) {
     const last = joined.at(-1);
-    if (last !== undefined && sameInline(last, run)) {
+    if (last !== undefined && !last.object && !run.object && sameInline(last, run)) {
       last.text += run.text;
     } else {
       joined.push({ ...run });

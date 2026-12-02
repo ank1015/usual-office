@@ -1,5 +1,6 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
-import { copied, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
+import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
+import { fromHtml, fromTsv } from '../../sheet/clipboard.ts';
 import { caretAt, type DocIndex, type DocSelection, type Styles } from '../model.ts';
 import {
   deleteRange,
@@ -17,7 +18,7 @@ type Block = Exclude<DocBlock, { kind: 'toc' }>;
 const attribute = 'data-usual-office-blocks';
 const fresh = () => crypto.randomUUID();
 
-function clipped(index: DocIndex, at: DocSelection): Block[] | undefined {
+export function clipped(index: DocIndex, at: DocSelection): Block[] | undefined {
   const range = tableSelection(index, at);
   if (
     range &&
@@ -161,6 +162,42 @@ export function clipboardBlocks(html: string): Block[] | undefined {
     // A clipboard manager may truncate the embedded data. The ordinary HTML is still readable.
   }
   return;
+}
+
+/** Import a rectangular sheet range even when the source only provides TSV. */
+export function sheetRange(
+  html: string | undefined,
+  text: string | undefined,
+  width: number,
+): Block[] | undefined {
+  let grid: string[][] | undefined;
+  if (html) {
+    if (!/<table[\s>]/i.test(html)) return;
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const table = template.content.querySelector('table');
+    if (!table) return;
+    table.remove();
+    template.content.querySelectorAll('style,script').forEach((el) => el.remove());
+    if (template.content.textContent?.trim()) return;
+    grid = fromHtml(table.outerHTML);
+  } else if (text?.includes('\t')) {
+    grid = fromTsv(text);
+  }
+  const count = grid?.[0]?.length;
+  if (!grid || !count || grid.some((row) => row.length !== count)) return;
+  return [
+    {
+      kind: 'table',
+      id: fresh(),
+      style: 'Table Grid',
+      columns: Array<number>(count).fill(width / count),
+      rows: grid.map((row) => ({
+        id: fresh(),
+        cells: row.map((value) => ({ id: fresh(), paragraphs: textFragment(value) })),
+      })),
+    },
+  ];
 }
 
 function newBlock(block: Block): Block {
