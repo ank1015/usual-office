@@ -76,15 +76,31 @@ export function highlightEntries(onPick: (color: string | null) => void): MenuEn
 
 /** Word's: Automatic, the theme's colours and their shades, the standard ones, More Colors. */
 export function fontColorEntries(onPick: (color: string | null) => void): MenuEntry[] {
+  return wordColorEntries(onPick, { title: 'Font Color', none: 'Automatic' });
+}
+
+export function wordColorEntries(
+  onPick: (color: string | null) => void,
+  {
+    title,
+    none,
+    value,
+  }: { title: string; none: 'Automatic' | 'No Color'; value?: string | undefined },
+): MenuEntry[] {
   return [
-    { type: 'heading', label: 'Font Color' },
-    { label: 'Automatic', icon: 'automatic-color', run: () => onPick(null) },
+    { type: 'heading', label: title },
+    {
+      label: none,
+      icon: none === 'Automatic' ? 'automatic-color' : 'doc:no-color',
+      checked: none === 'No Color' ? value === undefined : undefined,
+      run: () => onPick(null),
+    },
     { type: 'divider' },
     {
       type: 'custom',
       label: 'Theme Colors',
       render: (close) => (
-        <Swatches rows={themeGrid()} value={undefined} onPick={onPick} close={close} />
+        <Swatches rows={themeGrid()} value={value} onPick={onPick} close={close} />
       ),
     },
     { type: 'divider' },
@@ -95,14 +111,14 @@ export function fontColorEntries(onPick: (color: string | null) => void): MenuEn
       render: (close) => (
         <Swatches
           rows={[STANDARD.map(([name, color]) => ({ name, color }))]}
-          value={undefined}
+          value={value}
           onPick={onPick}
           close={close}
         />
       ),
     },
     { type: 'divider' },
-    { label: 'More Colors', icon: 'more-colors', run: () => openMoreColors(undefined, onPick) },
+    { label: 'More Colors', icon: 'more-colors', run: () => openMoreColors(value, onPick) },
   ];
 }
 
