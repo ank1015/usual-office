@@ -10,24 +10,26 @@ pub(super) struct Anchor {
     start: Option<DocPlace>,
     end: Option<DocPlace>,
     reference: Option<DocPlace>,
+    other_story_end: Option<DocPlace>,
 }
 impl Anchor {
     pub(super) fn mark(&mut self, name: &str, place: DocPlace) {
         match name {
             "commentRangeStart" => self.start = Some(place),
             "commentRangeEnd" => self.end = Some(place),
+            "rangeEnd" => self.other_story_end = Some(place),
             _ => self.reference = Some(place),
         }
     }
     fn range(&self, deleted: bool) -> Option<DocRange> {
         let point = self.reference.as_ref()?;
-        let from = self
-            .start
-            .as_ref()
-            .or(self.end.as_ref())
-            .unwrap_or(point)
-            .clone();
-        let to = self.end.as_ref().unwrap_or(&from).clone();
+        let (from, to) = match (
+            &self.start,
+            self.other_story_end.as_ref().or(self.end.as_ref()),
+        ) {
+            (Some(from), Some(to)) => (from.clone(), to.clone()),
+            _ => (point.clone(), point.clone()),
+        };
         Some(DocRange { from, to, deleted })
     }
 }
@@ -101,6 +103,7 @@ pub(super) fn threads(
         .filter(|e| e.is(W15, "commentEx"))
         .filter_map(|e| Some((e.attr(W15, "paraId")?.to_ascii_uppercase(), e)))
         .collect();
+    let no_paragraphs = doc.all_paragraphs().next().is_none();
     let mut entries = Vec::new();
     let mut ranges = HashMap::new();
     let mut ids = HashSet::new();
@@ -113,7 +116,21 @@ pub(super) fn threads(
         if let Some(entry) = entry(e, &ex)
             && ids.insert(entry.message.id.clone())
         {
-            if let Some(range) = anchor.and_then(|a| a.range(entry.deleted))
+            let range = anchor.and_then(|a| a.range(entry.deleted)).or_else(|| {
+                if !no_paragraphs || !entry.deleted {
+                    return None;
+                }
+                let place = DocPlace {
+                    paragraph: e.attr(UO, "lastParagraph")?.into(),
+                    at: 0,
+                };
+                Some(DocRange {
+                    from: place.clone(),
+                    to: place,
+                    deleted: true,
+                })
+            });
+            if let Some(range) = range
                 && crate::doc::review::check_range(doc, &range).is_ok()
             {
                 ranges.insert(entry.word_id, range);
@@ -124,20 +141,28 @@ pub(super) fn threads(
         }
     }
     *left += u32::try_from(anchors.len()).unwrap_or(u32::MAX);
+    group(&entries, ranges, left)
+}
+
+fn group(
+    entries: &[Entry],
+    mut ranges: HashMap<&str, DocRange>,
+    left: &mut u32,
+) -> Vec<CommentThread> {
     let parents: HashMap<_, _> = entries
         .iter()
         .enumerate()
         .filter_map(|(i, e)| Some((e.para.as_ref()?, i)))
         .collect();
     let mut threads = Vec::new();
-    let mut roots = HashMap::new();
+    let mut owners = HashMap::new();
     for (i, e) in entries
         .iter()
         .enumerate()
         .filter(|(_, e)| e.parent.is_none())
     {
         if let Some(range) = ranges.remove(e.word_id) {
-            roots.insert(i, threads.len());
+            owners.insert(i, Some(threads.len()));
             threads.push(CommentThread {
                 id: e.message.id.clone(),
                 row: 0,
@@ -154,8 +179,6 @@ pub(super) fn threads(
         }
     }
     // Memoize ancestry, including broken links and cycles, for threads of arbitrary depth.
-    let mut owners: HashMap<usize, Option<usize>> =
-        roots.into_iter().map(|(i, t)| (i, Some(t))).collect();
     for (i, e) in entries
         .iter()
         .enumerate()

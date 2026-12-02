@@ -149,6 +149,8 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
     Ok(Reader {
         styles,
         comment_anchors: HashMap::new(),
+        pending_starts: Vec::new(),
+        last_place: None,
         inserted_breaks: HashMap::new(),
         numbering,
         ours: styles::all(),
@@ -234,7 +236,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         {
             let links = Links::read(archive, path)?;
             let main = std::mem::replace(&mut reader.links, links);
-            *ps = reader.paragraph_list(&story);
+            *ps = reader.story(&story);
             reader.links = main;
             reader.left_out.headers_and_footers =
                 reader.left_out.headers_and_footers.saturating_sub(1);
@@ -248,7 +250,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
                 id,
                 kind,
                 label: None,
-                paragraphs: reader.paragraph_list(e),
+                paragraphs: reader.story(e),
             });
         }
     }
@@ -278,6 +280,12 @@ fn note_elements(xml: &Element, kind: NoteKind) -> impl Iterator<Item = (i32, &E
 }
 
 impl Reader {
+    fn story(&mut self, root: &Element) -> Vec<Paragraph> {
+        self.last_place = None;
+        self.pending_starts.clear();
+        self.paragraph_list(root)
+    }
+
     fn resolve_anchors(&mut self, doc: &mut Doc) {
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {

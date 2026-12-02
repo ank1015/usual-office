@@ -681,8 +681,17 @@ test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive
   expect(docFromDocx(imported.docx(DOC))).toEqual(first);
 });
 
-test('[DOCS-FILE-021] a Word comment and its range open with the document', () => {
-  const { comments } = word();
+test('[DOCS-FILE-021] [DOCS-FILE-023] a Word comment and tracked runs open with the document', () => {
+  const { comments, doc } = word();
+  const author = { author: 'Ann', time: Date.UTC(2026, 0, 1) };
+  expect(doc.blocks[3]).toMatchObject({
+    runs: [
+      { text: 'Kept text, ' },
+      { text: 'removed ', deleted: { id: '1', ...author } },
+      { text: 'inserted', inserted: { id: '2', ...author } },
+      { text: '.' },
+    ],
+  });
   expect(comments).toMatchObject([
     {
       from: { paragraph: 'p3', at: 0 },
@@ -721,6 +730,12 @@ test('[DOCS-FILE-021] [DOCS-FILE-022] a resolved conversation spans runs and par
   expect(files.get('word/document.xml')).toContain('<w:commentRangeStart');
   expect(files.get('word/document.xml')).toContain('<w:commentRangeEnd');
   expect(files.get('word/document.xml')).toContain('<w:commentReference');
+  expect(files.get('[Content_Types].xml')).toContain(
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
+  );
+  expect(files.get('word/_rels/document.xml.rels')).toContain(
+    'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
+  );
   expect(files.get('word/comments.xml')).toContain('w:author="Ben"');
   expect(files.get('word/commentsExtended.xml')).toContain('w15:paraIdParent=');
   expect(files.get('word/commentsExtended.xml')).toContain('w15:done="1"');
@@ -759,4 +774,110 @@ test('[DOCS-FILE-023] [DOCS-FILE-024] tracked text and breaks keep one review de
     { runs: [{ text: 'middleend' }] },
   ]);
   expect(read.leftOut.trackedChanges).toBe(0);
+});
+
+test('[DOCS-FILE-021] a deleted anchor survives even when only the contents field remains', () => {
+  using blank = book([{ id: 'p1', style: 'Normal', runs: [] }]);
+  const place = { paragraph: 'former', at: 0 };
+  const thread = {
+    id: 't',
+    row: 0,
+    col: 0,
+    from: place,
+    to: place,
+    deleted: true,
+    resolved: false,
+    messages: [{ id: 't', author: 'Lee', text: 'Keep this', at: 123, editedAt: 456 }],
+  };
+  using source = Workbook.fromDoc(
+    DOC,
+    'Outline',
+    {
+      ...blank.doc(DOC),
+      blocks: [{ kind: 'toc', id: 'toc', levels: 3 }],
+    },
+    [thread],
+  );
+  const read = docFromDocx(source.docx(DOC));
+  expect(read.comments).toEqual([thread]);
+  expect(read.doc.blocks).toMatchObject([{ kind: 'toc' }]);
+  expect(read.leftOut.comments).toBe(0);
+});
+
+test('[DOCS-FILE-023] inserted and deleted objects keep their marks inside links and fields', () => {
+  const inserted = { id: 'a', author: 'Ana', time: 1 };
+  const deleted = { id: 'b', author: 'Bob', time: 2 };
+  using source = book([
+    {
+      id: 'p1',
+      style: 'Normal',
+      runs: [
+        {
+          text: '￼',
+          object: { kind: 'page' },
+          inserted,
+          deleted,
+          bold: true,
+          link: 'https://example.org',
+        },
+        { text: '￼', object: { kind: 'pages' }, deleted },
+      ],
+    },
+  ]);
+  expect(docFromDocx(source.docx(DOC)).doc).toEqual(source.doc(DOC));
+});
+
+test('[DOCS-FILE-021] an anchor enclosing a cell value covers its displayed text on import', () => {
+  using source = book([
+    {
+      id: 'p1',
+      style: 'Normal',
+      runs: [
+        { text: 'a' },
+        { text: '￼', object: { kind: 'cell', ref: 'Sheet1!A1' } },
+        { text: 'b' },
+      ],
+    },
+  ]);
+  source.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'orchard' });
+  source.apply({
+    type: 'addComment',
+    sheet: DOC,
+    id: 'fruit',
+    author: 'Ada',
+    at: 0,
+    text: 'Which one?',
+    from: { paragraph: 'p1', at: 1 },
+    to: { paragraph: 'p1', at: 2 },
+  });
+  const read = docFromDocx(source.docx(DOC));
+  expect(read.doc.blocks[0]).toMatchObject({ runs: [{ text: 'aorchardb' }] });
+  expect(read.comments[0]).toMatchObject({
+    from: { paragraph: 'p1', at: 1 },
+    to: { paragraph: 'p1', at: 8 },
+  });
+});
+
+test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main part', () => {
+  using source = Workbook.fromDoc(DOC, 'Report', phaseThree);
+  source.apply({
+    type: 'addComment',
+    sheet: DOC,
+    id: 'q',
+    author: 'Ann',
+    text: 'Here?',
+    at: 123,
+    from: { paragraph: 'intro', at: 2 },
+    to: { paragraph: 'head', at: 3 },
+  });
+  const bytes = source.docx(DOC);
+  const files = parts(bytes);
+  expect(files.get('word/document.xml')).toContain('<w:commentRangeEnd');
+  expect(files.get('word/document.xml')).toContain('<w:commentReference');
+  expect(files.get('word/header1.xml')).not.toContain('<w:commentRangeEnd');
+  const read = docFromDocx(bytes);
+  expect(read.comments[0]).toMatchObject({
+    from: { paragraph: read.doc.blocks[0]?.id, at: 2 },
+    to: { paragraph: read.doc.header?.[0]?.id, at: 3 },
+  });
 });

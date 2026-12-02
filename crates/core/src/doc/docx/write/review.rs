@@ -9,6 +9,7 @@ use crate::{CommentThread, Doc, DocBlock, Paragraph, Suggestion};
 enum Marker {
     Start(usize),
     End(usize),
+    OtherStoryEnd(usize),
 }
 
 #[derive(Default)]
@@ -17,23 +18,42 @@ pub(crate) struct Anchors {
 }
 impl Anchors {
     pub(crate) fn prepare(doc: &mut Doc, threads: &[CommentThread]) -> Self {
+        if threads.is_empty() {
+            return Self::default();
+        }
+        let stories: BTreeMap<_, _> = [&doc.header, &doc.footer]
+            .into_iter()
+            .chain(doc.notes.iter().map(|n| &n.paragraphs))
+            .enumerate()
+            .flat_map(|(i, ps)| ps.iter().map(move |p| (p.id.as_str(), i)))
+            .collect();
         let mut positions = BTreeMap::<&str, BTreeMap<u32, Vec<Marker>>>::new();
         let mut id = 0;
         for thread in threads {
             for _ in &thread.messages {
                 if let (Some(from), Some(to)) = (&thread.from, &thread.to) {
-                    positions
+                    let start = positions
                         .entry(&from.paragraph)
                         .or_default()
                         .entry(from.at)
-                        .or_default()
-                        .push(Marker::Start(id));
+                        .or_default();
+                    start.push(Marker::Start(id));
+                    let end = if stories.get(from.paragraph.as_str())
+                        == stories.get(to.paragraph.as_str())
+                    {
+                        Marker::End(id)
+                    } else {
+                        // Word ranges belong to a single story. Give Word a complete point at
+                        // the start and carry the other endpoint where it occurs in its story.
+                        start.push(Marker::End(id));
+                        Marker::OtherStoryEnd(id)
+                    };
                     positions
                         .entry(&to.paragraph)
                         .or_default()
                         .entry(to.at)
                         .or_default()
-                        .push(Marker::End(id));
+                        .push(end);
                 }
                 id += 1;
             }
@@ -58,6 +78,19 @@ impl Anchors {
                 cut(p);
             }
         }
+        // If only a TOC survives, put the collapsed ranges on its Word field result.
+        if let Some(DocBlock::Toc(toc)) = doc.blocks.first()
+            && !positions.is_empty()
+        {
+            let markers = positions
+                .into_values()
+                .flat_map(BTreeMap::into_values)
+                .flatten()
+                .collect();
+            anchors
+                .by_paragraph
+                .insert(toc.id.clone(), BTreeMap::from([(0, markers)]));
+        }
         anchors
     }
     pub(super) fn write(&self, x: &mut xml::Writer, p: &str, index: usize) {
@@ -66,6 +99,9 @@ impl Anchors {
                 match marker {
                     Marker::Start(id) => {
                         x.empty("w:commentRangeStart", &[("w:id", &id.to_string())]);
+                    }
+                    Marker::OtherStoryEnd(id) => {
+                        x.empty("uo:rangeEnd", &[("w:id", &id.to_string())]);
                     }
                     Marker::End(id) => {
                         let id = id.to_string();
@@ -119,6 +155,9 @@ pub(super) fn comments(threads: &[CommentThread]) -> (Vec<u8>, Vec<u8>) {
             }
             if index == 0 && thread.deleted {
                 attrs.push(("uo:deleted", "1"));
+                if let Some(place) = &thread.from {
+                    attrs.push(("uo:lastParagraph", &place.paragraph));
+                }
             }
             body.open("w:comment", &attrs);
             body.open("w:p", &[("w14:paraId", &para_id)]);

@@ -235,7 +235,7 @@ fn add_comments(
             (
                 crate::doc::docx::review::COMMENTS_EXTENDED,
                 "commentsExtended.xml",
-                "application/vnd.ms-word.commentsExtended+xml".into(),
+                format!("{MAIN}.commentsExtended+xml"),
                 extended,
             ),
         ] {

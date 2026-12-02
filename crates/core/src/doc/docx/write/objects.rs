@@ -172,7 +172,7 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
-pub(super) fn toc(x: &mut xml::Writer, t: &Toc) {
+pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
     x.open("w:p", &[]);
     field_marker(x, "begin");
     x.open("w:r", &[]);
@@ -192,6 +192,7 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc) {
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
         x.close("w:r");
     }
+    anchors.write(x, &t.id, 0);
     field_marker(x, "end");
     x.close("w:p");
 }
