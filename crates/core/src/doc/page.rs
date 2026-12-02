@@ -119,7 +119,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
     }
 }
 
-fn address(reference: &str) -> Result<(String, CellRef), Error> {
+pub(super) fn qualified(reference: &str) -> Result<(String, &str), Error> {
     let (sheet, cell) = reference
         .rsplit_once('!')
         .filter(|(s, _)| !s.is_empty())
@@ -128,6 +128,11 @@ fn address(reference: &str) -> Result<(String, CellRef), Error> {
         .strip_prefix('\'')
         .and_then(|s| s.strip_suffix('\''))
         .map_or_else(|| sheet.to_owned(), |s| s.replace("''", "'"));
+    Ok((sheet, cell))
+}
+
+fn address(reference: &str) -> Result<(String, CellRef), Error> {
+    let (sheet, cell) = qualified(reference)?;
     Ok((sheet, CellRef::from_a1(&cell.replace('$', ""))?))
 }
 

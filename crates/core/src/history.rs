@@ -592,6 +592,8 @@ impl Workbook {
             | Op::SetTable { sheet, .. }
             | Op::SetTableCell { sheet, .. }
             | Op::RestoreDocTable { sheet, .. }
+            | Op::SetSheetTable { sheet, .. }
+            | Op::ConvertSheetTable { sheet, .. }
             | Op::SetToc { sheet, .. }
             | Op::InsertNote { sheet, .. }
             | Op::RestoreDocNote { sheet, .. }

@@ -28,6 +28,7 @@ mod paste;
 mod restore;
 
 use crate::data::moving_parts;
+use crate::doc::sheet_table::{SourceChange, follow};
 use crate::formula::{moved_input, removed_sheet, renamed_qualifiers};
 use crate::insert::{field_map, reindex, shift_anchor};
 use crate::objects::Table;
@@ -157,6 +158,26 @@ impl Workbook {
             pieces: Vec::new(),
         };
         let mut first = op.clone();
+        let source = match (&mover.effect, past) {
+            (
+                Effect::Move {
+                    sheet,
+                    name,
+                    change,
+                },
+                _,
+            ) => Some((sheet, name, SourceChange::Move(*change))),
+            (Effect::RemoveSheet { sheet, name, .. }, _) => {
+                Some((sheet, name, SourceChange::Remove))
+            }
+            (Effect::RenameSheet { old, new }, Op::RenameSheet { sheet, .. }) => {
+                Some((sheet, old, SourceChange::Rename(new)))
+            }
+            _ => None,
+        };
+        if let Some((id, name, change)) = source {
+            crate::doc::sheet_table::references_mut(&mut first, |r| follow(r, id, name, change));
+        }
         if visit(&mut first, &mut mover).is_err() {
             return Vec::new();
         }

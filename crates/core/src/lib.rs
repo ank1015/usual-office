@@ -49,8 +49,8 @@ pub use doc::{
     DocColumns, DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize,
     DocPlace, DocRange, DocRow, DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut,
     DocxRead, LETTER, MarkChanges, Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign,
-    ParagraphChanges, ParagraphList, Run, SplitCellIds, Suggestion, TextScript, Toc, TocEntry,
-    doc_from_docx, doc_styles,
+    ParagraphChanges, ParagraphList, Run, SheetTable, SheetTableChanges, SplitCellIds, Suggestion,
+    TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;

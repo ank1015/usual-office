@@ -20,6 +20,8 @@ pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
 mod references;
+pub(crate) mod sheet_table;
+pub use sheet_table::{SheetTable, SheetTableChanges};
 pub(crate) mod review;
 mod suggest;
 pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
@@ -83,6 +85,8 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetTable { sheet, .. }
         | Op::SetTableCell { sheet, .. }
         | Op::RestoreDocTable { sheet, .. }
+        | Op::SetSheetTable { sheet, .. }
+        | Op::ConvertSheetTable { sheet, .. }
         | Op::SetToc { sheet, .. }
         | Op::InsertNote { sheet, .. }
         | Op::RestoreDocNote { sheet, .. }
@@ -146,6 +150,7 @@ impl Workbook {
     pub(crate) fn edit_doc(&mut self, op: Op) -> Result<bool, Error> {
         let sheet = sheet_of(&op).expect("a document's operation").to_owned();
         let index = self.sheet_index(&sheet)?;
+        self.check_sheet_table_sources(&op)?;
         let doc = self.doc_of(&sheet)?;
         if let Op::SetCommentRange { thread, range, .. } = op {
             review::check_range(doc, &range)?;
@@ -493,6 +498,34 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::SetSheetTable {
+            table, settings, ..
+        } => structural(doc, |d| {
+            let Some(DocBlock::SheetTable(link)) = d.blocks.iter_mut().find(|b| b.id() == table)
+            else {
+                return Err(Error::InvalidDoc(format!("no sheet table {table:?}")));
+            };
+            settings.apply(link);
+            Ok(())
+        }),
+        Op::ConvertSheetTable { block, .. } => structural(doc, |d| {
+            let old = d
+                .blocks
+                .iter_mut()
+                .find(|b| b.id() == block.id())
+                .ok_or_else(|| Error::InvalidDoc("no table to convert".into()))?;
+            if !matches!(
+                (&*old, &block),
+                (DocBlock::Table(_), DocBlock::SheetTable(_))
+                    | (DocBlock::SheetTable(_), DocBlock::Table(_))
+            ) {
+                return Err(Error::InvalidDoc(
+                    "conversion exchanges a sheet table and an editable table".into(),
+                ));
+            }
+            *old = block;
+            Ok(())
+        }),
         Op::SetToc { toc, levels, .. } => {
             if !(1..=9).contains(&levels) {
                 return Err(Error::InvalidDoc(
@@ -746,6 +779,22 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
+        Op::SetSheetTable {
+            table, settings, ..
+        } => {
+            let DocBlock::SheetTable(link) = doc.blocks.iter().find(|b| b.id() == table)? else {
+                return None;
+            };
+            vec![Op::SetSheetTable {
+                sheet,
+                table: table.clone(),
+                settings: settings.undoing(link),
+            }]
+        }
+        Op::ConvertSheetTable { block, .. } => vec![Op::ConvertSheetTable {
+            sheet,
+            block: doc.blocks.iter().find(|b| b.id() == block.id())?.clone(),
+        }],
         Op::SetToc { toc, .. } => vec![Op::SetToc {
             sheet,
             toc: toc.clone(),
@@ -935,6 +984,7 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                     "a table of contents has 1 to 9 levels".into(),
                 ));
             }
+            DocBlock::SheetTable(t) => t.validate()?,
             DocBlock::Table(t) => table::validate(t)?,
             DocBlock::Toc(t) => t.entries = None,
         }

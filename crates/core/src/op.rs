@@ -295,6 +295,18 @@ pub enum Op {
         sheet: String,
         table: crate::DocTable,
     },
+    /// Changes the source or presentation of a linked range.
+    SetSheetTable {
+        sheet: String,
+        table: String,
+        #[serde(flatten)]
+        settings: crate::SheetTableChanges,
+    },
+    /// Exchanges a live range and its editable snapshot, preserving the block ID.
+    ConvertSheetTable {
+        sheet: String,
+        block: crate::DocBlock,
+    },
     /// Selects the heading levels in a table of contents.
     SetToc {
         sheet: String,

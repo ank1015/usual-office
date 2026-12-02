@@ -63,6 +63,8 @@ import type {
   DocBlock,
   Paragraph,
   DocStyle,
+  DataRange,
+  DocTable,
   DocTableStyle,
   DocxRead,
   InsertChartData,
@@ -636,6 +638,14 @@ export class Workbook implements Disposable {
   /** The current formatted value of a cell referenced by a document. */
   docText(sheet: string, ref: string): string {
     return call(() => this.#inner.docText(sheet, ref));
+  }
+
+  docSheetRange(ref: string): DataRange {
+    return call(() => this.#inner.docSheetRange(ref));
+  }
+
+  docSheetTable(sheet: string, id: string): DocTable {
+    return call(() => this.#inner.docSheetTable(sheet, id));
   }
 
   docTableStyles(): DocTableStyle[] {

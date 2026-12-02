@@ -2719,6 +2719,29 @@
         {
           "type": "object",
           "properties": {
+            "formatting": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "sheetTable"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "style": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "ref", "formatting"]
+        },
+        {
+          "type": "object",
+          "properties": {
             "entries": {
               "type": ["array", "null"],
               "items": {
@@ -4946,6 +4969,49 @@
             }
           },
           "required": ["type", "sheet", "table"]
+        },
+        {
+          "description": "Changes the source or presentation of a linked range.",
+          "type": "object",
+          "properties": {
+            "formatting": {
+              "type": ["boolean", "null"]
+            },
+            "ref": {
+              "type": ["string", "null"]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "style": {
+              "type": ["string", "null"]
+            },
+            "table": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setSheetTable"
+            }
+          },
+          "required": ["type", "sheet", "table"]
+        },
+        {
+          "description": "Exchanges a live range and its editable snapshot, preserving the block ID.",
+          "type": "object",
+          "properties": {
+            "block": {
+              "$ref": "#/$defs/DocBlock"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "convertSheetTable"
+            }
+          },
+          "required": ["type", "sheet", "block"]
         },
         {
           "description": "Selects the heading levels in a table of contents.",

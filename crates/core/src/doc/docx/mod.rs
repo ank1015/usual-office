@@ -183,6 +183,11 @@ impl Workbook {
     /// document.
     pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, Error> {
         let mut doc = self.doc_of(sheet)?.clone();
+        for block in &mut doc.blocks {
+            if let crate::DocBlock::SheetTable(link) = block {
+                *block = crate::DocBlock::Table(self.doc_sheet_table(sheet, &link.id)?);
+            }
+        }
         let comments = &self.sheet(sheet)?.objects.comments;
         let anchors = write::Anchors::prepare(&mut doc, comments);
         let notes = doc.notes.iter().map(|n| n.id.clone()).collect();
