@@ -62,7 +62,9 @@ export function documentFlow(
     } else {
       const measured = measure(body.paragraph(block.id) ?? block);
       const footnotes = new Map<number, MeasuredNote[]>();
-      attach(footnotes, block, (at) => {
+      const noteOffsets = new Map<number, MeasuredNote[]>();
+      attach(noteOffsets, block, (at) => at);
+      for (const [at, notes] of noteOffsets) {
         let lo = 0,
           hi = measured.lines.length;
         while (lo + 1 < hi) {
@@ -70,9 +72,9 @@ export function documentFlow(
           if ((lineStart(block.id, mid) ?? Infinity) <= at) lo = mid;
           else hi = mid;
         }
-        return lo;
-      });
-      flow.push({ ...measured, footnotes });
+        footnotes.set(lo, [...(footnotes.get(lo) ?? []), ...notes]);
+      }
+      flow.push({ ...measured, footnotes, noteOffsets });
     }
   }
   for (const id of parts.references.keys()) {

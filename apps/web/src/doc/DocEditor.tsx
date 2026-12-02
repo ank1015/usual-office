@@ -16,6 +16,7 @@ import { ReviewAppearance, reviewPeople } from './review/appearance.ts';
 import { usePeers, usePresenceLink } from '../sheet/presence/presence.tsx';
 import { reviewAuthor } from './review/author.ts';
 import { DocPages } from './DocPages.tsx';
+import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
@@ -189,11 +190,26 @@ export function DocEditor() {
     marginPage,
   };
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
+  const caret = selected?.focus;
+  const at =
+    caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
+  const col = at?.column === undefined ? undefined : textColumns(doc.page)[at.column];
+  const rulerPage = col
+    ? {
+        ...doc.page,
+        margins: {
+          ...doc.page.margins,
+          left: doc.page.margins.left + col.left,
+          right: doc.page.width - doc.page.margins.left - col.left - col.width,
+        },
+      }
+    : doc.page;
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
     <ReviewAppearance value={appearance}>
       <DocPages
+        layout={layout}
         pages={layout.pages}
         zoom={zoom}
         page={doc.page}
@@ -210,7 +226,7 @@ export function DocEditor() {
             )}
             {view.ruler && indents !== undefined ? (
               <DocRuler
-                page={doc.page}
+                page={rulerPage}
                 scale={scale}
                 indents={indents}
                 onIndent={control.rulerIndent}

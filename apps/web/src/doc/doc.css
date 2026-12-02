@@ -588,3 +588,27 @@
     break-after: auto;
   }
 }
+
+.doc-column-rule {
+  position: absolute;
+  top: var(--doc-margin-top);
+  border-left: 1px solid currentColor;
+  pointer-events: none;
+}
+
+.doc-print-page {
+  --doc-page-stride: 0px;
+}
+
+.doc-text[data-columns] {
+  --doc-table-max-width: 100%;
+}
+
+.doc-text[data-columns] > .doc-body-input {
+  min-height: calc(var(--doc-page-height) - var(--doc-margin-top) - var(--doc-margin-bottom));
+}
+
+.doc-text[data-columns] .doc-body-input > :is(.doc-p, div),
+.doc-text[data-columns] [data-toc-row] {
+  width: var(--doc-column-width-0);
+}

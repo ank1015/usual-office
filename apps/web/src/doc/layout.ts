@@ -18,7 +18,9 @@ export type MeasuredParagraph = {
   keepNotes?: MeasuredNote[];
   after: number;
   lines: readonly number[];
+  columnBreakBefore?: boolean | undefined;
   pageBreakBefore?: boolean | undefined;
+  noteOffsets?: ReadonlyMap<number, MeasuredNote[]>;
   footnotes?: ReadonlyMap<number, MeasuredNote[]>;
 };
 
@@ -28,8 +30,11 @@ export type MeasuredParagraph = {
  */
 export type Piece = {
   line: number;
+  from?: number;
   margin: number;
   page: number;
+  column?: number;
+  columnTop?: number;
   repeat?: boolean;
   noteTop?: number;
 };
@@ -38,6 +43,11 @@ export type Layout = {
   /** Each paragraph's pieces, its first from line 0. */
   pieces: ReadonlyMap<string, readonly Piece[]>;
   pages: number;
+};
+
+export type ColumnMeasure = {
+  paragraph: MeasuredParagraph;
+  start: (line: number) => number | undefined;
 };
 
 /** Less than a pixel's difference is the same layout: what rounding makes. */
@@ -51,50 +61,87 @@ export function paginate(
   paragraphs: readonly MeasuredParagraph[],
   height: number,
   stride: number,
+  columns = 1,
+  reflow?: (source: MeasuredParagraph, column: number, from: number) => ColumnMeasure | undefined,
 ): Layout {
   const pieces = new Map<string, Piece[]>();
   let page = 0;
+  let column = 0;
+  let earlierBottom = 0;
   // Where the next thing goes, from the first page's text's top.
   let y = 0;
   const pageTop = () => page * stride;
-  const notes = new FootnoteLayout(height);
-  for (const paragraph of paragraphs) {
-    const mine: Piece[] = [];
-    for (const [i, line] of paragraph.lines.entries()) {
-      const attached = paragraph.footnotes?.get(i);
-      const occupied = line + (i === 0 ? paragraph.before : 0);
-      const previous = y;
-      const previousPage = page;
-      const header = i === 0 ? (paragraph.headerHeight ?? 0) : 0;
-      const keep = i === 0 ? (paragraph.keepHeight ?? line) : line;
-      const together = keep + header <= height + SLACK;
-      const needed = together ? occupied + keep - line : occupied;
-      const neededNotes = together ? (paragraph.keepNotes ?? attached) : attached;
-      const explicit = i === 0 && paragraph.pageBreakBefore && pieces.size > 0;
-      if (explicit) {
-        page++;
-        y = pageTop();
-      }
-      let repeat = false;
-      while (true) {
-        repeat = page !== previousPage && header > 0 && header + line <= height + SLACK;
-        const bottom = y - pageTop() + needed + (repeat ? header : 0);
-        if (
-          notes.fits(page, bottom, neededNotes) ||
-          (y <= pageTop() + SLACK && !notes.reserved(page))
-        )
-          break;
-        page++;
-        y = pageTop();
-      }
-      if (i === 0 || page !== previousPage)
-        mine.push({ line: i, page, margin: y - previous, ...(repeat && { repeat }) });
-      if (repeat) y += header;
-      y += occupied;
-      notes.add(page, y - pageTop(), attached);
+  function advance(newPage = false) {
+    earlierBottom = Math.max(earlierBottom, y - pageTop());
+    column++;
+    if (newPage || column === columns) {
+      column = 0;
+      page++;
+      earlierBottom = 0;
     }
-    y += paragraph.after;
-    pieces.set(paragraph.id, mine);
+    y = pageTop();
+  }
+  const notes = new FootnoteLayout(height);
+  for (const source of paragraphs) {
+    const mine: Piece[] = [];
+    let previous = y;
+    let moved = false;
+    if (source.pageBreakBefore && pieces.size > 0) {
+      advance(true);
+      moved = true;
+    } else if (source.columnBreakBefore && !source.pageBreakBefore) {
+      advance();
+      moved = true;
+    }
+    let fragment = reflow?.(source, column, 0);
+    let paragraph = fragment?.paragraph ?? source;
+    let i = 0;
+    let from = 0;
+    while (i < paragraph.lines.length) {
+      const line = paragraph.lines[i] ?? 0;
+      const first = i === 0 && from === 0;
+      const header = first ? (paragraph.headerHeight ?? 0) : 0;
+      const repeat = moved && header > 0 && header + line <= height + SLACK;
+      const occupied = line + (first ? paragraph.before : 0) + (repeat ? header : 0);
+      const keep = first ? (paragraph.keepHeight ?? line) : line;
+      const together = keep + header <= height + SLACK;
+      const bottom = y - pageTop() + occupied + (together ? keep - line : 0);
+      const attached = paragraph.footnotes?.get(i);
+      const neededNotes = together ? (paragraph.keepNotes ?? attached) : attached;
+      const fits = notes.fits(
+        page,
+        neededNotes?.length ? Math.max(earlierBottom, bottom) : bottom,
+        neededNotes,
+      );
+      if (!fits && (y > pageTop() + SLACK || notes.reserved(page) || earlierBottom > 0)) {
+        advance();
+        moved = true;
+        const offset = fragment?.start(i);
+        if (offset !== undefined) {
+          from = offset;
+          fragment = reflow?.(source, column, from);
+          paragraph = fragment?.paragraph ?? source;
+          i = 0;
+        }
+        continue;
+      }
+      if (i === 0 || moved)
+        mine.push({
+          line: i,
+          page,
+          margin: y - previous,
+          ...(fragment && { from }),
+          ...(columns > 1 && { column, columnTop: y - pageTop() }),
+          ...(repeat && { repeat }),
+        });
+      y += occupied;
+      notes.add(page, Math.max(earlierBottom, y - pageTop()), attached);
+      i++;
+      previous = y;
+      moved = false;
+    }
+    y += source.after;
+    pieces.set(source.id, mine);
   }
   notes.appendPieces(pieces, stride);
   return { pieces, pages: Math.max(page + 1, notes.pages) };
@@ -113,6 +160,8 @@ export function sameLayout(a: Layout, b: Layout): boolean {
         other.line !== piece.line ||
         other.page !== piece.page ||
         other.repeat !== piece.repeat ||
+        other.column !== piece.column ||
+        Math.abs((other.columnTop ?? 0) - (piece.columnTop ?? 0)) > SLACK ||
         Math.abs((other.noteTop ?? 0) - (piece.noteTop ?? 0)) > SLACK ||
         Math.abs(other.margin - piece.margin) > SLACK
       ) {

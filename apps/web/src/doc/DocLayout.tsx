@@ -3,6 +3,7 @@ import './doc-layout.css';
 import { useEditor } from '../sheet/editor.tsx';
 import { Button, Group, MenuButton, RibbonTab } from '../sheet/ribbon/controls.tsx';
 import { openDialog } from '../sheet/ribbon/hosts.tsx';
+import { ColumnsMenu } from './DocColumns.tsx';
 import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
@@ -97,6 +98,7 @@ export function DocLayout() {
             })
           }
         />
+        <ColumnsMenu page={page} setPage={setPage} disabled={disabled} />
         <MenuButton
           label="Breaks"
           icon="layout:breaks"
@@ -104,6 +106,11 @@ export function DocLayout() {
           disabled={disabled}
           menu={() => [
             { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
+            {
+              label: 'Column',
+              icon: 'layout:columns',
+              run: () => insertPageBreak(editor, 'column'),
+            },
           ]}
         />
       </Group>

@@ -1,4 +1,5 @@
 import type { Toc } from '@usual-office/core';
+import { columnStyle } from '../columns.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';
 import type { PartCommands } from './commands.ts';
 
@@ -22,7 +23,10 @@ export function Contents({
         const key = tocRow(toc, i);
         const piece = layout.pieces.get(key)?.[0];
         if (printPage !== undefined && printPage !== (piece?.page ?? 0)) return null;
-        const style = { marginTop: printPage === undefined ? piece?.margin : 0 };
+        const style = {
+          ...columnStyle(piece ?? {}),
+          marginTop: printPage === undefined && piece?.column === undefined ? piece?.margin : 0,
+        };
         if (!entry)
           return (
             <h2 key={key} data-toc-row={key} style={style}>

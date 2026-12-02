@@ -196,15 +196,22 @@ export function splitParagraphOps(
   paragraph: Paragraph,
   at: number,
   id: string,
-  pageBreak = false,
+  breakBefore?: 'page' | 'column',
 ): Op[] {
   const ops: Op[] = [{ type: 'splitParagraph', sheet, paragraph: paragraph.id, at, id }];
-  if (pageBreak || paragraph.pageBreakBefore === true) {
+  if (breakBefore || paragraph.pageBreakBefore || paragraph.columnBreakBefore) {
     ops.push({
       type: 'setParagraph',
       sheet,
       paragraph: id,
-      settings: { pageBreakBefore: pageBreak ? true : null },
+      settings: {
+        ...((breakBefore === 'page' || paragraph.pageBreakBefore) && {
+          pageBreakBefore: breakBefore === 'page' ? true : null,
+        }),
+        ...((breakBefore === 'column' || paragraph.columnBreakBefore) && {
+          columnBreakBefore: breakBefore === 'column' ? true : null,
+        }),
+      },
     });
   }
   return ops;
@@ -818,7 +825,11 @@ function selectionOf(
       return caretAt({ paragraph: op.paragraph, at: joined === undefined ? 0 : lengthOf(joined) });
     }
     case 'setParagraph':
-      if (op.settings?.pageBreakBefore !== undefined && !before.has(op.paragraph)) {
+      if (
+        (op.settings?.pageBreakBefore !== undefined ||
+          op.settings?.columnBreakBefore !== undefined) &&
+        !before.has(op.paragraph)
+      ) {
         // The split immediately before this set the new page's caret.
         return undefined;
       }

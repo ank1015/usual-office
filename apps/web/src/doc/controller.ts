@@ -72,6 +72,7 @@ import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
 import { documentFlow } from './parts/flow.ts';
 import { allParagraphs, surfaceAt } from './parts/indexes.ts';
+import { columnMeasurements } from './columnMeasure.ts';
 import { paginate, sameLayout } from './layout.ts';
 import {
   caretAt,
@@ -168,7 +169,7 @@ export class DocController {
   readonly #measures = new Map<string, Measure>();
   #layouts = 0;
   #markup: string | undefined;
-  #textWidth: number | undefined;
+  #textWidth: string | undefined;
   readonly actions: DocTextActions;
 
   constructor(host: Host) {
@@ -1148,7 +1149,7 @@ export class DocController {
     // Print hides the editor. Keep its last layout until the text can be measured again.
     if (root.getClientRects().length === 0) return;
     const { margins } = page;
-    const textWidth = page.width - margins.left - margins.right;
+    const textWidth = JSON.stringify([page.width - margins.left - margins.right, page.columns]);
     if (this.#textWidth !== textWidth || this.#markup !== drawing.markup) {
       this.#markup = drawing.markup;
       this.#textWidth = textWidth;
@@ -1194,13 +1195,16 @@ export class DocController {
           after: pixels(shown.spaceAfter),
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
+          columnBreakBefore: paragraph.columnBreakBefore,
         };
         return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
       },
       (id, line) => linesOf(id).start(line),
     );
     const height = pixels(page.height - margins.top - margins.bottom);
-    const laid = paginate(measured, height, pixels(page.height) + PAGE_GAP);
+    const laid = columnMeasurements(page, root, index, pieces, measured, scale, (wrap) =>
+      paginate(measured, height, pixels(page.height) + PAGE_GAP, page.columns?.count, wrap),
+    );
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
     const splitParagraphs = new Map<string, string>();
@@ -1208,8 +1212,8 @@ export class DocController {
       const measure = this.#measures.get(id);
       const mine: PieceAt[] = [];
       for (const piece of at) {
-        if (piece.line === 0) {
-          mine.push({ ...piece, from: 0 });
+        if (piece.from !== undefined || piece.line === 0) {
+          mine.push({ ...piece, from: piece.from ?? 0 });
           continue;
         }
         let from = measure?.starts.get(piece.line);
@@ -1290,7 +1294,13 @@ function wordFrom(index: DocIndex, place: Place, direction: -1 | 1): Place {
 function plainLayout(x: PageLayout) {
   const pieces = new Map<string, { line: number; margin: number; page: number }[]>();
   for (const [id, at] of x.pieces) {
-    if (at.length === 1 && at[0]?.margin === 0 && at[0].page === 0 && at[0].noteTop === undefined)
+    if (
+      at.length === 1 &&
+      at[0]?.margin === 0 &&
+      at[0].page === 0 &&
+      at[0].noteTop === undefined &&
+      at[0].column === undefined
+    )
       continue;
     pieces.set(
       id,

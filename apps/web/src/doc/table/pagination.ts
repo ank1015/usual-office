@@ -2,6 +2,7 @@ import type { DocTable } from '@usual-office/core';
 import type { MeasuredNote } from '../parts/footnoteLayout.ts';
 import type { DocIndex } from '../model.ts';
 import type { MeasuredParagraph } from '../layout.ts';
+import type { ColumnPosition } from '../columns.ts';
 import type { PieceAt, Pieces } from '../Piece.tsx';
 
 export function headerCount(table: DocTable) {
@@ -59,22 +60,36 @@ export function tableRowHeights(root: HTMLElement, scale: number) {
 export function locateCellParagraphs(index: DocIndex, pieces: Map<string, PieceAt[]>) {
   for (const { table } of index.tables.values()) {
     for (const row of table.rows) {
-      const page = pieces.get(row.id)?.[0]?.page ?? 0;
+      const at = pieces.get(row.id)?.[0];
+      const page = at?.page ?? 0;
       for (const cell of row.cells)
-        for (const p of cell.paragraphs) pieces.set(p.id, [{ page, margin: 0, from: 0 }]);
+        for (const p of cell.paragraphs) pieces.set(p.id, [{ ...at, page, margin: 0, from: 0 }]);
     }
   }
 }
 
 export function tablePages(table: DocTable, pieces: Pieces) {
-  const groups: { page: number; start: number; end: number; margin: number; repeat: boolean }[] =
-    [];
+  const groups: (ColumnPosition & {
+    page: number;
+    start: number;
+    end: number;
+    margin: number;
+    repeat: boolean;
+  })[] = [];
   for (const [i, row] of table.rows.entries()) {
     const at = pieces.get(row.id)?.[0];
     const page = at?.page ?? groups.at(-1)?.page ?? 0;
     const last = groups.at(-1);
-    if (last?.page === page) last.end = i + 1;
-    else groups.push({ page, start: i, end: i + 1, margin: at?.margin ?? 0, repeat: !!at?.repeat });
+    if (last?.page === page && last.column === at?.column) last.end = i + 1;
+    else
+      groups.push({
+        ...at,
+        page,
+        start: i,
+        end: i + 1,
+        margin: at?.margin ?? 0,
+        repeat: !!at?.repeat,
+      });
   }
   return groups;
 }

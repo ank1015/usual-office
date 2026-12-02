@@ -1,6 +1,7 @@
 import './table.css';
 import type { DocTableStyle } from '@usual-office/core';
 import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
+import { columnStyle } from '../columns.ts';
 import { Piece } from '../Piece.tsx';
 import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
 import { type TableGrid, cellsBetween } from './grid.ts';
@@ -100,28 +101,33 @@ export function TableBlock({
     });
   }
   return (
-    <table
-      className="doc-table"
-      aria-label="Document table"
-      style={{
-        width: width + 'pt',
-        marginTop: print ? 0 : part.margin,
-        marginLeft:
-          table.align === 'center' || table.align === 'right' ? 'auto' : (table.indent ?? 0) + 'pt',
-        marginRight: table.align === 'center' ? 'auto' : undefined,
-      }}
-    >
-      <colgroup>
-        {table.columns.map((w, i) => (
-          <col key={i} style={{ width: w + 'pt' }} />
-        ))}
-      </colgroup>
-      {part.repeat && (
-        <thead contentEditable={false} aria-label="Repeated header rows">
-          {rows(0, headerCount(table), true)}
-        </thead>
-      )}
-      <tbody>{rows(part.start, part.end, false)}</tbody>
-    </table>
+    <div style={columnStyle(part)}>
+      <table
+        className="doc-table"
+        aria-label="Document table"
+        style={{
+          width: width + 'pt',
+          maxWidth: 'var(--doc-table-max-width)',
+          marginTop: print || part.column !== undefined ? 0 : part.margin,
+          marginLeft:
+            table.align === 'center' || table.align === 'right'
+              ? 'auto'
+              : (table.indent ?? 0) + 'pt',
+          marginRight: table.align === 'center' ? 'auto' : undefined,
+        }}
+      >
+        <colgroup>
+          {table.columns.map((w, i) => (
+            <col key={i} style={{ width: (w / width) * 100 + '%' }} />
+          ))}
+        </colgroup>
+        {part.repeat && (
+          <thead contentEditable={false} aria-label="Repeated header rows">
+            {rows(0, headerCount(table), true)}
+          </thead>
+        )}
+        <tbody>{rows(part.start, part.end, false)}</tbody>
+      </table>
+    </div>
   );
 }
