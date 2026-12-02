@@ -3,6 +3,7 @@
 import type { Op, Paragraph } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
+import { guide, help } from '../src/index.ts';
 import { bookOf, metaOf, pageWorld, scriptWorld } from './harness.ts';
 
 const MEMO: Paragraph[] = [
@@ -455,6 +456,19 @@ describe('[AGENTS-DOCS-008] describing a document', () => {
       first: ['Launch plan', 'We ship in **March**.', '# Goals', '1. Fast', '2. Cheap'],
     });
     expect(result[1]).toEqual(result[0]);
+  });
+});
+
+describe('[AGENTS-DOCS-012] help for documents', () => {
+  test("help('docs') is the guide; the interfaces and run's description name documents", async () => {
+    const { run } = world();
+    expect(await run(`return help('docs');`)).toBe(guide('docs'));
+    expect(guide('docs')).toMatch(/^# Writing a document\n/);
+    expect(help()).toContain('docs');
+    expect(help('Doc')).toMatch(/^\/\*\*[\s\S]*interface Doc extends Tab \{/);
+    expect(help('Paragraph.insertParagraphAfter')).toContain('insertParagraphAfter(text: string');
+    expect(guide('run')).toContain("help('docs')");
+    expect(guide('run')).toContain('addDoc(name, {markdown?})');
   });
 });
 
