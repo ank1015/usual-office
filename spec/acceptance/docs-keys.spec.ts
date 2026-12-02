@@ -108,6 +108,26 @@ for (const zoom of [50, 100, 150]) {
   });
 }
 
+test('[DOCS-KEY-002] the gap between pages of one paragraph keeps its original selection', async ({
+  page,
+}) => {
+  const line = 'Alpha beta gamma '.repeat(400);
+  await newDocument(page);
+  await page.keyboard.insertText(line);
+  const footer = margin(page, 'Footer, page 1');
+  const header = margin(page, 'Header, page 2');
+  await expect(header).toBeAttached();
+  await at(page, 0, 2);
+  await key(page, 'Shift+ArrowRight');
+  await footer.scrollIntoViewIfNeeded();
+  const a = await footer.boundingBox();
+  const b = await header.boundingBox();
+  if (!a || !b) throw new Error('Expected the two paper edges');
+  await page.mouse.click(a.x + a.width / 2, (a.y + a.height + b.y) / 2);
+  await page.keyboard.type('Q');
+  await expect(paragraphs(page).first()).toContainText('AlQha beta gamma');
+});
+
 test('[DOCS-KEY-001] the left margin selects one wrapped line and the right places the caret', async ({
   page,
 }) => {

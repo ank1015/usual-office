@@ -31,6 +31,7 @@ import {
   measureLines,
   piecesById,
   placeAtPoint,
+  pageSelection,
   readSelection,
   selectionOfRange,
   writeSelection,
@@ -157,6 +158,7 @@ const keptSelection = () => docView().selection;
 export class DocController {
   readonly #host: Host;
   #drawn: Drawn | undefined;
+  #beforeMarginClick: DocSelection | undefined;
   #root: HTMLDivElement | null = null;
   /** After a change not drawn yet: the workbook is read for the document, not what is drawn. */
   #stale = false;
@@ -743,7 +745,11 @@ export class DocController {
   // ---- The DOM's events.
 
   /** Listens to the text drawn in `root`, and to clicks on the pages over `content`. */
-  attach(root: HTMLDivElement | null, content: HTMLDivElement | null): () => void {
+  attach(
+    root: HTMLDivElement | null,
+    content: HTMLDivElement | null,
+    canvas?: HTMLElement | null,
+  ): () => void {
     this.#root = root;
     if (root === null || content === null) return () => undefined;
     const listen: [EventTarget, string, (e: never) => void][] = [
@@ -760,7 +766,7 @@ export class DocController {
       [root, 'dragstart', (e: Event) => e.preventDefault()],
       [content, 'dragover', this.#pictureDragOver],
       [content, 'drop', this.#dropPictures],
-      [content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
+      [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
@@ -1182,24 +1188,44 @@ export class DocController {
   /** A click on a page off the text (its margins, under its last line): the nearest place in it. */
   #pageDown(e: MouseEvent, content: HTMLElement) {
     const root = this.#root;
-    if (root === null || e.button !== 0 || root.contains(e.target as Node)) return;
+    const target = e.target;
+    if (!root || e.button !== 0 || !(target instanceof Element) || e.defaultPrevented) return;
     if (
-      e.target instanceof Element &&
-      e.target.closest(
-        '.doc-margin, .doc-note, .doc-review-card, .doc-contents, button, [contenteditable=true]',
+      target.closest(
+        '.doc-ruler, .doc-note, .doc-review-card, .doc-contents, button, input, [data-sheet-table]',
       )
     )
       return;
+    const margin = target.closest('.doc-margin');
+    if (margin && !root.classList.contains('doc-body-input')) return;
+    if (root.contains(target) && target.closest('p[data-p], table')) return;
+
+    const paper = content.ownerDocument
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((layer) => layer.classList.contains('doc-page'))
+      ?.getBoundingClientRect();
+    if (!paper) {
+      e.preventDefault();
+      this.focusText();
+      return;
+    }
+    if (!root.classList.contains('doc-body-input')) return;
     e.preventDefault();
-    // Others' carets let the point through to the text under them.
+    if (margin && e.detail === 2 && this.#beforeMarginClick) {
+      // The first click placed a body caret. Escape from the margin returns to the
+      // selection that preceded the entire double-click.
+      this.#keep(this.#beforeMarginClick);
+      this.focusText();
+      return;
+    }
+    const previous = this.#selection();
+    this.#beforeMarginClick = margin && e.detail === 1 ? previous : undefined;
     content.dataset['picking'] = 'true';
-    const place = placeAtPoint(root, e.clientX, e.clientY);
+    const hit = pageSelection(root, paper, e.clientX, e.clientY, e.shiftKey);
     delete content.dataset['picking'];
     root.focus({ preventScroll: true });
-    if (place === undefined) return;
-    const at = e.shiftKey
-      ? { anchor: this.#selection()?.anchor ?? place, focus: place }
-      : caretAt(place);
+    if (!hit) return;
+    const at = e.shiftKey && previous ? { anchor: previous.anchor, focus: hit.focus } : hit;
     this.#keep(at);
     writeSelection(root, at);
   }

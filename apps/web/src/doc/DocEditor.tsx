@@ -112,7 +112,7 @@ export function DocEditor() {
     const target = activeSurface
       ? content.current?.querySelector<HTMLDivElement>('[data-active-surface]')
       : root.current;
-    const detach = control.attach(target ?? null, content.current);
+    const detach = control.attach(target ?? null, content.current, canvas.current);
     if (!document.activeElement?.closest('.doc-find')) control.focusText();
     return detach;
   }, [control, activeSurface]);

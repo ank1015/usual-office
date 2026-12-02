@@ -167,13 +167,16 @@ export function rangeOf(
 
 /** The place nearest a point on the screen, in the text. */
 export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | undefined {
-  const pieces = [...root.querySelectorAll<HTMLElement>('p[data-p]')];
-  if (pieces.length === 0) return undefined;
-  // The piece nearest the point up and down, the point brought inside it.
-  let best = pieces[0] as HTMLElement;
+  const piece = nearestPiece(root, x, y);
+  return piece && placeInPiece(root, piece, x, y);
+}
+
+function nearestPiece(root: HTMLElement, x: number, y: number, paper?: DOMRect) {
+  let best: HTMLElement | undefined;
   let distance = Infinity;
-  for (const piece of pieces) {
+  for (const piece of root.querySelectorAll<HTMLElement>('p[data-p]')) {
     const box = piece.getBoundingClientRect();
+    if (paper && (box.bottom <= paper.top || box.top >= paper.bottom)) continue;
     const dy = Math.max(0, box.top - y, y - box.bottom);
     const dx = Math.max(0, box.left - x, x - box.right);
     const d = Math.hypot(dx, dy);
@@ -183,6 +186,15 @@ export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | u
     }
     if (d === 0) break;
   }
+  return best;
+}
+
+function placeInPiece(
+  root: HTMLElement,
+  best: HTMLElement,
+  x: number,
+  y: number,
+): Place | undefined {
   const box = best.getBoundingClientRect();
   const inX = Math.min(Math.max(x, box.left + 1), box.right - 1);
   const inY = Math.min(Math.max(y, box.top + 1), box.bottom - 1);
@@ -199,6 +211,39 @@ export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | u
     paragraph: best.dataset['p'] ?? '',
     at: y > box.bottom ? numberOf(best, 'to') : numberOf(best, 'from'),
   };
+}
+
+/** Page chrome resolves only to text drawn on that sheet of paper. */
+export function pageSelection(
+  root: HTMLElement,
+  paper: DOMRect,
+  x: number,
+  y: number,
+  extend: boolean,
+) {
+  const piece = nearestPiece(root, x, y, paper);
+  if (!piece) return;
+  const box = piece.getBoundingClientRect();
+  const paragraph = piece.dataset['p'] ?? '';
+  const edge = (key: string) => ({ paragraph, at: numberOf(piece, key) });
+  let focus: Place | undefined;
+  if (y < box.top) focus = edge('from');
+  else if (y >= box.bottom) focus = edge('to');
+  else if (x < box.left) {
+    const scale = box.width / (piece.offsetWidth || box.width);
+    const lines = measureLines([piece], scale);
+    let bottom = box.top;
+    let line = 0;
+    while (line < lines.heights.length - 1 && (bottom += (lines.heights[line] ?? 0) * scale) <= y)
+      line++;
+    focus = { paragraph, at: lines.start(line) ?? numberOf(piece, 'from') };
+    if (!extend)
+      return {
+        anchor: focus,
+        focus: { paragraph, at: lines.start(line + 1) ?? numberOf(piece, 'to') },
+      };
+  } else focus = placeInPiece(root, piece, x, y);
+  return focus && { anchor: focus, focus };
 }
 
 type Box = { top: number; bottom: number };
