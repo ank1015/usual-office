@@ -70,25 +70,29 @@ interface Workbook {
   readonly access: 'edit' | 'view';
 
   /** Every tab, in order. */
-  readonly tabs: (Sheet | Page)[];
+  readonly tabs: (Sheet | Page | Doc)[];
   readonly sheets: Sheet[];
   readonly pages: Page[];
+  readonly docs: Doc[];
   /** Any tab, by name (any case) or ID. Throws, naming the tabs, if there is none. */
-  tab(nameOrId: string): Sheet | Page;
-  /** Throws if there is none, or it is a page. */
+  tab(nameOrId: string): Sheet | Page | Doc;
+  /** Throws if there is none, or it is a tab of another kind. */
   sheet(nameOrId: string): Sheet;
-  /** Throws if there is none, or it is a sheet. */
   page(nameOrId: string): Page;
+  doc(nameOrId: string): Doc;
   /** Placed last, or at `at` (from 0). */
   addSheet(name: string, options?: { at?: number }): Sheet;
   addPage(name: string, options?: { html?: string; at?: number }): Page;
+  /** A document, written from `markdown` (help("docs")), or one empty paragraph. */
+  addDoc(name: string, options?: { markdown?: string; at?: number }): Doc;
 
   /** A range anywhere, by an address that names its sheet ("Data!A1:B9") or a defined name. */
   range(address: string): Range;
 
   /**
    * What is in the workbook, in short: start here. Each sheet's used range, its blocks of data
-   * with their headers, tables, charts and errors; each page's size.
+   * with their headers, tables, charts and errors; each page's size; each document's words,
+   * headings and first paragraphs.
    */
   describe(): WorkbookDescription;
 
@@ -122,11 +126,16 @@ interface PageDescription {
   size: number;
 }
 
-/** A document: this API reads and writes no more of it than its tab. */
 interface DocDescription {
   name: string;
   kind: 'doc';
   hidden: boolean;
+  paragraphs: number;
+  words: number;
+  /** Its Title and headings, in order (the first 50). */
+  outline: { index: number; style: string; text: string }[];
+  /** Its first paragraphs with text, as Markdown, each cut short. */
+  first: string[];
 }
 
 /** What a change broke: formulas that now show an error because of it. */
@@ -558,6 +567,180 @@ interface Thread {
   resolve(): void;
 }
 
+// ─── Documents ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A document: paragraphs of text, laid out on pages as in Word. Each paragraph has an ID that
+ * stays as text around it changes; a place in it is an offset in its text (from 0, as
+ * JavaScript counts a string). help("docs") says how to write one that looks finished.
+ */
+interface Doc extends Tab {
+  readonly kind: 'doc';
+  readonly paragraphs: Paragraph[];
+  /** By its ID, or its index (from 0). Throws if there is none. */
+  paragraph(idOrIndex: string | number): Paragraph;
+  /** Its paragraphs' text, joined by "\n". */
+  readonly text: string;
+  /** All of it as Markdown (help("docs")): headings, lists, quotes, bold, italic… */
+  readonly markdown: string;
+  /**
+   * Writes it whole, from Markdown. Paragraphs written as they were keep their IDs (and what
+   * Markdown cannot say: alignment, colours); one whose text changed keeps its ID too.
+   */
+  setMarkdown(markdown: string): void;
+  /**
+   * Puts the paragraphs `markdown` writes after a paragraph (its handle, ID or index), before
+   * one, or at the end; in a document of one empty paragraph (as made), in its place.
+   */
+  insertMarkdown(
+    markdown: string,
+    options?: { after?: Paragraph | string | number; before?: Paragraph | string | number },
+  ): Paragraph[];
+  /** A paragraph at the end (Normal unless `style` is given); in a document as made, its first. */
+  appendParagraph(text: string, options?: { style?: string }): Paragraph;
+  /** Where `text` is, in any case unless `matchCase`; at most 1000. Text is found in one paragraph. */
+  find(text: string, options?: { matchCase?: boolean; wholeWord?: boolean }): TextRange[];
+  /**
+   * Replaces `text`, the replacement taking the marks of what it replaces; refused if it is
+   * there more than once, without `all`. Gives back how many it replaced.
+   */
+  replace(
+    text: string,
+    replacement: string,
+    options?: { all?: boolean; matchCase?: boolean; wholeWord?: boolean },
+  ): number;
+  /** The styles its paragraphs may have, with their looks. */
+  readonly styles: DocStyle[];
+  /** What is in it, in short: its words, headings and first paragraphs. */
+  describe(): DocDescription;
+}
+
+interface Paragraph {
+  readonly id: string;
+  /** Its place in the document, from 0. */
+  readonly index: number;
+  /** One line: a paragraph has no line breaks. */
+  readonly text: string;
+  /**
+   * "Normal", "Title", "Subtitle", "Heading 1"–"Heading 6", "Quote" or "No Spacing".
+   * `paragraph.style = …` does what setStyle does.
+   */
+  get style(): string;
+  set style(style: string);
+  /** Its list and level, or null. */
+  readonly list: ListFormat | null;
+  /** What a list paragraph shows before its text ("•", "3.", "b)"), or null. */
+  readonly label: string | null;
+  /** Its text in pieces by their marks. */
+  readonly runs: Run[];
+  /** As Markdown, by itself. */
+  readonly markdown: string;
+  /** As it shows: what it sets, else its list's indents, else its style's. Points. */
+  readonly align: 'left' | 'center' | 'right' | 'justify';
+  readonly indentLeft: number;
+  readonly indentRight: number;
+  /** Below 0, its first line hangs. */
+  readonly indentFirst: number;
+  readonly spaceBefore: number;
+  readonly spaceAfter: number;
+  /** A multiple of a line: 1, 1.15, 2. */
+  readonly lineSpacing: number;
+
+  /** Its text, as the smallest edit that makes it: what is kept keeps its marks. */
+  setText(text: string): void;
+  /** At `at`, with `marks` (and no others) if given, else those of the text before it. */
+  insertText(at: number, text: string, marks?: TextMarks): void;
+  appendText(text: string, marks?: TextMarks): void;
+  setStyle(style: string): void;
+  /** Sets only what is given; null takes a setting out (back to its style's). */
+  setFormat(format: ParagraphFormat): void;
+  /** Marks on its text from `from` to `to`; null takes a mark out (back to its style's). */
+  formatText(from: number, to: number, marks: TextMarks): void;
+  /**
+   * A paragraph after this one, as Enter at its end then typing: this one's style (after a
+   * heading, Normal) and its list. With `style`, that style, in no list.
+   */
+  insertParagraphAfter(text: string, options?: { style?: string }): Paragraph;
+  /** A document keeps one paragraph: the last is emptied instead. */
+  delete(): void;
+  /** Its text from `from` (0 if not given) to `to` (its end if not given). */
+  range(from?: number, to?: number): TextRange;
+}
+
+/** A piece of a paragraph's text, as found or as asked for. */
+interface TextRange {
+  readonly paragraph: Paragraph;
+  readonly from: number;
+  readonly to: number;
+  readonly text: string;
+  /** Null takes a mark out. */
+  setFormat(marks: TextMarks): void;
+  /** Its text replaced, with the marks of what was there. */
+  replace(text: string): void;
+  delete(): void;
+}
+
+/** A run of text and its marks; a mark left out is its paragraph's style's. */
+interface Run extends TextMarks {
+  text: string;
+}
+
+/** Each part is optional; null takes it out (where marks are set). */
+interface TextMarks {
+  bold?: boolean | null;
+  italic?: boolean | null;
+  underline?: boolean | null;
+  strike?: boolean | null;
+  script?: 'sub' | 'super' | null;
+  /** "Calibri", "Georgia", "Consolas" (code)… */
+  font?: string | null;
+  /** In points. */
+  size?: number | null;
+  /** Hex: "#1F3763". */
+  color?: string | null;
+  highlight?: string | null;
+}
+
+/** Each part is optional; null takes it out. Points, except lineSpacing. */
+interface ParagraphFormat {
+  align?: 'left' | 'center' | 'right' | 'justify' | null;
+  indentLeft?: number | null;
+  indentRight?: number | null;
+  indentFirst?: number | null;
+  spaceBefore?: number | null;
+  spaceAfter?: number | null;
+  lineSpacing?: number | null;
+  list?: ListFormat | null;
+}
+
+/**
+ * A bullet or numbered list, at its level (0 to 8; 0 if not given). `bullet` is its character
+ * ("•", "○", "▪" by level); `format` is "1.", "1)", "(1)", "a.", "a)", "(a)", "A.", "A)",
+ * "i.", "i)", "I." or "I)" ("1.", "a.", "i." by level).
+ */
+type ListFormat =
+  | { kind: 'bullet'; level?: number; bullet?: string }
+  | { kind: 'number'; level?: number; format?: string };
+
+/** How a style looks, unless a paragraph or its text sets otherwise. Points. */
+interface DocStyle {
+  name: string;
+  font: string;
+  size: number;
+  color: string;
+  bold?: boolean;
+  italic?: boolean;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  spaceBefore: number;
+  spaceAfter: number;
+  lineSpacing: number;
+  indentLeft?: number;
+  indentRight?: number;
+  letterSpacing?: number;
+  /** The style Enter gives the paragraph after one of this style. */
+  next?: string;
+}
+
 // ─── What a page's JavaScript has ───────────────────────────────────────────────────────────
 
 /**
@@ -574,6 +757,8 @@ interface PageWorkbook {
   readonly sheets: Promise<PageSheet[]>;
   sheet(name: string): PageSheet;
   range(address: string): PageRange;
+  /** A document, to read. */
+  doc(name: string): PageDoc;
   /** Calls `listener` after each change to the workbook, by anyone. Gives a function to stop. */
   onChange(listener: () => void): () => void;
 }
@@ -613,4 +798,24 @@ interface PageTable {
   column(header: string): PageRange;
   /** Only as the person clicks or types. */
   addRows(rows: (Value[] | Record<string, Value>)[]): Promise<void>;
+}
+
+/** Pages: a document, read only. */
+interface PageDoc {
+  readonly name: string;
+  readonly text: Promise<string>;
+  readonly markdown: Promise<string>;
+  /** Each as it is read: the same properties as a script's Paragraph has. */
+  readonly paragraphs: Promise<PageParagraph[]>;
+}
+
+interface PageParagraph {
+  readonly id: string;
+  readonly index: number;
+  readonly text: string;
+  readonly style: string;
+  readonly list: ListFormat | null;
+  readonly label: string | null;
+  readonly runs: Run[];
+  readonly markdown: string;
 }

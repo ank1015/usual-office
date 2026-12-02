@@ -84,10 +84,15 @@ const HANDLES = [
   'PageSheet',
   'PageRange',
   'PageTable',
+  'Doc',
+  'Paragraph',
+  'TextRange',
+  'PageDoc',
+  'PageParagraph',
 ];
 
 test('every member of the API is used in a test of this package', () => {
-  const tests = ['script', 'tabs', 'looks', 'tables', 'pages', 'page-mode']
+  const tests = ['script', 'tabs', 'looks', 'tables', 'pages', 'page-mode', 'docs', 'markdown']
     .map((name) => readFileSync(join(import.meta.dirname, `${name}.test.ts`), 'utf8'))
     .join('\n');
   const members = HANDLES.flatMap((name) => {

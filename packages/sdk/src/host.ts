@@ -18,8 +18,12 @@ import {
   type ConditionalRule,
   CoreError,
   type DefinedName,
+  type Doc,
   engineVersion,
+  type MarkChanges,
   type Op,
+  type Paragraph,
+  type ParagraphChanges,
   type Range,
   type SheetInfo,
   type TableView,
@@ -56,6 +60,26 @@ import {
   validationOf,
 } from './looks.ts';
 import { checkOperation } from './ops.ts';
+import {
+  countWords,
+  findIn,
+  isBlank,
+  MARKS,
+  paragraphsOf,
+  replaceEdits,
+  SETTINGS,
+  shownSettings,
+  textEdits,
+  textOf,
+  writeBlocks,
+} from './docs.ts';
+import {
+  type Block,
+  markdownBlocks,
+  docMarkdown,
+  paragraphKey,
+  paragraphMarkdown,
+} from './markdown.ts';
 import { carryIds, elementAt, elementEdits, sitesNotAllowed, withoutIds } from './pages.ts';
 
 /** A workbook as the host is given it. */
@@ -113,6 +137,11 @@ type Ref = {
   name?: string;
   rule?: string;
   thread?: string;
+  paragraph?: string;
+  from?: number;
+  to?: number;
+  /** A text range's text when it was found: a change to it checks it is still there. */
+  text?: string;
 };
 
 type Resolved = { open: Open; sheet: SheetInfo; range: Range; size: Size };
@@ -286,7 +315,7 @@ export class ScriptHost {
     if (found.kind !== 'sheet') {
       fail(
         found.kind === 'doc'
-          ? `"${found.name}" is a document, not a sheet: it has no cells.`
+          ? `"${found.name}" is a document, not a sheet: it has no cells. workbook.doc("${found.name}") gives it.`
           : `"${found.name}" is a page, not a sheet: it has no cells. workbook.page("${found.name}") gives it.`,
       );
     }
@@ -298,8 +327,19 @@ export class ScriptHost {
     if (found.kind !== 'html') {
       fail(
         found.kind === 'doc'
-          ? `"${found.name}" is a document, not a page.`
+          ? `"${found.name}" is a document, not a page. workbook.doc("${found.name}") gives it.`
           : `"${found.name}" is a sheet, not a page. workbook.sheet("${found.name}") gives it.`,
+      );
+    }
+    return found;
+  }
+
+  docOf(open: Open, nameOrId: unknown): SheetInfo {
+    const found = this.tabOf(open, nameOrId);
+    if (found.kind !== 'doc') {
+      const kind = kindOf(found);
+      fail(
+        `"${found.name}" is a ${kind}, not a document. workbook.${kind}("${found.name}") gives it.`,
       );
     }
     return found;
@@ -727,7 +767,7 @@ function describeTab(open: Open, tab: SheetInfo) {
       size: withoutIds(open.book.page(tab.id).html).length,
     };
   }
-  if (tab.kind === 'doc') return { name: tab.name, kind: 'doc' as const, hidden: tab.hidden };
+  if (tab.kind === 'doc') return describeDoc(open, tab);
   return describeSheet(open, tab);
 }
 
@@ -1371,6 +1411,239 @@ function sortKeys(r: Resolved, by: unknown): { column: number; ascending: boolea
   });
 }
 
+// ─── Documents ──────────────────────────────────────────────────────────────────────────────
+
+/** The most text ranges find gives. */
+const MAX_FOUND_TEXT = 1000;
+/** How many of a document's first paragraphs, and headings, its description gives. */
+const FIRST_PARAGRAPHS = 5;
+const MAX_OUTLINE = 50;
+
+function docRef(h: ScriptHost, args: unknown[]): { open: Open; tab: SheetInfo; doc: Doc } {
+  const ref = args[0] as Ref;
+  const open = h.open(ref.wb);
+  const tab = h.docOf(open, ref.tab);
+  return { open, tab, doc: open.book.doc(tab.id) };
+}
+
+function paragraphRef(
+  h: ScriptHost,
+  args: unknown[],
+): { open: Open; tab: SheetInfo; doc: Doc; p: Paragraph; index: number } {
+  const ref = args[0] as Ref;
+  const { open, tab, doc } = docRef(h, args);
+  const index = doc.paragraphs.findIndex((p) => p.id === ref.paragraph);
+  const p = doc.paragraphs[index];
+  if (p === undefined) {
+    fail('The paragraph is not in the document any more: read doc.paragraphs again.');
+  }
+  return { open, tab, doc, p, index };
+}
+
+/** A text range, its text checked to be still where it was found. */
+function rangeRef(h: ScriptHost, args: unknown[]) {
+  const ref = args[0] as Ref;
+  const found = paragraphRef(h, args);
+  const from = ref.from ?? 0;
+  const to = ref.to ?? 0;
+  const text = textOf(found.p);
+  if (to > text.length || (ref.text !== undefined && text.slice(from, to) !== ref.text)) {
+    fail(
+      `The text "${clip(ref.text ?? '')}" is not where it was found any more: a change before it moved it. Find it again (doc.find), or change ranges from the last to the first.`,
+    );
+  }
+  return { ...found, from, to };
+}
+
+/** A paragraph's text as given: no line breaks or tabs. */
+function lineOf(value: unknown, what: string): string {
+  const text = str(value, what);
+  if (/[\n\r\t]/.test(text)) {
+    fail(
+      `${what} has no line breaks or tabs: a paragraph is one line of text. For more paragraphs, use insertParagraphAfter, or doc.insertMarkdown.`,
+    );
+  }
+  return text;
+}
+
+/** An offset in a paragraph's text, from 0 to its length. */
+function offset(value: unknown, what: string, length: number): number {
+  const at = int(value, what, 0);
+  if (at > length) fail(`${what} (${at}) is past the paragraph's end: its text is ${length} long.`);
+  return at;
+}
+
+/** A style a document has, by its name in any case. */
+function styleNamed(open: Open, name: unknown): string {
+  const wanted = str(name, 'A style');
+  const styles = open.book.docStyles();
+  const found = styles.find((s) => s.name.toLowerCase() === wanted.trim().toLowerCase());
+  if (found === undefined) {
+    fail(`There is no style "${wanted}". The styles are: ${quoted(styles.map((s) => s.name))}.`);
+  }
+  return found.name;
+}
+
+const MARK_NAMES: readonly string[] = MARKS;
+const SETTING_NAMES: readonly string[] = SETTINGS;
+
+/** Marks as a script gives them: to type text with (`null` left out), or to set (`null` takes out). */
+function marksArg(value: unknown, what: string, setting: boolean): Record<string, unknown> {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value))
+    fail(`${what} takes its marks as an object.`);
+  const out: Record<string, unknown> = {};
+  for (const [key, mark] of Object.entries(value as Record<string, unknown>)) {
+    if (!MARK_NAMES.includes(key)) {
+      const near = key === 'strikethrough' || key === 'strikeThrough' ? ' (strike, here)' : '';
+      fail(`There is no mark "${key}"${near}. The marks are: ${MARK_NAMES.join(', ')}.`);
+    }
+    if (mark === undefined || (mark === null && !setting)) continue;
+    out[key] = mark;
+  }
+  return out;
+}
+
+/** A paragraph's settings as a script gives them, each a value or `null` to take it out. */
+function settingsArg(value: unknown): ParagraphChanges {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    fail('setFormat takes its settings as an object: { align: "center" }.');
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, setting] of Object.entries(value as Record<string, unknown>)) {
+    if (!SETTING_NAMES.includes(key)) {
+      fail(`A paragraph has no setting "${key}". Its settings are: ${SETTING_NAMES.join(', ')}.`);
+    }
+    if (setting === undefined) continue;
+    if (key === 'list' && setting !== null) {
+      const list = setting as Record<string, unknown>;
+      if (typeof list !== 'object' || (list['kind'] !== 'bullet' && list['kind'] !== 'number')) {
+        fail(
+          'A list is { kind: "bullet" } or { kind: "number" }, with its level (from 0) if not 0.',
+        );
+      }
+      out[key] = { level: 0, ...list };
+      continue;
+    }
+    out[key] = setting;
+  }
+  return out as ParagraphChanges;
+}
+
+/** A paragraph as a script reads it all at once (a page's `paragraphs`, a description). */
+function paragraphData(p: Paragraph, index: number) {
+  return {
+    id: p.id,
+    index,
+    text: textOf(p),
+    style: p.style,
+    list: p.list ?? null,
+    label: p.label ?? null,
+    runs: p.runs ?? [],
+    markdown: paragraphMarkdown(p),
+  };
+}
+
+/** Where a paragraph is put: after the one `after` names, or before the one `before` names. */
+function anchorOf(doc: Doc, options: Record<string, unknown>): string | null {
+  const named = (value: unknown, what: string) => {
+    const index =
+      typeof value === 'number'
+        ? value
+        : doc.paragraphs.findIndex((p) => p.id === str(value, what));
+    if (!Number.isInteger(index) || index < 0 || index >= doc.paragraphs.length) {
+      fail(
+        `${what} names no paragraph: give a paragraph, its ID or its index (from 0; the document has ${plural(doc.paragraphs.length, 'paragraph')}).`,
+      );
+    }
+    return index;
+  };
+  if (options['after'] !== undefined && options['before'] !== undefined) {
+    fail('Give after or before, not both.');
+  }
+  if (options['before'] !== undefined) {
+    const index = named(options['before'], 'before');
+    return index === 0 ? null : (doc.paragraphs[index - 1]?.id ?? null);
+  }
+  if (options['after'] !== undefined) {
+    return doc.paragraphs[named(options['after'], 'after')]?.id ?? null;
+  }
+  return doc.paragraphs.at(-1)?.id ?? null;
+}
+
+/**
+ * Writes a document as the script's Markdown: the smallest paragraph operations that make it
+ * (its paragraphs keep their IDs, and merge with a person's edit), else written whole.
+ */
+function writeDoc(h: ScriptHost, open: Open, tab: SheetInfo, blocks: Block[]): void {
+  const before = open.book.doc(tab.id).paragraphs;
+  const written = writeBlocks(tab.id, before, blocks, () => h.newId());
+  if (written.ops.length === 0) return;
+  if (h.mode === 'script' && open.meta.access === 'edit') {
+    const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
+    // The paragraph operations, kept only when they make what the script wrote.
+    const reverse = h.applyNow(open, written.ops);
+    const after = open.book.doc(tab.id).paragraphs;
+    const made =
+      after.length === written.ids.length &&
+      after.every(
+        (p, i) => p.id === written.ids[i] && paragraphKey(p) === paragraphKey(wanted[i] ?? p),
+      );
+    if (made) {
+      open.ops.push(...written.ops);
+      return;
+    }
+    h.applyNow(open, reverse);
+  }
+  h.change(open, [{ type: 'setDoc', sheet: tab.id, paragraphs: written.whole }]);
+}
+
+/** Puts new paragraphs after `after`; in a document as made (one empty paragraph), in its place. */
+function insertParagraphs(
+  h: ScriptHost,
+  open: Open,
+  tab: SheetInfo,
+  doc: Doc,
+  after: string | null,
+  paragraphs: Paragraph[],
+): { id: string }[] {
+  if (paragraphs.length === 0) return [];
+  const blank = isBlank(doc.paragraphs);
+  h.change(open, [
+    { type: 'insertParagraphs', sheet: tab.id, after: after ?? undefined, paragraphs },
+    ...(blank
+      ? [
+          {
+            type: 'removeParagraphs' as const,
+            sheet: tab.id,
+            paragraphs: doc.paragraphs.map((p) => p.id),
+          },
+        ]
+      : []),
+  ]);
+  return paragraphs.map((p) => ({ id: p.id }));
+}
+
+function describeDoc(open: Open, tab: SheetInfo) {
+  const paragraphs = open.book.doc(tab.id).paragraphs;
+  const texts = paragraphs.map(textOf);
+  return {
+    name: tab.name,
+    kind: 'doc' as const,
+    hidden: tab.hidden,
+    paragraphs: paragraphs.length,
+    words: countWords(texts.join('\n')),
+    outline: paragraphs
+      .map((p, index) => ({ index, style: p.style, text: clip(texts[index] ?? '', 100) }))
+      .filter((p) => p.style === 'Title' || p.style.startsWith('Heading '))
+      .slice(0, MAX_OUTLINE),
+    first: paragraphs
+      .filter((_, i) => texts[i] !== '')
+      .slice(0, FIRST_PARAGRAPHS)
+      .map((p) => clip(paragraphMarkdown(p), 160)),
+  };
+}
+
 // ─── The methods, by their wire names ───────────────────────────────────────────────────────
 
 type Method = (h: ScriptHost, args: unknown[]) => unknown;
@@ -1397,9 +1670,16 @@ const METHODS: Record<string, Method> = {
       .book.sheets()
       .filter((t) => t.kind === 'html')
       .map(brief),
+  'workbook.docs': (h, [ref]) =>
+    h
+      .open((ref as Ref).wb)
+      .book.sheets()
+      .filter((t) => t.kind === 'doc')
+      .map(brief),
   'workbook.tab': (h, [ref, name]) => brief(h.tabOf(h.open((ref as Ref).wb), name)),
   'workbook.sheet': (h, [ref, name]) => brief(h.sheetOf(h.open((ref as Ref).wb), name)),
   'workbook.page': (h, [ref, name]) => brief(h.pageOf(h.open((ref as Ref).wb), name)),
+  'workbook.doc': (h, [ref, name]) => brief(h.docOf(h.open((ref as Ref).wb), name)),
   'workbook.addSheet': (h, [ref, name, opts]) => {
     const open = h.open((ref as Ref).wb);
     const id = h.newId();
@@ -1417,6 +1697,21 @@ const METHODS: Record<string, Method> = {
     h.change(open, [
       { type: 'addTab', id, name: str(name, "The page's name"), kind: 'html' },
       ...(html === undefined ? [] : [{ type: 'setPage' as const, sheet: id, html }]),
+      ...placed(open, id, o['at']),
+    ]);
+    return brief(find(open, id));
+  },
+  'workbook.addDoc': (h, [ref, name, opts]) => {
+    const open = h.open((ref as Ref).wb);
+    const o = optionsOf(opts, 'addDoc');
+    const id = h.newId();
+    const markdown =
+      o['markdown'] === undefined ? undefined : str(o['markdown'], "The document's markdown");
+    const paragraphs =
+      markdown === undefined ? [] : paragraphsOf(markdownBlocks(markdown), () => h.newId());
+    h.change(open, [
+      { type: 'addTab', id, name: str(name, "The document's name"), kind: 'doc' },
+      ...(paragraphs.length === 0 ? [] : [{ type: 'setDoc' as const, sheet: id, paragraphs }]),
       ...placed(open, id, o['at']),
     ]);
     return brief(find(open, id));
@@ -1800,6 +2095,269 @@ const METHODS: Record<string, Method> = {
       ? current.split(oldText).join(newText)
       : current.replace(oldText, () => newText);
     return writePage(h, open, tab, next);
+  },
+
+  // Doc
+  'doc.paragraphs': (h, args) => docRef(h, args).doc.paragraphs.map(paragraphData),
+  'doc.paragraph': (h, [ref, idOrIndex]) => {
+    const { doc } = docRef(h, [ref]);
+    const p =
+      typeof idOrIndex === 'number'
+        ? doc.paragraphs[idOrIndex]
+        : doc.paragraphs.find((q) => q.id === str(idOrIndex, "A paragraph's ID or index"));
+    if (p === undefined) {
+      fail(
+        `There is no paragraph ${JSON.stringify(idOrIndex)}: the document has ${plural(doc.paragraphs.length, 'paragraph')} (indexes from 0).`,
+      );
+    }
+    return { id: p.id };
+  },
+  'doc.text': (h, args) => docRef(h, args).doc.paragraphs.map(textOf).join('\n'),
+  'doc.markdown': (h, args) => docMarkdown(docRef(h, args).doc.paragraphs),
+  'doc.setMarkdown': (h, args) => {
+    const { open, tab } = docRef(h, args);
+    writeDoc(h, open, tab, markdownBlocks(str(args[1], 'The markdown')));
+    return null;
+  },
+  'doc.insertMarkdown': (h, args) => {
+    const { open, tab, doc } = docRef(h, args);
+    const blocks = markdownBlocks(str(args[1], 'The markdown'));
+    const after = anchorOf(doc, optionsOf(args[2], 'insertMarkdown'));
+    return insertParagraphs(
+      h,
+      open,
+      tab,
+      doc,
+      after,
+      paragraphsOf(blocks, () => h.newId()),
+    );
+  },
+  'doc.appendParagraph': (h, args) => {
+    const { open, tab, doc } = docRef(h, args);
+    const text = lineOf(args[1], "The paragraph's text");
+    const o = optionsOf(args[2], 'appendParagraph');
+    const style = o['style'] === undefined ? 'Normal' : styleNamed(open, o['style']);
+    const p: Paragraph = { id: h.newId(), style, runs: text === '' ? [] : [{ text }] };
+    return insertParagraphs(h, open, tab, doc, doc.paragraphs.at(-1)?.id ?? null, [p])[0];
+  },
+  'doc.find': (h, args) => {
+    const { doc } = docRef(h, args);
+    const text = str(args[1], 'The text to find');
+    if (text === '') fail('find needs the text to find: it is empty.');
+    return findIn(doc.paragraphs, text, optionsOf(args[2], 'find'), MAX_FOUND_TEXT);
+  },
+  'doc.replace': (h, args) => {
+    const { open, tab, doc } = docRef(h, args);
+    const text = str(args[1], 'The text to find');
+    if (text === '') fail('replace needs the text to find: it is empty.');
+    const replacement = lineOf(args[2], 'The replacement');
+    const o = optionsOf(args[3], 'replace');
+    const found = findIn(doc.paragraphs, text, o, Number.MAX_SAFE_INTEGER);
+    if (found.length > 1 && o['all'] !== true) {
+      fail(
+        `"${clip(text)}" is in the document ${found.length} times: give more of it, so that it is there once, or { all: true } to replace each.`,
+      );
+    }
+    const ops: Op[] = [];
+    // From the last to the first, so that each one's offsets are still where it was found.
+    for (const f of found.toReversed()) {
+      const p = doc.paragraphs.find((q) => q.id === f.paragraph);
+      if (p !== undefined) ops.push(...replaceEdits(tab.id, p, f.from, f.to, replacement));
+    }
+    h.change(open, ops);
+    return found.length;
+  },
+  'doc.styles': (h, args) => {
+    docRef(h, args);
+    return h.open((args[0] as Ref).wb).book.docStyles();
+  },
+  'doc.describe': (h, args) => {
+    const { open, tab } = docRef(h, args);
+    return describeDoc(open, tab);
+  },
+
+  // Paragraph
+  'paragraph.info': (h, args) => {
+    const { p } = paragraphRef(h, args);
+    return { id: p.id, style: p.style, text: clip(textOf(p), 100) };
+  },
+  'paragraph.index': (h, args) => paragraphRef(h, args).index,
+  'paragraph.text': (h, args) => textOf(paragraphRef(h, args).p),
+  'paragraph.style': (h, args) => paragraphRef(h, args).p.style,
+  'paragraph.list': (h, args) => paragraphRef(h, args).p.list ?? null,
+  'paragraph.label': (h, args) => paragraphRef(h, args).p.label ?? null,
+  'paragraph.runs': (h, args) => paragraphRef(h, args).p.runs ?? [],
+  'paragraph.markdown': (h, args) => paragraphMarkdown(paragraphRef(h, args).p),
+  ...Object.fromEntries(
+    (
+      [
+        'align',
+        'indentLeft',
+        'indentRight',
+        'indentFirst',
+        'spaceBefore',
+        'spaceAfter',
+        'lineSpacing',
+      ] as const
+    ).map((name): [string, Method] => [
+      `paragraph.${name}`,
+      (h, args) => {
+        const { open, p } = paragraphRef(h, args);
+        const style = open.book.docStyles().find((s) => s.name === p.style);
+        return shownSettings(p, style)[name];
+      },
+    ]),
+  ),
+  'paragraph.setText': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    h.change(open, textEdits(tab.id, p, lineOf(args[1], "The paragraph's text")));
+    return null;
+  },
+  'paragraph.insertText': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const at = offset(args[1], 'at', textOf(p).length);
+    const text = lineOf(args[2], 'The text');
+    if (text === '') return null;
+    const marks = args[3] === undefined ? undefined : marksArg(args[3], 'insertText', false);
+    h.change(open, [
+      {
+        type: 'insertText',
+        sheet: tab.id,
+        paragraph: p.id,
+        at,
+        text,
+        ...(marks === undefined ? {} : { marks }),
+      },
+    ]);
+    return null;
+  },
+  'paragraph.appendText': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const text = lineOf(args[1], 'The text');
+    if (text === '') return null;
+    const marks = args[2] === undefined ? undefined : marksArg(args[2], 'appendText', false);
+    h.change(open, [
+      {
+        type: 'insertText',
+        sheet: tab.id,
+        paragraph: p.id,
+        at: textOf(p).length,
+        text,
+        ...(marks === undefined ? {} : { marks }),
+      },
+    ]);
+    return null;
+  },
+  'paragraph.setStyle': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const style = styleNamed(open, args[1]);
+    if (style !== p.style)
+      h.change(open, [{ type: 'setParagraph', sheet: tab.id, paragraph: p.id, style }]);
+    return null;
+  },
+  'paragraph.setFormat': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const settings = settingsArg(args[1]);
+    if (Object.keys(settings).length > 0) {
+      h.change(open, [{ type: 'setParagraph', sheet: tab.id, paragraph: p.id, settings }]);
+    }
+    return null;
+  },
+  'paragraph.formatText': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const length = textOf(p).length;
+    const from = offset(args[1], 'from', length);
+    const to = offset(args[2], 'to', length);
+    if (to < from) fail(`to (${to}) is before from (${from}).`);
+    const marks = marksArg(args[3], 'formatText', true) as MarkChanges;
+    if (to > from && Object.keys(marks).length > 0) {
+      h.change(open, [{ type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks }]);
+    }
+    return null;
+  },
+  'paragraph.insertParagraphAfter': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const text = lineOf(args[1], "The paragraph's text");
+    const o = optionsOf(args[2], 'insertParagraphAfter');
+    const id = h.newId();
+    if (o['style'] !== undefined) {
+      const style = styleNamed(open, o['style']);
+      h.change(open, [
+        {
+          type: 'insertParagraphs',
+          sheet: tab.id,
+          after: p.id,
+          paragraphs: [{ id, style, runs: text === '' ? [] : [{ text }] }],
+        },
+      ]);
+      return { id };
+    }
+    // As Enter at its end, then typing: its style (or the one after it) and its list.
+    h.change(open, [
+      { type: 'splitParagraph', sheet: tab.id, paragraph: p.id, at: textOf(p).length, id },
+      ...(text === ''
+        ? []
+        : [{ type: 'insertText' as const, sheet: tab.id, paragraph: id, at: 0, text }]),
+    ]);
+    return { id };
+  },
+  'paragraph.delete': (h, args) => {
+    const { open, tab, doc, p } = paragraphRef(h, args);
+    if (doc.paragraphs.length > 1) {
+      h.change(open, [{ type: 'removeParagraphs', sheet: tab.id, paragraphs: [p.id] }]);
+      return null;
+    }
+    // A document keeps one paragraph: the last is emptied, Normal.
+    const clear: ParagraphChanges = {};
+    for (const key of SETTINGS) if (p[key] !== undefined) clear[key] = null;
+    h.change(open, [
+      ...textEdits(tab.id, p, ''),
+      ...(p.style === 'Normal' && Object.keys(clear).length === 0
+        ? []
+        : [
+            {
+              type: 'setParagraph' as const,
+              sheet: tab.id,
+              paragraph: p.id,
+              style: 'Normal',
+              settings: clear,
+            },
+          ]),
+    ]);
+    return null;
+  },
+  'paragraph.range': (h, args) => {
+    const { p } = paragraphRef(h, args);
+    const length = textOf(p).length;
+    const from = args[1] === undefined ? 0 : offset(args[1], 'from', length);
+    const to = args[2] === undefined ? length : offset(args[2], 'to', length);
+    if (to < from) fail(`to (${to}) is before from (${from}).`);
+    return { from, to, text: textOf(p).slice(from, to) };
+  },
+
+  // TextRange
+  'textRange.text': (h, args) => {
+    const ref = args[0] as Ref;
+    const { p } = paragraphRef(h, args);
+    return textOf(p).slice(ref.from ?? 0, ref.to ?? 0);
+  },
+  'textRange.setFormat': (h, args) => {
+    const { open, tab, p, from, to } = rangeRef(h, args);
+    const marks = marksArg(args[1], 'setFormat', true) as MarkChanges;
+    if (to > from && Object.keys(marks).length > 0) {
+      h.change(open, [{ type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks }]);
+    }
+    return null;
+  },
+  'textRange.replace': (h, args) => {
+    const { open, tab, p, from, to } = rangeRef(h, args);
+    h.change(open, replaceEdits(tab.id, p, from, to, lineOf(args[1], 'The text')));
+    return null;
+  },
+  'textRange.delete': (h, args) => {
+    const { open, tab, p, from, to } = rangeRef(h, args);
+    h.change(open, replaceEdits(tab.id, p, from, to, ''));
+    return null;
   },
 
   // Range
@@ -2202,6 +2760,9 @@ const PAGE_METHODS = new Set([
   'table.headers',
   'table.rows',
   'table.addRows',
+  'doc.text',
+  'doc.markdown',
+  'doc.paragraphs',
 ]);
 
 /** Every wire method, for AGENTS.md and the tests. */

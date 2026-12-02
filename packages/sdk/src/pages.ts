@@ -216,7 +216,7 @@ function keyOf(html: string, tag: Tag): string {
 }
 
 /** Pairs of tags (old index, new index) that are the same element, in order. */
-function align(oldKeys: string[], newKeys: string[]): [number, number][] {
+export function align(oldKeys: string[], newKeys: string[]): [number, number][] {
   const pairs: [number, number][] = [];
   let head = 0;
   while (head < oldKeys.length && head < newKeys.length && oldKeys[head] === newKeys[head]) {

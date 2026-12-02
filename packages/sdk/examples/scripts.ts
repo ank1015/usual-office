@@ -68,3 +68,18 @@ export function assignments(sheet: Sheet) {
   r.style = 'Total';
   return r.values;
 }
+
+/** A document written as Markdown, then changed a paragraph and a word at a time (help("docs")). */
+export async function writeUp(link: string) {
+  const wb = await workbooks.open(link);
+  const doc = wb.addDoc('Q3 review', { markdown: '# Summary\n\n- Sales up\n- Costs flat' });
+  doc.paragraph(0).insertParagraphAfter('Prepared for the board', { style: 'Subtitle' });
+  const [found] = doc.find('Sales up');
+  found?.setFormat({ bold: true });
+  doc.replace('flat', 'held flat');
+  const added: Paragraph[] = doc.insertMarkdown('## Next\n\n1. Hire', {
+    after: doc.paragraphs.length - 1,
+  });
+  added[0]?.setFormat({ spaceBefore: 18, list: null });
+  return { outline: doc.describe().outline, markdown: doc.markdown, styles: doc.styles.length };
+}
