@@ -23,6 +23,7 @@ pub use styles::{
     CellStyle, HomeNumberFormat, TableStyleFamily, TableStylePreset, ThemeColor,
     cell_style_catalog, home_number_format, table_style_catalog, theme_colors,
 };
+pub(crate) use styles::{mix_color, rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

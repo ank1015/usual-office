@@ -74,3 +74,35 @@ fn a_snapshot_keeps_display_formatting_relative_widths_and_exact_undo() {
     assert_eq!(plain.rows[0].cells[1].shading, None);
     assert_eq!(plain.rows[0].cells[1].paragraphs[0].runs[0].text, "25.00%");
 }
+
+#[test]
+fn undoing_a_removed_source_keeps_later_typing_in_the_document() {
+    let mut book = Workbook::new();
+    book.apply(op(
+        json!({"type":"addTab","id":"doc","name":"Memo","kind":"doc"}),
+    ))
+    .unwrap();
+    book.apply(op(json!({"type":"insertParagraphs","sheet":"doc","after":"p1","paragraphs":[{"kind":"sheetTable","id":"linked","ref":"Sheet1!A1:B2","formatting":false}]}))).unwrap();
+    let undo = book
+        .apply_with_reverse(op(json!({"type":"removeSheet","sheet":"sheet-1"})))
+        .unwrap()
+        .reverse;
+    let typing =
+        op(json!({"type":"insertText","sheet":"doc","paragraph":"p1","at":0,"text":"Keep this"}));
+    let (moved, _) = book
+        .transform_sequences(&undo, std::slice::from_ref(&typing), true)
+        .unwrap();
+    book.apply(typing).unwrap();
+    book.apply_ops_with_reverse(moved).unwrap();
+    let doc = book.doc("doc").unwrap();
+    assert_eq!(
+        doc.paragraphs()
+            .next()
+            .unwrap()
+            .runs
+            .first()
+            .map(|r| r.text.as_str()),
+        Some("Keep this")
+    );
+    assert_eq!(book.doc_sheet_table("doc", "linked").unwrap().rows.len(), 2);
+}

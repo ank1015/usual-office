@@ -90,6 +90,45 @@ impl SheetTable {
 }
 
 impl Doc {
+    /// A sheet edit changed only the addresses of existing links. Undo each address on its
+    /// block so intervening edits elsewhere in the document survive.
+    pub(crate) fn restore_sheet_references(
+        &self,
+        sheet: &str,
+        before: &Doc,
+    ) -> Option<Vec<crate::Op>> {
+        if !self.has_sheet_tables()
+            || self.blocks.len() != before.blocks.len()
+            || self.page != before.page
+            || self.header != before.header
+            || self.footer != before.footer
+            || self.notes != before.notes
+        {
+            return None;
+        }
+        let mut undo = Vec::new();
+        for (now, was) in self.blocks.iter().zip(&before.blocks) {
+            if now == was {
+                continue;
+            }
+            let (DocBlock::SheetTable(now), DocBlock::SheetTable(was)) = (now, was) else {
+                return None;
+            };
+            if now.id != was.id || now.formatting != was.formatting || now.style != was.style {
+                return None;
+            }
+            undo.push(crate::Op::SetSheetTable {
+                sheet: sheet.into(),
+                table: was.id.clone(),
+                settings: SheetTableChanges {
+                    reference: Some(was.reference.clone()),
+                    ..Default::default()
+                },
+            });
+        }
+        Some(undo)
+    }
+
     pub(crate) fn has_sheet_tables(&self) -> bool {
         self.blocks
             .iter()
@@ -104,41 +143,49 @@ pub(crate) enum SourceChange<'a> {
     Remove,
 }
 
-pub(crate) fn follow(reference: &mut String, id: &str, old: &str, change: SourceChange) {
-    let Ok((name, range)) = address(reference) else {
-        return;
-    };
-    if name != id && name.to_lowercase() != old.to_lowercase() {
-        return;
-    }
-    let Some((qualifier, cells)) = reference.rsplit_once('!') else {
-        return;
-    };
-    let new_ref = match change {
-        SourceChange::Rename(_) if name == id => return,
-        SourceChange::Rename(new) => {
-            let qualifier = if new.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                new.to_owned()
-            } else {
-                format!("'{}'", new.replace('\'', "''"))
-            };
-            format!("{qualifier}!{cells}")
+impl Workbook {
+    pub(crate) fn followed_table_ref(
+        &self,
+        reference: &str,
+        id: &str,
+        change: SourceChange,
+    ) -> Option<String> {
+        let (name, range) = address(reference).ok()?;
+        if self.find_sheet(&name).ok()? != id {
+            return None;
         }
-        SourceChange::Move(m) => match moved_or_gone(m, range) {
-            Some(r) if r == range => return,
-            Some(r) => {
-                let moved = format!("{qualifier}!{}", crate::range_a1(r));
-                if address(&moved).is_ok() {
-                    moved
+        let (qualifier, cells) = reference.rsplit_once('!')?;
+        Some(match change {
+            SourceChange::Rename(_) if name == id => return None,
+            SourceChange::Rename(new) => {
+                // An exact sheet ID takes precedence over a name in docText and docSheetRange.
+                let new = if self.sheet(new).is_ok_and(|s| s.id != id) {
+                    id
                 } else {
-                    "#REF!".into()
-                }
+                    new
+                };
+                let qualifier = if new.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                    new.to_owned()
+                } else {
+                    format!("'{}'", new.replace('\'', "''"))
+                };
+                format!("{qualifier}!{cells}")
             }
-            None => "#REF!".into(),
-        },
-        SourceChange::Remove => "#REF!".into(),
-    };
-    *reference = new_ref;
+            SourceChange::Move(m) => match moved_or_gone(m, range) {
+                Some(r) if r == range => return None,
+                Some(r) => {
+                    let moved = format!("{qualifier}!{}", crate::range_a1(r));
+                    if address(&moved).is_ok() {
+                        moved
+                    } else {
+                        "#REF!".into()
+                    }
+                }
+                None => "#REF!".into(),
+            },
+            SourceChange::Remove => "#REF!".into(),
+        })
+    }
 }
 
 pub(crate) fn references_mut(op: &mut crate::Op, mut visit: impl FnMut(&mut String)) {
@@ -193,7 +240,13 @@ impl Workbook {
                     check(r)?;
                 }
             }
-            crate::Op::InsertParagraphs { paragraphs, .. } => {
+            crate::Op::SetDoc {
+                paragraphs:
+                    super::DocBody::Blocks { blocks: paragraphs }
+                    | super::DocBody::Paragraphs { paragraphs },
+                ..
+            }
+            | crate::Op::InsertParagraphs { paragraphs, .. } => {
                 for block in paragraphs {
                     if let DocBlock::SheetTable(t) = block {
                         check(&t.reference)?;
@@ -206,13 +259,25 @@ impl Workbook {
     }
 
     pub(crate) fn move_sheet_tables(&mut self, index: usize, change: SourceChange) {
-        let source = &self.sheets[index];
-        let (name, id) = (source.name.clone(), source.id.clone());
-        for doc in self.sheets.iter_mut().filter_map(|s| s.doc.as_mut()) {
-            for b in &mut doc.blocks {
-                if let DocBlock::SheetTable(t) = b {
-                    follow(&mut t.reference, &id, &name, change);
+        let id = &self.sheets[index].id;
+        let mut updates = Vec::new();
+        for (i, sheet) in self.sheets.iter().enumerate() {
+            let Some(doc) = &sheet.doc else { continue };
+            for (j, block) in doc.blocks.iter().enumerate() {
+                if let DocBlock::SheetTable(t) = block
+                    && let Some(reference) = self.followed_table_ref(&t.reference, id, change)
+                {
+                    updates.push((i, j, reference));
                 }
+            }
+        }
+        for (i, j, reference) in updates {
+            if let Some(DocBlock::SheetTable(t)) = self.sheets[i]
+                .doc
+                .as_mut()
+                .and_then(|d| d.blocks.get_mut(j))
+            {
+                t.reference = reference;
             }
         }
     }
@@ -261,23 +326,7 @@ impl Workbook {
                     .map(|s| self.cell(&s.id, row, col))
                     .transpose()?
                     .flatten();
-                let mut format = formatted
-                    .and_then(|s| s.formats.get(at))
-                    .cloned()
-                    .unwrap_or_default();
-                if let Some(patch) = effects.get(&at) {
-                    format = patch.patched(&format).unwrap_or_default();
-                }
-                if link.formatting
-                    && let Some(v) = &view
-                {
-                    if v.color.is_some() {
-                        format.text_color.clone_from(&v.color);
-                    }
-                    if format.horizontal_align.is_none() && matches!(v.value, Value::Number(_)) {
-                        format.horizontal_align = Some(HorizontalAlign::Right);
-                    }
-                }
+                let format = projected_format(formatted, at, effects.get(&at), view.as_ref());
                 let text = view
                     .as_ref()
                     .map_or(if data.is_none() { "#REF!" } else { "" }, |v| {
@@ -338,6 +387,48 @@ fn column_widths(doc: &Doc, range: Range, formatted: Option<&Sheet>) -> Vec<f64>
         *width *= scale;
     }
     columns
+}
+
+fn projected_format(
+    sheet: Option<&Sheet>,
+    at: CellRef,
+    effect: Option<&crate::FormatPatch>,
+    view: Option<&crate::CellView>,
+) -> CellFormat {
+    let Some(sheet) = sheet else {
+        return CellFormat::default();
+    };
+    let mut f = sheet.formats.get(at).cloned().unwrap_or_default();
+    if let Some(patch) = effect {
+        f = patch.patched(&f).unwrap_or_default();
+    }
+    f.vertical_align.get_or_insert(crate::VerticalAlign::Bottom);
+    if let Some(v) = view {
+        if v.color.is_some() {
+            f.text_color.clone_from(&v.color);
+        }
+        if f.horizontal_align.is_none() {
+            f.horizontal_align = match v.value {
+                Value::Number(_) => Some(HorizontalAlign::Right),
+                Value::Bool(_) | Value::Error(_) => Some(HorizontalAlign::Center),
+                _ => None,
+            };
+        }
+    }
+    if let Some(table) = sheet.objects.tables.iter().find(|t| t.range.has(at)) {
+        let color = table.style.color.as_deref().unwrap_or("#5b6b7a");
+        if table.has_header && at.row == table.range.start_row {
+            f.bold.get_or_insert(true);
+            f.text_color.get_or_insert_with(|| "#ffffff".into());
+            f.fill_color.get_or_insert_with(|| color.into());
+        } else if (at.row - table.range.start_row - u32::from(table.has_header)) % 2 == 1 {
+            // The sheet bands every second data row with 12% of the header colour over white.
+            f.fill_color.get_or_insert_with(|| {
+                crate::home::mix_color(crate::home::rgb(color), [255; 3], 0.88)
+            });
+        }
+    }
+    f
 }
 
 fn cell(
