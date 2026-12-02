@@ -55,6 +55,7 @@ import {
   PRESENCE_PER_SECOND,
   presenceOf,
   presenceOfTouched,
+  textOfOps,
 } from './presence.ts';
 
 /** Why a room closes a connection. */
@@ -364,6 +365,21 @@ export class WorkbookRoom extends DurableObject<Env> {
     const result = this.#place(envelope);
     if (!result.placed) return result;
     const presence = presenceOfTouched(result.summary.touched);
+    if (presence !== undefined) {
+      // In a document, its caret where it last wrote.
+      const workbook = this.#loaded();
+      if (workbook.sheets().find((t) => t.id === presence.sheet)?.kind === 'doc') {
+        const text = textOfOps(
+          envelope.ops,
+          presence.sheet,
+          workbook.doc(presence.sheet).paragraphs,
+        );
+        // A document has no cells: its sheet's fields say A1, as the protocol asks.
+        presence.ranges = [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }];
+        presence.active = { row: 0, col: 0 };
+        if (text !== undefined) presence.text = text;
+      }
+    }
     if (agent !== undefined && presence !== undefined) {
       await this.agentPresence({ ...agent, presence, activity: 'write' });
     }

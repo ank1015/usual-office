@@ -541,3 +541,82 @@ describe("the SDK's client, in QuickJS", () => {
     expect(await placed(sales)).toHaveLength(1);
   });
 });
+
+/** A script that opens the Budget file, then does `code` in it (`wb`). */
+const inBudget = (code: string) =>
+  `const wb = await workbooks.open(${JSON.stringify(file)});\n${code}`;
+
+describe('[AGENTS-DOCS-011] documents, through run', () => {
+  test('a script makes a document from Markdown, edits its paragraphs, finds and replaces: one change', async () => {
+    const { result, workbooks } = await script(
+      agent,
+      inBudget(`
+        const doc = wb.addDoc('Memo', { markdown: '# Plan\\n\\nShip in March.\\n\\n- Fast\\n- Cheap' });
+        doc.paragraph(0).setStyle('Title');
+        doc.paragraph(1).appendText(' Then review in March.', { italic: true });
+        doc.paragraph(doc.paragraphs[3].id).insertParagraphAfter('Good');
+        const [fast] = doc.find('fast');
+        fast.setFormat({ bold: true });
+        return { replaced: doc.replace('March', 'May', { all: true }), markdown: doc.markdown };`),
+    );
+    expect(result).toEqual({
+      replaced: 2,
+      markdown: 'Plan\n\nShip in May. *Then review in May.*\n\n- **Fast**\n- Cheap\n- Good',
+    });
+    expect(workbooks).toEqual([
+      { name: 'Budget', link: link(file), change: { placed: true, version: 2 } },
+    ]);
+    const changes = await placed();
+    expect(changes).toHaveLength(2);
+    expect(changes[1]?.ops).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'addTab', kind: 'doc', name: 'Memo' }),
+        expect.objectContaining({ type: 'setParagraph', style: 'Title' }),
+        expect.objectContaining({ type: 'formatText', marks: { bold: true } }),
+      ]),
+    );
+  });
+
+  test('a later script finds it listed and described, and rewrites it as Markdown, keeping its paragraphs', async () => {
+    const { result: made } = await script(
+      agent,
+      inBudget(`
+        const doc = wb.addDoc('Memo', { markdown: '# Plan\\n\\nShip in March.\\n\\nAsk Ada.' });
+        return doc.paragraphs.map((p) => p.id);`),
+    );
+    const { result, workbooks } = await script(
+      agent,
+      `const [listed] = await workbooks.list({ query: 'budget' });
+       const wb = await workbooks.open(listed.id);
+       const doc = wb.doc('Memo');
+       const described = doc.describe();
+       doc.setMarkdown(doc.markdown.replace('March', 'April'));
+       return { tabs: listed.tabs, described, ids: doc.paragraphs.map((p) => p.id), text: doc.text };`,
+    );
+    expect(result).toEqual({
+      tabs: [
+        { name: 'Sheet1', kind: 'sheet' },
+        { name: 'Memo', kind: 'doc' },
+      ],
+      described: {
+        name: 'Memo',
+        kind: 'doc',
+        hidden: false,
+        paragraphs: 3,
+        words: 6,
+        outline: [{ index: 0, style: 'Heading 1', text: 'Plan' }],
+        first: ['# Plan', 'Ship in March.', 'Ask Ada.'],
+      },
+      ids: made,
+      text: 'Plan\nShip in April.\nAsk Ada.',
+    });
+    expect(workbooks).toEqual([
+      { name: 'Budget', link: link(file), change: { placed: true, version: 3 } },
+    ]);
+    // Only the word changed is sent.
+    expect((await placed())[2]?.ops.map((op) => (op as { type: string }).type)).toEqual([
+      'deleteText',
+      'insertText',
+    ]);
+  });
+});
