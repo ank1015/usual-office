@@ -37,6 +37,24 @@ impl Workbook {
         })
     }
 
+    /// A new workbook whose one tab is a document of this ID and name, with this content and
+    /// page.
+    ///
+    /// # Errors
+    ///
+    /// Why the tab or the document was refused, or that it is not a document's content.
+    #[wasm_bindgen(js_name = fromDoc)]
+    pub fn from_doc(
+        id: &str,
+        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "Doc")] doc: JsValue,
+    ) -> Result<Workbook, JsValue> {
+        let doc: usual_core::Doc = serde_wasm_bindgen::from_value(doc)?;
+        Ok(Self {
+            inner: usual_core::Workbook::from_doc(id, name, doc).map_err(error)?,
+        })
+    }
+
     /// The workbook's file, at the current version.
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> String {
@@ -452,6 +470,15 @@ impl Workbook {
         to_js(&self.inner.doc(sheet).map_err(error)?)
     }
 
+    /// A document's Word file (.docx), as its bytes.
+    ///
+    /// # Errors
+    ///
+    /// When no tab has the ID, or it is not a document.
+    pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, JsError> {
+        self.inner.docx(sheet).map_err(error)
+    }
+
     /// The styles every document has, as Word's built-in ones.
     ///
     /// # Errors
@@ -764,6 +791,17 @@ pub fn to_a1(row: u32, col: u32) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = fromA1, unchecked_return_type = "CellRef")]
 pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
     to_js(&CellRef::from_a1(address).map_err(error)?)
+}
+
+/// A Word file (.docx) read into a document's content, with what it had that a document does
+/// not, counted.
+///
+/// # Errors
+///
+/// When it is not a Word file this reads.
+#[wasm_bindgen(js_name = docFromDocx, unchecked_return_type = "DocxRead")]
+pub fn doc_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
+    to_js(&usual_core::doc_from_docx(bytes).map_err(error)?)
 }
 
 /// Every function formulas can call, with its category, syntax and description.
