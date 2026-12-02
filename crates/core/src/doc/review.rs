@@ -130,12 +130,12 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         let mut cursor = doc.clone();
         let mut kept = Vec::new();
         for op in &ops {
-            let paragraph = match op {
-                Op::DeleteText { paragraph, .. }
-                | Op::FormatText { paragraph, .. }
-                | Op::SetParagraph { paragraph, .. }
-                | Op::JoinParagraphs { paragraph, .. } => paragraph,
-                _ => unreachable!("review changes text and breaks"),
+            let (Op::DeleteText { paragraph, .. }
+            | Op::FormatText { paragraph, .. }
+            | Op::SetParagraph { paragraph, .. }
+            | Op::JoinParagraphs { paragraph, .. }) = op
+            else {
+                unreachable!("review changes text and breaks")
             };
             if cursor.paragraph(paragraph).is_some() {
                 if super::edit(&mut cursor, op.clone()).is_err() {
