@@ -113,7 +113,7 @@ export function DocEditor() {
       ? content.current?.querySelector<HTMLDivElement>('[data-active-surface]')
       : root.current;
     const detach = control.attach(target ?? null, content.current);
-    control.focusText();
+    if (!document.activeElement?.closest('.doc-find')) control.focusText();
     return detach;
   }, [control, activeSurface]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
@@ -249,7 +249,7 @@ export function DocEditor() {
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
-        <FindMarks root={root} index={index} layout={layout} />
+        <FindMarks root={content} index={index} layout={layout} />
       </DocPages>
       <DocPrintPages
         tableStyles={tableStyles}
