@@ -132,3 +132,75 @@ test('[AGENTS-DOCS-017] a paragraph links text and shows a sheet value live', as
   `),
   ).toEqual(['[Total](https://example.com): 47', '[Total](https://example.com): 52', 'Data!B1']);
 });
+
+test('[AGENTS-DOCS-018] suggesting follows the document and credits the agent', async () => {
+  const { book, run } = world();
+  const id = (await run(`${open}
+    return wb.addDoc('Draft', { markdown: 'Ship soon' }).id;
+  `)) as string;
+  expect(
+    await run(`${open}
+    const doc = wb.doc('Draft');
+    const initial = doc.suggesting;
+    doc.suggesting = true;
+    wb.tab('Draft').replace('soon', 'Friday');
+    return [initial, wb.doc('Draft').suggesting, wb.addDoc('Other').suggesting];
+  `),
+  ).toEqual([false, true, false]);
+  expect(book.doc(id).blocks).toMatchObject([
+    {
+      runs: [
+        { text: 'Ship ' },
+        { text: 'Friday', inserted: { author: 'Agent' } },
+        { text: 'soon', deleted: { author: 'Agent' } },
+      ],
+    },
+  ]);
+});
+
+test('[AGENTS-DOCS-019] previews pending changes and decides whole suggestions by ID', async () => {
+  const { run } = world();
+  expect(
+    await run(`${open}
+    const doc = wb.addDoc('Draft', { markdown: 'A **draft**' });
+    const p = doc.paragraph(0);
+    doc.suggesting = true;
+    doc.replace('draft', 'plan');
+    p.appendText(' today');
+    const [first, deleted, last] = doc.suggestions;
+    const preview = [doc.text, doc.markdown, first.id === deleted.id, first.author, last.text];
+    doc.rejectSuggestions([first.id]);
+    doc.acceptSuggestions();
+    return [preview, doc.text, doc.suggestions];
+  `),
+  ).toEqual([['A plan today', 'A **plan today**', true, 'Agent', ' today'], 'A draft today', []]);
+});
+
+test('[AGENTS-DOCS-020] comment ranges follow text edits and threads can be answered and resolved', async () => {
+  const { run } = world();
+  expect(
+    await run(`${open}
+    const doc = wb.addDoc('Draft', { markdown: '🚀 Draft' });
+    const p = doc.paragraph(0);
+    const thread = p.comment(3, 8, 'Check this');
+    p.insertText(0, 'New ');
+    thread.reply('Checked');
+    thread.resolve();
+    const [read] = doc.comments;
+    return [read.id === thread.id, read.at, read.resolved, read.messages.map(m => [m.author, m.text])];
+  `),
+  ).toMatchObject([
+    true,
+    {
+      from: { at: 7 },
+      to: { at: 12 },
+      text: 'Draft',
+      deleted: false,
+    },
+    true,
+    [
+      ['Agent', 'Check this'],
+      ['Agent', 'Checked'],
+    ],
+  ]);
+});
