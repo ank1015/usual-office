@@ -6,7 +6,7 @@ import type { HistoryPage } from '@usual-office/core/history';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { brandOf } from '../src/oauth/brand.ts';
-import { connect, mcpClient, ok } from './agents.ts';
+import { connect, makeFile, mcpClient, script } from './agents.ts';
 import { Device } from './rooms.ts';
 import { AGENT_ORIGIN, type Server, signIn, startServer } from './worker.ts';
 
@@ -81,22 +81,33 @@ describe('history and presence', () => {
       server,
       (await connect(server, email, 'Claude', CLAUDE)).tokens.access_token,
     );
-    const file = ((await ok(claude, 'create_file', { name: 'Budget' })).file as { id: string }).id;
+    const file = await makeFile(claude, 'Budget');
     const device = await Device.open(server, file, sam);
     await device.hello(file);
     await device.presence('peers');
 
-    await ok(claude, 'set_values', { file, anchor: 'A1', values: [['real']] });
-    expect((await device.presence('peer')).peer).toMatchObject({ kind: 'agent', brand: 'claude' });
+    const write = (cell: string, value: string) =>
+      `(await workbooks.open(${JSON.stringify(file)})).range('Sheet1!${cell}').setValues([[${JSON.stringify(value)}]]);`;
+    await script(claude, write('A1', 'real'));
+    // Where it opened the file, then where it wrote.
+    for (const activity of ['read', 'write']) {
+      expect((await device.presence('peer')).peer).toMatchObject({
+        kind: 'agent',
+        brand: 'claude',
+        activity,
+      });
+    }
 
     const other = await mcpClient(
       server,
       (await connect(server, email, 'Claude')).tokens.access_token,
     );
-    await ok(other, 'set_values', { file, anchor: 'A2', values: [['named so']] });
-    const { peer } = await device.presence('peer');
-    expect(peer.kind).toBe('agent');
-    expect(peer.brand).toBeUndefined();
+    await script(other, write('A2', 'named so'));
+    for (let i = 0; i < 2; i++) {
+      const { peer } = await device.presence('peer');
+      expect(peer.kind).toBe('agent');
+      expect(peer.brand).toBeUndefined();
+    }
 
     const response = await server.fetch(`/api/files/${file}/history`, { headers: { Cookie: sam } });
     const page = (await response.json()) as HistoryPage;

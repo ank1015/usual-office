@@ -10,7 +10,7 @@ import {
   consent,
   decide,
   mcpClient,
-  ok,
+  script,
   pkce,
   REDIRECT,
   register,
@@ -314,7 +314,7 @@ describe('connected agents', () => {
   test('revoked, an agent is refused at once, and cannot refresh', async () => {
     const { tokens, clientId, session } = await connect(server, 'sam@example.com');
     const client = await mcpClient(server, tokens.access_token);
-    await ok(client, 'list_files');
+    await script(client, 'return await workbooks.list();');
     const list = await server.fetch('/api/agents', { headers: { Cookie: session } });
     const [agent] = ((await list.json()) as { agents: { id: string }[] }).agents;
     const revoked = await post(

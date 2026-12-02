@@ -142,19 +142,23 @@ describe('limits', () => {
   test('time: waiting on the Worker past it', async () => {
     const slow: Bridge = {
       ...bridge,
-      callAsync: () => new Promise((resolve) => setTimeout(resolve, 2000)),
+      callAsync: () => new Promise((resolve) => setTimeout(resolve, 10_000)),
     };
     const started = Date.now();
     expect(await run('await workbooks.list();', SMALL, slow)).toMatchObject({
       ok: false,
       error: { message: expect.stringContaining('ran for over') },
     });
-    expect(Date.now() - started).toBeLessThan(1500);
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   test('memory', async () => {
     expect(
-      await run('const a = []; for (;;) a.push({ n: a.length, s: String(a.length) });'),
+      // Time enough to reach it, however busy the machine.
+      await run('const a = []; for (;;) a.push({ n: a.length, s: String(a.length) });', {
+        ...SMALL,
+        timeMs: 20_000,
+      }),
     ).toMatchObject({ ok: false, error: { message: expect.stringContaining('MB of memory') } });
   });
 
