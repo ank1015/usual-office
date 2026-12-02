@@ -53,6 +53,7 @@ export function Field({
   return (
     <span
       data-at={at}
+      data-field=""
       data-doc-object={object.kind}
       contentEditable={false}
       style={style}
