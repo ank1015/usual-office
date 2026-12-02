@@ -180,7 +180,7 @@ test('an agent signs in for a person, works on a workbook, and is stopped by the
   const write = await run(reader, inFile(file, "wb.sheet('Sheet1').range('B1').setValues([[0]]);"));
   expect(write).toMatchObject({
     isError: true,
-    error: { message: 'Error: This agent may only view "Budget": it cannot change it.', line: 2 },
+    error: { message: 'Error: You may only view "Budget": it cannot be changed.', line: 2 },
   });
 
   // The person stops it, from the account menu.

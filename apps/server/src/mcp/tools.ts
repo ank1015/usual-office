@@ -14,7 +14,7 @@ import { RENDER_PAGE, renderPage } from './render.ts';
 import { RoomsUnavailable } from './room.ts';
 import { runTool } from './run.ts';
 import { LIMITS } from './sandbox.ts';
-import { guide } from './sdk.ts';
+import { guide } from '@usual-office/sdk';
 import type { Renderer } from '../render/browser.ts';
 
 type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };

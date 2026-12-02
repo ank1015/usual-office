@@ -81,7 +81,9 @@ describe('with a browser', () => {
   test('it is listed, read only, with what it gives and when to use it', async () => {
     const { tools } = await agent.listTools();
     const tool = tools.find((t) => t.name === 'render_page');
-    expect(tool?.description).toContain('after write_page');
+    expect(tool?.description).toContain('after a script you ran with the run tool changes a page');
+    expect(tool?.description).toContain('page.setHtml');
+    expect(tool?.description).not.toMatch(/write_page|apply_operations|list_files/);
     expect(tool?.annotations?.readOnlyHint).toBe(true);
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['file', 'page', 'width']);
   });

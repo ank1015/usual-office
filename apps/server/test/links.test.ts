@@ -171,7 +171,7 @@ describe('an agent with a link', () => {
   test('to view, reads it, and every change is refused, saying why', async () => {
     const link = await mcpClient(server, (await agentLink(server, session, file, 'view')).token);
     expect(await values(link, 'Sheet1!A1:B1')).toEqual([['Rent', 1200]]);
-    const message = 'Error: This agent may only view "Budget": it cannot change it.';
+    const message = 'Error: You may only view "Budget": it cannot be changed.';
     const open = `const wb = await workbooks.open(${JSON.stringify(file)});\n`;
     expect(
       (await scriptError(link, `${open}wb.range('Sheet1!B1').setValues([[0]]);`)).error,
