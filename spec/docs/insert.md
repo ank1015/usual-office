@@ -98,6 +98,15 @@ Layout's Paragraph group: Indent "Left" and "Right" (inches) and Spacing "Before
 "Page Color" (Word's colour menu and "No Color") and "Page Borders" (a dialog: None or Box; style,
 colour and width) set the page's colour and border, on every page.
 
+### DOCS-LAYOUT-004: Columns
+
+Layout's “Columns” sets One, Two, Three, Left (narrow left) or Right (narrow right).
+“More Columns…” sets the number, equal column width or individual widths, spacing and
+a line between columns. Body text, pictures and table rows fill each column in turn,
+then the next page, on screen and in print. “Breaks” → “Column” splits at the caret
+and starts the following text in the next column. Headers, footers and footnotes span
+the page; contents entries give the physical page number.
+
 ## References
 
 ### DOCS-REF-001: Table of contents

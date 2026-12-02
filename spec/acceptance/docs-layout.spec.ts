@@ -216,3 +216,27 @@ test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can c
     )
     .toBe('none');
 });
+
+test('[DOCS-LAYOUT-004] a column break moves the caret text sideways on screen and paper', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.type('FirstSecond');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+  await openLayout(page);
+  await choose(page, 'Columns', 'Two');
+  await button(page, 'Breaks').click();
+  await page.getByRole('menuitem', { name: 'Column', exact: true }).click();
+  await expect(documentText(page).getByRole('paragraph')).toHaveText(['First', 'Second']);
+  for (const print of [false, true]) {
+    if (print) await page.emulateMedia({ media: 'print' });
+    const lines = (print ? paper(page) : documentText(page)).getByRole('paragraph');
+    await expect
+      .poll(async () => {
+        const a = await lines.first().boundingBox(),
+          b = await lines.last().boundingBox();
+        return a && b && Math.abs(a.y - b.y) < 1 && Math.abs(b.x - a.x - 336) < 1;
+      })
+      .toBe(true);
+  }
+});

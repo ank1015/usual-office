@@ -80,6 +80,16 @@ sets those of the page: sizes in points (each from 72 to 1584), margins that lea
 72 points between them, `color` `#RRGGBB` or `null` (white), `border`
 `{ style: 'single' | 'double' | 'dotted' | 'dashed', width, color, offset }` or `null`.
 
+### DOCS-PAGE-103: Text columns
+
+`setDocPage` sets `columns` as one field: `{ count, spacing, widths?, line? }`, or
+`null` for one column. Count is 1–45, spacing is a nonnegative number of points and
+the gaps must leave room for text. Without widths the columns are equal. Otherwise
+there is one positive width in points per column; they scale proportionally to fill
+the space between the margins after spacing. Invalid settings fail with `invalid_doc`.
+`columnBreakBefore` on a paragraph starts it in the next column. A page break takes precedence.
+Files with either setting use version 23; older files open with one column.
+
 ## Tables
 
 ### DOCS-TABLE-001: A table
