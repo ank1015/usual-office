@@ -595,10 +595,16 @@ impl Workbook {
             | Op::SetToc { sheet, .. }
             | Op::InsertNote { sheet, .. }
             | Op::RestoreDocNote { sheet, .. }
+            | Op::AcceptSuggestions { sheet, .. }
+            | Op::RejectSuggestions { sheet, .. }
+            | Op::SetCommentRange { sheet, .. }
             | Op::RestoreDocPage { sheet, .. }
             | Op::SetDocPart { sheet, .. }
             | Op::SetDoc { sheet, .. } => {
                 let what = match op {
+                    Op::AcceptSuggestions { .. } => "Accepted suggestions in",
+                    Op::RejectSuggestions { .. } => "Rejected suggestions in",
+                    Op::SetCommentRange { .. } => "Moved a comment in",
                     Op::InsertText { .. } => "Typed in",
                     Op::DeleteText { .. } => "Deleted text in",
                     Op::FormatText { .. } => "Formatted text in",
@@ -1522,6 +1528,15 @@ impl Workbook {
             }
             Op::AddComment {
                 sheet,
+                anchor: crate::CommentAnchor::Text(_),
+                ..
+            } => vec![words(
+                sheet,
+                format!("Commented on text in {}", name(sheet)),
+                None,
+            )],
+            Op::AddComment {
+                sheet,
                 element: Some(element),
                 ..
             } => vec![words(
@@ -1534,7 +1549,9 @@ impl Workbook {
                 None,
             )],
             Op::AddComment {
-                sheet, row, col, ..
+                sheet,
+                anchor: crate::CommentAnchor::Cell { row, col },
+                ..
             } => {
                 let cell = one(*row, *col);
                 vec![words(
@@ -1564,9 +1581,14 @@ impl Workbook {
                     .is_ok_and(|s| s.kind != crate::SheetKind::Sheet)
                 {
                     let verb = verb.trim_end_matches(" in");
+                    let kind = if self.doc_of(&sheet).is_ok() {
+                        "document"
+                    } else {
+                        "page"
+                    };
                     return vec![words(
                         &sheet,
-                        format!("{verb} on the page {}", name(&sheet)),
+                        format!("{verb} on the {kind} {}", name(&sheet)),
                         None,
                     )];
                 }

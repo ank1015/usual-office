@@ -2828,6 +2828,72 @@
       "required": ["type", "sheet", "row", "col"]
     },
     {
+      "description": "Applies the selected insertions and deletions, or every suggestion when IDs are omitted.",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "acceptSuggestions"
+        }
+      },
+      "required": ["type", "sheet"]
+    },
+    {
+      "description": "Discards the selected suggestions, or every suggestion when IDs are omitted.",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "rejectSuggestions"
+        }
+      },
+      "required": ["type", "sheet"]
+    },
+    {
+      "description": "Restores only the anchor of an existing thread after undo restores its text.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/DocPlace"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "thread": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/DocPlace"
+        },
+        "type": {
+          "type": "string",
+          "const": "setCommentRange"
+        }
+      },
+      "required": ["type", "sheet", "thread", "from", "to"]
+    },
+    {
       "description": "Starts a comment thread at a cell, or on an element of a page, `id` its first message's\nand the thread's.",
       "type": "object",
       "properties": {
@@ -2839,22 +2905,12 @@
         "author": {
           "type": "string"
         },
-        "col": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
         "element": {
           "description": "On a page, the element the thread is on (its `data-uid`), at row 0, column 0\n(decision 0024).",
           "type": ["string", "null"]
         },
         "id": {
           "type": "string"
-        },
-        "row": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
         },
         "sheet": {
           "type": "string"
@@ -2867,7 +2923,28 @@
           "const": "addComment"
         }
       },
-      "required": ["type", "sheet", "row", "col", "id", "author", "text", "at"]
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocRange"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "col": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "row": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": ["row", "col"]
+        }
+      ],
+      "required": ["type", "sheet", "id", "author", "text", "at"]
     },
     {
       "description": "Adds a reply to a thread. A resolved thread is reopened.",
@@ -4745,9 +4822,22 @@
           "format": "uint32",
           "minimum": 0
         },
+        "deleted": {
+          "type": "boolean"
+        },
         "element": {
           "description": "On a page, the element it is on (its `data-uid`), at row 0, column 0 (decision 0024):\nkept when the element is taken out.",
           "type": ["string", "null"]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "id": {
           "type": "string"
@@ -4766,6 +4856,16 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -5843,6 +5943,26 @@
               "type": ["number", "null"],
               "format": "double"
             },
+            "inserted": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Suggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "joined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Suggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "kind": {
               "type": "string",
               "const": "paragraph"
@@ -6244,6 +6364,37 @@
     "DocPart": {
       "type": "string",
       "enum": ["header", "footer"]
+    },
+    "DocPlace": {
+      "description": "A position between UTF-16 code units in a document paragraph.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "paragraph": {
+          "type": "string"
+        }
+      },
+      "required": ["paragraph", "at"]
+    },
+    "DocRange": {
+      "description": "A comment's two ends. A deleted range is collapsed at the former text.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/DocPlace"
+        },
+        "to": {
+          "$ref": "#/$defs/DocPlace"
+        }
+      },
+      "required": ["from", "to"]
     },
     "DocRow": {
       "type": "object",
@@ -7013,12 +7164,32 @@
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
         },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "font": {
           "type": ["string", "null"]
         },
         "highlight": {
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "italic": {
           "type": ["boolean", "null"]
@@ -7061,12 +7232,32 @@
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
         },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "font": {
           "type": ["string", "null"]
         },
         "highlight": {
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "italic": {
           "type": ["boolean", "null"]
@@ -7474,6 +7665,26 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "label": {
           "description": "What a list paragraph shows before its text: its bullet, or its number in its\nformat. Worked out as the document is read, never kept: one given is ignored.",
           "type": ["string", "null"]
@@ -7555,6 +7766,26 @@
           "description": "Points.",
           "type": ["number", "null"],
           "format": "double"
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "lineSpacing": {
           "description": "A multiple of a line: 1, 1.15, 2.",
@@ -8263,12 +8494,32 @@
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
         },
+        "deleted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "font": {
           "type": ["string", "null"]
         },
         "highlight": {
           "description": "As `#RRGGBB`.",
           "type": ["string", "null"]
+        },
+        "inserted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suggestion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "italic": {
           "type": ["boolean", "null"]
@@ -8884,6 +9135,23 @@
           "const": "percent"
         }
       ]
+    },
+    "Suggestion": {
+      "description": "A tracked change, identified and dated by its authoring envelope.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "time": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": ["id", "author", "time"]
     },
     "Table": {
       "description": "A table as it is kept (and written in the file).",

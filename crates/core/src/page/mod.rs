@@ -238,9 +238,16 @@ impl Workbook {
             | Op::SetToc { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
+            | Op::AcceptSuggestions { .. }
+            | Op::RejectSuggestions { .. }
+            | Op::SetCommentRange { .. }
             | Op::RestoreDocPage { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }
+            | Op::AddComment {
+                anchor: crate::CommentAnchor::Text(_),
+                ..
+            }
             | Op::AddComment {
                 element: Some(_), ..
             }

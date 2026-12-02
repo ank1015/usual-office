@@ -19,8 +19,7 @@ impl Workbook {
             } => self.set_link(&sheet, CellRef::new(row, col)?, url, text),
             Op::AddComment {
                 sheet,
-                row,
-                col,
+                anchor,
                 id,
                 author,
                 text,
@@ -28,7 +27,7 @@ impl Workbook {
                 element,
             } => self.add_comment(
                 &sheet,
-                CellRef::new(row, col)?,
+                anchor,
                 element,
                 Comment {
                     id,

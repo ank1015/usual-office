@@ -118,7 +118,8 @@ fn apply(doc: &Doc, ops: &[Op]) -> Option<Doc> {
 /// Usually both direct transforms give the same result and only the local edit is sent.
 pub(super) fn ordered(mover: &Mover<'_>, op: &Op, direct: Vec<Op>) -> Vec<Op> {
     let has_parts = mover.base.is_some_and(|d| {
-        !d.header.is_empty()
+        d.has_suggestions()
+            || !d.header.is_empty()
             || !d.footer.is_empty()
             || !d.notes.is_empty()
             || d.blocks
@@ -157,6 +158,32 @@ pub(super) fn ordered(mover: &Mover<'_>, op: &Op, direct: Vec<Op>) -> Vec<Op> {
     ops
 }
 
+/// A review decision may comprise several edits. If moving the sequences in opposite
+/// directions found different outcomes, replay the common order just as for table edits.
+pub(super) fn ordered_review(
+    base: &Doc,
+    op: &Op,
+    past: &Op,
+    direct: Vec<Op>,
+    later: &[Op],
+) -> Vec<Op> {
+    let Some(after) = apply(base, std::slice::from_ref(past)) else {
+        return direct;
+    };
+    let Some(earlier) = apply(base, std::slice::from_ref(op)) else {
+        return direct;
+    };
+    if apply(&after, &direct) == apply(&earlier, later) {
+        return direct;
+    }
+    let Some(mut replay) = doc::inverse_with_notes(base, past) else {
+        return direct;
+    };
+    replay.push(op.clone());
+    replay.extend_from_slice(later);
+    replay
+}
+
 pub(super) fn note(m: &Mover<'_>, op: &Op) -> Vec<Op> {
     let Op::InsertNote {
         sheet,
@@ -186,8 +213,8 @@ pub(super) fn note(m: &Mover<'_>, op: &Op) -> Vec<Op> {
 }
 
 pub(super) fn steps(old: &Doc, new: &Doc) -> Vec<Step> {
-    old.paragraphs()
-        .chain(old.lists().flat_map(|(_, ps)| ps))
+    old.all_paragraphs()
+        .into_iter()
         .flat_map(|p| match new.paragraph(&p.id) {
             None => vec![Step::Gone { p: p.id.clone() }],
             Some(q) if p.runs != q.runs => super::rewritten(p, q),

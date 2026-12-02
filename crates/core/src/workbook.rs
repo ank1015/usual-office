@@ -248,6 +248,9 @@ impl Workbook {
             | Op::SetToc { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
+            | Op::AcceptSuggestions { .. }
+            | Op::RejectSuggestions { .. }
+            | Op::SetCommentRange { .. }
             | Op::RestoreDocPage { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }) => self.edit_doc(op).map(|_| ()),

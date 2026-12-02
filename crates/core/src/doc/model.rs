@@ -257,7 +257,41 @@ macro_rules! marks {
     };
 }
 
+/// A tracked change, identified and dated by its authoring envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Suggestion {
+    pub id: String,
+    pub author: String,
+    pub time: f64,
+}
+
+/// A position between UTF-16 code units in a document paragraph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocPlace {
+    pub paragraph: String,
+    #[serde(deserialize_with = "crate::op::whole_number")]
+    pub at: u32,
+}
+
+/// A comment's two ends. A deleted range is collapsed at the former text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocRange {
+    pub from: DocPlace,
+    pub to: DocPlace,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub deleted: bool,
+}
+
 marks! {
+    inserted: Suggestion,
+    deleted: Suggestion,
     bold: bool,
     italic: bool,
     underline: bool,
@@ -356,13 +390,6 @@ macro_rules! paragraph {
                 }
             }
 
-            /// What makes a paragraph set what `paragraph` sets, and nothing else.
-            pub(crate) fn all_of(paragraph: &Paragraph) -> Self {
-                Self {
-                    $($field: paragraph.$field.clone().map_or(Change::Clear, Change::Set),)*
-                }
-            }
-
             /// A paragraph setting what these set: to check the values with.
             pub(crate) fn given(&self) -> Paragraph {
                 let mut paragraph = Paragraph::new(String::new(), String::new());
@@ -383,11 +410,6 @@ macro_rules! paragraph {
                 }
             }
 
-            /// Whether it sets the same apart from its style as another.
-            pub(crate) fn sets_as(&self, other: &Self) -> bool {
-                $(self.$field == other.$field)&&*
-            }
-
             /// It, setting what `other` sets apart from its style.
             pub(crate) fn setting_as(mut self, other: &Self) -> Self {
                 $(self.$field.clone_from(&other.$field);)*
@@ -398,6 +420,8 @@ macro_rules! paragraph {
 }
 
 paragraph! {
+    inserted: Suggestion,
+    joined: Suggestion,
     align: ParagraphAlign,
     /// Points.
     indent_left: f64,

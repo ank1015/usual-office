@@ -5,8 +5,7 @@ use super::{SHEET, apply, refused, round_trips};
 fn add(row: u32, col: u32, id: &str, text: &str, at: f64) -> Op {
     Op::AddComment {
         sheet: SHEET.into(),
-        row,
-        col,
+        anchor: usual_core::CommentAnchor::Cell { row, col },
         id: id.into(),
         author: "Ana".into(),
         text: text.into(),
@@ -49,6 +48,9 @@ fn a_thread_is_a_first_message_and_its_replies_at_a_cell() {
     assert_eq!(
         workbook.comments(SHEET).unwrap(),
         [CommentThread {
+            from: None,
+            to: None,
+            deleted: false,
             id: "c1".into(),
             row: 1,
             col: 2,
@@ -178,8 +180,7 @@ fn comments_that_are_not_valid_are_refused() {
         (
             Op::AddComment {
                 sheet: SHEET.into(),
-                row: 0,
-                col: 0,
+                anchor: usual_core::CommentAnchor::Cell { row: 0, col: 0 },
                 id: "n".into(),
                 author: " ".into(),
                 text: "x".into(),
@@ -193,8 +194,7 @@ fn comments_that_are_not_valid_are_refused() {
         (
             Op::AddComment {
                 sheet: "nope".into(),
-                row: 0,
-                col: 0,
+                anchor: usual_core::CommentAnchor::Cell { row: 0, col: 0 },
                 id: "n".into(),
                 author: "a".into(),
                 text: "x".into(),

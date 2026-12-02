@@ -20,6 +20,8 @@ pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
 mod references;
+pub(crate) mod review;
+mod suggest;
 pub use page::{DocBorder, DocBorderStyle, DocObject, DocPageChanges};
 mod label;
 mod model;
@@ -32,8 +34,9 @@ use crate::{Error, Op, SheetKind, Workbook};
 
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
-    Doc, DocMargins, DocPage, DocStyle, LETTER, MarkChanges, Marks, NumberingFormat, Paragraph,
-    ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript,
+    Doc, DocMargins, DocPage, DocPlace, DocRange, DocStyle, LETTER, MarkChanges, Marks,
+    NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, Suggestion,
+    TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -83,6 +86,9 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetToc { sheet, .. }
         | Op::InsertNote { sheet, .. }
         | Op::RestoreDocNote { sheet, .. }
+        | Op::AcceptSuggestions { sheet, .. }
+        | Op::RejectSuggestions { sheet, .. }
+        | Op::SetCommentRange { sheet, .. }
         | Op::RestoreDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
@@ -139,8 +145,52 @@ impl Workbook {
     /// anything changes.
     pub(crate) fn edit_doc(&mut self, op: Op) -> Result<bool, Error> {
         let sheet = sheet_of(&op).expect("a document's operation").to_owned();
-        self.doc_of(&sheet)?;
-        edit(self.doc_mut(&sheet)?, op)
+        let index = self.sheet_index(&sheet)?;
+        let doc = self.doc_of(&sheet)?;
+        if let Op::SetCommentRange { thread, range, .. } = op {
+            review::check_range(doc, &range)?;
+            let Some(t) = self.sheets[index]
+                .objects
+                .comments
+                .iter_mut()
+                .find(|t| t.id == thread)
+            else {
+                return Ok(false);
+            };
+            if t.doc_range().as_ref() == Some(&range) {
+                return Ok(false);
+            }
+            t.set_range(range);
+            return Ok(true);
+        }
+        if self.sheets[index].objects.comments.is_empty() {
+            return edit(self.doc_mut(&sheet)?, op);
+        }
+        let mut cursor = doc.clone();
+        let mut ranges: Vec<_> = self.sheets[index]
+            .objects
+            .comments
+            .iter()
+            .filter_map(|t| t.doc_range())
+            .collect();
+        let edits = review::decision(doc, &op).unwrap_or_else(|| vec![op]);
+        let mut changed = false;
+        for edit_op in edits {
+            let before = cursor.clone();
+            if edit(&mut cursor, edit_op.clone())? {
+                for r in &mut ranges {
+                    *r = crate::transform::move_doc_range(&before, &cursor, &edit_op, r);
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            *self.doc_mut(&sheet)? = cursor;
+            for (thread, range) in self.sheets[index].objects.comments.iter_mut().zip(ranges) {
+                thread.set_range(range);
+            }
+        }
+        Ok(changed)
     }
 
     pub(crate) fn load_doc(&mut self, sheet: String, mut doc: Doc) -> Result<(), Error> {
@@ -160,14 +210,60 @@ impl Workbook {
     /// The operations that undo an edit to a document exactly, applied in order after it:
     /// worked out before it. `None` when it would be refused.
     pub(crate) fn doc_inverse(&self, op: &Op) -> Option<Vec<Op>> {
-        let doc = self.doc_of(sheet_of(op)?).ok()?;
-        inverse_with_notes(doc, op)
+        let sheet = sheet_of(op)?;
+        let tab = self.sheet(sheet).ok()?;
+        let restore = |thread: &crate::CommentThread| {
+            Some(Op::SetCommentRange {
+                sheet: sheet.into(),
+                thread: thread.id.clone(),
+                range: thread.doc_range()?,
+            })
+        };
+        if let Op::SetCommentRange { thread, .. } = op {
+            return Some(
+                tab.objects
+                    .comments
+                    .iter()
+                    .filter(|t| t.id == *thread)
+                    .filter_map(restore)
+                    .collect(),
+            );
+        }
+        let mut back = inverse_with_notes(tab.doc.as_ref()?, op)?;
+        if !tab.objects.comments.is_empty() {
+            // A collapse loses information. Save only those anchors that reversing the
+            // text itself cannot recover, leaving messages and concurrent replies alone.
+            let mut copy = self.clone();
+            copy.edit_doc(op.clone()).ok()?;
+            for undo in &back {
+                copy.edit_doc(undo.clone()).ok()?;
+            }
+            let restored = &copy.sheet(sheet).ok()?.objects.comments;
+            back.extend(
+                tab.objects
+                    .comments
+                    .iter()
+                    .zip(restored)
+                    .filter(|(a, b)| a != b)
+                    .filter_map(|(t, _)| restore(t)),
+            );
+        }
+        Some(back)
     }
 }
 
 /// Makes an edit to a document: whether it changed it, or why it is refused (and then it
 /// changed nothing).
 pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+    if let Some(edits) = review::decision(doc, &op) {
+        let mut next = doc.clone();
+        let mut changed = false;
+        for edit_op in edits {
+            changed |= edit(&mut next, edit_op)?;
+        }
+        *doc = next;
+        return Ok(changed);
+    }
     if doc.notes.is_empty() || !deletes_note_text(doc, &op) {
         return edit_inner(doc, op);
     }
@@ -290,6 +386,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 _ => p.style.clone(),
             };
             let mut new = Paragraph::new(id, style).setting_as(&p);
+            new.inserted = None;
+            new.joined = p.joined.take();
             new.runs = rest;
             text::normalize(&mut new.runs);
             doc.splice(
@@ -308,6 +406,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     "{paragraph:?} is the document's last paragraph: there is none after it to join"
                 ))
             })?;
+            p.joined.clone_from(&next.joined);
             p.runs.extend(next.runs.clone());
             text::normalize(&mut p.runs);
             doc.splice(list.as_deref(), index, 2, vec![DocBlock::Paragraph(p)])?;
@@ -481,26 +580,40 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             paragraph: paragraph.clone(),
         }],
         Op::JoinParagraphs { paragraph, .. } => {
-            let (first, next) = (paragraph_of(paragraph)?, doc.following(paragraph)?);
+            let first = paragraph_of(paragraph)?;
+            let next = doc.following(paragraph)?;
             let mut back = vec![Op::SplitParagraph {
                 sheet: sheet.clone(),
                 paragraph: paragraph.clone(),
                 at: text::paragraph_length(first),
                 id: next.id.clone(),
             }];
-            // The split gives the paragraph made its first's style (or its next style, when it
-            // is at the end of the text, as it is when the one joined away had none) and what
-            // it sets: the one joined away is given back its own.
-            let style = match styles::next_of(&first.style) {
-                Some(style) if next.runs.is_empty() => style,
-                _ => first.style.as_str(),
-            };
-            if next.style != style || !next.sets_as(first) {
+            if first.joined.is_some() {
+                back.push(Op::SetParagraph {
+                    sheet: sheet.clone(),
+                    paragraph: paragraph.clone(),
+                    style: None,
+                    settings: Some(ParagraphChanges {
+                        joined: crate::Change::Set(first.joined.clone()?),
+                        ..Default::default()
+                    }),
+                });
+            }
+            let mut made = first.clone();
+            made.inserted = None;
+            made.joined.clone_from(&next.joined);
+            if next.runs.is_empty()
+                && let Some(style) = styles::next_of(&first.style)
+            {
+                made.style = style.into();
+            }
+            let settings = ParagraphChanges::between(&made, next);
+            if next.style != made.style || !settings.is_empty() {
                 back.push(Op::SetParagraph {
                     sheet,
                     paragraph: next.id.clone(),
-                    style: (next.style != style).then(|| next.style.clone()),
-                    settings: (!next.sets_as(first)).then(|| ParagraphChanges::all_of(next)),
+                    style: (next.style != made.style).then(|| next.style.clone()),
+                    settings: (!settings.is_empty()).then_some(settings),
                 });
             }
             back
@@ -675,6 +788,15 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
 /// Note bodies live outside the edited text. A reverse also restores any bodies lost
 /// when their last reference disappears, including when undo removes a newly added reference.
 pub(crate) fn inverse_with_notes(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
+    if let Some(edits) = review::decision(doc, op) {
+        let mut cursor = doc.clone();
+        let mut back = Vec::new();
+        for edit_op in edits {
+            back.push(inverse_with_notes(&cursor, &edit_op)?);
+            edit(&mut cursor, edit_op).ok()?;
+        }
+        return Some(back.into_iter().rev().flatten().collect());
+    }
     let mut back = inverse(doc, op)?;
     if doc.notes.is_empty() || !(can_remove_reference(op) || back.iter().any(can_remove_reference))
     {
@@ -843,6 +965,7 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
 /// Marks as they are kept: colours as `#RRGGBB`.
 fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
+    review::check_suggestions([&marks.inserted, &marks.deleted])?;
     if let Some(link) = &marks.link {
         page::check_link(link)?;
     }
@@ -874,6 +997,7 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
+    review::check_suggestions([&paragraph.inserted, &paragraph.joined])?;
     let invalid = |why: String| Err(Error::InvalidDoc(why));
     for (name, value) in [
         ("indentLeft", paragraph.indent_left),

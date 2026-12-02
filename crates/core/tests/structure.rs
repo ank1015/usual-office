@@ -1009,8 +1009,7 @@ fn inserting_that_would_push_a_link_a_note_or_a_comment_off_the_sheet_is_refused
         },
         Op::AddComment {
             sheet: S.into(),
-            row: last,
-            col: 0,
+            anchor: usual_core::CommentAnchor::Cell { row: last, col: 0 },
             id: "c".into(),
             author: "Ana".into(),
             text: "comment".into(),

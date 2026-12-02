@@ -527,3 +527,52 @@ fn an_edit_to_a_document_whose_tab_goes_is_dropped() {
     );
     assert_eq!(book.transform(&other, &removed), [other]);
 }
+
+#[test]
+fn reviewing_disjoint_runs_and_breaks_converges_with_each_document_edit() {
+    let mut book = base();
+    let mark = json!({"id":"one","author":"Ana","time":100});
+    for mark_op in [
+        json!({"type":"formatText","paragraph":"a","from":2,"to":6,"marks":{"deleted":mark}}),
+        json!({"type":"formatText","paragraph":"a","from":7,"to":10,"marks":{"inserted":mark}}),
+        json!({"type":"setParagraph","paragraph":"a","settings":{"joined":mark}}),
+        json!({"type":"setParagraph","paragraph":"c","settings":{"inserted":mark}}),
+    ] {
+        book.apply(edit(mark_op)).unwrap();
+    }
+    for kind in ["acceptSuggestions", "rejectSuggestions"] {
+        let review = edit(json!({"type":kind}));
+        let mut edits = samples();
+        edits.push(edit(json!({"type":"rejectSuggestions","ids":["one"]})));
+        for other in &edits {
+            for (later, earlier) in [(&review, other), (other, &review)] {
+                if let Some(why) = diverges(
+                    &book,
+                    std::slice::from_ref(later),
+                    std::slice::from_ref(earlier),
+                ) {
+                    panic!("{why}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_thread_started_concurrently_with_an_edit_lands_on_the_same_text() {
+    let book = base();
+    let thread = edit(
+        json!({"type":"addComment","from":{"paragraph":"a","at":3},"to":{"paragraph":"b","at":4},
+        "id":"r","author":"Ana","at":42,"text":"Why?"}),
+    );
+    for other in samples() {
+        let moved = book.transform(&thread, &other);
+        let first = applied(&book, &[thread.clone(), other.clone()]).unwrap();
+        let second = applied(&book, &[vec![other.clone()], moved].concat()).unwrap();
+        assert_eq!(
+            first.comments(DOC).unwrap(),
+            second.comments(DOC).unwrap(),
+            "{other:?}"
+        );
+    }
+}

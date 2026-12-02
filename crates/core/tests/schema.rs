@@ -47,9 +47,12 @@ fn every_kind_of_operation_is_in_the_schema() {
         "addTab",
         "setPage",
         "insertText",
+        "acceptSuggestions",
+        "rejectSuggestions",
+        "setCommentRange",
         "setDoc",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 148);
+    assert_eq!(kinds.len(), 151);
 }
