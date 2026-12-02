@@ -32,7 +32,6 @@
 
 .doc-picture-preview {
   position: absolute;
-  inset: 0 auto auto 0;
   outline: 1px dashed #185abd;
   pointer-events: none;
 }

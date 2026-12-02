@@ -33,8 +33,7 @@ export function selectedPictureEnd(index: DocIndex, at: DocSelection): Place | u
 }
 
 /** An inline picture fits within the paragraph and a whole line fits on a page. */
-function fit(
-  size: DocPictureSize,
+export function pictureLimits(
   index: DocIndex,
   paragraph: Paragraph,
   styles: Styles,
@@ -51,7 +50,11 @@ function fit(
     width - margins.left - margins.right - indentLeft - indentRight - firstLine,
   );
   const innerHeight = Math.max(1, height - margins.top - margins.bottom);
-  const scale = Math.min(1, innerWidth / size.width, innerHeight / size.height);
+  return { width: innerWidth, height: innerHeight };
+}
+
+function fit(size: DocPictureSize, limit: DocPictureSize): DocPictureSize {
+  const scale = Math.min(1, limit.width / size.width, limit.height / size.height);
   return { width: size.width * scale, height: size.height * scale };
 }
 
@@ -74,7 +77,10 @@ export function insertPictures(
       at: start.at + offset,
       text: '\uFFFC',
       marks: {
-        object: { ...picture, ...fit(picture, index, paragraph, styles, start.at + offset) },
+        object: {
+          ...picture,
+          ...fit(picture, pictureLimits(index, paragraph, styles, start.at + offset)),
+        },
       },
     });
   }
@@ -96,7 +102,7 @@ export function editPicture(
   if (picture === undefined) return undefined;
   let marks: MarkChanges;
   if ('size' in change) {
-    const size = fit(change.size, index, paragraph, styles, place.at);
+    const size = fit(change.size, pictureLimits(index, paragraph, styles, place.at));
     if (size.width === picture.width && size.height === picture.height) return undefined;
     marks = { pictureSize: size };
   } else {
@@ -125,12 +131,33 @@ export function resized(
   dy: number,
   x: number,
   y: number,
+  limit: DocPictureSize,
+  proportional = false,
 ): DocPictureSize {
+  const minWidth = Math.min(size.width, 15);
+  const minHeight = Math.min(size.height, 15);
+  if (!proportional && y === 0.5) {
+    return {
+      ...size,
+      width: Math.min(limit.width, Math.max(minWidth, size.width + (x === 0 ? -dx : dx))),
+    };
+  }
+  if (!proportional && x === 0.5) {
+    return {
+      ...size,
+      height: Math.min(limit.height, Math.max(minHeight, size.height + (y === 0 ? -dy : dy))),
+    };
+  }
   const horizontal = (x - 0.5) * 2 * size.width;
   const vertical = (y - 0.5) * 2 * size.height;
-  const factor = Math.max(
-    1 / Math.max(size.width, size.height),
-    1 + (dx * horizontal + dy * vertical) / (horizontal ** 2 + vertical ** 2),
+  const factor = Math.min(
+    limit.width / size.width,
+    limit.height / size.height,
+    Math.max(
+      minWidth / size.width,
+      minHeight / size.height,
+      1 + (dx * horizontal + dy * vertical) / (horizontal ** 2 + vertical ** 2),
+    ),
   );
   return { width: size.width * factor, height: size.height * factor };
 }

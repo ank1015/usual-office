@@ -101,6 +101,7 @@ import {
   editPicture,
   insertPictures,
   pictureSelection,
+  pictureLimits,
   selectedPictureEnd,
   type PictureChange,
 } from './picture/edits.ts';
@@ -440,6 +441,14 @@ export class DocController {
   };
 
   readonly pictureEditing = {
+    limits: (place: Place) => {
+      const index = this.#current();
+      const paragraph = index?.paragraph(place.paragraph);
+      const styles = this.#drawn?.styles;
+      return index && paragraph && styles
+        ? pictureLimits(index, paragraph, styles, place.at)
+        : undefined;
+    },
     select: (place: Place) => {
       this.#keep(pictureSelection(place));
       this.focusText();
