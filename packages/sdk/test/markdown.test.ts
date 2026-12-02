@@ -7,7 +7,7 @@ import { docMarkdown, inlineMarkdown, inlineOf, markdownBlocks } from '../src/ma
 import { bookOf, metaOf, scriptWorld } from './harness.ts';
 
 const withIds = (blocks: ReturnType<typeof markdownBlocks>): Paragraph[] =>
-  blocks.map((b, i) => ({ id: `p${i}`, ...b }));
+  blocks.flatMap((b, i) => (b.kind === 'table' || b.kind === 'toc' ? [] : [{ id: `p${i}`, ...b }]));
 
 describe('[AGENTS-DOCS-003] Markdown', () => {
   test('headings, paragraphs, quotes and lists, nested by indent', () => {
@@ -48,7 +48,7 @@ over two lines.
     ]);
   });
 
-  test('bold, italic, strike, underline and code; a link is its text; a picture and a rule are left out', () => {
+  test('bold, italic, strike, underline and code; a link has its URL; a picture and a rule are left out', () => {
     expect(
       inlineOf(
         '**b** *i* _j_ ~~s~~ <u>u</u> `c` [link](https://example.com) ![logo](a.png)x ***bi***',
@@ -65,7 +65,9 @@ over two lines.
       { text: 'u', underline: true },
       { text: ' ' },
       { text: 'c', font: 'Consolas' },
-      { text: ' link x ' },
+      { text: ' ' },
+      { text: 'link', link: 'https://example.com' },
+      { text: ' x ' },
       { text: 'bi', bold: true, italic: true },
     ]);
     expect(markdownBlocks('Above\n\n---\n\n***\n\nBelow')).toEqual([
@@ -240,4 +242,40 @@ Text with \\*stars\\*, snake_case, a \\[bracket] and 2 < 3, <u>u</u> as \\<u>.
         return wb.addDoc('Memo', { markdown: ${JSON.stringify(markdown)} }).markdown;`),
     ).toBe(markdown);
   });
+});
+
+test('pipe tables pad short rows, trim extra cells, and keep pipes, code and cell paragraphs', () => {
+  const md = [
+    'Name | Value',
+    ':--- | ---:',
+    'A \\| B | `x\\|y<br>`',
+    'Short',
+    '| Two<br>lines | **Marked** | ignored |',
+    '',
+    'After the table',
+  ].join('\n');
+  expect(markdownBlocks(md)).toEqual([
+    {
+      kind: 'table',
+      align: ['left', 'right'],
+      rows: [
+        [[[{ text: 'Name' }]], [[{ text: 'Value' }]]],
+        [[[{ text: 'A | B' }]], [[{ text: 'x|y<br>', font: 'Consolas' }]]],
+        [[[{ text: 'Short' }]], [[]]],
+        [[[{ text: 'Two' }], [{ text: 'lines' }]], [[{ text: 'Marked', bold: true }]]],
+      ],
+    },
+    { style: 'Normal', runs: [{ text: 'After the table' }] },
+  ]);
+});
+
+test('linked text round trips mixed marks, brackets and code', () => {
+  const link = 'https://example.com/a(b)';
+  const runs = [
+    { text: '[One] ', link, bold: true },
+    { text: '[two', link, font: 'Consolas' },
+    { text: ' unlinked' },
+  ];
+  const canonical = [{ text: '[One]', link, bold: true }, { text: ' ', link }, ...runs.slice(1)];
+  expect(inlineOf(inlineMarkdown(runs))).toEqual(canonical);
 });

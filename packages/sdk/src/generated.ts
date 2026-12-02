@@ -585,21 +585,31 @@ interface Doc extends Tab {
   paragraph(idOrIndex: string | number): Paragraph;
   /** Its paragraphs' text, joined by "\\n". */
   readonly text: string;
-  /** All of it as Markdown (help("docs")): headings, lists, quotes, bold, italic… */
+  /** The body as Markdown (help("docs")), with tables, links, notes, contents and page breaks. */
   readonly markdown: string;
   /**
-   * Writes it whole, from Markdown. Paragraphs written as they were keep their IDs (and what
+   * Writes the body from Markdown. Blocks written as they were keep their IDs (and what
    * Markdown cannot say: alignment, colours); one whose text changed keeps its ID too.
    */
   setMarkdown(markdown: string): void;
   /**
-   * Puts the paragraphs \`markdown\` writes after a paragraph (its handle, ID or index), before
-   * one, or at the end; in a document of one empty paragraph (as made), in its place.
+   * Puts the blocks \`markdown\` writes after a paragraph (its handle, ID or index), before one,
+   * or at the end. Gives the inserted body paragraphs. Replaces the initial empty paragraph.
    */
-  insertMarkdown(
-    markdown: string,
-    options?: { after?: Paragraph | string | number; before?: Paragraph | string | number },
-  ): Paragraph[];
+  insertMarkdown(markdown: string, options?: DocPlacement): Paragraph[];
+  readonly page: DocPageSetup;
+  /** Changes only the given settings. Sizes and margins are in points. */
+  setPage(settings: DocPageSettings): void;
+  /** Repeating header as Markdown. Page fields read as {page} and {pages}. */
+  readonly header: string;
+  setHeader(markdown: string): void;
+  /** Repeating footer as Markdown. Page fields read as {page} and {pages}. */
+  readonly footer: string;
+  setFooter(markdown: string): void;
+  /** Body tables in order. */
+  readonly tables: DocTable[];
+  /** Inserts a nonempty rectangular grid of text. Newlines separate paragraphs in a cell. */
+  insertTable(rows: string[][], options?: DocTableOptions): DocTable;
   /** A paragraph at the end (Normal unless \`style\` is given); in a document as made, its first. */
   appendParagraph(text: string, options?: { style?: string }): Paragraph;
   /** Where \`text\` is, in any case unless \`matchCase\`; at most 1000. Text is found in one paragraph. */
@@ -617,6 +627,59 @@ interface Doc extends Tab {
   readonly styles: DocStyle[];
   /** What is in it, in short: its words, headings and first paragraphs. */
   describe(): DocDescription;
+}
+
+interface DocPlacement {
+  after?: Paragraph | string | number;
+  before?: Paragraph | string | number;
+}
+
+type DocPageSize = 'Letter' | 'Legal' | 'A4' | { width: number; height: number };
+
+interface DocMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+interface DocPageSetup {
+  /** A named size or custom dimensions in portrait order, in points. */
+  size: DocPageSize;
+  orientation: 'portrait' | 'landscape';
+  margins: DocMargins;
+  /** Hex or null for white. */
+  color: string | null;
+}
+
+interface DocPageSettings {
+  size?: DocPageSize;
+  orientation?: 'portrait' | 'landscape';
+  margins?: Partial<DocMargins>;
+  color?: string | null;
+}
+
+interface DocTableOptions extends DocPlacement {
+  /** Repeat the first row as the header. */
+  header?: boolean;
+  style?: string;
+  /** In points. Defaults to equal widths across the page's text area. */
+  widths?: number[];
+}
+
+interface DocTable {
+  readonly id: string;
+  /** Cell text across the grid. Merged cells occupy their top-left position. */
+  readonly rows: string[][];
+  readonly style: string;
+  readonly widths: number[];
+  /** Edits the cell covering this position. Newlines separate paragraphs. */
+  setCellText(row: number, column: number, text: string): void;
+  /** Indexes start at 0. Each change defaults to one row or column. */
+  insertRows(at: number, count?: number): void;
+  removeRows(at: number, count?: number): void;
+  insertColumns(at: number, count?: number): void;
+  removeColumns(at: number, count?: number): void;
 }
 
 interface Paragraph {
@@ -660,6 +723,10 @@ interface Paragraph {
   setFormat(format: ParagraphFormat): void;
   /** Marks on its text from \`from\` to \`to\`; null takes a mark out (back to its style's). */
   formatText(from: number, to: number, marks: TextMarks): void;
+  /** Links these offsets to a web address, mailto address or #paragraph-ID. Null clears it. */
+  setLink(from: number, to: number, url: string | null): void;
+  /** Inserts a live display value from one cell, with its sheet, such as "Data!B2". */
+  insertCellValue(at: number, address: string): void;
   /**
    * A paragraph after this one, as Enter at its end then typing: this one's style (after a
    * heading, Normal) and its list. With \`style\`, that style, in no list.
@@ -687,7 +754,15 @@ interface TextRange {
 /** A run of text and its marks; a mark left out is its paragraph's style's. */
 interface Run extends TextMarks {
   text: string;
+  /** Inline objects occupy one U+FFFC unit in text and offsets. */
+  object?: DocInlineObject;
 }
+
+type DocInlineObject =
+  | { kind: 'picture'; format: string; bytes: string; width: number; height: number; alt?: string }
+  | { kind: 'page' | 'pages' }
+  | { kind: 'cell'; ref: string }
+  | { kind: 'note'; note: string };
 
 /** Each part is optional; null takes it out (where marks are set). */
 interface TextMarks {
@@ -703,6 +778,7 @@ interface TextMarks {
   /** Hex: "#1F3763". */
   color?: string | null;
   highlight?: string | null;
+  link?: string | null;
 }
 
 /** Each part is optional; null takes it out. Points, except lineSpacing. */
@@ -877,95 +953,79 @@ Read back what you made: \`wb.describe()\` shows errors and blocks; check a few 
 `,
   docs: `# Writing a document
 
-A document is a tab of the workbook that is text in paragraphs, laid out on Letter pages as Word lays it out: a memo, a report, a plan, notes. Make one when the work is prose; keep numbers in sheets.
-
-\`\`\`js
-const doc = wb.addDoc('Launch plan', { markdown }); // a new one, written from Markdown
-const memo = wb.doc('Memo'); // one that is there
-return memo.describe(); // start here: its words, headings and first paragraphs
-\`\`\`
-
-Write it as Markdown, and change it as Markdown or a paragraph at a time:
-
-- \`doc.markdown\` reads it all; \`doc.setMarkdown(md)\` writes it all. Paragraphs written as they were stay as they are (with their comments and what Markdown cannot say, as a centred line or a colour), so read it, change the text, and write it back.
-- \`doc.insertMarkdown(md, { after: paragraph })\` (or \`before\`, or at the end) adds paragraphs; \`doc.appendParagraph(text, { style })\` one.
-- \`doc.find(text)\` gives text ranges to \`replace\`, \`setFormat\` or \`delete\`; \`doc.replace(text, replacement, { all: true })\` replaces each.
-- A paragraph: \`text\`, \`style\`, \`list\`, \`runs\`; \`setText\`, \`insertText(at, text, marks)\`, \`appendText\`, \`setStyle('Heading 2')\`, \`setFormat({ align: 'center' })\`, \`formatText(from, to, { bold: true })\`, \`insertParagraphAfter(text)\`, \`delete()\`.
-
-A paragraph is one line of text: it has no line breaks. A new line is a new paragraph.
-
-## Markdown, as a document has it
-
-| Markdown                                       | In the document                                     |
-| ---------------------------------------------- | --------------------------------------------------- |
-| \`# …\` to \`###### …\`                            | Heading 1 to Heading 6                              |
-| A paragraph (lines together, then a blank one) | Normal; its lines are joined by a space             |
-| \`- …\`, \`* …\`, \`+ …\`; \`1. …\`, \`1) …\`            | A bulleted or numbered list; indented, a level down |
-| \`> …\`                                          | Quote                                               |
-| \`**bold**\`, \`*italic*\`, \`~~strike~~\`           | Bold, italic, strikethrough                         |
-| \`<u>underlined</u>\`, \`\` \`code\` \`\`              | Underlined; code in Consolas                        |
-| \`[text](url)\`                                  | The text (links come later)                         |
-| \` \`\`\` \` fenced code                            | A No Spacing paragraph per line, in Consolas        |
-| \`---\`, pictures, tables                        | Left out (page breaks, pictures, tables come later) |
-| \`\\*\`                                           | The character itself                                |
-
-**Title, Subtitle and No Spacing have no Markdown.** They read as plain paragraphs, and stay as they are when \`setMarkdown\` writes the same text; set them on a paragraph: \`doc.paragraph(0).setStyle('Title')\`. Empty paragraphs are not in \`markdown\` either.
-
-## A document that looks finished
-
-- **Title and Subtitle at the top.** The first paragraph is the document's name, styled \`Title\`; under it a \`Subtitle\` with what it is, for whom or when ("Q3 review · Prepared for the board · March 2027"). Then the body.
-- **Structure with headings.** \`Heading 1\` for each part, \`Heading 2\` inside one; rarely deeper. Start each part with a heading, in order: never a Heading 3 straight under a Heading 1. A heading is a few words, no full stop.
-- **No fake headings.** A bold line is not a heading: people's navigation, a table of contents and readers of the file see only real ones. Make it a heading (\`## Risks\`), and keep bold for a few words inside a sentence that must not be missed.
-- **Short paragraphs.** One idea each, three to five sentences at most. The first sentence says the point.
-- **Lists for lists.** Steps in order are numbered; items in no order are bullets. Each item a line or two, all written the same way (all verbs, or all nouns), with no full stops on fragments. A list of one is a sentence.
-- **Spacing comes from the styles.** Each style has its space before and after: never put empty paragraphs between paragraphs or around headings, and never spaces to indent; nest a list item by its level.
-- **Consistent styles.** Use the styles for what they are (Quote for a quotation, not for a note); don't set fonts, sizes or colours on whole paragraphs. One emphasis: bold for what must not be missed, italic for a term or a title.
-- **Numbers from the sheets.** Quote a figure as the workbook has it, with its unit and format ("$1.2M", "31%"); a table of data belongs in a sheet, said in a sentence here.
-
-## Worked example
+Use a document for a memo, report or plan. Give it a title and subtitle, use headings in
+order, and keep figures that need to stay current in a sheet.
 
 \`\`\`js
 const wb = await workbooks.open(link);
-const total = wb.range('Summary!B2').text[0][0];
-const doc = wb.addDoc('Q3 review', {
-  markdown: \`Q3 review
+const doc = wb.addDoc('Quarterly review', {
+  markdown: \`Quarterly review
 
-Sales and costs, July to September 2027
+Prepared for the board · September 2027
 
-## Summary
+[TOC]
 
-Sales were **\${total}**, ahead of plan for the second quarter running. Costs held flat.
+# Results
 
-## What went well
+Renewals rose to **94%**.[^source] Read the [release notes](https://example.com/releases).
 
-- The EU launch, two weeks early
-- Renewals at 94%
+| Region | Renewals |
+| --- | ---: |
+| EU | 94% |
+| APAC | 91% |
 
-## Next quarter
+\\\\pagebreak
 
-1. Hire two account managers
-2. Open the APAC price list
-3. Review the costs of support
+# Next quarter
 
-> We grew without adding cost. — Ada, finance\`,
+1. Open the APAC price list.
+2. Review support costs.
+
+[^source]: Renewal figures come from the September close.\`,
 });
 doc.paragraph(0).setStyle('Title');
 doc.paragraph(1).setStyle('Subtitle');
+doc.setPage({ size: 'A4', margins: { top: 54, bottom: 54 } });
+doc.setHeader('**Finance** · Quarterly review');
+doc.setFooter('Page {page} of {pages}');
 return doc.describe();
 \`\`\`
 
-Later changes go to the paragraph, or to the text found:
+## Read and revise
 
-\`\`\`js
-const doc = wb.doc('Q3 review');
-doc.replace('two weeks early', 'three weeks early');
-const next = doc.paragraphs.find((p) => p.text === 'Next quarter');
-doc.insertMarkdown('Each of these has an owner and a date in the Plan sheet.', { after: next });
-const [first] = doc.find('94%');
-first.setFormat({ bold: true });
-\`\`\`
+- \`doc.markdown\` reads the body. \`doc.setMarkdown(md)\` writes it back. Blocks that read the
+  same keep their IDs and settings, including paragraph formatting, table styles and widths.
+  \`doc.insertMarkdown(md, { after: paragraph })\` adds blocks and gives you its new paragraphs.
+- \`doc.paragraph(0)\` finds a body paragraph by index. Use \`setStyle('Heading 2')\`,
+  \`setFormat({ align: 'center' })\`, or \`setLink(from, to, url)\`. Pass \`null\` to clear the link.
+  \`doc.find('94%')\` gives ranges to format or replace. \`doc.replace(old, next, { all: true })\`
+  replaces every match.
+- \`doc.tables[0].rows\` reads the first table. \`doc.tables[0].setCellText(1, 1, '95%')\`
+  edits the second row and column. Use \`insertRows\`, \`removeRows\`, \`insertColumns\` and
+  \`removeColumns\` with a zero-based index and optional count.
+- Use \`doc.insertTable(rows, options)\` with a grid like \`[['Item', 'Status'], ['Review', 'Done']]\`.
+  Options include \`header: true\`, \`style: 'Grid Table 4 - Accent 1'\` and \`widths: [180, 100]\`
+  in points.
+- \`const p = doc.appendParagraph('Sales to date: ')\` followed by
+  \`p.insertCellValue(p.text.length, 'Summary!B2')\` keeps the figure live. Markdown reads
+  its current formatted value. Each inline object takes one character in paragraph offsets.
+- \`doc.page\` reads size, orientation, margins and color. \`setPage\` changes only what you give.
+  Sizes are \`'Letter'\`, \`'Legal'\`, \`'A4'\` or portrait dimensions \`{ width, height }\` in points.
+  Set \`orientation: 'landscape'\` for a wide page. Read repeating parts as \`doc.header\` and
+  \`doc.footer\`; set either to empty Markdown to clear it.
 
-Read back what you made (\`doc.markdown\`, or \`describe()\`), then tell the person what you wrote and where.
+## Markdown details
+
+- Write headings with \`#\` through \`######\`, lists with \`-\` or \`1.\`, and quotes with \`>\`.
+  Start a new paragraph with a blank line. Use \`**bold**\`, \`*italic*\`, \`~~strike~~\`,
+  \`<u>underline</u>\` and backticks for inline code.
+- Use \`[TOC]\` on its own line for live contents and \`\\pagebreak\` on its own line before the
+  next page. Double the backslash in a JavaScript string, as in the example.
+- Put footnote definitions after the body. Use \`[^end-source]\` and \`[^end-source]: …\` for
+  endnotes. Indent additional note paragraphs by four spaces.
+- Pictures read as \`![alt](picture:…)\`. Keep the local reference when editing the same
+  document. Use \`{page}\` and \`{pages}\` in repeating parts, or escape the opening brace for
+  literal text. In the body, Markdown shows page fields counting explicit breaks.
 `,
   pages: `# Building a page
 
@@ -1844,6 +1904,17 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     return wrap('Paragraph', new Paragraph(cx, { wb: ref.wb, tab: ref.tab, paragraph: id }));
   }
 
+  function docTableHandle(cx, ref, id) {
+    return wrap('DocTable', new DocTable(cx, { wb: ref.wb, tab: ref.tab, docTable: id }));
+  }
+
+  function bodyOptions(options) {
+    const o = Object.assign({}, options);
+    if (o.after !== undefined) o.after = placeOf(o.after);
+    if (o.before !== undefined) o.before = placeOf(o.before);
+    return o;
+  }
+
   function textRangeHandle(cx, ref, found) {
     return wrap(
       'TextRange',
@@ -1886,12 +1957,34 @@ export const CLIENT = `// The client: the objects a script or a page works with 
       return callOf(this, 'doc.setMarkdown', [markdown]);
     }
     insertMarkdown(markdown, options) {
-      const o = Object.assign({}, options);
-      if (o.after !== undefined) o.after = placeOf(o.after);
-      if (o.before !== undefined) o.before = placeOf(o.before);
-      return callOf(this, 'doc.insertMarkdown', [markdown, o]).map((p) =>
+      return callOf(this, 'doc.insertMarkdown', [markdown, bodyOptions(options)]).map((p) =>
         paragraphHandle(this[CX], this[REF], p.id),
       );
+    }
+    get page() {
+      return callOf(this, 'doc.page');
+    }
+    setPage(options) {
+      return callOf(this, 'doc.setPage', [options]);
+    }
+    get header() {
+      return callOf(this, 'doc.header');
+    }
+    setHeader(markdown) {
+      return callOf(this, 'doc.setHeader', [markdown]);
+    }
+    get footer() {
+      return callOf(this, 'doc.footer');
+    }
+    setFooter(markdown) {
+      return callOf(this, 'doc.setFooter', [markdown]);
+    }
+    get tables() {
+      return callOf(this, 'doc.tables').map((t) => docTableHandle(this[CX], this[REF], t.id));
+    }
+    insertTable(rows, options) {
+      const made = callOf(this, 'doc.insertTable', [rows, bodyOptions(options)]);
+      return docTableHandle(this[CX], this[REF], made.id);
     }
     appendParagraph(text, options) {
       const made = callOf(this, 'doc.appendParagraph', [text, options]);
@@ -1910,6 +2003,39 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     describe() {
       return callOf(this, 'doc.describe');
+    }
+  }
+
+  class DocTable extends Handle {
+    get id() {
+      return this[REF].docTable;
+    }
+    get rows() {
+      return callOf(this, 'docTable.rows');
+    }
+    get style() {
+      return callOf(this, 'docTable.style');
+    }
+    get widths() {
+      return callOf(this, 'docTable.widths');
+    }
+    setCellText(row, column, text) {
+      return callOf(this, 'docTable.setCellText', [row, column, text]);
+    }
+    insertRows(at, count) {
+      return callOf(this, 'docTable.insertRows', [at, count]);
+    }
+    removeRows(at, count) {
+      return callOf(this, 'docTable.removeRows', [at, count]);
+    }
+    insertColumns(at, count) {
+      return callOf(this, 'docTable.insertColumns', [at, count]);
+    }
+    removeColumns(at, count) {
+      return callOf(this, 'docTable.removeColumns', [at, count]);
+    }
+    toJSON() {
+      return { id: this[REF].docTable };
     }
   }
 
@@ -1979,6 +2105,12 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     formatText(from, to, marks) {
       return callOf(this, 'paragraph.formatText', [from, to, marks]);
+    }
+    setLink(from, to, url) {
+      return callOf(this, 'paragraph.setLink', [from, to, url]);
+    }
+    insertCellValue(at, address) {
+      return callOf(this, 'paragraph.insertCellValue', [at, address]);
     }
     insertParagraphAfter(text, options) {
       const made = callOf(this, 'paragraph.insertParagraphAfter', [text, options]);

@@ -1,4 +1,4 @@
-import { bodyParagraphs } from '@usual-office/core';
+import { bodyParagraphs, engineVersion, Workbook } from '@usual-office/core';
 // Documents in scripts (spec/agents/docs.md): each test is titled by the requirement it proves.
 
 import type { Marks, Op, Paragraph } from '@usual-office/core';
@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { writeBlocks } from '../src/docs.ts';
 
 import { guide, help } from '../src/index.ts';
-import { bookOf, metaOf, pageWorld, scriptWorld } from './harness.ts';
+import { bookOf, metaOf, NOW, pageWorld, scriptWorld } from './harness.ts';
 
 const MEMO: Paragraph[] = [
   { id: 'title', style: 'Title', runs: [{ text: 'Launch plan' }] },
@@ -664,5 +664,227 @@ describe('[AGENTS-DOCS-009] a page reads a document', () => {
     await expect(run(`await workbook.doc('Data').text;`)).rejects.toThrow(
       '"Data" is a sheet, not a document.',
     );
+  });
+});
+
+describe('Phase 3 documents', () => {
+  test('inserting Markdown puts tables and contents at body boundaries and returns only paragraphs', async () => {
+    const { run, book } = world();
+    const md = '| A | B |\n| --- | --- |\n| One | Two |\n\n[TOC]\n\n\\pagebreak\n\n## Extra';
+    expect(
+      await run(`${open}
+        const inserted = doc.insertMarkdown(${JSON.stringify(md)}, { before: doc.paragraph(1) });
+        doc.insertTable([['Between']], { before: inserted[0] });
+        doc.insertMarkdown('[TOC]');
+        doc.appendParagraph('Last');
+        return inserted.map(p => p.text);`),
+    ).toEqual(['Extra']);
+    const blocks = book.doc('doc-1').blocks;
+    expect(blocks.slice(0, 6).map((b) => b.kind)).toEqual([
+      'paragraph',
+      'table',
+      'toc',
+      'table',
+      'paragraph',
+      'paragraph',
+    ]);
+    expect(blocks[4]).toMatchObject({ style: 'Heading 2', pageBreakBefore: true });
+    expect(blocks.at(-2)?.kind).toBe('toc');
+    expect(blocks.at(-1)).toMatchObject({ runs: [{ text: 'Last' }] });
+  });
+
+  test('the page, header and footer survive a body edit; fields and literal braces round trip', async () => {
+    const { run, book } = world();
+    const footer = 'Page **{page}** of {pages}. Literally \\{page}.';
+    expect(
+      await run(`${open}
+        doc.setPage({ size: { width: 500, height: 700 }, orientation: 'landscape' });
+        doc.setPage({ margins: { bottom: 50 }, color: '#EDEDED' });
+        doc.setHeader('**Internal**');
+        doc.setFooter(${JSON.stringify(footer)});
+        doc.setMarkdown('Revised body');
+        return [doc.page, doc.header, doc.footer];`),
+    ).toEqual([
+      {
+        size: { width: 500, height: 700 },
+        orientation: 'landscape',
+        color: '#EDEDED',
+        margins: { top: 72, right: 72, bottom: 50, left: 72 },
+      },
+      '**Internal**',
+      footer,
+    ]);
+    const doc = book.doc('doc-1');
+    expect(doc.header?.[0]?.style).toBe('Header');
+    expect(doc.footer?.[0]?.style).toBe('Footer');
+    expect(doc.footer?.[0]?.runs).toEqual([
+      { text: 'Page ' },
+      { text: '\uFFFC', bold: true, object: { kind: 'page' } },
+      { text: ' of ' },
+      { text: '\uFFFC', object: { kind: 'pages' } },
+      { text: '. Literally {page}.' },
+    ]);
+    await run(`${open}
+      doc.setHeader('');
+      doc.setFooter('');
+      doc.setPage({ orientation: 'portrait', color: null });`);
+    expect(book.doc('doc-1')).toMatchObject({
+      header: [],
+      footer: [],
+      page: { width: 500, height: 700 },
+    });
+    expect(book.doc('doc-1').page.color).toBeUndefined();
+  });
+
+  test('the table grid respects merged cells, then removing the last row removes the handle', async () => {
+    const { run, book } = world([{ id: 'blank', style: 'Normal' }]);
+    const id = (await run(`${open}
+      return doc.insertTable([['North', ''], ['', ''], ['South', '']], { widths: [110, 90] }).id;`)) as string;
+    const block = book.doc('doc-1').blocks[0];
+    if (block?.kind !== 'table') throw new Error('Expected only a table');
+    const from = block.rows[0]?.cells[0]?.id;
+    const to = block.rows[1]?.cells[1]?.id;
+    if (from === undefined || to === undefined) throw new Error('Missing cells to merge');
+    book.apply({ type: 'mergeTableCells', sheet: 'doc-1', table: id, from, to });
+    expect(
+      await run(`${open}
+      const table = doc.tables[0];
+      table.insertRows(1);
+      table.insertColumns(1);
+      table.setCellText(2, 2, 'Combined\\nSecond line');
+      table.setCellText(3, 1, 'New');
+      table.removeColumns(2);
+      table.removeRows(1);
+      return [table.rows, table.widths, table.style];`),
+    ).toEqual([
+      [
+        ['Combined\nSecond line', ''],
+        ['', ''],
+        ['South', 'New'],
+      ],
+      [110, 110],
+      'Table Grid',
+    ]);
+    expect(
+      await run(`${open}
+      const table = doc.tables[0]; table.removeRows(0, 3); return doc.paragraph(0).text;`),
+    ).toBe('');
+    await expect(
+      run(`${open}
+      const table = doc.insertTable([['Last']]); table.removeColumns(0); return table.rows;`),
+    ).rejects.toThrow('The table is not in the document any more');
+  });
+
+  test('live values keep their fields in an unchanged paragraph and a link can be cleared', async () => {
+    const { run, book } = world([{ id: 'title', style: 'Normal', runs: [{ text: 'Region: ' }] }]);
+    expect(
+      await run(`${open}
+      const p = doc.paragraph(0);
+      p.insertCellValue(p.text.length, 'data!$A$2');
+      p.setLink(0, 6, 'https://example.com/a(b)');
+      doc.appendParagraph('Tail');
+      doc.setMarkdown(doc.markdown.replace('Tail', 'Edited tail'));
+      const linked = doc.markdown;
+      p.setLink(0, 6, null);
+      wb.range('Data!A2').setValues('US');
+      return [linked, doc.markdown, p.text, p.runs.at(-1).object];`),
+    ).toEqual([
+      '[Region](https://example.com/a\\(b\\)): EU\n\nEdited tail',
+      'Region: US\n\nEdited tail',
+      'Region: \uFFFC',
+      { kind: 'cell', ref: 'Data!A2' },
+    ]);
+    await expect(run(`${open} doc.paragraph(0).insertCellValue(0, 'Data!A1:A2');`)).rejects.toThrow(
+      'Give one cell with its sheet',
+    );
+    expect(book.doc('doc-1').blocks[0]?.id).toBe('title');
+  });
+
+  test('pictures read with a local reference and body page fields follow explicit breaks', async () => {
+    const { run, book } = world([
+      { id: 'picture', style: 'Normal', runs: [{ text: 'Figure: ' }] },
+      {
+        id: 'numbers',
+        style: 'Normal',
+        pageBreakBefore: true,
+        runs: [
+          { text: '\uFFFC', object: { kind: 'page' } },
+          { text: ' of ' },
+          { text: '\uFFFC', object: { kind: 'pages' } },
+        ],
+      },
+    ]);
+    const picture = {
+      kind: 'picture',
+      format: 'gif',
+      bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+      width: 12,
+      height: 8,
+      alt: 'A pixel [detail]',
+    } as const;
+    book.apply({
+      type: 'insertText',
+      sheet: 'doc-1',
+      paragraph: 'picture',
+      at: 8,
+      text: '\uFFFC',
+      marks: { object: picture },
+    });
+    expect(
+      await run(`${open}
+      const before = doc.markdown;
+      doc.setMarkdown(before.replace('Figure:', 'Figure updated:') + '\\n\\n![External](https://example.com/a.png)');
+      return [before, doc.markdown];`),
+    ).toEqual([
+      'Figure: ![A pixel \\[detail\\]](picture:picture:1)\n\n\\pagebreak\n\n2 of 2',
+      'Figure updated: ![A pixel \\[detail\\]](picture:picture:1)\n\n\\pagebreak\n\n2 of 2',
+    ]);
+    expect(bodyParagraphs(book.doc('doc-1').blocks)[0]?.runs?.[1]?.object).toEqual(picture);
+  });
+
+  test('changing a note definition leaves the referencing table and its settings in place', async () => {
+    const { run, book } = world();
+    const md = '| Result |\n| --- |\n| Current[^source] |\n\n[^source]: First';
+    await run(`${open} doc.setMarkdown(${JSON.stringify(md)});`);
+    const block = book.doc('doc-1').blocks[0];
+    if (block?.kind !== 'table') throw new Error('Expected the table');
+    book.apply({
+      type: 'setTable',
+      sheet: 'doc-1',
+      table: block.id,
+      settings: { columns: [100], style: 'Grid Table 1 Light' },
+    });
+    const styled = book.doc('doc-1').blocks[0];
+    expect(
+      await run(`${open}
+      doc.setMarkdown(doc.markdown.replace('First', 'Revised'));
+      return doc.markdown;`),
+    ).toBe('| Result |\n| --- |\n| Current[^1] |\n\n[^1]: Revised');
+    expect(book.doc('doc-1').blocks[0]).toEqual(styled);
+  });
+
+  test('editing a note definition keeps its reference and can be undone', async () => {
+    const { run, book, ops } = world();
+    const first = 'See this[^a].\n\n[^a]: First\n    Second';
+    await run(`${open} doc.setMarkdown(${JSON.stringify(first)});`);
+    const before = book.doc('doc-1');
+    using copy = Workbook.fromJson(book.toJson());
+    expect(
+      await run(`${open}
+      doc.setMarkdown(doc.markdown.replace('Second', '**Revised**'));
+      return doc.markdown;`),
+    ).toBe('See this[^1].\n\n[^1]: First\n    **Revised**');
+    expect(book.doc('doc-1').notes).toHaveLength(1);
+    const applied = copy.applyEnvelope({
+      id: 'notes',
+      device: 'test',
+      count: 1,
+      time: { unixMs: NOW, utcOffsetMinutes: 0 },
+      author: { id: 'test', name: 'Test' },
+      engine: engineVersion(),
+      ops: ops('book-1'),
+    });
+    for (const reverse of applied.reverse) copy.apply(reverse);
+    expect(copy.doc('doc-1')).toEqual(before);
   });
 });

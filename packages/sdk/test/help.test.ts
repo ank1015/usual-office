@@ -85,6 +85,7 @@ const HANDLES = [
   'PageRange',
   'PageTable',
   'Doc',
+  'DocTable',
   'Paragraph',
   'TextRange',
   'PageDoc',
