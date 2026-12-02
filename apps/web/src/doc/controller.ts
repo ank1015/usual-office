@@ -5,6 +5,7 @@
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
 import { rangeAfter, selectionAfterReview } from './review/anchors.ts';
+import { joinedFlow } from './review/flow.ts';
 import { newComment } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
@@ -26,7 +27,7 @@ import {
   readClipboard,
   textFragment,
 } from './clipboard.ts';
-import { type DocFinder, docView, setDocView } from './docState.ts';
+import { type DocFinder, type DocView, docView, setDocView } from './docState.ts';
 import {
   domOf,
   measureLines,
@@ -152,7 +153,7 @@ export class DocController {
   #stale = false;
   #composing: { selection: DocSelection; paragraph: string } | undefined;
   /** The undo group typing goes in: a word at a time (DOCS-EDIT-005). */
-  #typing: { id: string; caret: Place } | undefined;
+  #typing: { id: string; time: number; mode: DocView['mode']; caret: Place } | undefined;
   #clipboardVersion = 0;
   /** Asked to show the caret, after a change or a move by the keys. */
   #reveal = false;
@@ -260,6 +261,7 @@ export class DocController {
     const { pending } = docView();
     setDocView({
       activeThread: undefined,
+      activeRevision: undefined,
       selection: next,
       // Marks chosen at the caret go when it moves away.
       pending:
@@ -274,16 +276,16 @@ export class DocController {
   }
 
   /** Applies a change, the caret after it; false when the editor took none of it. */
-  #perform(edit: Edit | undefined, group?: string): boolean {
+  #perform(edit: Edit | undefined, group?: { id: string; time: number }): boolean {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
     if (docView().mode === 'Viewing') return false;
     if (docView().mode === 'Suggesting') {
       try {
         edit = suggestEdit(editor.workbook, editor.sheet, edit, {
-          id: group ?? crypto.randomUUID(),
+          id: group?.id ?? crypto.randomUUID(),
           author: this.#drawn?.author?.() ?? 'You',
-          time: Date.now(),
+          time: group?.time ?? Date.now(),
         });
       } catch (error) {
         editor.setError({
@@ -293,11 +295,15 @@ export class DocController {
         return false;
       }
     }
-    if (!editor.apply(edit.ops, group === undefined ? undefined : { group })) return false;
+    const draft = docView().draft;
+    const moved = draft && rangeAfter(editor.workbook, editor.sheet, draft, edit.ops);
+    if (!editor.apply(edit.ops, group === undefined ? undefined : { group: group.id }))
+      return false;
     this.#stale = true;
     this.#clipboardVersion++;
     this.#typing = undefined;
     this.#keep(edit.selection, true);
+    if (moved) setDocView({ draft: moved });
     return true;
   }
 
@@ -327,17 +333,18 @@ export class DocController {
       pending === undefined && inherited.link === undefined
         ? undefined
         : marksForTyping(paragraph, start.at, withPending(inherited, pending));
+    const mode = docView().mode;
     const group =
-      collapsed(at) && this.#typing !== undefined && samePlace(this.#typing.caret, start)
-        ? this.#typing.id
-        : `type:${crypto.randomUUID()}`;
+      collapsed(at) && this.#typing?.mode === mode && samePlace(this.#typing.caret, start)
+        ? this.#typing
+        : { id: `type:${crypto.randomUUID()}`, time: Date.now() };
     const edit = typeText(index, sheet, at, text, chosen);
     if (edit === undefined) return;
     addTypedLink(edit, paragraph, sheet, at, text.replace(/[\r\n\t]+/g, ' '));
     if (!this.#perform(edit, group)) return;
     setDocView({ pending: undefined });
     if (!/\s$/.test(text)) {
-      this.#typing = { id: group, caret: edit.selection.focus };
+      this.#typing = { ...group, mode, caret: keptSelection()?.focus ?? edit.selection.focus };
     } else {
       const after = this.#current();
       const list = after === undefined ? undefined : autoList(after, sheet, edit.selection.focus);
@@ -580,6 +587,7 @@ export class DocController {
       pending: undefined,
       marginPage: 1,
       activeThread: undefined,
+      activeRevision: undefined,
       draft: undefined,
       markup: 'All Markup',
       ruler: false,
@@ -1155,20 +1163,26 @@ export class DocController {
       scale,
       (paragraph) => {
         const json = paragraphLayoutKey(paragraph, index, layout, cellValues);
-        let measure = this.#measures.get(paragraph.id);
+        const first = pieces.get(paragraph.id)?.[0];
+        const clean = drawing.markup !== undefined && drawing.markup !== 'All Markup';
+        // A joined paragraph can wrap differently when its neighbour changes.
+        const joined =
+          clean && (paragraph.joined || first?.previousElementSibling?.hasAttribute('data-joined'));
+        let measure = joined ? undefined : this.#measures.get(paragraph.id);
         if (measure === undefined || measure.json !== json) {
           const lines = linesOf(paragraph.id).heights;
           measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
           this.#measures.set(paragraph.id, measure);
         }
         const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
-        return {
+        const measuredParagraph = {
           id: paragraph.id,
           before: pixels(shown.spaceBefore),
           after: pixels(shown.spaceAfter),
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
         };
+        return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
       },
       (id, line) => linesOf(id).start(line),
     );

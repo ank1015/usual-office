@@ -96,6 +96,7 @@ export const Piece = memo(
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
+    const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
     return (
       <p
         className="doc-p"
@@ -107,36 +108,33 @@ export const Piece = memo(
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
         style={css}
       >
-        {runs.length === 0 ? (
-          <br />
-        ) : (
-          runs.map((run) => {
-            const look = runStyle(style, run.marks);
-            revisionStyle(look, run.marks, markup, person);
-            if (run.marks.object !== undefined) {
-              return (
-                <InlineObject
-                  key={run.from}
-                  object={run.marks.object}
-                  marks={run.marks}
-                  place={{ paragraph: paragraph.id, at: run.from }}
-                  style={look}
-                  cellValues={cellValues}
-                  cellCaret={cellCaret}
-                />
-              );
-            }
-            return run.marks.link === undefined ? (
-              <span key={run.from} data-at={run.from} style={look}>
-                {run.text}
-              </span>
-            ) : (
-              <RunLink key={run.from} at={run.from} address={run.marks.link} style={look}>
-                {run.text}
-              </RunLink>
+        {(runs.length === 0 || emptyLine) && <br />}
+        {runs.map((run) => {
+          const look = runStyle(style, run.marks);
+          revisionStyle(look, run.marks, markup, person);
+          if (run.marks.object !== undefined) {
+            return (
+              <InlineObject
+                key={run.from}
+                object={run.marks.object}
+                marks={run.marks}
+                place={{ paragraph: paragraph.id, at: run.from }}
+                style={look}
+                cellValues={cellValues}
+                cellCaret={cellCaret}
+              />
             );
-          })
-        )}
+          }
+          return run.marks.link === undefined ? (
+            <span key={run.from} data-at={run.from} style={look}>
+              {run.text}
+            </span>
+          ) : (
+            <RunLink key={run.from} at={run.from} address={run.marks.link} style={look}>
+              {run.text}
+            </RunLink>
+          );
+        })}
       </p>
     );
   },

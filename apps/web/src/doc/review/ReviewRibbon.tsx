@@ -9,11 +9,11 @@ import { useReview } from './useReview.ts';
 
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
   const { mode } = useDocView();
-  return (
+  const menu = (
     <MenuButton
       label={tracking ? 'Track Changes' : mode}
-      text
-      icon="review:edit-note"
+      text={mode}
+      icon={tracking ? undefined : 'review:edit-note'}
       menu={() =>
         modes.map((choice) => ({
           label: choice,
@@ -23,8 +23,16 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
       }
     />
   );
+  return tracking ? (
+    <div className="doc-markup-choice">
+      <span>Track Changes</span>
+      {menu}
+    </div>
+  ) : (
+    menu
+  );
 }
-export function NewCommentButton() {
+function NewCommentButton() {
   const { mode } = useDocView();
   return (
     <Button
@@ -42,10 +50,10 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
   const { editor, threads, thread, index, view, viewing } = useReview();
   const pane = usePaneId();
   function step(by: 1 | -1) {
-    const t = adjacent(index, threads, view.selection, by);
+    const t = adjacent(index, threads, view.selection, by, thread);
     if (t) {
-      setDocView({ activeThread: t.id, draft: undefined });
       selectRange(t);
+      setDocView({ activeThread: t.id, draft: undefined });
       editor.focusGrid();
     }
   }
@@ -95,9 +103,10 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
 export function TrackingGroup() {
   const { editor, index, view, changes, current, viewing, decide } = useReview();
   function step(by: 1 | -1) {
-    const next = adjacent(index, changes, view.selection, by);
+    const next = adjacent(index, changes, view.selection, by, current);
     if (next) {
       selectRange(next);
+      setDocView({ activeRevision: next.id, markup: 'All Markup' });
       editor.focusGrid();
     }
   }
@@ -133,7 +142,7 @@ export function TrackingGroup() {
                 <SplitButton
                   key={label}
                   label={label}
-                  icon={accept ? 'checkmark' : 'review:delete-comment'}
+                  icon={accept ? 'review:accept-change' : 'review:delete-note'}
                   text
                   disabled={!current || viewing}
                   arrowDisabled={!changes.length || viewing}
@@ -151,14 +160,14 @@ export function TrackingGroup() {
             })}
             <Button
               label="Previous"
-              icon="review:previous-comment"
+              icon="review:previous-note"
               text
               disabled={!changes.length}
               onClick={() => step(-1)}
             />
             <Button
               label="Next"
-              icon="review:next-comment"
+              icon="review:next-note"
               text
               disabled={!changes.length}
               onClick={() => step(1)}

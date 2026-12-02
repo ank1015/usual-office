@@ -86,8 +86,8 @@ export function adjacent<T extends DocRange>(
   ranges: T[],
   at: DocSelection | undefined,
   direction: 1 | -1,
+  current: T | undefined,
 ) {
-  const current = selectedRange(index, ranges, at);
   if (current) return ranges[(ranges.indexOf(current) + direction + ranges.length) % ranges.length];
   if (!at) return ranges[0];
   const compare = (r: T) => index.compare(r.from, at.focus);

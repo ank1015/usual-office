@@ -140,3 +140,71 @@ test('[DOCS-SUGGEST-005] Replace All is one reviewable change and Reject All res
   await page.getByRole('combobox', { name: 'Markup view' }).selectOption('All Markup');
   await expect(page.getByRole('article', { name: 'Suggestion' })).toHaveCount(1);
 });
+
+test.describe('shared comments', () => {
+  test.use({ baseURL: `http://localhost:${Number(process.env['PREVIEW_PORT'] ?? 4173) + 1}` });
+  test('[DOCS-COMMENT-002] a card follows its word onto another page and survives its deletion', async ({
+    page,
+    browser,
+  }) => {
+    const { guest, context } = await shared(page, browser, 'word');
+    await text(guest).press('End');
+    await guest.keyboard.press('ControlOrMeta+Alt+m');
+    const draft = guest.getByRole('textbox', { name: 'Comment', exact: true });
+    await draft.fill('Discuss');
+    await draft.press('ControlOrMeta+Enter');
+    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+    await expect(card).toContainText('Discuss');
+    const relativeY = () =>
+      card.evaluate((el) => {
+        const anchor =
+          document.querySelector('[aria-label="Document"]')?.getBoundingClientRect().top ?? 0;
+        return el.getBoundingClientRect().top - anchor;
+      });
+    const initial = await relativeY();
+    await text(guest).press('Control+Home');
+    await guest.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(relativeY).toBeGreaterThan(initial + 900);
+    await text(guest).press('ControlOrMeta+a');
+    await guest.keyboard.press('Backspace');
+    await expect(card).toContainText('The text this comment was on was deleted');
+    await context.close();
+  });
+});
+
+test('[DOCS-SUGGEST-004] start an empty header in Suggesting and reject its text', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await choose(page, 'Editing', 'Suggesting');
+  await page.getByRole('tab', { name: 'Insert' }).click();
+  await button(page, 'Header & Footer').click();
+  const header = page.getByRole('textbox', { name: 'Header, page 1' });
+  await expect(header).toBeFocused();
+  await page.keyboard.insertText('Draft header');
+  await page
+    .getByRole('article', { name: 'Suggestion' })
+    .getByRole('button', { name: 'Reject' })
+    .click();
+  await expect(header).toHaveText('');
+});
+
+test('[DOCS-SUGGEST-005] Simple Markup repaginates a deletion spanning many paragraphs', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newDocument(page);
+  const long = Array.from({ length: 55 }, () => 'word').join('\n');
+  await page.evaluate((value) => navigator.clipboard.writeText(value), long);
+  await text(page).press('ControlOrMeta+v');
+  const status = page.getByRole('group', { name: 'Document status' });
+  await expect(status).toContainText('Page 2 of 2');
+  await choose(page, 'Editing', 'Suggesting');
+  await text(page).press('ControlOrMeta+a');
+  await page.keyboard.insertText('short');
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('Simple Markup');
+  await expect(status).toContainText('Page 1 of 1');
+  await expect(text(page)).toHaveText('short', { useInnerText: true });
+});
