@@ -130,7 +130,12 @@ describe('pages', () => {
         ],
       },
       started: { at: 'B2', messages: ['Is this right?'] },
-      json: { id: 'n2', at: 'B2' },
+      json: {
+        id: 'n2',
+        at: 'B2',
+        resolved: false,
+        messages: [{ author: 'Agent', text: 'Is this right?', time: '2026-12-01T09:00:00.000Z' }],
+      },
     });
     expect(ops('book-1').map((op) => op.type)).toEqual([
       'replyComment',

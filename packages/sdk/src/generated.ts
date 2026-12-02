@@ -1722,7 +1722,11 @@ export const CLIENT = `// The client: the objects a script or a page works with 
       return callOf(this, 'conditionalFormat.delete');
     }
     toJSON() {
-      return { id: this[REF].rule, type: safely(() => this.type, undefined) };
+      return {
+        id: this[REF].rule,
+        type: safely(() => this.type, undefined),
+        range: safely(() => this.range.address, undefined),
+      };
     }
   }
 
@@ -1746,7 +1750,13 @@ export const CLIENT = `// The client: the objects a script or a page works with 
       return callOf(this, 'thread.resolve');
     }
     toJSON() {
-      return { id: this[REF].thread, at: safely(() => this.at, undefined) };
+      // All of it: a thread is read to answer it, and is small.
+      return {
+        id: this[REF].thread,
+        at: safely(() => this.at, undefined),
+        resolved: safely(() => this.resolved, undefined),
+        messages: safely(() => this.messages, undefined),
+      };
     }
   }
 
