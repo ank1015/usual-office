@@ -100,6 +100,15 @@ export type DocRibbonActions = {
   /** Add Space After Paragraph (`true`) or Remove it. */
   spaceAfter: (add: boolean) => void;
   setStyle: (style: string) => void;
+  /** Find: the Find pane (Ctrl+F). */
+  find: () => void;
+  /** Replace: the Find and Replace dialog (Ctrl+H). */
+  replace: () => void;
+  /** Select's Select All (Ctrl+A). */
+  selectAll: () => void;
 };
+
+/** What the text's editor does of them: Find and Replace open what is the tab's. */
+export type DocTextActions = Omit<DocRibbonActions, 'find' | 'replace'>;
 
 export type DocRibbonProps = { state: DocRibbonState; actions: DocRibbonActions };

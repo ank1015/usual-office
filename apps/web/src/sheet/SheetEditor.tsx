@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 
 import { AccountButton } from '../account/AccountButton.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
+import { resetFind } from '../doc/findState.ts';
 import { hrefOf } from '../route.ts';
 import { saveChanges, type SheetFile, updateFile } from '../storage.ts';
 import type { Pending } from '../sync/device.ts';
@@ -312,7 +313,10 @@ export function SheetEditor({
   // their full width, their code closed.
   useState(resetViewOptions);
   useState(resetPageView);
-  useState(resetDocView);
+  useState(() => {
+    resetDocView();
+    resetFind();
+  });
   useState(resetPageData);
   // Closing Version History leaves the version it showed.
   useEffect(() => {

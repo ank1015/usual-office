@@ -14,6 +14,7 @@ import { DocController, readDoc } from './controller.ts';
 import { setDocView, useDocView, zoomOf } from './docState.ts';
 import { DocPages } from './DocPages.tsx';
 import { DocIndex, styleOf, stylesByName } from './model.ts';
+import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
@@ -59,7 +60,7 @@ export function DocEditor() {
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
   useLayoutEffect(() => control.open(sheet), [control, sheet]);
   useLayoutEffect(() => {
-    setDocView({ actions: control.actions, index, styles: styleList });
+    setDocView({ actions: control.actions, finder: control.finder, index, styles: styleList });
   }, [control, index, styleList]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
   useEffect(() => onReceive(control.received), [control, onReceive]);
@@ -110,6 +111,7 @@ export function DocEditor() {
         {pieces}
       </div>
       <PeerMarks root={root} index={index} layout={layout} scale={scale} />
+      <FindMarks root={root} index={index} layout={layout} />
     </DocPages>
   );
 }
