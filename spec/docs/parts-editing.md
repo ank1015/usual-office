@@ -1,5 +1,8 @@
 # Editing document parts
 
+These interactions revise the contents-entry click in DOCS-REF-001 and the editing-view break
+display in DOCS-INSERT-001.
+
 ### DOCS-PART-101: Page numbers in an occupied margin
 
 Adding Page X of Y keeps authored footer paragraphs and their formatting and adds the centered
