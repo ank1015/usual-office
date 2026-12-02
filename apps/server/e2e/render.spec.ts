@@ -8,6 +8,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+import { runOk } from './run.ts';
 
 /** Signs in through the dialog, with the code the test hook gives. */
 async function signIn(page: Page, email: string) {
@@ -55,19 +56,14 @@ test('render_page gives a picture of the page as tall as it is, and what went wr
   await page.goto('/');
   await signIn(page, `render-${crypto.randomUUID().slice(0, 8)}@example.com`);
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
-  const made = await claude.callTool({ name: 'create_file', arguments: { name: 'Report' } });
-  const { file } = JSON.parse((made.content as Content[])[0]?.text ?? '') as {
-    file: { id: string };
-  };
-  await claude.callTool({
-    name: 'set_values',
-    arguments: { file: file.id, anchor: 'Sheet1!A1', values: [['Revenue', 1200]] },
-  });
-  const wrote = await claude.callTool({
-    name: 'write_page',
-    arguments: { file: file.id, page: 'Summary', html: HTML },
-  });
-  expect(wrote.isError).toBeFalsy();
+  const made = await runOk(
+    claude,
+    `const wb = await workbooks.create({ name: 'Report' });
+     wb.range('Sheet1!A1').setValues([['Revenue', 1200]]);
+     wb.addPage('Summary', { html: ${JSON.stringify(HTML)} });
+     return wb.id;`,
+  );
+  const file = { id: made.result as string };
 
   const seen = await claude.callTool({
     name: 'render_page',

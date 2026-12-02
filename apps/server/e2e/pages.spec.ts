@@ -1,12 +1,13 @@
 // A page an agent writes (decision 0021), through the real Worker (`wrangler dev`): Claude, signed
-// in for the file's owner, writes a page reading a sheet with `write_page`; the owner, with the
+// in for the file's owner, adds a page reading a sheet by a script (`run`); the owner, with the
 // file open, sees the new tab and the page in it at once, and what it shows change when Claude
 // changes the cells it reads. Claude then allows a site the page may reach (spec/pages/network.md,
-// PAGES-NET-005), which read_page gives and the owner's status bar shows.
+// PAGES-NET-005), which the workbook then lists and the owner's status bar shows.
 
 import { expect, type Page, test } from '@playwright/test';
 
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+import { inFile, run, runOk } from './run.ts';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 
@@ -53,22 +54,15 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
 
   const files = await page.request.get('/api/files');
   const { files: list } = (await files.json()) as { files: { id: string }[] };
-  const file = list[0]?.id;
+  const file = list[0]?.id ?? '';
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
-  const wrote = await claude.callTool({
-    name: 'write_page',
-    arguments: {
-      file,
-      page: 'Summary',
-      html: `<h1>Revenue <span id="revenue"></span></h1>
+  const html = `<h1>Revenue <span id="revenue"></span></h1>
 <script>
   usual.onChange(() => usual.getCell('Sheet1!B1').then((cell) => {
     document.getElementById('revenue').textContent = cell.display;
   }));
-</script>`,
-    },
-  });
-  expect(wrote.isError).toBeFalsy();
+</script>`;
+  await runOk(claude, inFile(file, `wb.addPage('Summary', { html: ${JSON.stringify(html)} });`));
 
   const tab = page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab', { name: 'Summary' });
   await expect(tab).toBeVisible();
@@ -76,25 +70,15 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
   const shown = page.frameLocator('iframe[title="Summary"]');
   await expect(shown.getByRole('heading')).toHaveText('Revenue 1200');
 
-  await claude.callTool({
-    name: 'set_values',
-    arguments: { file, anchor: 'Sheet1!B1', values: [[1500]] },
-  });
+  await runOk(claude, inFile(file, "wb.range('Sheet1!B1').setValues([[1500]]);"));
   await expect(shown.getByRole('heading')).toHaveText('Revenue 1500');
 
-  const allowed = await claude.callTool({
-    name: 'apply_operations',
-    arguments: { file, operations: [{ type: 'allowDomain', domain: 'cdn.jsdelivr.net' }] },
-  });
-  expect(allowed.isError, JSON.stringify(allowed.content)).toBeFalsy();
+  await runOk(claude, inFile(file, "wb.allowSite('cdn.jsdelivr.net');"));
   const status = page.getByRole('group', { name: 'Page status' });
   await expect(status).toContainText('Reaches cdn.jsdelivr.net');
-  const read = await claude.callTool({ name: 'read_page', arguments: { file, page: 'Summary' } });
-  const [content] = read.content as { text: string }[];
-  expect(JSON.parse(content?.text ?? '{}')).toMatchObject({ allowedDomains: ['cdn.jsdelivr.net'] });
-  const refused = await claude.callTool({
-    name: 'apply_operations',
-    arguments: { file, operations: [{ type: 'allowDomain', domain: 'localhost' }] },
+  expect(await runOk(claude, inFile(file, 'return wb.allowedSites;'))).toMatchObject({
+    result: ['cdn.jsdelivr.net'],
   });
+  const refused = await run(claude, inFile(file, "wb.allowSite('localhost');"));
   expect(refused.isError).toBe(true);
 });
