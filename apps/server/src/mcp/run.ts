@@ -1,0 +1,318 @@
+// The `run` tool (decisions 0025, 0027): an agent's script, run in QuickJS (src/mcp/sandbox.ts)
+// against the scripts' API (the SDK's handles and host), with the workbooks it opens loaded whole
+// into this Worker's engine. What it changes in each is kept by the host as operations, and sent
+// when the script ends, as one envelope per workbook credited to the agent (decision 0009); a
+// script that throws, or stops at a limit, sends nothing, and makes no file.
+//
+// `workbooks.*` are done here: who may open what is `WorkbookAccess`'s, as for every tool.
+
+import { engineVersion, type Envelope, type Range, Workbook } from '@usual-office/core';
+
+import { sha256Hex } from '../crypto.ts';
+import { MAX_CHANGE_BYTES } from '../rooms/limits.ts';
+import type { OpenWorkbook, WorkbookAccess } from './access.ts';
+import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
+import { newQuickJS } from './quickjs.ts';
+import { runScript } from './sandbox.ts';
+import { clientSource, ScriptHost, type WorkbookMeta } from './sdk.ts';
+
+/** The most workbooks one run opens, makes or copies. */
+export const MAX_WORKBOOKS = 5;
+/** The longest name of a file, as the files API takes. */
+const MAX_NAME = 255;
+/** The most files `list` reads the tabs of (each is its room's): the most recently changed. */
+export const MAX_LISTED_TABS = 20;
+
+/** The top-left cell: where an agent that opened a file is shown, before it changes anything. */
+const ORIGIN: Range = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+
+type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
+
+/** A workbook the script opened, or made (`made`: the file is made once the script ends). */
+type Held = {
+  meta: WorkbookMeta;
+  workbook: Workbook;
+  /** The version it was read at. Its change is placed at the head, whatever came since. */
+  version: number;
+  open?: OpenWorkbook;
+  made?: { name: string; content?: string };
+};
+
+type Change = { placed: true; version: number } | { refused: string } | null;
+
+export type RunDeps = {
+  db: D1Database;
+  access: WorkbookAccess;
+  actor: Actor;
+  /** The app's address, which links to files are on. */
+  origin: string;
+};
+
+/** The app's address of a file. */
+export function linkOf(origin: string, id: string): string {
+  return `${origin}/#/sheet/${encodeURIComponent(id)}`;
+}
+
+/**
+ * A file named by its ID or by a link to it: the app's address of a file
+ * (`…/#/sheet/<id>`, `…/#/file/<id>`), or a share link (`…/#/link/<token>`), whose file is
+ * opened only if the agent may open it anyway.
+ */
+async function fileNamed(db: D1Database, idOrLink: string): Promise<string | undefined> {
+  const given = idOrLink.trim();
+  const route = /#\/(sheet|file|link)\/([^/?#\s]+)/.exec(given);
+  if (route?.[2] !== undefined) {
+    const part = decodeURIComponent(route[2]);
+    if (route[1] !== 'link') return part;
+    const row = await db
+      .prepare('SELECT file_id FROM links WHERE token_hash = ?1 AND enabled = 1')
+      .bind(await sha256Hex(part))
+      .first<string>('file_id');
+    return row ?? undefined;
+  }
+  return /^[\w-]+$/.test(given) ? given : undefined;
+}
+
+function nameOf(options: unknown): string {
+  const name = (options as { name?: unknown } | undefined)?.name;
+  if (typeof name !== 'string' || name.trim() === '' || name.trim().length > MAX_NAME) {
+    throw new Error(`Give the new file a name: { name: "…" }, at most ${MAX_NAME} characters.`);
+  }
+  return name.trim();
+}
+
+function notFound(idOrLink: string): Error {
+  return new Error(
+    `There is no file "${idOrLink}" that this agent may open. workbooks.list() gives those it may.`,
+  );
+}
+
+/** Runs an agent's script, and gives its answer. */
+export async function runTool(deps: RunDeps, script: string): Promise<Result> {
+  const { db, access, actor, origin } = deps;
+  const started = Date.now();
+  const host = new ScriptHost({
+    mode: 'script',
+    author: authorOf(actor),
+    now: () => started,
+    newId: () => crypto.randomUUID(),
+  });
+  const held = new Map<string, Promise<Held>>();
+  let over = false;
+
+  /** Keeps a workbook for the script, at most MAX_WORKBOOKS, each once. */
+  function hold(id: string, load: () => Promise<Held>): Promise<WorkbookMeta> {
+    let pending = held.get(id);
+    if (pending === undefined) {
+      if (held.size >= MAX_WORKBOOKS) {
+        throw new Error(
+          `A script opens at most ${MAX_WORKBOOKS} workbooks: work on the others in another run.`,
+        );
+      }
+      pending = load().then((one) => {
+        // The script was stopped while this loaded: nothing to give it to.
+        if (over) one.workbook.free();
+        else host.attach(one.meta, one.workbook);
+        return one;
+      });
+      held.set(id, pending);
+      // A load that failed may be tried again.
+      pending.catch(() => held.delete(id));
+    }
+    return pending.then((one) => one.meta);
+  }
+
+  async function opened(idOrLink: unknown): Promise<OpenWorkbook> {
+    if (typeof idOrLink !== 'string') throw new Error("Give a file's ID or link.");
+    const id = await fileNamed(db, idOrLink);
+    const found = id === undefined ? undefined : await access.open(actor, id);
+    if (found === undefined) throw notFound(idOrLink);
+    return found;
+  }
+
+  function refuseMaking(what: string) {
+    if (actor.kind === 'link') {
+      throw new Error(
+        `This agent has a link to one file: it cannot ${what}. Work in that file, or ask the person for a connection to their account.`,
+      );
+    }
+  }
+
+  const methods: Record<string, (args: unknown[]) => Promise<unknown>> = {
+    async 'workbooks.list'([options]) {
+      const query = (options as { query?: unknown } | undefined)?.query;
+      const wanted = typeof query === 'string' ? query.trim().toLowerCase() : '';
+      const files = (await access.list(actor)).filter((file) =>
+        file.name.toLowerCase().includes(wanted),
+      );
+      return Promise.all(
+        files.map(async (file, index) => ({
+          id: file.id,
+          name: file.name,
+          link: linkOf(origin, file.id),
+          changed: new Date(file.updatedAt).toISOString(),
+          // Past the first, a file's tabs are what opening it shows.
+          ...(index < MAX_LISTED_TABS ? { tabs: await access.tabs(file.id) } : {}),
+          access: file.role,
+        })),
+      );
+    },
+
+    async 'workbooks.open'([idOrLink]) {
+      const found = await opened(idOrLink);
+      return hold(found.file.id, async () => {
+        const read = found.read((book, version) => ({
+          workbook: Workbook.fromJson(book.toJson()),
+          version,
+          first: (book.sheets().find((tab) => !tab.hidden) ?? book.sheets()[0])?.id,
+        }));
+        const { workbook, version, first } = await read;
+        // Those with the file open see the agent in it, at the top of its first tab.
+        if (first !== undefined) await found.readAt(first, [ORIGIN]);
+        return {
+          meta: {
+            id: found.file.id,
+            name: found.file.name,
+            link: linkOf(origin, found.file.id),
+            access: found.file.role,
+          },
+          workbook,
+          version,
+          open: found,
+        };
+      });
+    },
+
+    async 'workbooks.create'([options]) {
+      refuseMaking('make files');
+      const name = nameOf(options);
+      const id = crypto.randomUUID();
+      return hold(id, () =>
+        Promise.resolve({
+          meta: { id, name, link: linkOf(origin, id), access: 'edit' as const },
+          workbook: Workbook.create(),
+          version: 0,
+          made: { name },
+        }),
+      );
+    },
+
+    async 'workbooks.duplicate'([idOrLink, options]) {
+      refuseMaking('make copies of files');
+      const name = nameOf(options);
+      const source = await opened(idOrLink);
+      const id = crypto.randomUUID();
+      return hold(id, async () => {
+        // The file as it is placed now: not what this script changed in it.
+        const content = await source.read((book) => book.toJson());
+        return {
+          meta: { id, name, link: linkOf(origin, id), access: 'edit' as const },
+          workbook: Workbook.fromJson(content),
+          version: 0,
+          made: { name, content },
+        };
+      });
+    },
+  };
+
+  let outcome;
+  try {
+    outcome = await runScript(
+      script,
+      clientSource,
+      {
+        call: (method, args) => host.call(method, args),
+        async: new Set(Object.keys(methods)),
+        callAsync: (method, args) => {
+          const run = methods[method];
+          if (run === undefined) return Promise.reject(new Error(`There is no ${method}.`));
+          return run(args);
+        },
+      },
+      newQuickJS,
+    );
+  } finally {
+    over = true;
+  }
+
+  const loaded: Held[] = [];
+  for (const pending of held.values()) {
+    try {
+      loaded.push(await pending);
+    } catch {
+      // It failed to load: the script was told, and has nothing of it.
+    }
+  }
+  try {
+    const body: Record<string, unknown> = {};
+    if (!outcome.ok) {
+      body['error'] = outcome.error;
+    } else if (outcome.result !== undefined) {
+      body['result'] = JSON.parse(outcome.result) as unknown;
+    }
+    if (outcome.logs.length > 0) body['logs'] = outcome.logs;
+    if (outcome.cut.length > 0) body['cut'] = outcome.cut;
+    if (outcome.ok && loaded.length > 0) {
+      const workbooks = [];
+      for (const one of loaded) workbooks.push(await send(deps, host, one));
+      body['workbooks'] = workbooks;
+    }
+    return {
+      content: [{ type: 'text', text: JSON.stringify(body) }],
+      ...(outcome.ok ? {} : { isError: true }),
+    };
+  } finally {
+    for (const one of loaded) one.workbook.free();
+  }
+}
+
+/** Sends what the script changed in one workbook, making its file first if the script made it. */
+async function send(deps: RunDeps, host: ScriptHost, one: Held) {
+  const { meta } = one;
+  const ops = host.ops(meta.id);
+  const errorsAdded = host.errorsAdded(meta.id);
+  let change: Change = null;
+  try {
+    let target = one.open;
+    if (one.made !== undefined) {
+      await deps.access.create(deps.actor, one.made.name, {
+        id: meta.id,
+        ...(one.made.content === undefined ? {} : { content: one.made.content }),
+      });
+      target = await deps.access.open(deps.actor, meta.id);
+    }
+    if (ops.length > 0 && target !== undefined) {
+      // Placed at the head of the file's order, after what others changed while the script ran
+      // (the room does not yet move it past them, as decision 0011 will).
+      const envelope: Envelope = {
+        id: crypto.randomUUID(),
+        device: deviceOf(deps.actor),
+        count: await nextCount(deps.db, deps.actor),
+        // An agent has no time zone of its own: TODAY() and NOW() see UTC.
+        time: { unixMs: Date.now(), utcOffsetMinutes: 0 },
+        author: authorOf(deps.actor),
+        engine: engineVersion(),
+        ops,
+      };
+      const submitted = await target.submit(envelope);
+      change = submitted.placed
+        ? { placed: true, version: submitted.seq }
+        : {
+            refused:
+              submitted.code === 'change_too_large'
+                ? `The change is over ${MAX_CHANGE_BYTES / (1024 * 1024)} MB, too large to send as one: nothing was changed. Split the work across runs.`
+                : `${submitted.message} [${submitted.code}]: nothing was changed.`,
+          };
+    }
+  } catch (error) {
+    // Its room was not reached (RoomsUnavailable), or its file not made: said, not dropped.
+    if (!(error instanceof Error)) throw error;
+    change = { refused: `${error.message} Nothing was changed.` };
+  }
+  return {
+    name: meta.name,
+    link: meta.link,
+    change,
+    ...(errorsAdded.length > 0 ? { errorsAdded } : {}),
+  };
+}

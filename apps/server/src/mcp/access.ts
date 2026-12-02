@@ -55,19 +55,32 @@ export interface OpenWorkbook {
   readAt(sheet: string, ranges: Range[]): Promise<void>;
 }
 
+/** A tab, as a list of files gives it. */
+export type TabEntry = { name: string; kind: 'sheet' | 'page' };
+
+/** A new file: its ID given (a script's, which it knew before the file was made), its content. */
+export type NewFile = { id?: string; content?: string };
+
 export interface WorkbookAccess {
   /** The files the agent may open. */
   list(actor: Actor): Promise<FileEntry[]>;
-  /** A new workbook, owned by the person the agent acts for. Not with an agent link. */
-  create(actor: Actor, name: string): Promise<FileEntry>;
+  /** The tabs of a file `list` gave. */
+  tabs(file: string): Promise<TabEntry[]>;
+  /**
+   * A new workbook, owned by the person the agent acts for: empty, or the content given (a
+   * workbook's file). Not with an agent link.
+   */
+  create(actor: Actor, name: string, file?: NewFile): Promise<FileEntry>;
   /** The file, if it exists and the agent may open it: undefined either way, so as not to say which. */
   open(actor: Actor, file: string): Promise<OpenWorkbook | undefined>;
 }
 
 /** The workbooks themselves, by file ID. */
 export interface WorkbookStore {
-  /** Makes a new, empty workbook for a file just added. */
-  create(file: string): Promise<void>;
+  /** Makes the workbook for a file just added: empty, or from a workbook's file. */
+  create(file: string, content?: string): Promise<void>;
+  /** Its tabs, in order. */
+  tabs(file: string): Promise<TabEntry[]>;
   /** Reads the workbook as placed now, with how many changes are placed (its version). */
   read<T>(file: string, look: (workbook: Workbook, version: number) => T): Promise<T>;
   submit(file: string, envelope: Envelope, agent: Agent): Promise<Submitted>;
@@ -158,13 +171,15 @@ export function serverAccess(db: D1Database, store: WorkbookStore): WorkbookAcce
       return results.map(entry);
     },
 
-    async create(actor, name) {
+    tabs: (file) => store.tabs(file),
+
+    async create(actor, name, file = {}) {
       if (actor.kind === 'link')
         throw new Error('An agent link opens one file: it cannot make files.');
       const person = personOf(actor);
-      const id = crypto.randomUUID();
+      const id = file.id ?? crypto.randomUUID();
       // The workbook first: a file is listed only once there is one.
-      await store.create(id);
+      await store.create(id, file.content);
       const now = Date.now();
       await db
         .prepare(

@@ -41,6 +41,8 @@
         "@modelcontextprotocol/server",
         "@modelcontextprotocol/client",
         "@cfworker/json-schema",
+        "quickjs-emscripten-core",
+        "@jitl/quickjs-ng-wasmfile-release-sync",
         "zod"
       ]
     }

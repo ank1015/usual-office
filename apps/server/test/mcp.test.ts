@@ -1,10 +1,12 @@
-// The MCP endpoint's tools, driven by the SDK's MCP client as an agent signed in for a person,
-// on workbooks kept in memory (the test hook, in place of the workbooks' rooms).
+// The MCP endpoint's `run` tool, driven by the SDK's MCP client as an agent signed in for a
+// person, on workbooks kept in memory (the test hook, in place of the workbooks' rooms): scripts
+// that list, open, read, write, make and copy files, and what is sent when they end. The sandbox's
+// own limits, quickly, are test/sandbox.test.ts.
 
 import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { call, connect, mcpClient, ok, refusal } from './agents.ts';
+import { agentLink, connect, makeFile, mcpClient, run, script, scriptError } from './agents.ts';
 import { AGENT_ORIGIN, type Server, startServer } from './worker.ts';
 
 let server: Server;
@@ -14,18 +16,24 @@ beforeAll(async () => {
 afterAll(() => server.dispose());
 
 let agent: Client;
+let session: string;
 let file: string;
 beforeEach(async () => {
   await server.reset();
-  const { tokens } = await connect(server, 'sam@example.com', 'Claude');
-  agent = await mcpClient(server, tokens.access_token);
-  file = ((await ok(agent, 'create_file', { name: 'Budget' })).file as { id: string }).id;
+  const sam = await connect(server, 'sam@example.com', 'Claude');
+  session = sam.session;
+  agent = await mcpClient(server, sam.tokens.access_token);
+  file = await makeFile(agent, 'Budget', [
+    ['Rent', 1200],
+    ['Food', 300],
+  ]);
 });
 
 type Placed = {
   author: { id: string; name: string };
   device: string;
   count: number;
+  time: { unixMs: number; utcOffsetMinutes: number };
   ops: unknown[];
 };
 
@@ -34,595 +42,394 @@ async function placed(id = file): Promise<Placed[]> {
   return ((await response.json()) as { changes: Placed[] }).changes;
 }
 
-test('lists its tools, each with a description and its arguments', async () => {
+const link = (id: string) => `${AGENT_ORIGIN}/#/sheet/${id}`;
+
+/** Kim's agent, and a file of Kim's shared with Sam to view. */
+async function sharedToView(): Promise<string> {
+  const kim = await connect(server, 'kim@example.com');
+  const kimAgent = await mcpClient(server, kim.tokens.access_token);
+  const shared = await makeFile(kimAgent, 'Report', [['kept']]);
+  await makeFile(kimAgent, 'Private');
+  const sam = await server.db
+    .prepare("SELECT id FROM accounts WHERE email = 'sam@example.com'")
+    .first('id');
+  await server.db
+    .prepare(
+      "INSERT INTO file_access (file_id, account_id, role, created_at) VALUES (?1, ?2, 'view', 0)",
+    )
+    .bind(shared, sam)
+    .run();
+  return shared;
+}
+
+test('its tools are run and render_page, described, with their arguments', async () => {
   const { tools } = await agent.listTools();
-  expect(tools.map((tool) => tool.name)).toEqual([
-    'list_files',
-    'create_file',
-    'list_sheets',
-    'read_range',
-    'sheet_summary',
-    'find',
-    'set_values',
-    'insert_rows',
-    'delete_rows',
-    'apply_operations',
-    'read_page',
-    'write_page',
-    'render_page',
-    'operation_schema',
-  ]);
+  expect(tools.map((tool) => tool.name)).toEqual(['run', 'render_page']);
   for (const tool of tools) {
     expect(tool.description?.length).toBeGreaterThan(20);
     expect(tool.inputSchema.type).toBe('object');
   }
-  expect(tools.find((tool) => tool.name === 'read_range')?.annotations?.readOnlyHint).toBe(true);
+  expect(tools[0]?.inputSchema.required).toEqual(['script']);
 });
 
 describe('files', () => {
-  test('create_file makes a workbook owned by the person, which list_files gives', async () => {
-    const { files } = (await ok(agent, 'list_files')) as { files: Record<string, unknown>[] };
-    expect(files).toEqual([
+  test('workbooks.create makes a workbook owned by the person, once the script ends', async () => {
+    const row = await server.db
+      .prepare(
+        'SELECT files.name, accounts.email FROM files JOIN accounts ON accounts.id = files.owner_id WHERE files.id = ?1',
+      )
+      .bind(file)
+      .first();
+    expect(row).toEqual({ name: 'Budget', email: 'sam@example.com' });
+    // Its content, the script's one change, credited to the agent.
+    expect(await placed()).toEqual([
+      {
+        id: expect.any(String),
+        device: expect.stringMatching(/^agent:/),
+        count: 0,
+        time: { unixMs: expect.any(Number), utcOffsetMinutes: 0 },
+        author: { id: expect.stringMatching(/^agent:/), name: 'Claude (for sam@example.com)' },
+        engine: expect.any(String),
+        ops: expect.arrayContaining([expect.objectContaining({ type: 'setCell', input: 'Rent' })]),
+      },
+    ]);
+  });
+
+  test('workbooks.list gives the files it may open, newest first, with their tabs and access', async () => {
+    const shared = await sharedToView();
+    const { result } = await script(agent, 'return await workbooks.list();');
+    expect(result).toEqual([
+      {
+        id: shared,
+        name: 'Report',
+        link: link(shared),
+        changed: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+        tabs: [{ name: 'Sheet1', kind: 'sheet' }],
+        access: 'view',
+      },
       {
         id: file,
         name: 'Budget',
-        owner: 'sam@example.com',
-        role: 'edit',
-        updatedAt: expect.any(String),
+        link: link(file),
+        changed: expect.any(String),
+        tabs: [{ name: 'Sheet1', kind: 'sheet' }],
+        access: 'edit',
       },
     ]);
-    const row = await server.db
-      .prepare('SELECT owner_id, name FROM files WHERE id = ?1')
-      .bind(file)
-      .first<{ owner_id: string; name: string }>();
-    const sam = await server.db
-      .prepare("SELECT id FROM accounts WHERE email = 'sam@example.com'")
-      .first('id');
-    expect(row).toEqual({ owner_id: sam, name: 'Budget' });
-  });
-
-  test("list_files gives files shared with the person too, with their role, and not others'", async () => {
-    const kim = await connect(server, 'kim@example.com');
-    const kimAgent = await mcpClient(server, kim.tokens.access_token);
-    const shared = ((await ok(kimAgent, 'create_file', { name: 'Shared' })).file as { id: string })
-      .id;
-    await ok(kimAgent, 'create_file', { name: 'Private' });
-    const sam = await server.db
-      .prepare("SELECT id FROM accounts WHERE email = 'sam@example.com'")
-      .first('id');
-    await server.db
-      .prepare(
-        "INSERT INTO file_access (file_id, account_id, role, created_at) VALUES (?1, ?2, 'view', 0)",
-      )
-      .bind(shared, sam)
-      .run();
-    const { files } = (await ok(agent, 'list_files')) as {
-      files: { name: string; role: string; owner: string }[];
-    };
-    expect(
-      files
-        .map(({ name, role, owner }) => ({ name, role, owner }))
-        .toSorted((a, b) => a.name.localeCompare(b.name)),
-    ).toEqual([
-      { name: 'Budget', role: 'edit', owner: 'sam@example.com' },
-      { name: 'Shared', role: 'view', owner: 'kim@example.com' },
-    ]);
-  });
-
-  test("a file the person may not open is not found, as one that doesn't exist", async () => {
-    const kim = await connect(server, 'kim@example.com');
-    const kimAgent = await mcpClient(server, kim.tokens.access_token);
-    const theirs = ((await ok(kimAgent, 'create_file', { name: 'Theirs' })).file as { id: string })
-      .id;
-    const message = `There is no file "${theirs}" that this agent may open. list_files gives them.`;
-    expect(await refusal(agent, 'list_sheets', { file: theirs })).toBe(message);
-    expect(
-      await refusal(agent, 'set_values', { file: theirs, anchor: 'A1', values: [['x']] }),
-    ).toBe(message);
-    expect(await refusal(agent, 'list_sheets', { file: 'nothing' })).toContain(
-      'There is no file "nothing"',
+    const found = await script(
+      agent,
+      "return (await workbooks.list({ query: 'BUD' })).map((f) => f.name);",
     );
+    expect(found.result).toEqual(['Budget']);
   });
 
-  test('a view-only file can be read, and every change to it is refused', async () => {
+  test('a file is opened by its ID or its link; one it may not open is not found', async () => {
+    const { result } = await script(
+      agent,
+      `const a = await workbooks.open(${JSON.stringify(file)});
+       const b = await workbooks.open(${JSON.stringify(link(file))});
+       return [a.name, a.access, a.link, b.id];`,
+    );
+    expect(result).toEqual(['Budget', 'edit', link(file), file]);
     const kim = await connect(server, 'kim@example.com');
-    const kimAgent = await mcpClient(server, kim.tokens.access_token);
-    const shared = ((await ok(kimAgent, 'create_file', { name: 'Report' })).file as { id: string })
-      .id;
-    await ok(kimAgent, 'set_values', { file: shared, anchor: 'A1', values: [['kept']] });
-    const sam = await server.db
-      .prepare("SELECT id FROM accounts WHERE email = 'sam@example.com'")
-      .first('id');
-    await server.db
-      .prepare(
-        "INSERT INTO file_access (file_id, account_id, role, created_at) VALUES (?1, ?2, 'view', 0)",
-      )
-      .bind(shared, sam)
-      .run();
-    expect(await ok(agent, 'read_range', { file: shared, range: 'A1' })).toMatchObject({
-      values: [['kept']],
+    const theirs = await makeFile(await mcpClient(server, kim.tokens.access_token), 'Theirs');
+    for (const name of [theirs, link(theirs), 'nothing', 'not a file at all']) {
+      const { error } = await scriptError(agent, `await workbooks.open(${JSON.stringify(name)});`);
+      expect(error).toEqual({
+        message: `Error: There is no file "${name}" that this agent may open. workbooks.list() gives those it may.`,
+        line: 1,
+      });
+    }
+  });
+
+  test("a share link's file is opened only if the agent may open it anyway", async () => {
+    const response = await server.fetch(`/api/files/${file}/link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: session },
+      body: JSON.stringify({ enabled: true, role: 'view' }),
     });
-    const message = 'This agent may only view "Report": it cannot change it.';
+    const { path } = (await response.json()) as { path: string };
+    const shareLink = `${AGENT_ORIGIN}${path}`;
     expect(
-      await refusal(agent, 'set_values', { file: shared, anchor: 'A1', values: [['x']] }),
-    ).toBe(message);
-    expect(await refusal(agent, 'insert_rows', { file: shared, before: 1 })).toBe(message);
-    expect(await refusal(agent, 'delete_rows', { file: shared, from: 1 })).toBe(message);
-    const op = { type: 'setCell', sheet: 'Sheet1', row: 0, col: 0, input: 'x' };
-    expect(await refusal(agent, 'apply_operations', { file: shared, operations: [op] })).toBe(
-      message,
+      await script(agent, `return (await workbooks.open(${JSON.stringify(shareLink)})).id;`),
+    ).toMatchObject({
+      result: file,
+    });
+    const kim = await connect(server, 'kim@example.com');
+    const kimAgent = await mcpClient(server, kim.tokens.access_token);
+    expect(
+      (await scriptError(kimAgent, `await workbooks.open(${JSON.stringify(shareLink)});`)).error
+        ?.message,
+    ).toContain('There is no file');
+  });
+
+  test('workbooks.duplicate copies a file into a new one, opened, and leaves it as it was', async () => {
+    const { result, workbooks } = await script(
+      agent,
+      `const copy = await workbooks.duplicate(${JSON.stringify(file)}, { name: 'Budget 2027' });
+       copy.sheet('Sheet1').range('B1').setValues([[1300]]);
+       return { id: copy.id, name: copy.name, access: copy.access };`,
     );
+    const copy = (result as { id: string }).id;
+    expect(result).toEqual({ id: copy, name: 'Budget 2027', access: 'edit' });
+    expect(copy).not.toBe(file);
+    expect(workbooks).toEqual([
+      { name: 'Budget 2027', link: link(copy), change: { placed: true, version: 1 } },
+    ]);
+    const read = await script(
+      agent,
+      `const copy = await workbooks.open(${JSON.stringify(copy)});
+       const source = await workbooks.open(${JSON.stringify(file)});
+       return [copy.sheet('Sheet1').range('A1:B2').values, source.sheet('Sheet1').range('B1').values];`,
+    );
+    expect(read.result).toEqual([
+      [
+        ['Rent', 1300],
+        ['Food', 300],
+      ],
+      [[1200]],
+    ]);
+    // The copy's history starts at the copy.
+    expect(await placed(copy)).toHaveLength(1);
+  });
+
+  test('a file it may only view is read, and a change to it is refused, sending nothing', async () => {
+    const shared = await sharedToView();
+    expect(
+      await script(
+        agent,
+        `return (await workbooks.open(${JSON.stringify(shared)})).sheet('Sheet1').range('A1').values;`,
+      ),
+    ).toMatchObject({ result: [['kept']] });
+    const { error } = await scriptError(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(shared)});\nwb.sheet('Sheet1').range('A1').setValues([['changed']]);`,
+    );
+    expect(error).toEqual({
+      message: 'Error: This agent may only view "Report": it cannot change it.',
+      line: 2,
+    });
     expect(await placed(shared)).toHaveLength(1);
   });
 });
 
-describe('reading', () => {
-  beforeEach(async () => {
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'A1',
-      values: [
-        ['Item', 'Price', 'Count', 'Total'],
-        ['Pens', 2.5, 4, '=B2*C2'],
-        ['Paper', 6, 2, '=B3*C3'],
-        ['Sum', null, null, '=SUM(D2:D3)'],
-        ['Bad', null, null, '=1/0'],
-      ],
-    });
-  });
-
-  test('list_sheets gives the tabs, each with its kind, and a grid with its used range', async () => {
-    expect(await ok(agent, 'list_sheets', { file })).toEqual({
-      sheets: [{ id: 'sheet-1', name: 'Sheet1', kind: 'sheet', hidden: false, used: 'A1:D5' }],
-    });
-  });
-
-  test('read_range gives values and formulas, by address', async () => {
-    expect(await ok(agent, 'read_range', { file, range: 'A1:D5' })).toEqual({
-      sheet: 'Sheet1',
-      range: 'A1:D5',
-      values: [
-        ['Item', 'Price', 'Count', 'Total'],
-        ['Pens', 2.5, 4, 10],
-        ['Paper', 6, 2, 12],
-        ['Sum', null, null, 22],
-        ['Bad', null, null, '#DIV/0!'],
-      ],
-      formulas: [
-        [null, null, null, null],
-        [null, null, null, '=B2*C2'],
-        [null, null, null, '=B3*C3'],
-        [null, null, null, '=SUM(D2:D3)'],
-        [null, null, null, '=1/0'],
-      ],
-    });
-  });
-
-  test('read_range gives formats and shown text when asked, on a sheet named in the address', async () => {
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        {
-          type: 'setFormat',
-          sheet: 'Sheet1',
-          range: { startRow: 1, startCol: 1, endRow: 1, endCol: 1 },
-          format: { bold: true, numberFormat: { kind: 'currency' } },
-        },
-      ],
-    });
-    const read = await ok(agent, 'read_range', {
-      file,
-      range: 'Sheet1!B2:C2',
-      include: ['formats', 'text'],
-    });
-    expect(read).toEqual({
-      sheet: 'Sheet1',
-      range: 'B2:C2',
-      formats: [[{ bold: true, numberFormat: { kind: 'currency' } }, null]],
-      text: [['$2.50', '4']],
-    });
-  });
-
-  test('whole columns are read to the used end; too many cells, an unknown sheet or address are refused', async () => {
-    expect(await ok(agent, 'read_range', { file, range: 'D:D', include: ['values'] })).toEqual({
-      sheet: 'Sheet1',
-      range: 'D1:D5',
-      values: [['Total'], [10], [12], [22], ['#DIV/0!']],
-    });
-    expect(await refusal(agent, 'read_range', { file, range: 'A1:Z1000' })).toBe(
-      'A1:Z1000 is 26,000 cells: read at most 20,000 at a time, in smaller ranges.',
+describe('reading and changing', () => {
+  test('a script reads at once and writes, and its changes are one envelope, sent as it ends', async () => {
+    const answer = await script(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(file)});
+       const sheet = wb.sheet('Sheet1');
+       const rows = sheet.range('A1:B2').values;
+       sheet.range('A3').setValues([['Total', '=SUM(B1:B2)']]);
+       wb.addSheet('Summary');
+       console.log('total', sheet.range('B3').values[0][0]);
+       return { rows, total: sheet.range('B3').values, formula: sheet.range('B3').formulas, tabs: wb.tabs.map((t) => t.name) };`,
     );
-    expect(await refusal(agent, 'read_range', { file, range: 'A1', sheet: 'Other' })).toBe(
-      'There is no sheet "Other". The sheets are: "Sheet1".',
-    );
-    expect(await refusal(agent, 'read_range', { file, range: 'not an address' })).toMatch(
-      /\[[a-z_]+\]$/,
-    );
-  });
-
-  test("sheet_summary gives one sheet's summary, or every sheet's", async () => {
-    const one = await ok(agent, 'sheet_summary', { file, sheet: 'sheet1' });
-    expect(one).toMatchObject({
-      id: 'sheet-1',
-      name: 'Sheet1',
-      used: 'A1:D5',
-      cells: 16,
-      formulas: 4,
+    expect(answer).toEqual({
+      result: {
+        rows: [
+          ['Rent', 1200],
+          ['Food', 300],
+        ],
+        total: [[1500]],
+        formula: [['=SUM(B1:B2)']],
+        tabs: ['Sheet1', 'Summary'],
+      },
+      logs: ['total 1500'],
+      workbooks: [{ name: 'Budget', link: link(file), change: { placed: true, version: 2 } }],
     });
-    const all = (await ok(agent, 'sheet_summary', { file })) as { sheets: unknown[] };
-    expect(all.sheets).toEqual([one]);
-  });
-
-  test('find looks in values or formulas, with or without case, in part or the whole cell', async () => {
-    expect(await ok(agent, 'find', { file, text: 'pa' })).toEqual({
-      matches: [{ sheet: 'Sheet1', cell: 'A3', value: 'Paper' }],
-      more: false,
-    });
-    expect(
-      ((await ok(agent, 'find', { file, text: 'pa', match_case: true })) as { matches: [] })
-        .matches,
-    ).toEqual([]);
-    expect(await ok(agent, 'find', { file, text: 'SUM(', look_in: 'formulas' })).toEqual({
-      matches: [{ sheet: 'Sheet1', cell: 'D4', value: '22', formula: '=SUM(D2:D3)' }],
-      more: false,
-    });
-    const whole = (await ok(agent, 'find', { file, text: '2', whole_cell: true })) as {
-      matches: { cell: string }[];
-    };
-    expect(whole.matches.map((match) => match.cell)).toEqual(['C3']);
-    const limited = (await ok(agent, 'find', { file, text: 'e', limit: 2 })) as {
-      matches: unknown[];
-      more: boolean;
-    };
-    expect(limited.matches).toHaveLength(2);
-    expect(limited.more).toBe(true);
-  });
-});
-
-describe('changing', () => {
-  test('set_values types inputs from an anchor; null leaves a cell, "" empties it', async () => {
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'B2',
-      values: [
-        ['a', 'b'],
-        ['c', 'd'],
-      ],
-    });
-    const result = await ok(agent, 'set_values', {
-      file,
-      anchor: 'B2',
-      values: [
-        [null, ''],
-        [true, 0.5],
-        ['=B3', '007'],
-      ],
-    });
-    expect(result).toEqual({ applied: 5, version: 2 });
-    expect(await ok(agent, 'read_range', { file, range: 'B2:C4', include: ['values'] })).toEqual({
-      sheet: 'Sheet1',
-      range: 'B2:C4',
-      values: [
-        ['a', null],
-        [true, 0.5],
-        [true, 7],
-      ],
-    });
-  });
-
-  test("every change is one envelope, credited to the agent for its person, counted by the agent's device", async () => {
-    await ok(agent, 'set_values', { file, anchor: 'A1', values: [['one', 'two']] });
-    await ok(agent, 'insert_rows', { file, before: 1, count: 2 });
     const changes = await placed();
     expect(changes).toHaveLength(2);
-    const connection = await server.db
-      .prepare('SELECT id FROM agent_connections')
-      .first<string>('id');
-    for (const [count, change] of changes.entries()) {
-      expect(change.author).toEqual({
-        id: `agent:${connection}`,
-        name: 'Claude (for sam@example.com)',
-      });
-      expect(change.device).toBe(`agent:${connection}`);
-      expect(change.count).toBe(count);
-    }
-    expect(changes[0]?.ops).toHaveLength(2);
-    expect(changes[1]?.ops).toEqual([{ type: 'insertRows', sheet: 'sheet-1', at: 0, count: 2 }]);
+    expect(changes[1]).toMatchObject({
+      count: 1,
+      author: { name: 'Claude (for sam@example.com)' },
+    });
+    expect(changes[1]?.ops.map((op) => (op as { type: string }).type)).toEqual([
+      'setCell',
+      'setCell',
+      'addSheet',
+    ]);
+    // Seen by the next script.
+    expect(
+      await script(
+        agent,
+        `return (await workbooks.open(${JSON.stringify(file)})).range('Sheet1!B3').values;`,
+      ),
+    ).toMatchObject({ result: [[1500]], workbooks: [{ change: null }] });
   });
 
-  test('insert_rows and delete_rows move what is below, by row numbers', async () => {
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'A1',
-      values: [['1'], ['2'], ['3'], ['=SUM(A1:A3)']],
-    });
-    await ok(agent, 'insert_rows', { file, before: 2, count: 2 });
-    expect(
-      await ok(agent, 'read_range', { file, range: 'A1:A6', include: ['values', 'formulas'] }),
-    ).toMatchObject({
-      values: [[1], [null], [null], [2], [3], [6]],
-      formulas: [[null], [null], [null], [null], [null], ['=SUM(A1:A5)']],
-    });
-    await ok(agent, 'delete_rows', { file, from: 2, to: 3 });
-    expect(
-      await ok(agent, 'read_range', { file, range: 'A:A', include: ['formulas'] }),
-    ).toMatchObject({
-      range: 'A1:A4',
-      formulas: [[null], [null], [null], ['=SUM(A1:A3)']],
-    });
-    expect(await refusal(agent, 'delete_rows', { file, from: 3, to: 2 })).toBe(
-      '"to" is before "from".',
+  test('a script that throws sends nothing, and makes no file; it says its line and keeps its logs', async () => {
+    const answer = await run(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(file)});
+       wb.sheet('Sheet1').range('A1').setValues([['gone']]);
+       await workbooks.create({ name: 'Never' });
+       console.log('about to fail');
+       throw new Error('not today');`,
     );
+    expect(answer).toEqual({
+      isError: true,
+      error: { message: 'Error: not today', line: 5 },
+      logs: ['about to fail'],
+    });
+    expect(await placed()).toHaveLength(1);
+    const { result } = await script(agent, 'return (await workbooks.list()).map((f) => f.name);');
+    expect(result).toEqual(['Budget']);
   });
 
-  test('apply_operations applies operations as one change, sheets by name or ID', async () => {
-    const result = await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'addSheet', id: 'summary', name: 'Summary' },
-        { type: 'setCell', sheet: 'Summary', row: 0, col: 0, input: '=Sheet1!A1&"!"' },
-        { type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'Hi' },
-        { type: 'freeze', sheet: 'Summary', rows: 1, columns: 0 },
-      ],
-    });
-    expect(result).toEqual({ applied: 4, version: 1 });
-    expect(
-      await ok(agent, 'read_range', { file, range: "'Summary'!A1", include: ['values'] }),
-    ).toMatchObject({
-      values: [['Hi!']],
-    });
-    expect(await ok(agent, 'list_sheets', { file })).toMatchObject({
-      sheets: [{ name: 'Sheet1' }, { id: 'summary', name: 'Summary' }],
-    });
-  });
-
-  test('an operation that is not one is refused before the engine, saying which and why', async () => {
-    const text = await refusal(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'setCell', sheet: 'Sheet1', row: 0, col: 0, input: 'fine' },
-        { type: 'setCell', sheet: 'Sheet1', row: -1, col: 0 },
-      ],
-    });
-    expect(text).toMatch(
-      /^Operation 2 of 2: "setCell" is not right \(.+\); operation_schema says its fields\. Nothing was changed\.$/,
+  test('a change the engine refuses throws in the script, at its line', async () => {
+    const { error } = await scriptError(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(file)});\nwb.ops([{ type: 'removeSheet', sheet: wb.sheet('Sheet1').id }]);`,
     );
-    expect(
-      await refusal(agent, 'apply_operations', { file, operations: [{ type: 'paint' }] }),
-    ).toBe(
-      'Operation 1 of 1: there is no operation "paint" (operation_schema lists them). Nothing was changed.',
-    );
-    expect(await placed()).toEqual([]);
-  });
-
-  test('a change the engine refuses changes nothing, and says why', async () => {
-    await ok(agent, 'set_values', { file, anchor: 'A1', values: [['kept']] });
-    const text = await refusal(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'setCell', sheet: 'Sheet1', row: 0, col: 0, input: 'not kept' },
-        { type: 'removeSheet', sheet: 'Sheet1' },
-      ],
-    });
-    expect(text).toMatch(/^The change was refused, and nothing was changed: .+ \[[a-z_]+\]$/);
-    expect(await ok(agent, 'read_range', { file, range: 'A1', include: ['values'] })).toMatchObject(
-      {
-        values: [['kept']],
-      },
-    );
+    expect(error?.line).toBe(2);
     expect(await placed()).toHaveLength(1);
   });
 
-  test('set_values refuses more than it may write, and an anchor that is not a cell', async () => {
-    const row = Array.from({ length: 200 }, () => 'x');
-    const values = Array.from({ length: 101 }, () => row);
-    expect(await refusal(agent, 'set_values', { file, anchor: 'A1', values })).toBe(
-      'That is 20,200 cells: set at most 20,000 at a time.',
+  test('two workbooks in one run: each its own change, said apart', async () => {
+    const other = await makeFile(agent, 'Other');
+    const shared = await sharedToView();
+    const { workbooks } = await script(
+      agent,
+      `const a = await workbooks.open(${JSON.stringify(file)});
+       const b = await workbooks.open(${JSON.stringify(other)});
+       const c = await workbooks.open(${JSON.stringify(shared)});
+       b.sheet('Sheet1').range('A1').setValues([[a.sheet('Sheet1').range('B1').values[0][0] * 2]]);
+       a.sheet('Sheet1').range('C1').setValues([['copied']]);`,
     );
-    expect(await refusal(agent, 'set_values', { file, anchor: 'nowhere', values: [['x']] })).toBe(
-      '"nowhere" is not a cell\'s address, as B2.',
-    );
-  });
-
-  test('operation_schema gives one type of operation, with the definitions it uses', async () => {
-    const schema = await ok(agent, 'operation_schema', { type: 'setFormat' });
-    expect(schema).toMatchObject({
-      type: 'object',
-      required: expect.arrayContaining(['type', 'sheet', 'range', 'format']),
-    });
-    expect(Object.keys(schema['$defs'] as object)).toEqual(
-      expect.arrayContaining(['Range', 'FormatPatch']),
-    );
-    expect(await refusal(agent, 'operation_schema', { type: 'paint' })).toMatch(
-      /^There is no operation "paint"\. The types are: setCell, /,
-    );
-  });
-
-  test('arguments that do not fit a tool are refused', async () => {
-    const result = await call(agent, 'set_values', { file, anchor: 'A1', values: 'x' });
-    expect(result.error).toBe(true);
-  });
-});
-
-describe('pages', () => {
-  beforeEach(async () => {
-    await ok(agent, 'set_values', {
-      file,
-      anchor: 'A1',
-      values: [
-        ['Revenue', 1200],
-        ['Costs', 400],
-      ],
-    });
-  });
-
-  test('write_page makes a page reading a sheet, which list_sheets and read_page give', async () => {
-    const html = '<h1>Revenue <span id="revenue"></span></h1>';
-    expect(await ok(agent, 'write_page', { file, page: 'Report', html })).toMatchObject({
-      applied: 2,
-    });
-    const { sheets } = (await ok(agent, 'list_sheets', { file })) as {
-      sheets: { name: string; kind: string }[];
-    };
-    expect(sheets.map(({ name, kind }) => [name, kind])).toEqual([
-      ['Sheet1', 'sheet'],
-      ['Report', 'html'],
+    expect(workbooks).toEqual([
+      { name: 'Budget', link: link(file), change: { placed: true, version: 2 } },
+      { name: 'Other', link: link(other), change: { placed: true, version: 1 } },
+      { name: 'Report', link: link(shared), change: null },
     ]);
-    // Its elements given IDs (decision 0022); a page has no bindings (decision 0026).
-    const read = await ok(agent, 'read_page', { file, page: 'report' });
-    expect(read).toMatchObject({
-      page: 'Report',
-      html: '<h1 data-uid="u1">Revenue <span data-uid="u2" id="revenue"></span></h1>',
-    });
-    expect(read).not.toHaveProperty('bindings');
   });
 
-  test('a page written from a version keeps the edits made to its elements since', async () => {
-    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1>Revenue</h1><p>Old</p>' });
-    const read = (await ok(agent, 'read_page', { file, page: 'Report' })) as { version: number };
-    // Someone styles the heading meanwhile.
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'setElementStyle', sheet: 'Report', element: 'u1', styles: { color: '#0f7c41' } },
-      ],
-    });
-    // Written from what was read: the heading keeps its ID, and the style made since.
-    await ok(agent, 'write_page', {
-      file,
-      page: 'Report',
-      version: read.version,
-      html: '<h1 data-uid="u1">Revenue</h1><p data-uid="u2">New</p>',
-    });
-    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
-      html: '<h1 data-uid="u1" style="color: #0f7c41">Revenue</h1><p data-uid="u2">New</p>',
-    });
-    // Written without the version, it is the page as given.
-    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1 data-uid="u1">Revenue</h1>' });
-    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
-      html: '<h1 data-uid="u1">Revenue</h1>',
-    });
-  });
-
-  test('a page has no cells, and a sheet is no page: each tool says which to use', async () => {
-    await ok(agent, 'write_page', { file, page: 'Report', html: '<p>Hi</p>' });
-    expect(await refusal(agent, 'read_range', { file, range: 'Report!A1' })).toContain('read_page');
-    expect(
-      await refusal(agent, 'set_values', { file, sheet: 'Report', anchor: 'A1', values: [['x']] }),
-    ).toContain('has no cells');
-    expect(await refusal(agent, 'read_page', { file, page: 'Sheet1' })).toContain('read_range');
-    expect(await refusal(agent, 'write_page', { file, page: 'Sheet1', html: '' })).toContain(
-      'not an HTML page',
+  test('one change too large is refused, saying to split the work; the other is placed', async () => {
+    const other = await makeFile(agent, 'Other');
+    const { workbooks } = await script(
+      agent,
+      `const big = await workbooks.open(${JSON.stringify(file)});
+       const small = await workbooks.open(${JSON.stringify(other)});
+       big.sheet('Sheet1').range('A1').setValues(Array.from({ length: 600 }, () => ['x'.repeat(2000)]));
+       small.sheet('Sheet1').range('A1').setValues([[1]]);`,
     );
-    expect(await refusal(agent, 'read_page', { file, page: 'Nope' })).toContain('"Report"');
-    // Without a sheet named, the cell tools use the first sheet, not a page before it.
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [{ type: 'moveSheet', sheet: 'Report', to: 0 }],
-    });
-    expect(await ok(agent, 'read_range', { file, range: 'A1' })).toMatchObject({ sheet: 'Sheet1' });
-  });
-
-  test("an agent starts, replies to and resolves threads on a page's elements, which read_page gives", async () => {
-    await ok(agent, 'write_page', { file, page: 'Report', html: '<h1>Revenue</h1><p>Body</p>' });
-    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({ comments: [] });
-    // Its author and time are the agent's and now, whatever it gave.
-    const before = Date.now();
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        {
-          type: 'addComment',
-          sheet: 'Report',
-          row: 0,
-          col: 0,
-          element: 'u1',
-          id: 't1',
-          text: 'Too long?',
-        },
-        { type: 'replyComment', thread: 't1', id: 't2', author: 'Someone else', text: 'No', at: 0 },
-      ],
-    });
-    const read = (await ok(agent, 'read_page', { file, page: 'Report' })) as {
-      comments: { messages: { author: string; at: string }[] }[];
-    };
-    expect(read.comments).toEqual([
+    expect(workbooks).toEqual([
       {
-        id: 't1',
-        element: 'u1',
-        resolved: false,
-        messages: [
-          {
-            id: 't1',
-            author: expect.stringContaining('sam@example.com'),
-            text: 'Too long?',
-            at: expect.any(String),
-          },
-          {
-            id: 't2',
-            author: expect.stringContaining('sam@example.com'),
-            text: 'No',
-            at: expect.any(String),
-          },
-        ],
+        name: 'Budget',
+        link: link(file),
+        change: {
+          refused:
+            'The change is over 1 MB, too large to send as one: nothing was changed. Split the work across runs.',
+        },
       },
+      { name: 'Other', link: link(other), change: { placed: true, version: 1 } },
     ]);
-    for (const message of read.comments[0]?.messages ?? []) {
-      expect(Date.parse(message.at)).toBeGreaterThanOrEqual(before - 1000);
-    }
-    // Resolved; and a thread stays when its element is taken out.
-    await ok(agent, 'apply_operations', {
-      file,
-      operations: [
-        { type: 'resolveThread', thread: 't1', resolved: true },
-        { type: 'removeElement', sheet: 'Report', element: 'u1' },
-      ],
-    });
-    expect(await ok(agent, 'read_page', { file, page: 'Report' })).toMatchObject({
-      comments: [{ id: 't1', element: 'u1', resolved: true }],
-    });
-    // A comment on a page is on an element, at row 0, column 0.
-    expect(
-      await refusal(agent, 'apply_operations', {
-        file,
-        operations: [
-          {
-            type: 'addComment',
-            sheet: 'Report',
-            row: 1,
-            col: 0,
-            element: 'u2',
-            id: 't3',
-            text: 'Hi',
-          },
-        ],
-      }),
-    ).toContain('row 0, column 0');
+  });
+
+  test('the formulas a script left showing an error are said', async () => {
+    const { workbooks } = await script(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(file)});
+       wb.sheet('Sheet1').range('C1').setValues([['=B1/0']]);`,
+    );
+    expect(workbooks?.[0]?.errorsAdded).toEqual([
+      { sheet: 'Sheet1', cell: 'C1', formula: '=B1/0', error: '#DIV/0!' },
+    ]);
   });
 });
 
-test("without the test hook, the tools work on the server's workbooks, in their rooms", async () => {
+describe('limits', () => {
+  test('a script opens at most five workbooks; the same one twice is once', async () => {
+    const ids = [file];
+    for (let i = 0; i < 5; i++) ids.push(await makeFile(agent, `File ${i}`));
+    const { error } = await scriptError(
+      agent,
+      `const ids = ${JSON.stringify(ids)};
+       await workbooks.open(ids[0]);
+       await workbooks.open(ids[0]);
+       for (const id of ids) await workbooks.open(id);`,
+    );
+    expect(error).toEqual({
+      message: 'Error: A script opens at most 5 workbooks: work on the others in another run.',
+      line: 4,
+    });
+  });
+
+  test('the script, the result and the logs are held to a size', async () => {
+    const long = await run(agent, `return 1;${' '.repeat(200_000)}`);
+    expect(long.isError).toBe(true);
+    expect(long.error?.message).toContain('at most 200000');
+    const big = await script(
+      agent,
+      `for (let i = 0; i < 2000; i++) console.log('line', i);
+       return Array.from({ length: 5000 }, (_, i) => i);`,
+    );
+    expect(typeof big.result).toBe('string');
+    expect((big.result as string).length).toBe(20_000);
+    expect(big.cut).toEqual([
+      expect.stringContaining('result: 23891 characters of JSON'),
+      expect.stringContaining('logs: past 10000 characters'),
+    ]);
+  });
+
+  test('a script recursing too deep is stopped, saying so', async () => {
+    const { error } = await scriptError(agent, 'const f = (n) => f(n + 1) + 1;\nf(0);');
+    expect(error?.message).toContain('went too deep');
+  });
+});
+
+describe('an agent link', () => {
+  test('reaches its one file, and cannot make files', async () => {
+    const other = await makeFile(agent, 'Other');
+    const { token } = await agentLink(server, session, file, 'edit');
+    const linked = await mcpClient(server, token);
+    expect(
+      await script(linked, 'return (await workbooks.list()).map((f) => [f.id, f.access]);'),
+    ).toEqual({
+      result: [[file, 'edit']],
+    });
+    expect(
+      (await scriptError(linked, `await workbooks.open(${JSON.stringify(other)});`)).error?.message,
+    ).toContain('There is no file');
+    expect(
+      (await scriptError(linked, "await workbooks.create({ name: 'More' });")).error?.message,
+    ).toBe(
+      'Error: This agent has a link to one file: it cannot make files. Work in that file, or ask the person for a connection to their account.',
+    );
+    expect(
+      (
+        await scriptError(
+          linked,
+          `await workbooks.duplicate(${JSON.stringify(file)}, { name: 'Copy' });`,
+        )
+      ).error?.message,
+    ).toContain('cannot make copies of files');
+  });
+});
+
+test("without the test hook, scripts work on the server's workbooks, in their rooms", async () => {
   const rooms = await startServer({ origin: AGENT_ORIGIN, memoryWorkbooks: false });
   try {
     const { tokens } = await connect(rooms, 'sam@example.com');
     const client = await mcpClient(rooms, tokens.access_token);
-    expect(await ok(client, 'list_files')).toEqual({ files: [] });
-    const made = (await ok(client, 'create_file', { name: 'Budget' })).file as { id: string };
-    expect(await ok(client, 'list_files')).toMatchObject({ files: [{ id: made.id }] });
-    await ok(client, 'set_values', { file: made.id, anchor: 'A1', values: [['2'], ['=A1*3']] });
-    expect(await ok(client, 'read_range', { file: made.id, range: 'A1:A2' })).toMatchObject({
-      values: [[2], [6]],
-    });
-    // A change the engine refuses comes back as the tool's error, and changes nothing.
+    expect(await script(client, 'return await workbooks.list();')).toEqual({ result: [] });
+    const made = await makeFile(client, 'Budget', [[2], ['=A1*3']]);
     expect(
-      await refusal(client, 'apply_operations', {
-        file: made.id,
-        operations: [{ type: 'removeSheet', sheet: 'Sheet1' }],
-      }),
-    ).toBeTruthy();
-    expect(await ok(client, 'read_range', { file: made.id, range: 'A2' })).toMatchObject({
-      values: [[6]],
+      await script(client, 'return (await workbooks.list()).map((f) => [f.name, f.tabs]);'),
+    ).toEqual({
+      result: [['Budget', [{ name: 'Sheet1', kind: 'sheet' }]]],
     });
+    expect(
+      await script(
+        client,
+        `return (await workbooks.open(${JSON.stringify(made)})).range('Sheet1!A1:A2').values;`,
+      ),
+    ).toMatchObject({ result: [[2], [6]] });
+    const copy = await script(
+      client,
+      `const copy = await workbooks.duplicate(${JSON.stringify(made)}, { name: 'Copy' });\nreturn copy.range('Sheet1!A2').values;`,
+    );
+    expect(copy).toMatchObject({ result: [[6]], workbooks: [{ change: null }] });
   } finally {
     await rooms.dispose();
   }
