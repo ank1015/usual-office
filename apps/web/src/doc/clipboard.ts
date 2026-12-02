@@ -7,6 +7,7 @@
 
 import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
+import { dataUrlForImage } from '../image.ts';
 import { cssFontName } from './font.ts';
 import {
   deleteRange,
@@ -26,6 +27,45 @@ import {
   styleOf,
   type Styles,
 } from './model.ts';
+import { isPictureMime, pictureFiles } from './picture/files.ts';
+
+type ClipboardContents = {
+  html: string | undefined;
+  text: string | undefined;
+  pictures: File[];
+};
+
+export function fromDataTransfer(data: DataTransfer, plain: boolean): ClipboardContents {
+  return {
+    html: !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined,
+    text: data.types.includes('text/plain') ? data.getData('text/plain') : undefined,
+    pictures: plain ? [] : pictureFiles(data),
+  };
+}
+
+export async function readClipboard(plain: boolean): Promise<ClipboardContents | undefined> {
+  const contents: ClipboardContents = { html: undefined, text: undefined, pictures: [] };
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      if (!plain) {
+        const imageType = item.types.find(isPictureMime);
+        if (imageType !== undefined) {
+          contents.pictures.push(
+            new File([await item.getType(imageType)], '', { type: imageType }),
+          );
+        }
+        if (item.types.includes('text/html'))
+          contents.html = await (await item.getType('text/html')).text();
+      }
+      if (item.types.includes('text/plain'))
+        contents.text = await (await item.getType('text/plain')).text();
+    }
+    return contents;
+  } catch {
+    // The browser did not give access to the clipboard.
+    return undefined;
+  }
+}
 
 /** Paragraphs copied, or to paste: those of a document, or read from HTML or text. */
 export type Fragment = {
@@ -46,7 +86,10 @@ export function copied(index: DocIndex, selection: DocSelection): Paragraph[] {
   });
 }
 
-const textOfRuns = (paragraph: Paragraph) => (paragraph.runs ?? []).map((r) => r.text).join('');
+const textOfRuns = (paragraph: Paragraph) =>
+  (paragraph.runs ?? [])
+    .map((r) => (r.object?.kind === 'picture' ? (r.object.alt ?? '') : r.text))
+    .join('');
 
 export function fragmentText(paragraphs: readonly Paragraph[]): string {
   return paragraphs.map(textOfRuns).join('\n');
@@ -57,6 +100,11 @@ const escapeText = (text: string) =>
 const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;');
 
 function runHtml(run: Run, style: DocStyle): string {
+  if (run.object?.kind === 'picture') {
+    const { width, height, alt } = run.object;
+    const src = escapeAttribute(dataUrlForImage(run.object));
+    return `<img src="${src}" alt="${escapeAttribute(alt ?? '')}" style="width:${width}pt;height:${height}pt">`;
+  }
   let html = escapeText(run.text);
   const css: string[] = [];
   if (run.font !== undefined) css.push(`font-family:${cssFontName(run.font)}`);
@@ -137,6 +185,7 @@ export function documentFragment(html: string): Paragraph[] | undefined {
 /** Plain text: each line a paragraph, Normal. */
 export function textFragment(text: string): Paragraph[] {
   return text
+    .replace(/\uFFFC/g, '')
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line, i) => {

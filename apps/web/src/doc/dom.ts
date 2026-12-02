@@ -20,6 +20,7 @@ export function piecesById(root: HTMLElement): Map<string, HTMLElement[]> {
 const numberOf = (element: HTMLElement, key: string) => Number(element.dataset[key] ?? 0);
 const isObject = (run: HTMLElement) => run.dataset['docObject'] !== undefined;
 const runLength = (run: HTMLElement) => (isObject(run) ? 1 : (run.textContent?.length ?? 0));
+const objectBox = (run: HTMLElement) => (run.firstElementChild ?? run).getBoundingClientRect();
 
 function runOf(node: Node | null): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
@@ -93,14 +94,14 @@ export function domOf(
   if (piece === undefined) return undefined;
   for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
     const start = numberOf(run, 'at');
-    const text = run.firstChild;
     const length = runLength(run);
     if (place.at < start || place.at > start + length) continue;
     if (isObject(run)) {
-      // A field's displayed string is outside the editable text. The DOM caret is beside it.
-      const offset = [...piece.childNodes].indexOf(run) + place.at - start;
-      return { node: piece, offset };
+      // A native caret can sit on either side of the non-editable object.
+      const index = [...piece.childNodes].indexOf(run);
+      return { node: piece, offset: index + place.at - start };
     }
+    const text = run.firstChild;
     if (text !== null) {
       return { node: text, offset: Math.min(place.at - start, text.textContent?.length ?? 0) };
     }
@@ -203,8 +204,12 @@ type Box = { top: number; bottom: number };
 /** The lines of a piece, top to bottom, each as high as the text on it reaches. */
 function linesOf(piece: HTMLElement): Box[] {
   const range = new Range();
-  range.selectNodeContents(piece);
-  const boxes = [...range.getClientRects()]
+  const boxes = [...piece.childNodes]
+    .flatMap((child) => {
+      if (child instanceof HTMLElement && isObject(child)) return [objectBox(child)];
+      range.selectNode(child);
+      return [...range.getClientRects()];
+    })
     .filter((r) => r.height > 0 && r.width >= 0)
     .toSorted((a, b) => a.top - b.top);
   const lines: Box[] = [];
@@ -267,7 +272,7 @@ export function measureLines(pieces: readonly HTMLElement[], scale: number) {
     const range = new Range();
     for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
       if (isObject(run)) {
-        if (run.getBoundingClientRect().bottom > below) return numberOf(run, 'at');
+        if (objectBox(run).top >= below - 1) return numberOf(run, 'at');
         continue;
       }
       const text = run.firstChild;
@@ -312,6 +317,17 @@ export function boxesOf(
   if (range.collapsed) {
     const rect = range.getClientRects()[0];
     if (rect !== undefined) return [rect];
+    const { startContainer, startOffset } = range;
+    const next = startContainer.childNodes[startOffset];
+    const before = startContainer.childNodes[startOffset - 1];
+    if (next instanceof HTMLElement && isObject(next)) {
+      const box = objectBox(next);
+      return [new DOMRect(box.left, box.top, 0, box.height)];
+    }
+    if (before instanceof HTMLElement && isObject(before)) {
+      const box = objectBox(before);
+      return [new DOMRect(box.right, box.top, 0, box.height)];
+    }
     // An empty paragraph's caret: at its start, its line's height.
     const piece = (pieces.get(to.paragraph) ?? [])[0];
     if (piece === undefined) return [];

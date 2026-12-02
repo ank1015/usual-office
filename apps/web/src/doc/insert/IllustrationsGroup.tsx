@@ -1,5 +1,23 @@
-// Insert's Illustrations group: Pictures (DOCS-INSERT-004). Nothing yet.
+import { Group, MenuButton } from '../../sheet/ribbon/controls.tsx';
+import { useDocView } from '../docState.ts';
 
 export function IllustrationsGroup() {
-  return null;
+  const { pickPicture } = useDocView();
+  return (
+    <Group name="Illustrations">
+      <MenuButton
+        label="Pictures"
+        icon="insert:pictures"
+        text
+        disabled={pickPicture === undefined}
+        menu={() => [
+          {
+            label: 'This Device…',
+            icon: 'insert:this-device',
+            run: () => pickPicture?.(),
+          },
+        ]}
+      />
+    </Group>
+  );
 }

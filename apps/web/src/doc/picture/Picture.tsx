@@ -1,0 +1,224 @@
+import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
+
+import { dataUrlForImage } from '../../image.ts';
+import { RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
+import { openDialog } from '../../sheet/ribbon/hosts.tsx';
+import { ObjectMenu, useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
+import { useDocView, zoomOf } from '../docState.ts';
+import { type Place, samePlace } from '../model.ts';
+import { pixels } from '../pages.ts';
+import { pictureSelection, resized, type PictureChange } from './edits.ts';
+import type { Picture } from './files.ts';
+import './picture.css';
+
+type Commit = (change: PictureChange) => void;
+type Editing = {
+  select: (place: Place) => void;
+  begin: (place: Place) => Commit;
+  focus: () => void;
+};
+
+export const PictureEditing = createContext<Editing | undefined>(undefined);
+
+export function PictureObject({ picture, place }: { picture: Picture; place: Place }) {
+  const editing = useContext(PictureEditing);
+  const image = (
+    <img
+      src={dataUrlForImage(picture)}
+      alt={picture.alt ?? ''}
+      aria-label={picture.alt || 'Picture'}
+      draggable={false}
+      style={{ aspectRatio: picture.width / picture.height }}
+    />
+  );
+  const width = `${picture.width}pt`;
+  return editing === undefined ? (
+    <span className="doc-picture" style={{ width }}>
+      {image}
+    </span>
+  ) : (
+    <EditablePicture place={place} picture={picture} editing={editing}>
+      {image}
+    </EditablePicture>
+  );
+}
+
+const HANDLES = [
+  { name: 'top left', x: 0, y: 0, cursor: 'nwse-resize' },
+  { name: 'top', x: 0.5, y: 0, cursor: 'ns-resize' },
+  { name: 'top right', x: 1, y: 0, cursor: 'nesw-resize' },
+  { name: 'left', x: 0, y: 0.5, cursor: 'ew-resize' },
+  { name: 'right', x: 1, y: 0.5, cursor: 'ew-resize' },
+  { name: 'bottom left', x: 0, y: 1, cursor: 'nesw-resize' },
+  { name: 'bottom', x: 0.5, y: 1, cursor: 'ns-resize' },
+  { name: 'bottom right', x: 1, y: 1, cursor: 'nwse-resize' },
+] as const;
+
+type Size = Pick<Picture, 'width' | 'height'>;
+type Drag = {
+  pointer: number;
+  x: number;
+  y: number;
+  handle: (typeof HANDLES)[number];
+  pointsPerPixel: number;
+  size: Size;
+  commit: Commit;
+};
+
+function EditablePicture({
+  place,
+  picture,
+  editing,
+  children,
+}: {
+  place: Place;
+  picture: Picture;
+  editing: Editing;
+  children: React.ReactNode;
+}) {
+  const view = useDocView();
+  const menu = useObjectMenu();
+  const frame = useRef<HTMLSpanElement>(null);
+  const drag = useRef<Drag | undefined>(undefined);
+  const [preview, setPreview] = useState<Size>();
+  const at = view.selection;
+  const { anchor, focus } = pictureSelection(place);
+  const selected =
+    at !== undefined &&
+    ((samePlace(at.anchor, anchor) && samePlace(at.focus, focus)) ||
+      (samePlace(at.anchor, focus) && samePlace(at.focus, anchor)));
+
+  function sizeAt(event: PointerEvent<HTMLButtonElement>, start: Drag) {
+    return resized(
+      start.size,
+      (event.clientX - start.x) * start.pointsPerPixel,
+      (event.clientY - start.y) * start.pointsPerPixel,
+      start.handle.x,
+      start.handle.y,
+    );
+  }
+
+  function startResize(event: PointerEvent<HTMLButtonElement>, handle: Drag['handle']) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.button !== 0 || drag.current !== undefined || frame.current === null) return;
+    const { width, height } = frame.current.getBoundingClientRect();
+    editing.select(place);
+    const pointsPerPixel = 100 / (pixels(1) * zoomOf(view, view.sheet ?? ''));
+    drag.current = {
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      handle,
+      pointsPerPixel,
+      size: { width: width * pointsPerPixel, height: height * pointsPerPixel },
+      commit: editing.begin(place),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveResize(event: PointerEvent<HTMLButtonElement>) {
+    const start = drag.current;
+    if (start?.pointer === event.pointerId) setPreview(sizeAt(event, start));
+  }
+
+  function stopResize(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
+    const start = drag.current;
+    if (start?.pointer !== event.pointerId) return;
+    drag.current = undefined;
+    setPreview(undefined);
+    if (commit && (event.clientX !== start.x || event.clientY !== start.y)) {
+      start.commit({ size: sizeAt(event, start) });
+    }
+  }
+
+  return (
+    <span
+      ref={frame}
+      className="doc-picture"
+      style={{ width: `${picture.width}pt` }}
+      data-selected={selected || undefined}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || event.shiftKey) return;
+        event.preventDefault();
+        editing.select(place);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        editing.select(place);
+        menu.open(event.clientX, event.clientY);
+      }}
+    >
+      {children}
+      {preview === undefined ? null : (
+        <span
+          className="doc-picture-preview"
+          aria-hidden="true"
+          style={{ width: `${preview.width}pt`, height: `${preview.height}pt` }}
+        />
+      )}
+      {selected
+        ? HANDLES.map((handle) => (
+            <button
+              key={handle.name}
+              type="button"
+              className="doc-picture-handle"
+              aria-label={`Resize picture from ${handle.name}`}
+              tabIndex={-1}
+              style={{
+                left: `${handle.x * 100}%`,
+                top: `${handle.y * 100}%`,
+                cursor: handle.cursor,
+              }}
+              onPointerDown={(event) => startResize(event, handle)}
+              onPointerMove={moveResize}
+              onPointerUp={(event) => stopResize(event, true)}
+              onLostPointerCapture={(event) => stopResize(event, false)}
+            />
+          ))
+        : null}
+      <ObjectMenu
+        menu={menu}
+        label="Picture options"
+        entries={() => [
+          {
+            label: 'Edit Alt Text…',
+            run: () => {
+              const commit = editing.begin(place);
+              openDialog((close) => (
+                <AltText
+                  initial={picture.alt ?? ''}
+                  close={close}
+                  apply={(alt) => {
+                    commit({ alt });
+                    close();
+                    queueMicrotask(editing.focus);
+                  }}
+                />
+              ));
+            },
+          },
+        ]}
+      />
+    </span>
+  );
+}
+
+function AltText({
+  initial,
+  close,
+  apply,
+}: {
+  initial: string;
+  close: () => void;
+  apply: (alt: string) => void;
+}) {
+  const [alt, setAlt] = useState(initial);
+  return (
+    <RibbonDialog title="Edit Alt Text" close={close} submit={() => apply(alt)}>
+      <RibbonField label="Alternative text">
+        <textarea value={alt} onChange={(event) => setAlt(event.currentTarget.value)} />
+      </RibbonField>
+    </RibbonDialog>
+  );
+}

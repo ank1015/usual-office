@@ -1,0 +1,127 @@
+import type { DocPictureSize, MarkChanges, Op, Paragraph } from '@usual-office/core';
+
+import { deleteRange, type Edit } from '../edits.ts';
+import {
+  caretAt,
+  type DocIndex,
+  type DocSelection,
+  type Place,
+  runsIn,
+  shownParagraph,
+  styleOf,
+  type Styles,
+} from '../model.ts';
+import type { Picture } from './files.ts';
+
+export const pictureSelection = (place: Place): DocSelection => ({
+  anchor: place,
+  focus: { ...place, at: place.at + 1 },
+});
+
+export function pictureAt(paragraph: Paragraph, at: number): Picture | undefined {
+  const object = runsIn(paragraph, at, at + 1)[0]?.marks.object;
+  return object?.kind === 'picture' ? object : undefined;
+}
+
+/** An inline picture fits within the paragraph and a whole line fits on a page. */
+function fit(
+  size: DocPictureSize,
+  index: DocIndex,
+  paragraph: Paragraph,
+  styles: Styles,
+  at: number,
+): DocPictureSize {
+  const { width, height, margins } = index.doc.page;
+  const { indentLeft, indentRight, indentFirst } = shownParagraph(
+    styleOf(styles, paragraph),
+    paragraph,
+  );
+  const firstLine = at === 0 ? Math.max(0, indentFirst) : 0;
+  const innerWidth = Math.max(
+    1,
+    width - margins.left - margins.right - indentLeft - indentRight - firstLine,
+  );
+  const innerHeight = Math.max(1, height - margins.top - margins.bottom);
+  const scale = Math.min(1, innerWidth / size.width, innerHeight / size.height);
+  return { width: size.width * scale, height: size.height * scale };
+}
+
+export function insertPictures(
+  index: DocIndex,
+  sheet: string,
+  selection: DocSelection,
+  styles: Styles,
+  pictures: readonly Picture[],
+): Edit | undefined {
+  const { start, end } = index.ordered(selection);
+  const paragraph = index.paragraph(start.at === 0 ? end.paragraph : start.paragraph);
+  if (paragraph === undefined || pictures.length === 0) return undefined;
+  const ops: Op[] = deleteRange(index, sheet, start, end);
+  for (const [offset, picture] of pictures.entries()) {
+    ops.push({
+      type: 'insertText',
+      sheet,
+      paragraph: start.paragraph,
+      at: start.at + offset,
+      text: '\uFFFC',
+      marks: {
+        object: { ...picture, ...fit(picture, index, paragraph, styles, start.at + offset) },
+      },
+    });
+  }
+  return { ops, selection: caretAt({ ...start, at: start.at + pictures.length }) };
+}
+
+export type PictureChange = { size: DocPictureSize } | { alt: string };
+
+export function editPicture(
+  index: DocIndex,
+  sheet: string,
+  place: Place,
+  styles: Styles,
+  change: PictureChange,
+): Edit | undefined {
+  const paragraph = index.paragraph(place.paragraph);
+  if (paragraph === undefined) return undefined;
+  const picture = pictureAt(paragraph, place.at);
+  if (picture === undefined) return undefined;
+  let marks: MarkChanges;
+  if ('size' in change) {
+    const size = fit(change.size, index, paragraph, styles, place.at);
+    if (size.width === picture.width && size.height === picture.height) return undefined;
+    marks = { pictureSize: size };
+  } else {
+    if (change.alt === (picture.alt ?? '')) return undefined;
+    marks = { pictureAlt: change.alt === '' ? null : change.alt };
+  }
+  return {
+    ops: [
+      {
+        type: 'formatText',
+        sheet,
+        paragraph: place.paragraph,
+        from: place.at,
+        to: place.at + 1,
+        marks,
+      },
+    ],
+    selection: pictureSelection(place),
+  };
+}
+
+/** The cursor's movement, projected onto the handle's direction at the picture's aspect ratio. */
+export function resized(
+  size: DocPictureSize,
+  dx: number,
+  dy: number,
+  x: number,
+  y: number,
+): DocPictureSize {
+  const horizontal = (x - 0.5) * 2 * size.width;
+  const vertical = (y - 0.5) * 2 * size.height;
+  const factor = Math.max(
+    1 / Math.max(size.width, size.height),
+    1 + (dx * horizontal + dy * vertical) / (horizontal ** 2 + vertical ** 2),
+  );
+  return { width: size.width * factor, height: size.height * factor };
+}

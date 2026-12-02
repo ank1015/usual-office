@@ -3,24 +3,32 @@ import type { CSSProperties } from 'react';
 
 import { CellValue } from './insert/CellValue.tsx';
 import type { CellValues } from './insert/cellValues.ts';
-import { OBJECT_CHARACTER } from './model.ts';
+import { PictureObject } from './picture/Picture.tsx';
+import { type Place, OBJECT_CHARACTER } from './model.ts';
 
 export function InlineObject({
   object,
   marks,
-  at,
+  place,
   style,
   cellValues,
   cellCaret,
 }: {
   object: DocObject;
   marks: Marks;
-  at: number;
+  place: Place;
   style: CSSProperties;
   cellValues?: CellValues | undefined;
   cellCaret?: number | undefined;
 }) {
+  const { at } = place;
   switch (object.kind) {
+    case 'picture':
+      return (
+        <span data-at={at} data-doc-object="picture" contentEditable={false} style={style}>
+          <PictureObject picture={object} place={place} />
+        </span>
+      );
     case 'cell':
       return (
         <CellValue

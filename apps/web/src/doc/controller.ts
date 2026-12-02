@@ -17,8 +17,10 @@ import {
   type Fragment,
   fragmentHtml,
   fragmentText,
+  fromDataTransfer,
   htmlFragment,
   paste,
+  readClipboard,
   textFragment,
 } from './clipboard.ts';
 import { type DocFinder, docView, setDocView } from './docState.ts';
@@ -80,6 +82,13 @@ import {
 } from './model.ts';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { type PageLayout, pageOf, type PieceAt } from './Piece.tsx';
+import {
+  editPicture,
+  insertPictures,
+  pictureSelection,
+  type PictureChange,
+} from './picture/edits.ts';
+import { choosePicture, embeddedPictures, pictureFiles, readPicture } from './picture/files.ts';
 import { moveSelection } from './places.ts';
 import type { DocTextActions } from './ribbonState.ts';
 
@@ -99,7 +108,7 @@ export type Host = {
 
 /** What the component draws with, as it last drew it. */
 export type Drawn = {
-  editor: Pick<Editor, 'sheet' | 'workbook' | 'apply' | 'undo' | 'redo'>;
+  editor: Pick<Editor, 'sheet' | 'workbook' | 'apply' | 'undo' | 'redo' | 'setError'>;
   liveIndex: DocIndex | undefined;
   styles: Styles;
   page: DocPage | undefined;
@@ -126,6 +135,9 @@ const sameSelection = (a: DocSelection | undefined, b: DocSelection) =>
   a !== undefined && samePlace(a.anchor, b.anchor) && samePlace(a.focus, b.focus);
 
 const keptSelection = () => docView().selection;
+
+const textWidth = (page: DocPage | undefined) =>
+  page === undefined ? undefined : page.width - page.margins.left - page.margins.right;
 
 export class DocController {
   readonly #host: Host;
@@ -195,6 +207,7 @@ export class DocController {
         if (!drawn.liveIndex?.has(id)) this.#measures.delete(id);
       }
     }
+    if (textWidth(drawn.page) !== textWidth(this.#drawn?.page)) this.#measures.clear();
     this.#drawn = drawn;
     this.#stale = false;
   }
@@ -339,38 +352,76 @@ export class DocController {
     if (cut && current()) this.#perform(deleteSelection(index, drawn.editor.sheet, at));
   }
 
+  async #insertPictures(files: File[], at = this.#selection(), current?: () => boolean) {
+    if (at === undefined) return;
+    const valid = current ?? this.#bookmark(at);
+    try {
+      const pictures = await Promise.all(files.map(readPicture));
+      if (!valid()) return;
+      this.#on((index, selection, sheet, styles) =>
+        this.#perform(insertPictures(index, sheet, selection, styles, pictures)),
+      );
+      this.#root?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!valid()) return;
+      this.#editor?.setError({
+        operation: 'insertText',
+        message:
+          error instanceof Error && !(error instanceof DOMException)
+            ? error.message
+            : 'This picture can’t be read.',
+      });
+    }
+  }
+
+  readonly pickPicture = () => {
+    const at = this.#selection();
+    if (at === undefined) return;
+    const current = this.#bookmark(at);
+    choosePicture((file) => void this.#insertPictures([file], at, current));
+  };
+
+  readonly pictureEditing = {
+    select: (place: Place) => {
+      this.#keep(pictureSelection(place));
+      this.focusText();
+    },
+    begin: (place: Place) => {
+      const current = this.#bookmark(pictureSelection(place));
+      return (change: PictureChange) => {
+        if (!current()) return;
+        this.#on((index, _at, sheet, styles) =>
+          this.#perform(editPicture(index, sheet, place, styles, change)),
+        );
+      };
+    },
+    focus: () => this.focusText(),
+  };
+
   async #pasteFromClipboard(how: 'keep' | 'text') {
     const at = this.#selection();
     if (at === undefined) return;
     const current = this.#bookmark(at);
-    let html: string | undefined;
-    let text: string | undefined;
-    try {
-      for (const item of await navigator.clipboard.read()) {
-        if (how === 'keep' && item.types.includes('text/html'))
-          html = await (await item.getType('text/html')).text();
-        if (item.types.includes('text/plain'))
-          text = await (await item.getType('text/plain')).text();
-      }
-    } catch {
-      // The clipboard was not given: nothing to paste.
-      return;
-    }
-    if (!current()) return;
-    this.#paste(html, text);
+    const contents = await readClipboard(how === 'text');
+    if (contents === undefined || !current()) return;
+    this.#paste(contents);
     this.focusText();
   }
 
   #pasteTransfer(data: DataTransfer, plain = false) {
-    this.#paste(
-      !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined,
-      data.types.includes('text/plain') ? data.getData('text/plain') : undefined,
-    );
+    this.#paste(fromDataTransfer(data, plain));
   }
 
-  #paste(html: string | undefined, text: string | undefined) {
-    if (!html && text === undefined) return;
+  #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>) {
     const ours = html ? documentFragment(html) : undefined;
+    if (ours === undefined) {
+      const files = pictures.length > 0 ? pictures : html ? embeddedPictures(html) : [];
+      if (files.length > 0) {
+        void this.#insertPictures(files);
+        return;
+      }
+    }
+    if (!html && text === undefined) return;
     let fragment: Fragment =
       ours !== undefined
         ? { paragraphs: ours, exact: true }
@@ -504,6 +555,7 @@ export class DocController {
         pending: undefined,
         actions: undefined,
         finder: undefined,
+        pickPicture: undefined,
         fit: undefined,
       });
     };
@@ -569,7 +621,8 @@ export class DocController {
       [root, 'mousedown', this.#tripleClick],
       [root, 'mouseup', this.#selectionChanged],
       [root, 'dragstart', (e: Event) => e.preventDefault()],
-      [root, 'drop', (e: Event) => e.preventDefault()],
+      [content, 'dragover', this.#pictureDragOver],
+      [content, 'drop', this.#dropPictures],
       [content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
@@ -674,7 +727,7 @@ export class DocController {
         return;
       }
       default:
-        // Pasting and cutting are the clipboard events'; dropping and the rest are not done.
+        // Clipboard and drop events handle changes the browser would make from a transfer.
         return;
     }
   };
@@ -865,6 +918,26 @@ export class DocController {
     e.preventDefault();
     const data = e.clipboardData;
     if (data !== null) this.#pasteTransfer(data);
+  };
+
+  readonly #pictureDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  readonly #dropPictures = (e: DragEvent) => {
+    e.preventDefault();
+    const root = this.#root;
+    if (root === null || e.dataTransfer === null) return;
+    const pictures = pictureFiles(e.dataTransfer);
+    if (pictures.length === 0) return;
+    const place = placeAtPoint(root, e.clientX, e.clientY);
+    if (place === undefined) return;
+    const at = caretAt(place);
+    this.#keep(at);
+    this.focusText();
+    void this.#insertPictures(pictures, at);
   };
 
   readonly #compositionStart = () => {
