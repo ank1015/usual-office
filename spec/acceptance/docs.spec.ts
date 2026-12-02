@@ -1,5 +1,5 @@
 // The acceptance tests of spec/docs/docs.md: a document's tab, its pages, writing in it, its
-// Home ribbon, and writing in it together.
+// Home ribbon, finding and replacing in it, and writing in it together.
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
@@ -62,7 +62,7 @@ test('[DOCS-TAB-002] its ribbon is File and Home, in Word Home groups', async ({
   await newDocument(page);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible();
   await expect(ribbon(page).getByRole('tab')).toHaveText(['Home']);
-  for (const group of ['Undo', 'Clipboard', 'Font', 'Paragraph', 'Styles']) {
+  for (const group of ['Undo', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']) {
     await expect(home(page).getByRole('group', { name: group, exact: true })).toBeVisible();
   }
 });
@@ -465,6 +465,151 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
   await gallery.getByRole('menuitemradio', { name: 'Title', exact: true }).click();
   await expect(button(page, 'Styles')).toContainText('Title');
   await expect(paragraphs(page).nth(0)).toHaveCSS('font-size', /^37\.33/);
+});
+
+// ---- Finding and replacing
+
+const pane = (page: Page) => page.getByRole('complementary', { name: 'Navigation' });
+const searchBox = (page: Page) => pane(page).getByRole('searchbox', { name: 'Search document' });
+const replaceDialog = (page: Page) => page.getByRole('dialog', { name: 'Find and Replace' });
+
+/** How many matches are highlighted in the text: the others, and the selected one. */
+const highlighted = (page: Page) =>
+  page.evaluate(() => [
+    CSS.highlights.get('doc-found')?.size ?? 0,
+    CSS.highlights.get('doc-found-current')?.size ?? 0,
+  ]);
+
+test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async ({ page }) => {
+  await newDocument(page);
+  await type(page, 'one two');
+  const editing = home(page).getByRole('group', { name: 'Editing', exact: true });
+  await expect(editing.getByRole('button')).toHaveText(['Find', 'Replace', 'Select']);
+  await button(page, 'Select').click();
+  await page.getByRole('menuitem', { name: 'Select All' }).click();
+  await expect(text(page)).toBeFocused();
+  await type(page, 'all of it');
+  await expect(paragraphs(page)).toHaveText(['all of it']);
+
+  // Ctrl+F from the text: the Find pane, searching for what is selected.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(searchBox(page)).toBeFocused();
+  await expect(searchBox(page)).toHaveValue('all');
+  await page.keyboard.press('Escape');
+  await expect(pane(page)).toHaveCount(0);
+  await expect(text(page)).toBeFocused();
+
+  // Ctrl+H: the Find and Replace dialog, from the ribbon too.
+  await page.keyboard.press('ControlOrMeta+h');
+  await expect(replaceDialog(page)).toBeVisible();
+  await expect(replaceDialog(page).getByRole('textbox', { name: 'Find what' })).toHaveValue('all');
+  await page.keyboard.press('Escape');
+  await expect(replaceDialog(page)).toBeHidden();
+  await expect(text(page)).toBeFocused();
+  await button(page, 'Find').click();
+  await expect(searchBox(page)).toBeFocused();
+  await button(page, 'Replace').click();
+  await expect(replaceDialog(page)).toBeVisible();
+});
+
+test('[DOCS-FIND-002] Find: matches highlighted, counted, listed, next and previous', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await type(page, 'The cat sat on the mat.');
+  await page.keyboard.press('Enter');
+  await type(page, 'A Cat, two cats, one cat.');
+  await page.keyboard.press('Control+Home');
+  await button(page, 'Find').click();
+  await searchBox(page).pressSequentially('cat');
+  const count = pane(page).getByRole('status');
+  await expect(count).toHaveText('1 of 4 results');
+  await expect(pane(page).getByRole('list', { name: 'Results' }).getByRole('listitem')).toHaveCount(
+    4,
+  );
+  await expect.poll(() => highlighted(page)).toEqual([3, 1]);
+
+  await page.keyboard.press('Enter');
+  await expect(count).toHaveText('2 of 4 results');
+  await pane(page).getByRole('button', { name: 'Next result' }).click();
+  await expect(count).toHaveText('3 of 4 results');
+  await pane(page).getByRole('button', { name: 'Previous result' }).click();
+  await expect(count).toHaveText('2 of 4 results');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('Shift+Enter');
+  // Round the document, from its start to its end.
+  await expect(count).toHaveText('4 of 4 results');
+
+  await pane(page).getByRole('checkbox', { name: 'Match case' }).check();
+  await expect(count).toHaveText('3 of 3 results');
+  await pane(page).getByRole('checkbox', { name: 'Whole words only' }).check();
+  await expect(count).toHaveText('2 of 2 results');
+  await pane(page).getByRole('list', { name: 'Results' }).getByRole('listitem').first().click();
+  await expect(count).toHaveText('1 of 2 results');
+
+  // The matches follow the document.
+  await text(page).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await type(page, ' A cat');
+  await expect(count).toHaveText('3 results');
+
+  await searchBox(page).fill('dog');
+  await expect(count).toHaveText('No results');
+  await expect.poll(() => highlighted(page)).toEqual([0, 0]);
+
+  // Closed, the keyboard is back in the text, the match selected.
+  await searchBox(page).fill('cat');
+  await expect(count).toHaveText('1 of 3 results');
+  await page.keyboard.press('Escape');
+  await expect(pane(page)).toHaveCount(0);
+  await expect(text(page)).toBeFocused();
+  await type(page, 'dog');
+  await expect(paragraphs(page)).toHaveText([
+    'The dog sat on the mat.',
+    'A Cat, two cats, one cat. A cat',
+  ]);
+});
+
+test('[DOCS-FIND-003] Replace, and Replace All in one change', async ({ page }) => {
+  await newDocument(page);
+  await type(page, 'red fish, blue fish');
+  await page.keyboard.press('Enter');
+  await type(page, 'one fish');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ControlOrMeta+h');
+  const dialog = replaceDialog(page);
+  await dialog.getByRole('textbox', { name: 'Find what' }).fill('fish');
+  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('cat');
+  const replace = dialog.getByRole('button', { name: 'Replace', exact: true });
+  // With no match selected, Replace first selects one; then replaces it and selects the next.
+  await replace.click();
+  await expect.poll(() => highlighted(page)).toEqual([2, 1]);
+  await expect(paragraphs(page)).toHaveText(['red fish, blue fish', 'one fish']);
+  await replace.click();
+  await expect(paragraphs(page)).toHaveText(['red cat, blue fish', 'one fish']);
+  await expect.poll(() => highlighted(page)).toEqual([1, 1]);
+
+  await dialog.getByRole('button', { name: 'Replace All' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('All done. We made 2 replacements.');
+  await expect(paragraphs(page)).toHaveText(['red cat, blue cat', 'one cat']);
+
+  await dialog.getByRole('textbox', { name: 'Find what' }).fill('bird');
+  await dialog.getByRole('button', { name: 'Find Next' }).click();
+  await expect(dialog.getByRole('status')).toHaveText(
+    "We couldn't find what you were looking for.",
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // Each is one change: Replace All undone at once, then the one Replace.
+  await button(page, 'Undo').click();
+  await expect(paragraphs(page)).toHaveText(['red cat, blue fish', 'one fish']);
+  await button(page, 'Undo').click();
+  await expect(paragraphs(page)).toHaveText(['red fish, blue fish', 'one fish']);
 });
 
 /** Signs in through the dialog, with the code the test hook gives. */

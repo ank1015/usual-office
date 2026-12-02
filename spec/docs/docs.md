@@ -1,8 +1,8 @@
 # Documents: writing, alone and together
 
 A workbook's tab of the `doc` kind (decision 0029), edited as in Word for the web, which is the
-reference for how it looks (`spec/reference/word/`). Phase 1 of `docs/plans/docs.md`. What the
-engine does with a document is `spec/docs/engine.md`.
+reference for how it looks (`spec/reference/word/`). Phase 1 of `docs/plans/docs.md`, and Find
+and Replace of its phase 2. What the engine does with a document is `spec/docs/engine.md`.
 
 ## The tab
 
@@ -18,7 +18,7 @@ It is renamed, moved, coloured, hidden, copied and deleted from its tab as any t
 
 While a document is open, the ribbon has File, then "Home" (tab list "Workbook commands"), as
 Word's Home (`spec/reference/word/02-home-ribbon.png`), in its groups: Undo; Clipboard; Font;
-Paragraph; Styles. File is the workbook's.
+Paragraph; Styles; Editing (DOCS-FIND-001). File is the workbook's.
 
 ### DOCS-TAB-003: Its status bar
 
@@ -125,6 +125,45 @@ The Styles gallery shows Normal, No Spacing, Heading 1, Heading 2, Heading 3, Ti
 Quote, each drawn in its look, the caret's paragraph's one chosen. Choosing one makes the
 selected paragraphs that style. Ctrl+Alt+1, 2 and 3 make them Heading 1, 2 and 3, and
 Ctrl+Shift+N Normal.
+
+## Finding and replacing
+
+### DOCS-FIND-001: The Editing group
+
+Home's last group, Editing, is Word's: Find, Replace and Select, one under the other, each with
+its name; Select's menu has "Select All" (Ctrl+A), which selects the whole document. Ctrl+F does
+what Find does and Ctrl+H what Replace does (⌘ on a Mac, where ⌘+Shift+H does it too, as ⌘+H
+hides the app), wherever the keyboard is in the editor, never the browser's own find. Opened
+with text selected in one paragraph, each searches for that text; else for what was last
+searched for.
+
+### DOCS-FIND-002: Find
+
+Find opens Word's Navigation pane, "Navigation", at the pages' left, the keyboard in its box,
+"Search document". What is typed in it is found as it is typed: every match is highlighted in the
+text, the first at or after the selection is selected (and scrolled to, more strongly
+highlighted), it says "N of M results" (the selected one of all; "1 of 1 result"; "No results"
+when there are none), and its "Results" list each match in the words round it. Next result
+(Enter) and Previous result (Shift+Enter) select the next and the previous match, round past
+the document's end to its start and back; choosing one in the list selects it. Match case finds
+only the text in the case typed; Whole words only, only where no letter, digit or `_` is just
+before or after it. Text is found within a paragraph, never across two, as typed (never as a
+pattern), by the rules scripts find by (AGENTS-DOCS-007). The matches follow the document as it
+changes, by anyone. Escape and ✕ close the pane, the keyboard back in the text, the match
+selected.
+
+### DOCS-FIND-003: Replace
+
+Replace opens the "Find and Replace" dialog, as Word for the web's, over the document without
+dimming it: "Find what" and "Replace with" (each shared with the Find pane's box), Match case and
+Whole words only, then Replace, Replace All, Find Next and Cancel. Find Next (Enter) selects the
+next match after the selection, round the document. Replace replaces the selected match and
+selects the next; with no match selected, it first selects the next. Replace All replaces every
+match and says "All done. We made N replacements." When nothing is found, it says "We couldn't
+find what you were looking for." What is put in has the marks of the text it replaces (its first
+character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
+Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
+back in the text.
 
 ## Together
 
