@@ -108,3 +108,11 @@ describe('[DOCS-FIND-003] replacing', () => {
     expect(doc.texts()).toEqual(['a here']);
   });
 });
+
+test('whole words check astral letters on either side and keep UTF-16 offsets', () => {
+  const doc = book(['𐐀cat cat𐐀 😀cat', '𐐀']);
+  expect(findAll(doc.index(), 'cat', { matchCase: false, wholeWord: true })).toEqual([
+    { paragraph: 'a', from: 14, to: 17 },
+  ]);
+  expect(findAll(doc.index(), '𐐨', PLAIN)).toContainEqual({ paragraph: 'b', from: 0, to: 2 });
+});

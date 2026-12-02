@@ -66,9 +66,9 @@ export type DocRibbonActions = {
   undo: () => void;
   redo: () => void;
   /** Paste, with the copied text's formatting, or as text only (Ctrl+Shift+V). */
-  paste: (how: 'keep' | 'text') => void;
-  cut: () => void;
-  copy: () => void;
+  paste: (how: 'keep' | 'text') => void | Promise<void>;
+  cut: () => void | Promise<void>;
+  copy: () => void | Promise<void>;
   /** Format Painter: when left out, the button is not shown. */
   formatPainter?: (() => void) | undefined;
   setFont: (font: string) => void;
