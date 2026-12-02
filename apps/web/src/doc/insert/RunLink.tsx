@@ -9,7 +9,7 @@ export function RunLink({
   children,
 }: {
   address: string;
-  at: number;
+  at?: number;
   style: CSSProperties;
   children: ReactNode;
 }) {

@@ -295,6 +295,8 @@ export function newParagraphId(index: DocIndex, taken: ReadonlySet<string> = new
   }
 }
 
+export const OBJECT_CHARACTER = '\uFFFC';
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** The offset of the character (as it is seen: a grapheme) before `at`. */
@@ -304,13 +306,20 @@ export function previousCharacter(text: string, at: number): number {
     if (index >= at) break;
     last = index;
   }
-  return last;
+  // Grapheme segmentation may group a combining mark with an object.
+  const object = text.slice(last, at).lastIndexOf(OBJECT_CHARACTER);
+  if (object === -1) return last;
+  const offset = last + object;
+  return offset === at - 1 ? offset : offset + 1;
 }
 
 /** The offset after the character at `at`. */
 export function nextCharacter(text: string, at: number): number {
+  if (text[at] === OBJECT_CHARACTER) return at + 1;
   for (const { index, segment } of segmenter.segment(text)) {
-    if (index + segment.length > at) return index + segment.length;
+    if (index + segment.length <= at) continue;
+    const object = segment.indexOf(OBJECT_CHARACTER, at - index);
+    return index + (object === -1 ? segment.length : object);
   }
   return text.length;
 }

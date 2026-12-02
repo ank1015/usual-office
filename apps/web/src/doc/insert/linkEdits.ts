@@ -51,7 +51,7 @@ export function linkTarget(index: DocIndex, selection: DocSelection) {
   }
   const text = index
     .pieces(selection)
-    .map(({ paragraph, from, to }) => textOf(paragraph).slice(from, to))
+    .map((piece) => textOf(piece.paragraph).slice(piece.from, piece.to))
     .join('\n');
   return { address: undefined, text, selection };
 }

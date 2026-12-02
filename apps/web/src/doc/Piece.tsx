@@ -5,6 +5,8 @@ import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
 import { type CSSProperties, memo } from 'react';
 
 import { HYPERLINK_COLOR, textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { InlineObject } from './InlineObject.tsx';
+import type { CellValues } from './insert/cellValues.ts';
 import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
 import { pixels } from './pages.ts';
@@ -52,10 +54,23 @@ export type PieceProps = {
   /** Pixels it is pushed down by, to the top of its page's text. */
   margin: number;
   replica?: boolean;
+  cellValues?: CellValues | undefined;
+  cellCaret?: number | undefined;
 };
 
 export const Piece = memo(
-  function Piece({ paragraph, style, from, to, first, last, margin, replica }: PieceProps) {
+  function Piece({
+    paragraph,
+    style,
+    from,
+    to,
+    first,
+    last,
+    margin,
+    cellValues,
+    replica,
+    cellCaret,
+  }: PieceProps) {
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
       marginTop: margin === 0 ? undefined : margin,
@@ -91,22 +106,31 @@ export const Piece = memo(
         {runs.length === 0 ? (
           <br />
         ) : (
-          runs.map((run) =>
-            run.marks.link === undefined ? (
-              <span key={run.from} data-at={run.from} style={runStyle(style, run.marks)}>
+          runs.map((run) => {
+            const look = runStyle(style, run.marks);
+            if (run.marks.object !== undefined) {
+              return (
+                <InlineObject
+                  key={run.from}
+                  object={run.marks.object}
+                  marks={run.marks}
+                  at={run.from}
+                  style={look}
+                  cellValues={cellValues}
+                  cellCaret={cellCaret}
+                />
+              );
+            }
+            return run.marks.link === undefined ? (
+              <span key={run.from} data-at={run.from} style={look}>
                 {run.text}
               </span>
             ) : (
-              <RunLink
-                key={run.from}
-                at={run.from}
-                address={run.marks.link}
-                style={runStyle(style, run.marks)}
-              >
+              <RunLink key={run.from} at={run.from} address={run.marks.link} style={look}>
                 {run.text}
               </RunLink>
-            ),
-          )
+            );
+          })
         )}
       </p>
     );
@@ -119,7 +143,8 @@ export const Piece = memo(
     a.to === b.to &&
     a.first === b.first &&
     a.last === b.last &&
-    a.margin === b.margin,
+    a.margin === b.margin &&
+    a.cellCaret === b.cellCaret,
 );
 
 /** Where each paragraph's pieces start in its text, from the pages' layout. */

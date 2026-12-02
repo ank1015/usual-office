@@ -18,6 +18,8 @@ export function piecesById(root: HTMLElement): Map<string, HTMLElement[]> {
 }
 
 const numberOf = (element: HTMLElement, key: string) => Number(element.dataset[key] ?? 0);
+const isObject = (run: HTMLElement) => run.dataset['docObject'] !== undefined;
+const runLength = (run: HTMLElement) => (isObject(run) ? 1 : (run.textContent?.length ?? 0));
 
 function runOf(node: Node | null): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
@@ -29,7 +31,7 @@ function afterChildren(piece: HTMLElement, count: number): number {
   let at = numberOf(piece, 'from');
   for (const child of [...piece.childNodes].slice(0, count)) {
     if (child instanceof HTMLElement && child.dataset['at'] !== undefined) {
-      at = numberOf(child, 'at') + (child.textContent?.length ?? 0);
+      at = numberOf(child, 'at') + runLength(child);
     }
   }
   return at;
@@ -58,7 +60,8 @@ export function placeOf(root: HTMLElement, node: Node, offset: number): Place | 
   if (node === piece) return { paragraph, at: afterChildren(piece, offset) };
   const run = runOf(node);
   if (run === null) return { paragraph, at: numberOf(piece, 'from') };
-  const length = run.textContent?.length ?? 0;
+  const length = runLength(run);
+  if (isObject(run)) return { paragraph, at: numberOf(run, 'at') + (offset > 0 ? 1 : 0) };
   if (node.nodeType === Node.TEXT_NODE) {
     // Only the run's own text counts: what a keyboard composing put beside it is not in it yet.
     let before = 0;
@@ -91,8 +94,14 @@ export function domOf(
   for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
     const start = numberOf(run, 'at');
     const text = run.firstChild;
-    const length = run.textContent?.length ?? 0;
-    if (place.at >= start && place.at <= start + length && text !== null) {
+    const length = runLength(run);
+    if (place.at < start || place.at > start + length) continue;
+    if (isObject(run)) {
+      // A field's displayed string is outside the editable text. The DOM caret is beside it.
+      const offset = [...piece.childNodes].indexOf(run) + place.at - start;
+      return { node: piece, offset };
+    }
+    if (text !== null) {
       return { node: text, offset: Math.min(place.at - start, text.textContent?.length ?? 0) };
     }
   }
@@ -257,6 +266,10 @@ export function measureLines(pieces: readonly HTMLElement[], scale: number) {
     const below = bounds[local] ?? 0;
     const range = new Range();
     for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
+      if (isObject(run)) {
+        if (run.getBoundingClientRect().bottom > below) return numberOf(run, 'at');
+        continue;
+      }
       const text = run.firstChild;
       if (text === null || text.nodeType !== Node.TEXT_NODE) continue;
       const length = text.textContent?.length ?? 0;

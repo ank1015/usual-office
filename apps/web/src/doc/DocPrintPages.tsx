@@ -6,6 +6,7 @@ import { type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
 import { pageStyles } from './DocPages.tsx';
+import { cellLayoutKey, type CellValues } from './insert/cellValues.ts';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
@@ -16,26 +17,29 @@ export function DocPrintPages({
   styles,
   layout,
   page,
+  cellValues,
 }: {
   index: DocIndex;
   tableStyles: DocTableStyle[];
   styles: Styles;
   layout: PageLayout;
   page: DocPage;
+  cellValues: CellValues;
 }) {
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
-    for (const paragraph of index.doc.blocks) {
-      if (paragraph.kind === 'toc') continue;
-      if (paragraph.kind === 'table') {
-        const grid = index.tables.get(paragraph.id);
+    for (const block of index.doc.blocks) {
+      if (block.kind === 'toc') continue;
+      if (block.kind === 'table') {
+        const grid = index.tables.get(block.id);
         if (!grid) continue;
-        const look = tableStyles.find((s) => s.name === (paragraph.style ?? 'Table Grid'));
-        for (const part of tablePages(paragraph, layout.pieces))
+        const look = tableStyles.find((s) => s.name === (block.style ?? 'Table Grid'));
+        for (const part of tablePages(block, layout.pieces))
           byPage[part.page]?.push(
             <TableBlock
-              key={paragraph.id}
+              key={block.id}
               grid={grid}
+              cellValues={cellValues}
               part={part}
               styles={styles}
               look={look}
@@ -44,8 +48,9 @@ export function DocPrintPages({
           );
         continue;
       }
+      const paragraph = index.paragraph(block.id) ?? block;
       const style = styleOf(styles, paragraph);
-      const json = JSON.stringify(index.paragraph(paragraph.id) ?? paragraph);
+      const json = JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <Piece
@@ -58,12 +63,13 @@ export function DocPrintPages({
             first={piece.first}
             last={piece.last}
             margin={0}
+            cellValues={cellValues}
           />,
         );
       }
     }
     return byPage;
-  }, [index, styles, layout, tableStyles]);
+  }, [index, styles, layout, tableStyles, cellValues]);
 
   return createPortal(
     <section

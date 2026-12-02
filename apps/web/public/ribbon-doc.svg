@@ -19,4 +19,5 @@
   <symbol id="page-break" viewBox="0 0 20 20"><path d="M2.5 2.5v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4M2.5 17.5v-4a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v4" fill="none" stroke="currentColor"/><path d="M2 10h16" fill="none" stroke="#0563c1" stroke-dasharray="2 1"/></symbol>
   <symbol id="symbol" viewBox="0 0 20 20"><path d="M2.5 17.5h5v-1.7C4.9 14.9 3 12.6 3 9.6a7 7 0 0 1 14 0c0 3-1.9 5.3-4.5 6.2v1.7h5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="emoji" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="10" cy="10" r="7.8"/><path d="M6.5 11.5a3.7 3.7 0 0 0 7 0"/></g><circle cx="7.2" cy="8" r=".8" fill="currentColor"/><circle cx="12.8" cy="8" r=".8" fill="currentColor"/></symbol>
+  <symbol id="cell-value" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="1" fill="none" stroke="currentColor"/><path d="M3 8h14v4H3z" fill="#cfe5ff"/><path d="M2.5 8h15m-15 4h15M8 4v12" fill="none" stroke="currentColor"/></symbol>
 </svg>
