@@ -631,7 +631,7 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
         match block {
             DocBlock::Paragraph(p) => paragraph_element(&mut x, p, stories, None),
             DocBlock::Table(t) => table::write(&mut x, t, stories),
-            DocBlock::Toc(t) => objects::toc(&mut x, t),
+            DocBlock::Toc(t) => objects::toc(&mut x, t, &stories.anchors),
         }
     }
     x.open("w:sectPr", &[]);

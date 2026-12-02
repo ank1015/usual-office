@@ -86,8 +86,9 @@ in another list, whose level starts at its number.
 `docFromDocx(bytes)` reads a Word file into `{ doc, comments, leftOut }`: `doc` is a document's content,
 `{ page, blocks, header, footer, notes }`, as `Workbook.doc` gives it. Its paragraphs have IDs
 `p1`, `p2`, … in order, each as `setDoc` and `insertParagraphs` take them; `leftOut` counts what it had that a document
-does not (DOCS-FILE-008). `comments` holds its document threads. `Workbook.fromDoc(id, name, doc, comments?)` makes a new workbook whose one tab is
-that document, of that ID and name, on its page.
+does not (DOCS-FILE-008). `comments` holds its document threads.
+`Workbook.fromDoc(id, name, doc, comments?)` makes a new workbook whose one tab is that document,
+of that ID and name, on its page.
 
 A file that is not a Word file this reads is refused with `invalid_docx`, saying why: not a zip,
 a part damaged (its CRC not what the zip says), encrypted, or with no document part. The
@@ -240,20 +241,22 @@ headers and footers count in their existing categories. Other omissions count as
 A thread's first message is a Word comment in `word/comments.xml`, with its author, date and
 text. Its `w:commentRangeStart`, `w:commentRangeEnd` and `w:commentReference` share its Word ID.
 Reading restores both ends in UTF-16 offsets, including across paragraphs. A reference alone
-is a point. A thread on deleted text keeps its collapsed anchor on a round trip.
+is a point. A thread on deleted text keeps its collapsed anchor on a round trip. Word itself
+ignores comment anchors in headers, footers and notes; importing here keeps them. A range
+crossing stories is a point at its start in Word and regains its other end on import.
 
 ### DOCS-FILE-022: Replies and resolved threads
 
 Each reply is another Word comment. In `word/commentsExtended.xml`, `w15:paraIdParent` names
 the last paragraph of its parent comment and `w15:done` marks a resolved thread. Reading follows
 the document's relationships to both parts and keeps the messages in order, with their authors,
-dates and text. An unresolved reference or unusable message counts once in `leftOut.comments`.
+dates and text. Missing authors read as “Unknown” and missing dates as zero milliseconds since 1970. An unresolved reference or unusable message counts once in `leftOut.comments`.
 
 ### DOCS-FILE-023: Tracked text
 
 Inserted and deleted runs are `w:ins` and `w:del`, each with a numeric `w:id`, `w:author` and
 `w:date`. Deleted text is `w:delText`. Both are read as editable suggestions with their marks
-and objects. A suggestion spanning several runs or breaks stays one suggestion on a round trip.
+and objects, with the author and time read as for a comment. A suggestion spanning several runs or breaks stays one suggestion on a round trip.
 
 ### DOCS-FILE-024: Tracked paragraph breaks
 

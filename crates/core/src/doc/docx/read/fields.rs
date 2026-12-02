@@ -1,5 +1,19 @@
 //! Field instructions may span runs. The cached result of an unknown field is ordinary text.
-use super::{DocObject, Element, Node, W, descendants};
+use super::{DocObject, Element, Marks, Node, W, descendants, review};
+
+/// The cached run of a simple field and the revision wrappers enclosing it.
+pub(super) fn cached_run<'a>(e: &'a Element, base: &Marks) -> Option<(&'a Element, Marks)> {
+    if e.is(W, "r") {
+        return Some((e, base.clone()));
+    }
+    let revised = if e.is(W, "ins") || e.is(W, "del") {
+        review::suggestion(e).map(|mark| review::tracked(base, e, mark))
+    } else {
+        None
+    };
+    e.elements()
+        .find_map(|child| cached_run(child, revised.as_ref().unwrap_or(base)))
+}
 
 pub(super) fn page(code: &str) -> Option<DocObject> {
     match code
@@ -156,7 +170,8 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
         e.ns == W
             && matches!(
                 e.name.as_str(),
-                "t" | "tab"
+                "t" | "delText"
+                    | "tab"
                     | "br"
                     | "drawing"
                     | "pict"

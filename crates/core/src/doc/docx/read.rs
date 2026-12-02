@@ -752,6 +752,8 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
 
 struct Reader {
     comment_anchors: HashMap<String, comments::Anchor>,
+    pending_starts: Vec<String>,
+    last_place: Option<crate::DocPlace>,
     inserted_breaks: HashMap<String, Box<crate::Suggestion>>,
     styles: Styles,
     numbering: Numbering,
@@ -847,6 +849,8 @@ impl Reader {
                 self.body(e, blocks);
             } else if e.is(W, "del") || e.is(W, "moveFrom") {
                 self.left_out.tracked_changes += 1;
+            } else if e.is(W, "commentRangeStart") || e.is(W, "commentRangeEnd") {
+                self.block_comment_marker(e);
             } else if e.is(W, "sectPr") {
                 self.section(e);
             }
@@ -874,6 +878,7 @@ impl Reader {
                 continue;
             }
             match e.name.as_str() {
+                "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
                 "tbl" => self.flat_table(e),
                 "sdt" => {
@@ -942,6 +947,24 @@ impl Reader {
                 self.bookmarks.insert(name.into(), paragraph.id.clone());
             }
         }
+    }
+
+    fn start_paragraph<'a>(&mut self, id: &str) -> Building<'a> {
+        let building = Building {
+            place: crate::DocPlace {
+                paragraph: id.to_owned(),
+                at: 0,
+            },
+            runs: Vec::new(),
+            boxes: Vec::new(),
+        };
+        for id in self.pending_starts.drain(..) {
+            self.comment_anchors
+                .entry(id)
+                .or_default()
+                .mark("commentRangeStart", building.place.clone());
+        }
+        building
     }
 
     fn paragraph(&mut self, p: &Element) {
@@ -1013,14 +1036,6 @@ impl Reader {
                 .or_else(|| unless_length(look.first, our_look.first, TWIPS));
         }
 
-        let mut building = Building {
-            place: crate::DocPlace {
-                paragraph: paragraph.id.clone(),
-                at: 0,
-            },
-            runs: Vec::new(),
-            boxes: Vec::new(),
-        };
         let base = Marks {
             bold: unless(look.bold, &our_look.bold),
             italic: unless(look.italic, &our_look.italic),
@@ -1033,7 +1048,9 @@ impl Reader {
             highlight: style_run.highlight.clone().flatten(),
             ..Marks::default()
         };
+        let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
+        self.last_place = Some(building.place);
         text::normalize(&mut building.runs);
         paragraph.runs = building.runs;
         crate::doc::blocks::upgrade_literal_runs(&mut paragraph);
@@ -1065,6 +1082,10 @@ impl Reader {
                 }
                 continue;
             }
+            if e.is(review::UO, "rangeEnd") {
+                self.comment_marker(e, building);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
@@ -1074,13 +1095,7 @@ impl Reader {
                 "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
                 "ins" | "del" => {
                     if let Some(mark) = review::suggestion(e) {
-                        let mut tracked = base.clone();
-                        if e.name == "ins" {
-                            tracked.inserted = Some(mark);
-                        } else {
-                            tracked.deleted = Some(mark);
-                        }
-                        self.content(e, &tracked, building);
+                        self.content(e, &review::tracked(base, e, mark), building);
                     } else {
                         self.left_out.tracked_changes += 1;
                         if e.name == "ins" {
@@ -1109,9 +1124,8 @@ impl Reader {
                 }
                 "fldSimple" => {
                     if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
-                        let marks = descendants(e)
-                            .find(|e| e.is(W, "r"))
-                            .map_or_else(|| Some(base.clone()), |r| self.marks(r, base));
+                        let marks = fields::cached_run(e, base)
+                            .map_or_else(|| Some(base.clone()), |(r, marks)| self.marks(r, &marks));
                         if let Some(marks) = marks
                             && self.fields.iter().all(fields::Field::shown)
                         {
@@ -1128,6 +1142,20 @@ impl Reader {
                 }
                 _ => self.content(e, base, building),
             }
+        }
+    }
+
+    fn block_comment_marker(&mut self, e: &Element) {
+        let Some(id) = e.attr(W, "id") else {
+            return;
+        };
+        if e.name == "commentRangeStart" {
+            self.pending_starts.push(id.into());
+        } else if let Some(place) = &self.last_place {
+            self.comment_anchors
+                .entry(id.into())
+                .or_default()
+                .mark(&e.name, place.clone());
         }
     }
 
