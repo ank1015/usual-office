@@ -201,15 +201,23 @@ export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | u
 
 type Box = { top: number; bottom: number };
 
-/** The lines of a piece, top to bottom, each as high as the text on it reaches. */
-function linesOf(piece: HTMLElement): Box[] {
+function lineRects(piece: HTMLElement): DOMRect[] {
   const range = new Range();
-  const boxes = [...piece.childNodes]
-    .flatMap((child) => {
-      if (child instanceof HTMLElement && isObject(child)) return [objectBox(child)];
-      range.selectNode(child);
-      return [...range.getClientRects()];
-    })
+  if (piece.dataset['hasObjects'] === undefined) {
+    range.selectNodeContents(piece);
+    return [...range.getClientRects()];
+  }
+  // A picture's frame contributes to its line, while its handles and drag outline do not.
+  return [...piece.childNodes].flatMap((child) => {
+    if (child instanceof HTMLElement && isObject(child)) return [objectBox(child)];
+    range.selectNode(child);
+    return [...range.getClientRects()];
+  });
+}
+
+/** The lines of a piece, top to bottom, each as high as the text or objects on it reach. */
+function linesOf(piece: HTMLElement): Box[] {
+  const boxes = lineRects(piece)
     .filter((r) => r.height > 0 && r.width >= 0)
     .toSorted((a, b) => a.top - b.top);
   const lines: Box[] = [];
