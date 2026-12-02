@@ -83,10 +83,10 @@ in another list, whose level starts at its number.
 
 ### DOCS-FILE-005: Reading it
 
-`docFromDocx(bytes)` reads a Word file into `{ doc, leftOut }`: `doc` is a document's content,
+`docFromDocx(bytes)` reads a Word file into `{ doc, comments, leftOut }`: `doc` is a document's content,
 `{ page, blocks, header, footer, notes }`, as `Workbook.doc` gives it. Its paragraphs have IDs
 `p1`, `p2`, … in order, each as `setDoc` and `insertParagraphs` take them; `leftOut` counts what it had that a document
-does not (DOCS-FILE-008). `Workbook.fromDoc(id, name, doc)` makes a new workbook whose one tab is
+does not (DOCS-FILE-008). `comments` holds its document threads. `Workbook.fromDoc(id, name, doc, comments?)` makes a new workbook whose one tab is
 that document, of that ID and name, on its page.
 
 A file that is not a Word file this reads is refused with `invalid_docx`, saying why: not a zip,
@@ -100,7 +100,7 @@ as the others are.
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
   by row; a text box's, after the paragraph it is in; and those in content controls.
 - **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A tab or a line
-  break becomes a space. Tracked insertions are kept, tracked deletions and hidden text omitted,
+  break becomes a space. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
 - **Styles**: a paragraph's style is the document's of the same name or ID (Word's names, any
   case: `heading 1` is Heading 1; "List Paragraph" is Normal); a style that is none of them is
@@ -139,9 +139,8 @@ as the others are.
 
 `leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
 (unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
-`equations`, `notes` (unresolved references), `comments`, `headersAndFooters` (unused or
-unresolved references), `links` (unsupported links, text kept), `trackedChanges` (read as
-accepted), `breaks` (run-level page and column breaks, section breaks), and `styles`
+`equations`, `notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
+unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (run-level page and column breaks, section breaks), and `styles`
 (paragraphs of an unknown style, DOCS-FILE-006).
 
 ### DOCS-FILE-009: The same, there and back
@@ -233,3 +232,31 @@ notes, headers, footers and paragraph page breaks do not count in `leftOut`. A t
 paragraphs fit, or whose rows do not fit its grid, keeps its cell text and counts once. Floating or unsupported
 drawings, unresolved note references, unsupported links (text kept), and unused first-page, even-page or section
 headers and footers count in their existing categories. Other omissions count as DOCS-FILE-008.
+
+## Review
+
+### DOCS-FILE-021: Comment ranges and messages
+
+A thread's first message is a Word comment in `word/comments.xml`, with its author, date and
+text. Its `w:commentRangeStart`, `w:commentRangeEnd` and `w:commentReference` share its Word ID.
+Reading restores both ends in UTF-16 offsets, including across paragraphs. A reference alone
+is a point. A thread on deleted text keeps its collapsed anchor on a round trip.
+
+### DOCS-FILE-022: Replies and resolved threads
+
+Each reply is another Word comment. In `word/commentsExtended.xml`, `w15:paraIdParent` names
+the last paragraph of its parent comment and `w15:done` marks a resolved thread. Reading follows
+the document's relationships to both parts and keeps the messages in order, with their authors,
+dates and text. An unresolved reference or unusable message counts once in `leftOut.comments`.
+
+### DOCS-FILE-023: Tracked text
+
+Inserted and deleted runs are `w:ins` and `w:del`, each with a numeric `w:id`, `w:author` and
+`w:date`. Deleted text is `w:delText`. Both are read as editable suggestions with their marks
+and objects. A suggestion spanning several runs or breaks stays one suggestion on a round trip.
+
+### DOCS-FILE-024: Tracked paragraph breaks
+
+An inserted or joined break is `w:ins` or `w:del` in the preceding paragraph mark's
+`w:pPr/w:rPr`. Reading attaches the insertion to the paragraph begun by the break and the join
+to the one before it. Supported comments and revisions do not count as left out.

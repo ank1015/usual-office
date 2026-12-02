@@ -280,8 +280,8 @@ describe('[DOCS-FILE-006] what is read', () => {
       'Goals',
       // A tab and a line break as spaces, the field's shown page number, no hidden text.
       'We ship on time and well. Tab then break. Shaded marked page ￼ of the plan, see the site.￼',
-      // The deletion tracked is not there, the insertion is.
-      'Kept text, inserted.',
+      // Both revisions stay available for review.
+      'Kept text, removed inserted.',
       'First point',
       'Under it',
       'Under that',
@@ -363,10 +363,10 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       textBoxes: 1,
       equations: 0,
       notes: 0,
-      comments: 1,
+      comments: 0,
       headersAndFooters: 0,
       links: 0,
-      trackedChanges: 2,
+      trackedChanges: 0,
       breaks: 1,
       styles: 1,
     });
@@ -679,4 +679,84 @@ test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive
     runs: doc.notes?.map((n) => ({ text: '￼', object: { kind: 'note', note: n.id } })),
   });
   expect(docFromDocx(imported.docx(DOC))).toEqual(first);
+});
+
+test('[DOCS-FILE-021] a Word comment and its range open with the document', () => {
+  const { comments } = word();
+  expect(comments).toMatchObject([
+    {
+      from: { paragraph: 'p3', at: 0 },
+      to: { paragraph: 'p3', at: 24 },
+      messages: [{ text: 'Really?', author: 'Ann', at: Date.UTC(2026, 0, 1) }],
+    },
+  ]);
+});
+
+test('[DOCS-FILE-021] [DOCS-FILE-022] a resolved conversation spans runs and paragraphs', () => {
+  using source = book([
+    { id: 'p1', style: 'Normal', runs: [{ text: 'a🌳bc' }] },
+    { id: 'p2', style: 'Normal', runs: [{ text: 'def' }] },
+  ]);
+  source.apply({
+    type: 'addComment',
+    sheet: DOC,
+    from: { paragraph: 'p1', at: 3 },
+    to: { paragraph: 'p2', at: 1 },
+    id: 'thread',
+    author: 'Ana',
+    at: 42,
+    text: 'A question?\nAnd another.',
+  });
+  source.apply({
+    type: 'replyComment',
+    thread: 'thread',
+    id: 'reply',
+    at: 101,
+    author: 'Ben',
+    text: 'Yes.',
+  });
+  source.apply({ type: 'resolveThread', thread: 'thread', resolved: true });
+  const bytes = source.docx(DOC);
+  const files = parts(bytes);
+  expect(files.get('word/document.xml')).toContain('<w:commentRangeStart');
+  expect(files.get('word/document.xml')).toContain('<w:commentRangeEnd');
+  expect(files.get('word/document.xml')).toContain('<w:commentReference');
+  expect(files.get('word/comments.xml')).toContain('w:author="Ben"');
+  expect(files.get('word/commentsExtended.xml')).toContain('w15:paraIdParent=');
+  expect(files.get('word/commentsExtended.xml')).toContain('w15:done="1"');
+  const read = docFromDocx(bytes);
+  using opened = Workbook.fromDoc(DOC, 'Memo', read.doc, read.comments);
+  expect(opened.comments(DOC)).toEqual(source.comments(DOC));
+  expect(read.leftOut.comments).toBe(0);
+});
+
+test('[DOCS-FILE-023] [DOCS-FILE-024] tracked text and breaks keep one review decision', () => {
+  const mark = { id: 'change', author: 'Ann', time: Date.UTC(2024, 1, 29, 23, 59, 59, 123) };
+  using source = book([
+    {
+      id: 'p1',
+      style: 'Normal',
+      runs: [
+        { text: 'new', inserted: mark },
+        { text: 'old', deleted: mark, bold: true },
+      ],
+    },
+    { id: 'p2', style: 'Normal', inserted: mark, joined: mark, runs: [{ text: 'middle' }] },
+    { id: 'p3', style: 'Normal', runs: [{ text: 'end' }] },
+  ]);
+  const bytes = source.docx(DOC);
+  const main = parts(bytes).get('word/document.xml');
+  expect(main).toContain('<w:delText xml:space="preserve">old</w:delText>');
+  expect(main).toContain('<w:pPr><w:rPr><w:ins ');
+  expect(main).toContain('<w:pPr><w:rPr><w:del ');
+  expect(main).toContain('w:date="2024-02-29T23:59:59.123Z"');
+  const read = docFromDocx(bytes);
+  using opened = Workbook.fromDoc(DOC, 'Memo', read.doc);
+  expect(opened.doc(DOC)).toEqual(source.doc(DOC));
+  opened.apply({ type: 'acceptSuggestions', sheet: DOC, ids: ['change'] });
+  expect(opened.doc(DOC).blocks).toMatchObject([
+    { runs: [{ text: 'new' }] },
+    { runs: [{ text: 'middleend' }] },
+  ]);
+  expect(read.leftOut.trackedChanges).toBe(0);
 });
