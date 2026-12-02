@@ -1575,20 +1575,25 @@ function anchorOf(doc: Doc, options: Record<string, unknown>): string | null {
  * Writes a document as the script's Markdown: the smallest paragraph operations that make it
  * (its paragraphs keep their IDs, and merge with a person's edit), else written whole.
  */
-function writeDoc(h: ScriptHost, open: Open, tab: SheetInfo, blocks: Block[]): void {
-  const before = open.book.doc(tab.id).paragraphs;
+function writeDoc(
+  h: ScriptHost,
+  open: Open,
+  tab: SheetInfo,
+  before: Paragraph[],
+  blocks: Block[],
+): void {
   const written = writeBlocks(tab.id, before, blocks, () => h.newId());
   if (written.ops.length === 0) return;
   if (h.mode === 'script' && open.meta.access === 'edit') {
-    const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
     // The paragraph operations, kept only when they make what the script wrote.
     const reverse = h.applyNow(open, written.ops);
     const after = open.book.doc(tab.id).paragraphs;
     const made =
-      after.length === written.ids.length &&
-      after.every(
-        (p, i) => p.id === written.ids[i] && paragraphKey(p) === paragraphKey(wanted[i] ?? p),
-      );
+      after.length === written.whole.length &&
+      written.whole.every((wanted, i) => {
+        const p = after[i];
+        return p?.id === wanted.id && paragraphKey(p) === paragraphKey(wanted);
+      });
     if (made) {
       open.ops.push(...written.ops);
       return;
@@ -2115,8 +2120,11 @@ const METHODS: Record<string, Method> = {
   'doc.text': (h, args) => docRef(h, args).doc.paragraphs.map(textOf).join('\n'),
   'doc.markdown': (h, args) => docMarkdown(docRef(h, args).doc.paragraphs),
   'doc.setMarkdown': (h, args) => {
-    const { open, tab } = docRef(h, args);
-    writeDoc(h, open, tab, markdownBlocks(str(args[1], 'The markdown')));
+    const { open, tab, doc } = docRef(h, args);
+    const markdown = str(args[1], 'The markdown');
+    if (markdown !== docMarkdown(doc.paragraphs)) {
+      writeDoc(h, open, tab, doc.paragraphs, markdownBlocks(markdown));
+    }
     return null;
   },
   'doc.insertMarkdown': (h, args) => {

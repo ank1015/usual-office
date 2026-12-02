@@ -253,8 +253,6 @@ export type Written = {
   ops: Op[];
   /** The document written whole, its paragraphs' IDs carried over: when `ops` do not make it. */
   whole: Paragraph[];
-  /** Each block's paragraph ID, in order. */
-  ids: string[];
 };
 
 /**
@@ -275,11 +273,21 @@ export function writeBlocks(
   const same = align(oldKeys, newKeys);
   /** Each new block's old paragraph, and whether it is unchanged. */
   const pairs = new Map<number, { old: number; same: boolean }>();
+  const omittedBefore = new Map<number, Paragraph[]>();
+  const kept = new Set<number>();
   let lastOld = -1;
   let lastNew = -1;
   for (const [oi, ni] of [...same, [before.length, wanted.length] as [number, number]]) {
     // Between two that are the same, a new one takes the next old one its text is like.
     let from = lastOld + 1;
+    if (lastOld >= 0 && oi < before.length && from < oi && lastNew + 1 === ni) {
+      const omitted = before.slice(from, oi);
+      // The export leaves these out, even when the paragraphs on both sides survive.
+      if (omitted.every((p) => p.list === undefined && textOf(p) === '')) {
+        omittedBefore.set(ni, omitted);
+        for (let o = from; o < oi; o++) kept.add(o);
+      }
+    }
     for (let n = lastNew + 1; n < ni; n++) {
       const text = textOf(wanted[n] ?? { runs: [] });
       for (let o = from; o < oi; o++) {
@@ -297,8 +305,6 @@ export function writeBlocks(
 
   const ops: Op[] = [];
   const whole: Paragraph[] = [];
-  const ids: string[] = [];
-  const kept = new Set<number>();
   /** Paragraphs to put in, after the paragraph `after`. */
   let pending: { after: string | undefined; paragraphs: Paragraph[] } | undefined;
   const inserts: Op[] = [];
@@ -320,9 +326,9 @@ export function writeBlocks(
     if (pair !== undefined && old !== undefined) {
       flush();
       kept.add(pair.old);
-      ids.push(old.id);
       previous = old.id;
       if (pair.same) {
+        for (const p of omittedBefore.get(n) ?? []) whole.push(written(p));
         whole.push(written(old));
         return;
       }
@@ -351,14 +357,13 @@ export function writeBlocks(
     pending ??= { after: previous, paragraphs: [] };
     pending.paragraphs.push(made);
     whole.push(made);
-    ids.push(made.id);
     previous = made.id;
   });
   flush();
   ops.push(...inserts);
   const removed = before.filter((_, o) => !kept.has(o)).map((p) => p.id);
   if (removed.length > 0) ops.push({ type: 'removeParagraphs', sheet, paragraphs: removed });
-  return { ops, whole, ids };
+  return { ops, whole };
 }
 
 /** New paragraphs from blocks, each with a new ID. */

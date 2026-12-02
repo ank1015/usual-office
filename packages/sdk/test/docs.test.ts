@@ -218,6 +218,33 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
     ]);
   });
 
+  test('writing the same Markdown preserves paragraphs the export omits', async () => {
+    const { run, ops, book } = world([
+      { id: 'hello', style: 'Normal', runs: [{ text: 'hello' }] },
+      { id: 'empty', style: 'Quote', runs: [], align: 'right' },
+      { id: 'world', style: 'Normal', runs: [{ text: 'world' }] },
+    ]);
+    const before = book.doc('doc-1').paragraphs;
+    await run(`${open} doc.setMarkdown(doc.markdown);`);
+    expect(ops('book-1')).toEqual([]);
+    expect(book.doc('doc-1').paragraphs).toEqual(before);
+  });
+
+  test('editing Markdown elsewhere preserves empty paragraphs between unchanged paragraphs', async () => {
+    const { run, book, ops } = world([
+      { id: 'hello', style: 'Normal', runs: [{ text: 'hello' }] },
+      { id: 'empty', style: 'Quote', runs: [], align: 'right' },
+      { id: 'spacer', style: 'No Spacing', runs: [] },
+      { id: 'world', style: 'Normal', runs: [{ text: 'world' }] },
+      { id: 'end', style: 'Normal', runs: [{ text: 'The end.' }] },
+    ]);
+    const before = book.doc('doc-1').paragraphs;
+    await run(`${open} doc.setMarkdown(doc.markdown.replace('The end.', 'The end is near.'));`);
+    expect(book.doc('doc-1').paragraphs.slice(0, 4)).toEqual(before.slice(0, 4));
+    expect(texts(book).at(-1)).toBe('The end is near.');
+    expect(ops('book-1').map((op) => op.type)).toEqual(['insertText']);
+  });
+
   test('a document written with nothing is one empty paragraph', async () => {
     const { run, book } = world();
     await run(`${open} doc.setMarkdown('');`);
