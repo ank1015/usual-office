@@ -155,9 +155,8 @@ export function changedBy(ops: readonly Op[]): DataRange[] {
       for (const range of op.ranges) cleared.push({ sheet: op.sheet, range });
     }
   }
-  const count =
-    [...typed.values()].reduce((n, cells) => n + cells.length, 0) +
-    cleared.reduce((n, c) => n + cellsOf(c.range), 0);
+  // Cells typed: a clear is one operation however large its range (`clear()` of a column).
+  const count = [...typed.values()].reduce((n, cells) => n + cells.length, 0);
   if (count > MAX_WRITE_BATCH) {
     throw new Error(`At most ${MAX_WRITE_BATCH} cells can be changed at once; this is ${count}`);
   }

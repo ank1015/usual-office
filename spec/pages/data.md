@@ -10,7 +10,7 @@ Step 3 of pages (`docs/decisions/0024-pages-change-cells-take-comments-and-are-s
 In a page's scripts, `range.setValues(values)` (a grid, or one value for every cell),
 `range.clear()` (the contents) and `table.addRows(rows)` (decision 0027) change cells of a sheet,
 as if typed there, and give a promise that is kept once the change is made, or refused saying
-why; at most 500 cells a change. `window.usual`'s `setCell`, `setCells` and `clearRange` do the
+why; at most 500 cells typed a change (a clear is one, however large). `window.usual`'s `setCell`, `setCells` and `clearRange` do the
 same for pages written before. An address must name a sheet (a page has no
 cells); one naming a page or nothing is refused, saying why, and nothing changes.
 
@@ -20,7 +20,7 @@ A page's change is made only while the person viewing the page has just clicked,
 typed in it. One made as the page opens, on a timer, or later than a few seconds after the person
 acted is refused ("A page changes cells only when someone clicks or types in it"), and nothing
 changes: opening a page never changes the file. Changes are also refused in Edit mode, to those who
-may only view the file ("You can only view this file"), and past 20 a second.
+may only view the file ("You can only view this file"; `workbook`'s: "You may only view …"), and past 20 a second.
 
 ### PAGES-DATA-003: Removed
 
