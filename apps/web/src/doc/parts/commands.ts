@@ -9,6 +9,7 @@ import {
   type Place,
   textOf,
 } from '../model.ts';
+import { blockInsertion } from '../table/blocks.ts';
 import { moveSelection } from '../places.ts';
 import { partsOf, surfaceAt } from './indexes.ts';
 
@@ -220,23 +221,26 @@ export class PartCommands {
     const pos = blocks.findIndex((b) => b.id === selection.focus.paragraph);
     const selected = docView().selectedToc;
     if (pos < 0 && !(remove && selected)) return;
-    const toc = selected
-      ? blocks.find((b) => b.kind === 'toc' && b.id === selected)
-      : (blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
-        blocks.find((b) => b.kind === 'toc'));
-    const ops: Op[] = remove
-      ? toc
-        ? [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }]
-        : []
-      : [
-          {
-            type: 'insertParagraphs',
-            sheet,
-            after: blocks[pos - 1]?.id ?? null,
-            paragraphs: [{ kind: 'toc', id: newId(), levels: 3 }],
-          },
-        ];
-    this.#finder.perform({ ops, selection });
+    if (remove) {
+      const toc = selected
+        ? blocks.find((b) => b.kind === 'toc' && b.id === selected)
+        : (blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
+          blocks.find((b) => b.kind === 'toc'));
+      if (toc)
+        this.#finder.perform({
+          ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }],
+          selection,
+        });
+    } else {
+      const edit = blockInsertion(
+        body,
+        selection,
+        sheet,
+        [{ kind: 'toc', id: newId(), levels: 3 }],
+        'after',
+      );
+      if (edit) this.#finder.perform(edit);
+    }
     this.#focus();
   }
 

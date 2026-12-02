@@ -106,7 +106,9 @@ export function domOf(
       return { node: text, offset: Math.min(place.at - start, text.textContent?.length ?? 0) };
     }
   }
-  return { node: piece, offset: 0 };
+  // At a noneditable block's edge Chromium accepts text inside the empty line's BR.
+  const placeholder = piece.firstElementChild;
+  return { node: placeholder?.tagName === 'BR' ? placeholder : piece, offset: 0 };
 }
 
 /** The document's selection as the DOM has it, or undefined when it is not in the text. */
