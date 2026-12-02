@@ -25,27 +25,32 @@ export const MAX_SIZE = 400;
 /** Past the list, Grow and Shrink step by ten, as Excel's do. */
 const STEP_PAST_LIST = 10;
 
-/** The size after `size`, going up or down: the next in Excel's list, then on by tens. */
-export function stepSize(size: number, direction: 1 | -1): number {
-  const first = SIZES[0] ?? MIN_SIZE;
-  const last = SIZES.at(-1) ?? MAX_SIZE;
+/** A list of font sizes and the largest one may type: Excel's, or Word's (`doc/fontSize.ts`). */
+export type SizeScale = { sizes: readonly number[]; max: number };
+const EXCEL_SIZES: SizeScale = { sizes: SIZES, max: MAX_SIZE };
+
+/** The size after `size`, going up or down: the next in the list, then on by tens. */
+export function stepSize(size: number, direction: 1 | -1, scale = EXCEL_SIZES): number {
+  const { sizes, max } = scale;
+  const first = sizes[0] ?? MIN_SIZE;
+  const last = sizes.at(-1) ?? max;
   if (direction === 1) {
     if (size < first) return Math.min(first, Math.floor(size) + 1);
-    const next = SIZES.find((s) => s > size);
+    const next = sizes.find((s) => s > size);
     if (next !== undefined) return next;
-    return Math.min(MAX_SIZE, (Math.floor(size / STEP_PAST_LIST) + 1) * STEP_PAST_LIST);
+    return Math.min(max, (Math.floor(size / STEP_PAST_LIST) + 1) * STEP_PAST_LIST);
   }
   if (size <= first) return Math.max(MIN_SIZE, Math.ceil(size) - 1);
   if (size > last) return Math.max(last, (Math.ceil(size / STEP_PAST_LIST) - 1) * STEP_PAST_LIST);
-  return SIZES.findLast((s) => s < size) ?? first;
+  return sizes.findLast((s) => s < size) ?? first;
 }
 
-/** A size a person typed, when it is one: a number of points from 1 to 400. */
-export function parseSize(text: string): number | undefined {
+/** A size a person typed, when it is one: a number of points from 1 to the scale's largest. */
+export function parseSize(text: string, scale = EXCEL_SIZES): number | undefined {
   const trimmed = text.trim();
   if (!/^(\d+\.?\d*|\.\d+)$/.test(trimmed)) return undefined;
   const size = Number(trimmed);
-  return size >= MIN_SIZE && size <= MAX_SIZE ? size : undefined;
+  return size >= MIN_SIZE && size <= scale.max ? size : undefined;
 }
 
 /**

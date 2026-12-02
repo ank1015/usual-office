@@ -29,9 +29,10 @@ export const STANDARD: [string, string][] = [
   ['Purple', '#7030a0'],
 ];
 
-type Swatch = { name: string; color: string };
+export type Swatch = { name: string; color: string };
 
-function themeGrid(): Swatch[][] {
+/** The theme's ten colours, then a row for each of their five lighter and darker choices. */
+export function themeGrid(): Swatch[][] {
   const theme = themeColors();
   const rows: Swatch[][] = [theme.map(({ name, color }) => ({ name, color }))];
   for (let i = 0; i < 5; i++) {
@@ -46,7 +47,8 @@ function themeGrid(): Swatch[][] {
   return rows;
 }
 
-function Swatches({
+/** Rows of round swatches, each a radio item named by its colour. */
+export function Swatches({
   rows,
   value,
   onPick,
@@ -122,6 +124,11 @@ function MoreColors({
   );
 }
 
+/** Opens More Colors…, which asks for any colour. */
+export function openMoreColors(value: string | undefined, onPick: (color: string) => void) {
+  openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />);
+}
+
 /** A colour dropdown's entries. `none` names its reset: "No Fill" or "Automatic". */
 export function colorEntries({
   value,
@@ -177,7 +184,7 @@ export function colorEntries({
     {
       label: 'More Colors...',
       icon: 'more-colors',
-      run: () => openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />),
+      run: () => openMoreColors(value, onPick),
     },
     { type: 'divider' },
     { label: 'Eyedropper', icon: 'eyedropper', disabled: true },
