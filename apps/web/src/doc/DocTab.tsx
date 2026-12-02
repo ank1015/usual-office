@@ -5,7 +5,7 @@
 import './doc.css';
 
 import type { ParagraphList } from '@usual-office/core';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { useEditor } from '../sheet/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
@@ -13,9 +13,12 @@ import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
 import { setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
+import { FindPane } from './FindPane.tsx';
+import { openFindPane, useFind } from './findState.ts';
+import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
-import type { DocRibbonActions, DocRibbonState, ListState } from './ribbonState.ts';
+import type { DocRibbonActions, DocRibbonState, DocTextActions, ListState } from './ribbonState.ts';
 import { countWords } from './words.ts';
 
 /** The styles the gallery shows, in its order (DOCS-STYLE-001). */
@@ -31,7 +34,7 @@ const GALLERY = [
 ];
 
 const nothing = () => undefined;
-const NO_ACTIONS: DocRibbonActions = {
+const NO_ACTIONS: DocTextActions = {
   undo: nothing,
   redo: nothing,
   paste: nothing,
@@ -55,6 +58,7 @@ const NO_ACTIONS: DocRibbonActions = {
   spaceBefore: nothing,
   spaceAfter: nothing,
   setStyle: nothing,
+  selectAll: nothing,
 };
 
 function withoutLevel(list: ParagraphList): ListState {
@@ -105,13 +109,46 @@ export function DocTabRibbon() {
       styles: gallery,
     };
   }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery]);
-  return <DocRibbon state={state} actions={view.actions ?? NO_ACTIONS} />;
+  const actions: DocRibbonActions = useMemo(
+    () => ({ ...(view.actions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
+    [view.actions],
+  );
+  return <DocRibbon state={state} actions={actions} />;
+}
+
+/**
+ * Ctrl+F and Ctrl+H (⌘+Shift+H too, as ⌘+H hides the app on a Mac) wherever the keyboard is
+ * in the editor, as the browser would find in the page itself (DOCS-FIND-001).
+ */
+function useFindKeys() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'f' && !e.shiftKey) {
+        e.preventDefault();
+        openFindPane();
+      } else if (key === 'h') {
+        e.preventDefault();
+        openReplace();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 }
 
 export function DocTabBody() {
   const editor = useEditor();
-  // Each document starts afresh as it is opened, as a sheet's grid does.
-  return <DocEditor key={`${editor.sheet}:${editor.opening}`} />;
+  const { pane } = useFind();
+  useFindKeys();
+  return (
+    <div className="doc-body">
+      {pane ? <FindPane /> : null}
+      {/* Each document starts afresh as it is opened, as a sheet's grid does. */}
+      <DocEditor key={`${editor.sheet}:${editor.opening}`} />
+    </div>
+  );
 }
 
 export function DocTabStatus() {

@@ -20,7 +20,7 @@ import {
   paste,
   textFragment,
 } from './clipboard.ts';
-import { docView, setDocView } from './docState.ts';
+import { type DocFinder, docView, setDocView } from './docState.ts';
 import {
   domOf,
   lineHeights,
@@ -74,7 +74,7 @@ import {
 import { PAGE_GAP, pixels } from './pages.ts';
 import { type PageLayout, pageOf, type PieceAt } from './Piece.tsx';
 import { moveSelection } from './places.ts';
-import type { DocRibbonActions } from './ribbonState.ts';
+import type { DocTextActions } from './ribbonState.ts';
 
 /** How many times the pages are laid out again in a row, at most, before they settle. */
 const MOST_LAYOUTS = 6;
@@ -139,20 +139,20 @@ export class DocController {
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
   #layouts = 0;
-  readonly actions: DocRibbonActions;
+  readonly actions: DocTextActions;
 
   constructor(host: Host) {
     this.#host = host;
     const actions = this.#actions();
     // Each gives the keyboard back to the text after it, as Word's ribbon does.
     const wrapped: Record<string, unknown> = {};
-    for (const key of Object.keys(actions) as (keyof DocRibbonActions)[]) {
+    for (const key of Object.keys(actions) as (keyof DocTextActions)[]) {
       wrapped[key] = (...args: unknown[]) => {
         (actions[key] as (...a: unknown[]) => void)(...args);
         if (key !== 'paste') this.focusText();
       };
     }
-    this.actions = wrapped as DocRibbonActions;
+    this.actions = wrapped as DocTextActions;
   }
 
   get #editor(): Editor | undefined {
@@ -303,7 +303,7 @@ export class DocController {
     this.#on((index, at, sheet) => this.#perform(paste(index, sheet, at, fragment)));
   }
 
-  #actions(): DocRibbonActions {
+  #actions(): DocTextActions {
     const marks = (
       make: (index: DocIndex, at: DocSelection, sheet: string, styles: Styles) => MarkEdit,
     ) => this.#on((index, at, sheet, styles) => this.#mark(make(index, at, sheet, styles), at));
@@ -350,8 +350,39 @@ export class DocController {
       spaceBefore: (add) => change((d, at, s, st) => setSpace(d, st, s, at, 'spaceBefore', add)),
       spaceAfter: (add) => change((d, at, s, st) => setSpace(d, st, s, at, 'spaceAfter', add)),
       setStyle: (style) => change((d, at, s) => setStyle(d, s, at, style)),
+      // Written into the DOM as the keyboard is given back (`focusText`).
+      selectAll: () => {
+        const index = this.#current();
+        if (index !== undefined) this.#keep({ anchor: index.start(), focus: index.end() });
+      },
     };
   }
+
+  /**
+   * What finding and replacing does to the document (`FindPane.tsx`, `ReplaceDialog.tsx`),
+   * while the keyboard stays where it is: the selection put on a match, shown, and written into
+   * the text as the keyboard comes back to it; a change applied; the document as it is now.
+   */
+  readonly finder: DocFinder = {
+    select: (selection) => this.#keep(selection, true),
+    perform: (edit) => this.#perform(edit),
+    current: () => this.#current(),
+    // Kept as read, so that the text's last move is not lost as the keyboard leaves it: its
+    // `selectionchange` comes after the key that opened the pane.
+    selection: () => {
+      const at = this.#selection();
+      const kept = keptSelection();
+      if (
+        at !== undefined &&
+        (kept === undefined ||
+          !samePlace(kept.anchor, at.anchor) ||
+          !samePlace(kept.focus, at.focus))
+      ) {
+        this.#keep(at);
+      }
+      return at;
+    },
+  };
 
   /** Gives the keyboard to the text, the selection where it was. */
   readonly focusText = () => {
@@ -386,6 +417,7 @@ export class DocController {
         selection: undefined,
         pending: undefined,
         actions: undefined,
+        finder: undefined,
       });
   }
 
@@ -619,11 +651,7 @@ export class DocController {
         j: () => act.setAlign('justify'),
         y: () => editor.redo(),
         z: () => (e.shiftKey ? editor.redo() : editor.undo()),
-        a: () => {
-          const all = { anchor: index.start(), focus: index.end() };
-          this.#keep(all);
-          if (this.#root !== null) writeSelection(this.#root, all);
-        },
+        a: () => act.selectAll(),
       };
       const run = e.shiftKey && key !== 'z' ? undefined : shortcuts[key];
       if (run !== undefined) {
@@ -879,11 +907,15 @@ export class DocController {
     setDocView({ page: pageOf(layout.pieces, selection.focus) + 1, pages: layout.pages });
     const relaid = layout !== this.#laidOut;
     this.#laidOut = layout;
-    if (this.#composing !== undefined || document.activeElement !== root) return;
-    if (this.#restore || relaid || readSelection(root) === undefined) {
+    if (this.#composing !== undefined) return;
+    if (
+      document.activeElement === root &&
+      (this.#restore || relaid || readSelection(root) === undefined)
+    ) {
       this.#restore = false;
       writeSelection(root, selection);
     }
+    // Shown with the keyboard elsewhere too: a match found from the Find pane.
     if (this.#reveal) {
       this.#reveal = false;
       showCaret(root, selection.focus);

@@ -379,3 +379,156 @@
 .doc-peer-name[data-shown] {
   opacity: 1;
 }
+
+/* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */
+
+/* Editing's Find, Replace and Select: their names beside their icons, at the left. */
+.doc-home .doc-rows .x-btn-labelled {
+  justify-content: flex-start;
+}
+
+/* The pages, and the Find pane at their left, as Word's Navigation pane. */
+.doc-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.doc-body > .x-pane {
+  order: -1;
+  flex-basis: 300px;
+  border-right: 1px solid var(--x-stroke-soft);
+  border-left: 0;
+  animation-name: doc-pane-in;
+}
+
+@keyframes doc-pane-in {
+  from {
+    opacity: 0;
+    translate: -40px 0;
+  }
+}
+
+.doc-body > .x-pane .x-pane-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.doc-find {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 16px 12px 20px;
+}
+
+.doc-find-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  background: var(--x-surface);
+}
+
+.doc-find-box:focus-within {
+  border-bottom: 2px solid #0f6cbd;
+}
+
+/* Over the pane's own fields' look: the box is the border. */
+.editor .x-pane .doc-find-box input[role='searchbox'] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.editor .x-pane .doc-find-box input[role='searchbox']:focus {
+  border: 0;
+}
+
+.doc-find .x-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.doc-find .x-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #0f6cbd;
+}
+
+.doc-find-count {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+}
+
+.doc-find-count [role='status'] {
+  flex: 1;
+  color: var(--x-text-2);
+}
+
+.doc-find-results {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.doc-find-results button {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.doc-find-results button:hover {
+  background: var(--x-hover);
+}
+
+.doc-find-results li[aria-current] button {
+  background: var(--x-checked);
+}
+
+/* Each match in the text, and the one selected more strongly (`FindMarks.tsx`). */
+::highlight(doc-found) {
+  background-color: #fff100;
+}
+
+::highlight(doc-found-current) {
+  background-color: #f7a24a;
+}
+
+/* At the window's top right, under the ribbon, not over the middle of the page's text. */
+.editor .sheet-dialog.doc-replace-dialog[data-modeless] {
+  inset: 168px 24px auto auto;
+  width: min(440px, calc(100% - 32px));
+  margin: 0;
+}
+
+.doc-replace-message {
+  min-height: 20px;
+  margin: 0;
+  color: var(--x-text-2);
+}

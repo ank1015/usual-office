@@ -1,5 +1,6 @@
 // A document's Home tab, as Word for the web's (`spec/reference/word/02-home-ribbon.png`,
-// DOCS-TAB-002): Undo; Clipboard; Font and Paragraph, each in two rows; Styles. Each group has
+// DOCS-TAB-002): Undo; Clipboard; Font and Paragraph, each in two rows; Styles; Editing (Find,
+// Replace and Select one under the other, DOCS-FIND-001). Each group has
 // its name under it, as Word's. Built of the sheet's ribbon controls (`sheet/ribbon/controls.tsx`),
 // so the two look alike, are found by the ribbon's search and fold into its ⋯ menu the same.
 // It shows what it is given (`ribbonState.ts`) and calls back what is chosen.
@@ -332,6 +333,33 @@ export function DocHome() {
                 menu={() => styleEntries(state, actions)}
               />
             </div>
+          </Body>
+        </Group>
+        <Group name="Editing">
+          <Body name="Editing">
+            <Rows>
+              <Button label="Find" icon="find" text shortcut="mod+f" onClick={actions.find} />
+              <Button
+                label="Replace"
+                icon="replace"
+                text
+                shortcut="mod+h"
+                onClick={actions.replace}
+              />
+              <MenuButton
+                label="Select"
+                icon="doc:select"
+                text
+                menu={() => [
+                  {
+                    label: 'Select All',
+                    icon: 'doc:select',
+                    shortcut: 'mod+a',
+                    run: actions.selectAll,
+                  },
+                ]}
+              />
+            </Rows>
           </Body>
         </Group>
       </RibbonTab>

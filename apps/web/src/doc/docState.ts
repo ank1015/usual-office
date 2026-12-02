@@ -6,7 +6,8 @@
 import type { DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
-import type { DocRibbonActions } from './ribbonState.ts';
+import type { Edit } from './edits.ts';
+import type { DocTextActions } from './ribbonState.ts';
 import { DocIndex, type DocSelection, type Place } from './model.ts';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
@@ -23,7 +24,19 @@ export type DocView = {
   /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
   zooms: ReadonlyMap<string, number>;
   /** What the ribbon's controls do, while a document is drawn. */
-  actions: DocRibbonActions | undefined;
+  actions: DocTextActions | undefined;
+  /** What finding and replacing does, while a document is drawn. */
+  finder: DocFinder | undefined;
+};
+
+export type DocFinder = {
+  /** Puts the selection on a match and shows it, the keyboard left where it is. */
+  select: (selection: DocSelection) => void;
+  /** Applies a change as one, its selection after; false when none of it was taken. */
+  perform: (edit: Edit) => boolean;
+  /** The document as it is now, a change just applied too. */
+  current: () => DocIndex | undefined;
+  selection: () => DocSelection | undefined;
 };
 
 const DEFAULTS: DocView = {
@@ -36,6 +49,7 @@ const DEFAULTS: DocView = {
   pages: 1,
   zooms: new Map(),
   actions: undefined,
+  finder: undefined,
 };
 
 let view = DEFAULTS;
