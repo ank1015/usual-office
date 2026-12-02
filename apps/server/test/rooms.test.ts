@@ -11,7 +11,7 @@ import {
 } from '../src/rooms/limits.ts';
 import { metaOf, scriptWorld } from '../../../packages/sdk/test/harness.ts';
 import { submitScriptChange } from '../src/mcp/submit.ts';
-import { engineVersion, Workbook } from '@usual-office/core';
+import { bodyParagraphs, engineVersion, Workbook } from '@usual-office/core';
 import {
   change as offlineChange,
   Device,
@@ -456,7 +456,7 @@ describe('for agents (the MCP endpoint, through RPC)', () => {
     expect(submitted).toEqual({ placed: true, seq: 2 });
     expect((await device.expect('change')).placed.seq).toBe(2);
     using result = Workbook.fromJson((await target.snapshot()).file);
-    expect(result.doc(sheet).paragraphs[0]?.runs).toEqual([{ text: 'Xcat fox' }]);
+    expect(bodyParagraphs(result.doc(sheet).blocks)[0]?.runs).toEqual([{ text: 'Xcat fox' }]);
 
     // Another device writes between fetching the missed changes and retrying. The retry
     // must still name the exact version it rebased onto.
@@ -481,6 +481,6 @@ describe('for agents (the MCP endpoint, through RPC)', () => {
     );
     expect(raced).toMatchObject({ placed: false, code: 'stale' });
     using latest = Workbook.fromJson((await target.snapshot()).file);
-    expect(latest.doc(sheet).paragraphs[0]?.runs).toEqual([{ text: 'YYXcat fox' }]);
+    expect(bodyParagraphs(latest.doc(sheet).blocks)[0]?.runs).toEqual([{ text: 'YYXcat fox' }]);
   });
 });

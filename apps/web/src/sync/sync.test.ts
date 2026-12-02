@@ -4,7 +4,14 @@
 //
 // SYNC_SEEDS=500 SYNC_STEPS=600 pnpm vitest run apps/web/src/sync/sync.test.ts, for long runs.
 
-import { CoreError, engineVersion, type Envelope, type Op, Workbook } from '@usual-office/core';
+import {
+  bodyParagraphs,
+  CoreError,
+  engineVersion,
+  type Envelope,
+  type Op,
+  Workbook,
+} from '@usual-office/core';
 import type { ClientMessage, ServerMessage, Transport } from '@usual-office/core/protocol';
 import { expect, test } from 'vitest';
 
@@ -444,7 +451,7 @@ test('undo restores a joined paragraph and its text after a peer edits another p
   a.undo();
   settle();
   for (const device of [a, b]) {
-    expect(device.copy.view.doc(sheet).paragraphs.map((p) => [p.id, p.runs])).toEqual([
+    expect(bodyParagraphs(device.copy.view.doc(sheet).blocks).map((p) => [p.id, p.runs])).toEqual([
       ['A', [{ text: 'A' }]],
       ['B', [{ text: 'B' }]],
       ['C', [{ text: 'C!' }]],

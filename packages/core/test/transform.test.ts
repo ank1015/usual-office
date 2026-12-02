@@ -1,3 +1,4 @@
+import { bodyParagraphs } from '@usual-office/core';
 import { expect, test } from 'vitest';
 
 import { type Op, Workbook } from '../src/index.ts';
@@ -74,7 +75,7 @@ test('both sides of a change use the paragraphs their preceding operations creat
   ]) {
     using copy = Workbook.fromJson(file);
     for (const op of ops) copy.apply(op);
-    expect(copy.doc(doc).paragraphs.map((p) => p.runs)).toEqual(
+    expect(bodyParagraphs(copy.doc(doc).blocks).map((p) => p.runs)).toEqual(
       ['A', 'a', 'B', 'b'].map((text) => [{ text }]),
     );
   }
