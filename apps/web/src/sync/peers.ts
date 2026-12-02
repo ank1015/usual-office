@@ -97,7 +97,7 @@ const samePointer = (a: Presence['pointer'], b: Presence['pointer']) =>
 
 export class PeerStore {
   readonly #clock: Clock;
-  #self: string | undefined;
+  #self: Author | undefined;
   #connections = new Map<string, Connection>();
   #people = new Map<string, Person>();
   #present: Present[] = [];
@@ -109,8 +109,12 @@ export class PeerStore {
   }
 
   /** Who this tab is to the server (`joined`): never shown. */
+  get self() {
+    return this.#self;
+  }
+
   joined(author: Author): void {
-    this.#self = author.id;
+    this.#self = author;
     this.#update();
   }
 
@@ -262,7 +266,7 @@ export class PeerStore {
         continue;
       }
       later(fadedAt);
-      if (id === this.#self || person.presence === undefined) continue;
+      if (id === this.#self?.id || person.presence === undefined) continue;
       const idle = !person.somewhere || person.goneAt !== undefined || now >= idleAt;
       later(idleAt);
       later(person.movedAt + TAG_MS);

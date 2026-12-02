@@ -4,6 +4,8 @@
 // pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
+import { newComment } from './review/actions.ts';
+import { suggestEdit } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
 import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
@@ -112,6 +114,7 @@ export type Host = {
 
 /** What the component draws with, as it last drew it. */
 export type Drawn = {
+  author?: () => string;
   editor: Pick<Editor, 'sheet' | 'workbook' | 'apply' | 'undo' | 'redo' | 'setError'>;
   liveIndex: DocIndex | undefined;
   styles: Styles;
@@ -161,6 +164,7 @@ export class DocController {
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
   #layouts = 0;
+  #markup: string | undefined;
   #textWidth: number | undefined;
   readonly actions: DocTextActions;
 
@@ -254,6 +258,7 @@ export class DocController {
     }
     const { pending } = docView();
     setDocView({
+      activeThread: undefined,
       selection: next,
       // Marks chosen at the caret go when it moves away.
       pending:
@@ -271,6 +276,22 @@ export class DocController {
   #perform(edit: Edit | undefined, group?: string): boolean {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
+    if (docView().mode === 'Viewing') return false;
+    if (docView().mode === 'Suggesting') {
+      try {
+        edit = suggestEdit(editor.workbook, editor.sheet, edit, {
+          id: group ?? crypto.randomUUID(),
+          author: this.#drawn?.author?.() ?? 'You',
+          time: Date.now(),
+        });
+      } catch (error) {
+        editor.setError({
+          operation: edit.ops[0]?.type ?? 'insertText',
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return false;
+      }
+    }
     if (!editor.apply(edit.ops, group === undefined ? undefined : { group })) return false;
     this.#stale = true;
     this.#clipboardVersion++;
@@ -442,7 +463,9 @@ export class DocController {
     ) {
       fragment = { paragraphs: textFragment(text), exact: false };
     }
-    this.#on((index, at, sheet) => this.#perform(paste(index, sheet, at, fragment)));
+    this.#on((index, at, sheet) =>
+      this.#perform(paste(index, sheet, at, fragment, docView().mode === 'Suggesting')),
+    );
   }
 
   #actions(): DocTextActions {
@@ -555,6 +578,9 @@ export class DocController {
       selection: first === undefined ? undefined : caretAt(first),
       pending: undefined,
       marginPage: 1,
+      activeThread: undefined,
+      draft: undefined,
+      markup: 'All Markup',
       ruler: false,
       reader: false,
     });
@@ -616,6 +642,11 @@ export class DocController {
             : { ...pending, place: move(caretAt(pending.place)).focus },
       });
     }
+    const draft = docView().draft;
+    if (draft) {
+      const moved = move({ anchor: draft.from, focus: draft.to });
+      setDocView({ draft: { from: moved.anchor, to: moved.focus } });
+    }
     if (this.#typing !== undefined) this.#typing.caret = move(caretAt(this.#typing.caret)).focus;
     const making = this.#composing;
     if (making !== undefined) making.selection = move(making.selection);
@@ -665,6 +696,10 @@ export class DocController {
 
   /** What the browser would do to the text, done as operations instead. */
   readonly #beforeInput = (e: InputEvent) => {
+    if (docView().mode === 'Viewing') {
+      e.preventDefault();
+      return;
+    }
     if (this.#composing !== undefined || e.inputType === 'insertCompositionText') return;
     e.preventDefault();
     const root = this.#root;
@@ -773,6 +808,11 @@ export class DocController {
       e.stopPropagation();
     };
 
+    if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
+      done();
+      newComment();
+      return;
+    }
     const tableMove = !mod && !e.altKey && tableKey(index, at, sheet, e, this.#root);
     if (tableMove) {
       done();
@@ -1019,7 +1059,9 @@ export class DocController {
     if (root === null || e.button !== 0 || root.contains(e.target as Node)) return;
     if (
       e.target instanceof Element &&
-      e.target.closest('.doc-margin, .doc-note, .doc-contents, button, [contenteditable=true]')
+      e.target.closest(
+        '.doc-margin, .doc-note, .doc-review-card, .doc-contents, button, [contenteditable=true]',
+      )
     )
       return;
     e.preventDefault();
@@ -1057,6 +1099,7 @@ export class DocController {
     scale: number;
     layout: PageLayout;
     layoutRefresh: number;
+    markup?: string;
     redrawn: unknown;
     cellValues?: CellValues | undefined;
     flowRoot?: HTMLElement | null;
@@ -1070,7 +1113,8 @@ export class DocController {
     if (root.getClientRects().length === 0) return;
     const { margins } = page;
     const textWidth = page.width - margins.left - margins.right;
-    if (this.#textWidth !== textWidth) {
+    if (this.#textWidth !== textWidth || this.#markup !== drawing.markup) {
+      this.#markup = drawing.markup;
       this.#textWidth = textWidth;
       this.#measures.clear();
       this.#layouts = 0;

@@ -170,7 +170,13 @@ export function marksAt(paragraph: Paragraph, at: number): Marks {
   for (const run of runs) {
     const end = start + run.text.length;
     if (at === 0 ? end > 0 : at <= end) {
-      const { object: _, legacyLiteral: _legacy, ...marks } = marksOf(run);
+      const {
+        object: _,
+        inserted: _ins,
+        deleted: _del,
+        legacyLiteral: _legacy,
+        ...marks
+      } = marksOf(run);
       return marks;
     }
     start = end;

@@ -213,6 +213,7 @@ export function paste(
   sheet: string,
   selection: DocSelection,
   fragment: Fragment,
+  suggesting = false,
 ): Edit | undefined {
   const { paragraphs, exact } = fragment;
   const first = paragraphs[0];
@@ -260,7 +261,7 @@ export function paste(
   };
   const tail = fresh();
   ops.push(...splitParagraphOps(sheet, into, start.at, tail));
-  insertRuns(start.paragraph, start.at, first.runs ?? []);
+  const firstEnd = insertRuns(start.paragraph, start.at, first.runs ?? []);
   if (whole) ops.push(restyle(sheet, start.paragraph, first));
   const middle = paragraphs.slice(1, -1).map((p) => {
     const { label: _, runs, ...rest } = p;
@@ -269,7 +270,17 @@ export function paste(
       .filter((r) => r.text !== '');
     return { ...rest, id: fresh(), ...(kept.length === 0 ? {} : { runs: kept }) };
   });
-  if (middle.length > 0) {
+  if (suggesting) {
+    // Splits and run insertions let the engine track every break of a multiline paste.
+    let previous = start.paragraph;
+    let offset = firstEnd;
+    for (const p of middle) {
+      ops.push({ type: 'splitParagraph', sheet, paragraph: previous, at: offset, id: p.id });
+      ops.push(restyle(sheet, p.id, p));
+      previous = p.id;
+      offset = insertRuns(p.id, 0, p.runs ?? []);
+    }
+  } else if (middle.length > 0) {
     ops.push({ type: 'insertParagraphs', sheet, after: start.paragraph, paragraphs: middle });
   }
   const at = insertRuns(tail, 0, last.runs ?? []);

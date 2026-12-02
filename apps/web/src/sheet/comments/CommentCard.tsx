@@ -5,7 +5,7 @@
 // reply to the cell's open one. Escape closes it and gives the keyboard back to the cells. While
 // the Comments pane is open, the threads are there: the card shows only for writing a new one.
 
-import { type CellRef, type CommentThread, fromA1, toA1 } from '@usual-office/core';
+import { type CellRef, type CommentThread, type DocRange, fromA1, toA1 } from '@usual-office/core';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -201,15 +201,16 @@ export function CommentCard() {
 export function NewComment({
   editor,
   at,
+  author = currentAuthor(),
   onDone,
   onCancel,
 }: {
   editor: Editor;
-  at: CellRef & { element?: string };
-  onDone: () => void;
+  at: (CellRef & { element?: string }) | DocRange;
+  author?: string;
+  onDone: (id: string) => void;
   onCancel: () => void;
 }) {
-  const author = currentAuthor();
   return (
     <div className="comment-message">
       <Byline author={author} />
@@ -220,18 +221,17 @@ export function NewComment({
         focus={1}
         onCancel={onCancel}
         onSubmit={(text) => {
+          const id = crypto.randomUUID();
           const applied = editor.apply({
             type: 'addComment',
             sheet: editor.sheet,
-            row: at.row,
-            col: at.col,
-            ...(at.element === undefined ? {} : { element: at.element }),
-            id: crypto.randomUUID(),
+            ...at,
+            id,
             author,
             text,
             at: Date.now(),
           });
-          if (applied) onDone();
+          if (applied) onDone(id);
         }}
       />
     </div>
@@ -241,12 +241,14 @@ export function NewComment({
 export function Thread({
   editor,
   thread,
+  author = currentAuthor(),
   focusReply,
   onDone,
   onCancel,
 }: {
   editor: Editor;
   thread: CommentThread;
+  author?: string;
   /** Set when Insert comment asked to reply: the reply box takes the keyboard. */
   focusReply: number | undefined;
   onDone: () => void;
@@ -287,7 +289,7 @@ export function Thread({
               type: 'replyComment',
               thread: thread.id,
               id: crypto.randomUUID(),
-              author: currentAuthor(),
+              author,
               text,
               at: Date.now(),
             });

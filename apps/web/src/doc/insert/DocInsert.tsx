@@ -11,6 +11,8 @@ import { HeaderFooterGroup } from './HeaderFooterGroup.tsx';
 import { SymbolsGroup } from './SymbolsGroup.tsx';
 import { WorkbookGroup } from './WorkbookGroup.tsx';
 
+import { CommentGroup } from '../review/ReviewRibbon.tsx';
+
 export function DocInsert() {
   return (
     <div className="doc-ribbon">
@@ -19,6 +21,7 @@ export function DocInsert() {
         <TablesGroup />
         <IllustrationsGroup />
         <LinksGroup />
+        <CommentGroup insert />
         <HeaderFooterGroup />
         <SymbolsGroup />
         <WorkbookGroup />
