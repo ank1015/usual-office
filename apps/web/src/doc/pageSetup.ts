@@ -75,7 +75,8 @@ export function sameColumns(a: DocPage['columns'], b: DocPage['columns'] | null)
     (a?.count ?? 1) === (b?.count ?? 1) &&
     (a?.spacing ?? 36) === (b?.spacing ?? 36) &&
     Boolean(a?.line) === Boolean(b?.line) &&
-    JSON.stringify(a?.widths) === JSON.stringify(b?.widths)
+    JSON.stringify(a?.widths) === JSON.stringify(b?.widths) &&
+    JSON.stringify(a?.gaps) === JSON.stringify(b?.gaps)
   );
 }
 

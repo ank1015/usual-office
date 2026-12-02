@@ -5,13 +5,16 @@ export const oneColumn: DocColumns = { count: 1, spacing: 36 };
 
 export function textColumns(page: DocPage, setup = page.columns ?? oneColumn) {
   const available =
-    page.width - page.margins.left - page.margins.right - (setup.count - 1) * setup.spacing;
+    page.width -
+    page.margins.left -
+    page.margins.right -
+    (setup.gaps?.reduce((sum, gap) => sum + gap, 0) ?? (setup.count - 1) * setup.spacing);
   const total = setup.widths?.reduce((sum, width) => sum + width, 0) ?? setup.count;
   let left = 0;
   return Array.from({ length: setup.count }, (_, i) => {
     const width = ((setup.widths?.[i] ?? 1) / total) * available;
     const column = { left, width };
-    left += width + setup.spacing;
+    left += width + (setup.gaps?.[i] ?? setup.spacing);
     return column;
   });
 }

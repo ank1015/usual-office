@@ -102,3 +102,24 @@ test('[DOCS-PAGE-101] a manual break starts a new page even when the paragraph f
   expect(layout.pieces.get('b')).toEqual([{ line: 0, margin: 95, page: 1 }]);
   expect(layout.pieces.get('c')).toEqual([{ line: 0, margin: 0, page: 1 }]);
 });
+
+test('[DOCS-LAYOUT-004] a footnote in the second column reserves the foot of both columns', () => {
+  const note = { id: 'n', paragraphs: [{ id: 'note', before: 0, after: 0, lines: [8] }] };
+  const layout = paginate(
+    [
+      { id: 'body', before: 0, after: 0, lines: lines(6) },
+      { id: 'reference', before: 0, after: 0, lines: [20], footnotes: new Map([[0, [note]]]) },
+    ],
+    HEIGHT,
+    STRIDE,
+    2,
+  );
+  // The note and rule take 20px, leaving room for four 20px lines in each column.
+  expect(layout.pages).toBe(1);
+  expect(layout.pieces.get('body')?.map((p) => [p.line, p.column])).toEqual([
+    [0, 0],
+    [4, 1],
+  ]);
+  expect(layout.pieces.get('reference')?.[0]).toMatchObject({ page: 0, column: 1, columnTop: 40 });
+  expect(layout.pieces.get('note')?.[0]).toMatchObject({ page: 0, noteTop: 92 });
+});

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const paragraph = (id: string, text: string) => ({ id, style: 'Normal', runs: [{ text }] });
 const documentText = (page: Page) => page.getByRole('textbox', { name: 'Document' });
 const paper = (page: Page) =>
   page.getByRole('region', { name: 'Printable document' }).getByRole('group', { name: /^Page / });
@@ -281,4 +282,105 @@ test('[DOCS-LAYOUT-004] unequal columns wrap a long paragraph at each width acro
     expect(col.height).toBeGreaterThan(835);
   }
   expect(second.length).toBeGreaterThan(first.length * 2);
+});
+
+test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and page fields span the paper', async ({
+  page,
+}) => {
+  const { Workbook, loadCoreNode } = await import('../../packages/core/src/node.ts');
+  loadCoreNode();
+  using workbook = Workbook.fromDoc('memo', 'Memo', {
+    page: {
+      width: 612,
+      height: 792,
+      margins: { top: 72, bottom: 72, left: 72, right: 72 },
+      columns: { count: 2, spacing: 36, widths: [288, 144], line: true },
+    },
+    blocks: [
+      { kind: 'toc', id: 'contents', levels: 1 },
+      {
+        kind: 'paragraph',
+        ...paragraph('heading', 'Evidence'),
+        style: 'Heading 1',
+        columnBreakBefore: true,
+      },
+      {
+        kind: 'table',
+        id: 'grid',
+        columns: [234, 234],
+        rows: [
+          {
+            id: 'row',
+            cells: [
+              { id: 'a', paragraphs: [paragraph('a1', 'Sample')] },
+              { id: 'b', paragraphs: [paragraph('b1', 'Result')] },
+            ],
+          },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        id: 'image',
+        style: 'Normal',
+        runs: [
+          {
+            text: '\uFFFC',
+            object: {
+              kind: 'picture',
+              format: 'png',
+              alt: 'Sample picture',
+              width: 288,
+              height: 36,
+              bytes:
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+            },
+          },
+          { text: '\uFFFC', object: { kind: 'note', note: 'n' } },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        ...paragraph('last', 'Conclusion'),
+        style: 'Heading 1',
+        columnBreakBefore: true,
+      },
+    ],
+    notes: [{ id: 'n', kind: 'foot', paragraphs: [paragraph('source', 'Source note')] }],
+    header: [paragraph('h', 'Lab report')],
+    footer: [{ id: 'f', style: 'Footer', runs: [{ text: '\uFFFC', object: { kind: 'page' } }] }],
+  });
+  await page.goto('/');
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Upload').click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'Memo.usheet',
+    mimeType: 'application/json',
+    buffer: Buffer.from(workbook.toJson()),
+  });
+  await page.getByRole('link', { name: 'Memo', exact: true }).click();
+  await expect(documentText(page).getByRole('link', { name: 'Conclusion 2' })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(paper(page)).toHaveCount(2);
+  const first = paper(page).first();
+  const heading = first.getByRole('paragraph').filter({ hasText: 'Evidence' });
+  const table = first.getByRole('table', { name: 'Document table' });
+  const picture = first.getByRole('img', { name: 'Sample picture' });
+  const head = first.getByRole('group', { name: 'Header, page 1' }).getByRole('paragraph');
+  const note = first.getByText('Source note', { exact: true });
+  for (const el of [table, picture]) {
+    const box = await el.boundingBox(),
+      at = await heading.boundingBox();
+    if (!box || !at) throw new Error('Expected the object and heading on page one');
+    expect(Math.abs(box.x - at.x)).toBeLessThan(1);
+    expect(Math.abs(box.width - 192)).toBeLessThan(1);
+  }
+  await expect(head).toHaveCSS('width', '624px');
+  const source = await note.boundingBox(),
+    image = await picture.boundingBox();
+  if (!source || !image) throw new Error('Expected a footnote below the picture');
+  expect(source.x).toBeLessThan(image.x);
+  expect(source.y).toBeGreaterThan(image.y + image.height);
+  await expect(paper(page).last().getByRole('group', { name: 'Footer, page 2' })).toHaveText('2');
 });

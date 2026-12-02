@@ -1156,7 +1156,10 @@ export class DocController {
       this.#measures.clear();
       this.#layouts = 0;
       // Break offsets belong to the old wrapping width. Measure whole paragraphs first.
-      if (layout.splitParagraphs.size > 0) {
+      if (
+        layout.splitParagraphs.size > 0 ||
+        [...layout.pieces.values()].some((p) => p[0]?.column !== undefined)
+      ) {
         this.#host.setLayout({ pieces: new Map(), pages: 1, splitParagraphs: new Map() });
         return;
       }

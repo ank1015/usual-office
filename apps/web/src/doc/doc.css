@@ -612,3 +612,10 @@
 .doc-text[data-columns] [data-toc-row] {
   width: var(--doc-column-width-0);
 }
+
+.doc-text[data-columns] > .doc-note {
+  position: static;
+}
+.doc-text[data-columns] > .doc-note .doc-p {
+  --doc-note-inset: 1.2em;
+}
