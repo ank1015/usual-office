@@ -16,11 +16,12 @@ import type {
 export type Place = { paragraph: string; at: number };
 
 /** The selection: where it was started and where it is now (the caret). */
-export type DocSelection = { anchor: Place; focus: Place };
+export type DocSelection = { anchor: Place; focus: Place; cells?: true };
 
 export const samePlace = (a: Place, b: Place) => a.paragraph === b.paragraph && a.at === b.at;
 
-export const collapsed = (selection: DocSelection) => samePlace(selection.anchor, selection.focus);
+export const collapsed = (selection: DocSelection) =>
+  !selection.cells && samePlace(selection.anchor, selection.focus);
 
 export const caretAt = (place: Place): DocSelection => ({ anchor: place, focus: place });
 

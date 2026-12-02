@@ -1,4 +1,5 @@
-import type { DocCell, DocCellChanges, DocRow, DocTable, Op } from '@usual-office/core';
+import type { DocCell, DocCellChanges, DocRow, DocTable } from '@usual-office/core';
+import { insertBlocks, removeTable } from './blocks.ts';
 import type { Edit } from '../edits.ts';
 import { caretAt, type DocIndex, type DocSelection, lengthOf } from '../model.ts';
 import { cellsBetween, type CellPosition, rectangle, type TableGrid } from './grid.ts';
@@ -24,8 +25,6 @@ export function cellCaret(cell: DocCell | undefined, end = false) {
 export const insertTable =
   (columns: number, rows: number): TableCommand =>
   (index, selection, sheet) => {
-    const after = selection.focus.paragraph;
-    if (!index.doc.blocks.some((b) => b.kind === 'paragraph' && b.id === after)) return;
     const { width, margins } = index.doc.page;
     const table: DocTable = {
       id: id(),
@@ -33,11 +32,26 @@ export const insertTable =
       columns: Array<number>(columns).fill((width - margins.left - margins.right) / columns),
       rows: Array.from({ length: rows }, () => emptyRow(columns)),
     };
+    const ops = insertBlocks(index, selection, sheet, [{ kind: 'table', ...table }]);
+    if (!ops) return;
     return {
-      ops: [{ type: 'insertTable', sheet, after, table }],
+      ops,
       selection: cellCaret(table.rows[0]?.cells[0]),
     };
   };
+
+export function cellSelection(first: DocCell | undefined, last: DocCell | undefined): DocSelection {
+  return { anchor: cellCaret(first).focus, focus: cellCaret(last, true).focus, cells: true };
+}
+
+export function selectedTable(index: DocIndex, selection: DocSelection) {
+  const here = index.cells.get(selection.anchor.paragraph);
+  const there = index.cells.get(selection.focus.paragraph);
+  if (!here || here.grid !== there?.grid || (!selection.cells && here.position === there.position))
+    return;
+  const cells = cellsBetween(here.grid, here.position, there.position);
+  return cells.length === here.grid.cells.length ? here.grid.table.id : undefined;
+}
 
 export function tableSelection(index: DocIndex, selection: DocSelection) {
   const focus = index.cells.get(selection.focus.paragraph);
@@ -140,23 +154,7 @@ export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
         ? right - left === table.columns.length
         : bottom - top === table.rows.length)
     ) {
-      const pos = index.doc.blocks.findIndex((b) => b.id === table.id);
-      const body = index.doc.blocks.filter((b) => b.id !== table.id);
-      const neighbor =
-        body.slice(pos).find((b) => b.kind === 'table' || b.kind === 'paragraph') ??
-        body.slice(0, pos).findLast((b) => b.kind === 'table' || b.kind === 'paragraph');
-      const ops: Op[] = [{ type: 'removeParagraphs', sheet, paragraphs: [table.id] }];
-      const p =
-        neighbor?.kind === 'paragraph' ? neighbor : neighbor?.rows[0]?.cells[0]?.paragraphs[0];
-      const paragraph = p?.id ?? id();
-      if (!p)
-        ops.unshift({
-          type: 'insertParagraphs',
-          sheet,
-          after: table.id,
-          paragraphs: [{ id: paragraph, style: 'Normal' }],
-        });
-      return { ops, selection: caretAt({ paragraph, at: 0 }) };
+      return removeTable(index, sheet, table.id);
     }
     if (what === 'Rows') {
       const next = grid.at(bottom < table.rows.length ? bottom : top - 1, left);
