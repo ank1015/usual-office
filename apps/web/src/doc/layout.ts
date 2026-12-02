@@ -11,6 +11,8 @@ export type MeasuredParagraph = {
   before: number;
   /** Space occupied by a table’s heading rows when this row starts a new page. */
   headerHeight?: number;
+  /** Rows joined by a merged cell or heading should move together if they fit. */
+  keepHeight?: number;
   after: number;
   lines: readonly number[];
   pageBreakBefore?: boolean | undefined;
@@ -51,7 +53,11 @@ export function paginate(
     const first = paragraph.lines[0] ?? 0;
     // An explicit break already before the first paragraph has no preceding page to end.
     const breaks = paragraph.pageBreakBefore === true && pieces.size > 0;
-    const overflows = !fits(y + paragraph.before + first) && y > pageTop() + SLACK;
+    // A paragraph whose first line does not fit goes to the next page whole, its space before
+    // with it, unless it is the page's first; rows a merged cell joins go together if they fit.
+    const keep = paragraph.keepHeight ?? first;
+    const needed = keep + (paragraph.headerHeight ?? 0) <= height + SLACK ? keep : first;
+    const overflows = !fits(y + paragraph.before + needed) && y > pageTop() + SLACK;
     if (breaks || overflows) {
       page += 1;
       const header = paragraph.headerHeight ?? 0;

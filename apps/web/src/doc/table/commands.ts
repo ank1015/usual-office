@@ -60,7 +60,7 @@ type Context = Selected & {
   selection: DocSelection;
   table: DocTable;
 };
-export function inTable(run: (ctx: Context) => Edit | undefined): TableCommand {
+function inTable(run: (ctx: Context) => Edit | undefined): TableCommand {
   return (index, selection, sheet) => {
     const selected = tableSelection(index, selection);
     if (selected) return run({ ...selected, index, selection, sheet, table: selected.grid.table });
@@ -104,10 +104,14 @@ export const insertBand = (side: 'Above' | 'Below' | 'Left' | 'Right') =>
     if (side === 'Above' || side === 'Below')
       return addRow(grid, side === 'Above' ? bounds.top : bounds.bottom, sheet, last.col);
     const at = side === 'Left' ? bounds.left : bounds.right;
-    const cells = table.rows.map((_, r) => {
-      const crossing = grid.at(r, at);
-      return crossing && crossing.col < at ? [] : [emptyCell()];
-    });
+    // Existing horizontal spans grow over the inserted column. Their rows take no new cell.
+    const covered = new Set<number>();
+    for (const p of grid.cells) {
+      if (p.col < at && at < p.right) {
+        for (let row = p.row; row < p.bottom; row++) covered.add(row);
+      }
+    }
+    const cells = table.rows.map((_, row) => (covered.has(row) ? [] : [emptyCell()]));
     const width = table.columns[last.col];
     if (width === undefined) return;
     const columns = [...table.columns];

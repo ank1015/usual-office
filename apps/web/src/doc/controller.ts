@@ -169,6 +169,23 @@ export class DocController {
   /** What was drawn, after each drawing. */
   update(drawn: Drawn) {
     if (drawn.liveIndex !== this.#drawn?.liveIndex) {
+      const before = this.#drawn?.liveIndex;
+      const after = drawn.liveIndex;
+      const at = keptSelection();
+      if (
+        before &&
+        after &&
+        at &&
+        drawn.editor.sheet === docView().sheet &&
+        (!after.has(at.anchor.paragraph) || !after.has(at.focus.paragraph))
+      ) {
+        const next = {
+          anchor: after.clamp(at.anchor, before),
+          focus: after.clamp(at.focus, before),
+        };
+        this.#keep(next, true);
+        if (this.#composing) this.#composing.selection = next;
+      }
       this.#clipboardVersion++;
       for (const id of this.#measures.keys()) {
         if (!drawn.liveIndex?.has(id)) this.#measures.delete(id);
