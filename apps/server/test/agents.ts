@@ -217,3 +217,56 @@ export async function refusal(
   if (!result.error) throw new Error(`${name} was not refused: ${JSON.stringify(result.value)}`);
   return result.text;
 }
+
+/** What `run` gives back: always JSON. */
+export type RunAnswer = {
+  result?: unknown;
+  logs?: string[];
+  cut?: string[];
+  workbooks?: {
+    name: string;
+    link: string;
+    change: { placed: true; version: number } | { refused: string } | null;
+    errorsAdded?: { sheet: string; cell: string; formula: string; error: string }[];
+  }[];
+  error?: { message: string; line?: number };
+};
+
+/** Runs a script: its answer, and whether it is an error. */
+export async function run(client: Client, code: string): Promise<RunAnswer & { isError: boolean }> {
+  const result = await client.callTool({ name: 'run', arguments: { script: code } });
+  const content = result.content as { type: string; text: string }[];
+  const text = content.map((part) => part.text).join('');
+  return { ...(JSON.parse(text) as RunAnswer), isError: result.isError === true };
+}
+
+/** A script's answer, or the test fails saying what it threw. */
+export async function script(client: Client, code: string): Promise<RunAnswer> {
+  const { isError, ...answer } = await run(client, code);
+  if (isError) throw new Error(`The script failed: ${JSON.stringify(answer)}`);
+  return answer;
+}
+
+/** A script's error, or the test fails because it did not fail. */
+export async function scriptError(client: Client, code: string): Promise<RunAnswer> {
+  const { isError, ...answer } = await run(client, code);
+  if (!isError) throw new Error(`The script did not fail: ${JSON.stringify(answer)}`);
+  return answer;
+}
+
+/** A new workbook, made by a script, with `values` from A1 of its first sheet: its ID. */
+export async function makeFile(
+  client: Client,
+  name: string,
+  values?: unknown[][],
+): Promise<string> {
+  const write =
+    values === undefined
+      ? ''
+      : `wb.sheet('Sheet1').range('A1').setValues(${JSON.stringify(values)});`;
+  const { result } = await script(
+    client,
+    `const wb = await workbooks.create({ name: ${JSON.stringify(name)} });\n${write}\nreturn wb.id;`,
+  );
+  return result as string;
+}

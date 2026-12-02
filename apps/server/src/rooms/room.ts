@@ -14,7 +14,13 @@
 // latest is kept with its connection (its attachment), an agent's (where its tools read or
 // write, told by the MCP endpoint) in a table of its own for a minute, until the agent is gone.
 
-import { CoreError, type Envelope, type Summary, Workbook } from '@usual-office/core';
+import {
+  CoreError,
+  type Envelope,
+  type SheetKind,
+  type Summary,
+  Workbook,
+} from '@usual-office/core';
 import type {
   AgentBrand,
   ClientMessage,
@@ -304,6 +310,14 @@ export class WorkbookRoom extends DurableObject<Env> {
   /** The change last placed. */
   head(): number {
     return this.#head;
+  }
+
+  /** The workbook's tabs, in order: for an agent's list of files. */
+  tabs(): { name: string; kind: SheetKind }[] {
+    if (this.#fileId() === undefined) return [];
+    return this.#loaded()
+      .sheets()
+      .map((tab) => ({ name: tab.name, kind: tab.kind }));
   }
 
   /** The workbook's file as the order has it now (at `head`): what an agent reads. */

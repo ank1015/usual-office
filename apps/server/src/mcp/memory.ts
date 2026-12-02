@@ -4,6 +4,7 @@
 
 import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
+import { MAX_CHANGE_BYTES } from '../rooms/limits.ts';
 import { MAX_SINCE, type WorkbookStore } from './access.ts';
 
 type Book = { workbook: Workbook; seq: number; placed: Envelope[] };
@@ -21,10 +22,18 @@ function bookOf(file: string) {
 }
 
 export const memoryStore: WorkbookStore = {
-  create(file) {
+  create(file, content) {
     books.get(file)?.workbook.free();
-    books.set(file, { workbook: Workbook.create(), seq: 0, placed: [] });
+    const workbook = content === undefined ? Workbook.create() : Workbook.fromJson(content);
+    books.set(file, { workbook, seq: 0, placed: [] });
     return Promise.resolve();
+  },
+  tabs(file) {
+    return Promise.resolve(
+      bookOf(file)
+        .workbook.sheets()
+        .map((tab) => ({ name: tab.name, kind: tab.kind === 'sheet' ? 'sheet' : 'page' })),
+    );
   },
   read(file, look) {
     const book = bookOf(file);
@@ -35,6 +44,14 @@ export const memoryStore: WorkbookStore = {
   },
   submit(file, envelope) {
     const book = bookOf(file);
+    // As a room refuses it.
+    if (new TextEncoder().encode(JSON.stringify(envelope)).length > MAX_CHANGE_BYTES) {
+      return Promise.resolve({
+        placed: false,
+        code: 'change_too_large',
+        message: 'This change is too large.',
+      });
+    }
     try {
       book.workbook.applyEnvelope(envelope);
     } catch (error) {

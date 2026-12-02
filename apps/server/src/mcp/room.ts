@@ -12,6 +12,7 @@
 //   engine, numbered, kept, and sent as `change` to every device; or refused, with the engine's
 //   code and message. Access is checked here, before (D1); the room trusts its Worker.
 // - `create(fileId, content, changes)`: as the files API makes a room for a new file.
+// - `tabs()`: the workbook's tabs, each one's name and kind, for a list of files.
 // - `applyAsAgent(envelope, agent)`, with the agent (its ID, its author): once placed, where it
 //   wrote is sent to every device as a `peer` (its cursor).
 // - `agentPresence(agent)`: where the agent's tools read, sent to every device as a `peer`, until
@@ -36,7 +37,12 @@ export interface AgentRoom {
   snapshot(): Promise<{ seq: number; file: string }>;
   changesSince(seq: number, most: number): Promise<Envelope[]>;
   applyAsAgent(envelope: Envelope, agent: Agent): Promise<Submitted>;
-  create(fileId: string, content: string, changes: Envelope[]): Promise<unknown>;
+  create(
+    fileId: string,
+    content: string,
+    changes: Envelope[],
+  ): Promise<{ ok: true } | { ok: false; code: string; message: string }>;
+  tabs(): Promise<{ name: string; kind: 'sheet' | 'html' }[]>;
   agentPresence(agent: AgentPresence): Promise<void>;
 }
 
@@ -57,9 +63,18 @@ export function roomStore(env: Env): WorkbookStore {
     return rooms.get(rooms.idFromName(file)) as AgentRoom;
   };
   return {
-    async create(file) {
-      using workbook = Workbook.create();
-      await room(file).create(file, workbook.toJson(), []);
+    async create(file, content) {
+      let made = content;
+      if (made === undefined) {
+        using workbook = Workbook.create();
+        made = workbook.toJson();
+      }
+      const created = await room(file).create(file, made, []);
+      if (!created.ok) throw new Error(`The workbook was not made: ${created.message}`);
+    },
+    async tabs(file) {
+      const tabs = await room(file).tabs();
+      return tabs.map((tab) => ({ name: tab.name, kind: tab.kind === 'sheet' ? 'sheet' : 'page' }));
     },
     async read(file, look) {
       const { file: content, seq } = await room(file).snapshot();
