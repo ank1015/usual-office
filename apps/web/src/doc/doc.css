@@ -4,30 +4,30 @@
 
 /* ─── The ribbon: Word's Home, its groups' names under them (01: the card is y 88–182) ───── */
 
-.x-ribbon:has(.doc-home) {
+.x-ribbon:has(.doc-ribbon) {
   align-items: stretch;
   height: 94px;
 }
 
-.x-ribbon:has(.doc-home) .x-ribbon-end {
+.x-ribbon:has(.doc-ribbon) .x-ribbon-end {
   align-self: flex-end;
   margin-bottom: 8px;
 }
 
-.x-ribbon:has(.doc-home) .x-ribbon-end::before {
+.x-ribbon:has(.doc-ribbon) .x-ribbon-end::before {
   display: none;
 }
 
-.doc-home {
+.doc-ribbon {
   height: 100%;
   min-width: 0;
 }
 
-.doc-home .x-ribbon-row {
+.doc-ribbon .x-ribbon-row {
   align-items: stretch;
 }
 
-.doc-home .x-group {
+.doc-ribbon .x-group {
   flex-direction: column;
   align-items: stretch;
   gap: 0;
@@ -36,12 +36,12 @@
   padding-right: 4px;
 }
 
-.doc-home .x-overflow {
+.doc-ribbon .x-overflow {
   justify-content: center;
 }
 
 /* The divider between groups runs their whole height, as Word's. */
-.doc-home .x-group ~ .x-group::before {
+.doc-ribbon .x-group ~ .x-group::before {
   top: 6px;
   height: calc(100% - 12px);
 }
@@ -76,24 +76,24 @@
   gap: 2px;
 }
 
-.doc-home .x-btn {
+.doc-ribbon .x-btn {
   min-width: 28px;
   height: 28px;
   padding: 0 4px;
 }
 
-.doc-home .x-split-main {
+.doc-ribbon .x-split-main {
   min-width: 26px;
   padding: 0 3px;
 }
 
-.doc-home .x-split-arrow {
+.doc-ribbon .x-split-arrow {
   width: 14px;
   min-width: 14px;
   padding: 0;
 }
 
-.doc-home .x-combo {
+.doc-ribbon .x-combo {
   height: 24px;
   margin-right: 2px;
 }
@@ -383,7 +383,7 @@
 /* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */
 
 /* Editing's Find, Replace and Select: their names beside their icons, at the left. */
-.doc-home .doc-rows .x-btn-labelled {
+.doc-ribbon .doc-rows .x-btn-labelled {
   justify-content: flex-start;
 }
 
@@ -395,7 +395,7 @@
   min-height: 0;
 }
 
-.doc-body > .x-pane {
+.doc-body > .x-pane:has(.doc-find) {
   order: -1;
   flex-basis: 300px;
   border-right: 1px solid var(--x-stroke-soft);
@@ -410,7 +410,7 @@
   }
 }
 
-.doc-body > .x-pane .x-pane-body {
+.doc-body > .x-pane:has(.doc-find) .x-pane-body {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -531,4 +531,272 @@
   min-height: 20px;
   margin: 0;
   color: var(--x-text-2);
+}
+
+/* View and Review use Word's tall buttons, with their labels below the icons. */
+.doc-view-ribbon .doc-group-body {
+  align-items: stretch;
+  gap: 2px;
+}
+
+.doc-view-ribbon .doc-group-body > .x-btn,
+.doc-view-ribbon .x-split-main {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 66px;
+  height: 100%;
+  min-height: 62px;
+  padding: 9px 3px 3px;
+  text-align: center;
+  white-space: normal;
+}
+
+.doc-view-ribbon .x-split-main {
+  width: 78px;
+}
+
+.doc-view-ribbon .x-split-arrow {
+  align-self: stretch;
+  height: auto;
+}
+
+.doc-view-ribbon .x-btn .x-icon {
+  flex-shrink: 0;
+}
+
+.doc-zoom-picker {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.doc-zoom-picker > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.x-overflow-group .doc-zoom-picker {
+  display: contents;
+}
+
+.x-overflow-group .doc-zoom-picker > span {
+  display: none;
+}
+
+.doc-word-count dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.doc-word-count dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.doc-word-count dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-nav-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--x-stroke-soft);
+}
+
+.doc-nav-tabs button {
+  padding: 6px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--x-text);
+}
+
+.doc-nav-tabs button[aria-selected='true'] {
+  border-bottom-color: #0f6cbd;
+  font-weight: 600;
+}
+
+.doc-nav-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.doc-find-results button[aria-current] {
+  background: var(--x-checked);
+}
+
+/* The ruler shares the pages' horizontal scroll and stays above the visible page. */
+.doc-ruler-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  width: max-content;
+  min-width: 100%;
+  padding: 3px 0;
+  background: var(--x-page);
+}
+
+.doc-ruler {
+  position: relative;
+  height: 26px;
+  margin: auto;
+  border-block: 1px solid #a6a6a6;
+  background: #fff;
+  color: #424242;
+  user-select: none;
+}
+
+.doc-ruler-margin {
+  position: absolute;
+  inset-block: 0;
+  background: #dedede;
+}
+
+.doc-ruler-tick {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  border-left: 1px solid #767676;
+}
+
+.doc-ruler-tick[data-half] {
+  height: 6px;
+}
+
+.doc-ruler-tick[data-inch] {
+  height: 8px;
+  padding-left: 2px;
+  font: 10px/1 var(--x-font);
+  text-indent: -1px;
+}
+
+.doc-ruler-marker {
+  position: absolute;
+  z-index: 1;
+  bottom: -1px;
+  width: 13px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #424242;
+  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 0 100%, 0 60%);
+  cursor: ew-resize;
+  touch-action: none;
+  translate: -50% 0;
+}
+
+.doc-ruler-marker[data-indent='indentFirst'] {
+  top: -1px;
+  bottom: auto;
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
+}
+
+.doc-ruler-marker:is(:hover, :focus-visible) {
+  background: #0f6cbd;
+}
+
+.editor .doc-reader {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #fdfbf5;
+  color: var(--x-text);
+}
+
+.doc-reader[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-reader-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--x-stroke);
+  background: var(--x-surface);
+}
+
+.doc-reader-tools :is([role='group'], label) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-reader-tools select {
+  padding: 4px;
+  font: inherit;
+}
+
+.doc-reader-scroll {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+}
+
+.doc-reader-text {
+  width: min(100%, 66ch);
+  margin: auto;
+  padding: 2rem clamp(1rem, 4vw, 3rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-reader-text .doc-p {
+  line-height: 1.8 !important;
+}
+
+.doc-reader-spotlight {
+  position: absolute;
+  inset-inline: 0;
+  box-shadow: 0 0 0 200vmax rgb(28 32 40 / 55%);
+  pointer-events: none;
+}
+
+.doc-print {
+  display: none;
+}
+
+@media print {
+  body:has(> .doc-print) > :not(.doc-print) {
+    display: none !important;
+  }
+
+  .doc-print {
+    display: block;
+    print-color-adjust: exact;
+  }
+
+  .doc-print-page {
+    position: relative;
+    width: var(--doc-page-width);
+    height: var(--doc-page-height);
+    overflow: hidden;
+    page: usual-document;
+    break-after: page;
+  }
+
+  .doc-print-page:last-child {
+    break-after: auto;
+  }
 }

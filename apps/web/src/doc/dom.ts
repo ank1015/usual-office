@@ -208,7 +208,7 @@ function linesOf(piece: HTMLElement): Box[] {
 }
 
 /** Where each line of a piece starts and ends, its content's top to its bottom, on screen. */
-function lineBounds(piece: HTMLElement, scale: number): number[] {
+export function lineBounds(piece: HTMLElement, scale: number): number[] {
   const box = piece.getBoundingClientRect();
   const style = getComputedStyle(piece);
   // The padding is in CSS pixels; the box is as shown, zoomed (`scale`).

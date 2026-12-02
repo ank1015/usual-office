@@ -6,6 +6,7 @@
 import { Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { printDocument } from '../../doc/print.ts';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import { importFile } from '../../file/transfer.ts';
 import { navigate } from '../../route.ts';
@@ -269,6 +270,8 @@ export function fileMenu(
 ): MenuEntry[] {
   const report = (cause: unknown) => reportTo(editor, cause);
   const name = file?.name ?? 'Untitled spreadsheet';
+  const tab = editor.sheets.find((sheet) => sheet.id === editor.sheet);
+  const documentName = tab?.kind === 'doc' ? tab.name : undefined;
   const others = recent.filter((entry) => entry.id !== file?.id).slice(0, RECENT);
   return [
     {
@@ -370,11 +373,21 @@ export function fileMenu(
               ),
             ),
         },
-        // The browser's print saves PDFs: the print view hands it the pages.
-        { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: () => openPanel('print') },
+        {
+          label: documentName === undefined ? 'Download as PDF (.pdf)' : 'Download as PDF',
+          icon: 'layout:pdf',
+          run:
+            documentName === undefined
+              ? () => openPanel('print')
+              : () => printDocument(documentName),
+        },
       ],
     },
-    { label: 'Print', icon: 'layout:print-blue', run: () => openPanel('print') },
+    {
+      label: 'Print',
+      icon: 'layout:print-blue',
+      run: documentName === undefined ? () => openPanel('print') : () => printDocument(),
+    },
     { type: 'divider' },
     {
       label: 'Rename',

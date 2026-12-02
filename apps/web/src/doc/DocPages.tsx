@@ -18,6 +18,8 @@ export function DocPages({
   zoom,
   page = LETTER,
   contentRef,
+  canvasRef,
+  ruler,
   children,
 }: {
   pages: number;
@@ -26,20 +28,14 @@ export function DocPages({
   page?: PageSize | undefined;
   /** What is drawn over the pages, for its editor to find where things are. */
   contentRef?: Ref<HTMLDivElement> | undefined;
+  canvasRef?: Ref<HTMLDivElement> | undefined;
+  ruler?: ReactNode;
   children?: ReactNode;
 }) {
-  const { margins } = page;
-  const style = {
-    zoom: zoom / 100,
-    '--doc-page-width': `${pixels(page.width)}px`,
-    '--doc-page-height': `${pixels(page.height)}px`,
-    '--doc-margin-top': `${pixels(margins.top)}px`,
-    '--doc-margin-right': `${pixels(margins.right)}px`,
-    '--doc-margin-bottom': `${pixels(margins.bottom)}px`,
-    '--doc-margin-left': `${pixels(margins.left)}px`,
-  } as CSSProperties;
+  const style = { ...pageStyles(page), zoom: zoom / 100 };
   return (
-    <div className="doc-canvas">
+    <div ref={canvasRef} className="doc-canvas" role="region" aria-label="Document pages">
+      {ruler}
       <div className="doc-pages" style={style}>
         {Array.from({ length: Math.max(1, pages) }, (_, i) => (
           <div key={i} className="doc-page" aria-hidden="true" />
@@ -50,4 +46,16 @@ export function DocPages({
       </div>
     </div>
   );
+}
+
+export function pageStyles(page: PageSize): CSSProperties {
+  const { margins } = page;
+  return {
+    '--doc-page-width': `${pixels(page.width)}px`,
+    '--doc-page-height': `${pixels(page.height)}px`,
+    '--doc-margin-top': `${pixels(margins.top)}px`,
+    '--doc-margin-right': `${pixels(margins.right)}px`,
+    '--doc-margin-bottom': `${pixels(margins.bottom)}px`,
+    '--doc-margin-left': `${pixels(margins.left)}px`,
+  } as CSSProperties;
 }

@@ -4,7 +4,7 @@
 // The keyboard stays in the pane: the selection is put on the match, shown, and is in the text
 // when the keyboard goes back to it (Escape, ✕).
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 
 import { useEditor } from '../sheet/editor.tsx';
 import { PanelIcon } from '../sheet/find/icons.tsx';
@@ -22,7 +22,8 @@ import {
   stepMatch,
 } from './find.ts';
 import { setFind, useFind } from './findState.ts';
-import type { DocIndex } from './model.ts';
+import { caretAt, type DocIndex } from './model.ts';
+import { documentHeadings } from './headings.ts';
 
 /** Past it, the list would take long to draw: the count still has them all. */
 const MOST_LISTED = 500;
@@ -33,7 +34,9 @@ export function FindPane() {
   const editor = useEditor();
   const find = useFind();
   const { index, finder, selection } = useDocView();
-  const { query, matchCase, wholeWord, opened } = find;
+  const { query, matchCase, wholeWord, opened, tab } = find;
+  const id = useId();
+  const headings = useMemo(() => documentHeadings(index), [index]);
   const options: FindOptions = { matchCase, wholeWord };
 
   const matches = useMemo(
@@ -70,62 +73,115 @@ export function FindPane() {
   return (
     <TaskPane title="Navigation" close={close}>
       <div className="doc-find">
-        <SearchBox
-          // Made again at each opening (Ctrl+F again), it takes the keyboard.
-          key={opened}
-          query={query}
-          search={(text) => search({ query: text })}
-          go={go}
-        />
-        <label className="x-check">
-          <input
-            type="checkbox"
-            checked={matchCase}
-            onChange={(e) => search({ matchCase: e.currentTarget.checked })}
-          />
-          Match case
-        </label>
-        <label className="x-check">
-          <input
-            type="checkbox"
-            checked={wholeWord}
-            onChange={(e) => search({ wholeWord: e.currentTarget.checked })}
-          />
-          Whole words only
-        </label>
-        {query === '' ? null : (
-          <div className="doc-find-count">
-            <span role="status">{resultsText(current, matches.length)}</span>
+        <div className="doc-nav-tabs" role="tablist" aria-label="Navigation views">
+          {(['Headings', 'Results'] as const).map((name) => (
             <button
+              key={name}
+              id={`${id}-${name}`}
               type="button"
-              className="x-pane-button"
-              aria-label="Previous result"
-              disabled={matches.length === 0}
-              onPointerDown={keepFocus}
-              onClick={() => go(-1)}
+              role="tab"
+              aria-selected={tab === name}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab === name ? 0 : -1}
+              onClick={() => setFind({ tab: name })}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                const next = name === 'Headings' ? 'Results' : 'Headings';
+                setFind({ tab: next });
+                document.getElementById(`${id}-${next}`)?.focus();
+              }}
             >
-              <PanelIcon name="up" />
+              {name}
             </button>
-            <button
-              type="button"
-              className="x-pane-button"
-              aria-label="Next result"
-              disabled={matches.length === 0}
-              onPointerDown={keepFocus}
-              onClick={() => go(1)}
-            >
-              <PanelIcon name="down" />
-            </button>
-          </div>
-        )}
-        {index === undefined || matches.length === 0 ? null : (
-          <Results
-            index={index}
-            matches={matches}
-            current={current}
-            choose={(m) => finder?.select(selectionOf(m))}
-          />
-        )}
+          ))}
+        </div>
+        <div
+          id={`${id}-panel`}
+          className="doc-nav-content"
+          role="tabpanel"
+          aria-labelledby={`${id}-${tab}`}
+        >
+          {tab === 'Headings' ? (
+            <ul className="doc-find-results" aria-label="Headings">
+              {headings.map(({ paragraph, level, text }) => (
+                <li key={paragraph}>
+                  <button
+                    type="button"
+                    aria-current={paragraph === selection?.focus.paragraph ? 'location' : undefined}
+                    style={{ paddingInlineStart: 8 + (level - 1) * 16 }}
+                    onClick={() => {
+                      finder?.select(caretAt({ paragraph, at: 0 }));
+                      editor.focusGrid();
+                    }}
+                  >
+                    {text}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <>
+              <SearchBox
+                // Made again at each opening (Ctrl+F again), it takes the keyboard.
+                key={opened}
+                autoFocus={opened > 0}
+                query={query}
+                search={(text) => search({ query: text })}
+                go={go}
+              />
+              <label className="x-check">
+                <input
+                  type="checkbox"
+                  checked={matchCase}
+                  onChange={(e) => search({ matchCase: e.currentTarget.checked })}
+                />
+                Match case
+              </label>
+              <label className="x-check">
+                <input
+                  type="checkbox"
+                  checked={wholeWord}
+                  onChange={(e) => search({ wholeWord: e.currentTarget.checked })}
+                />
+                Whole words only
+              </label>
+              {query === '' ? null : (
+                <div className="doc-find-count">
+                  <span role="status">{resultsText(current, matches.length)}</span>
+                  <button
+                    type="button"
+                    className="x-pane-button"
+                    aria-label="Previous result"
+                    disabled={matches.length === 0}
+                    onPointerDown={keepFocus}
+                    onClick={() => go(-1)}
+                  >
+                    <PanelIcon name="up" />
+                  </button>
+                  <button
+                    type="button"
+                    className="x-pane-button"
+                    aria-label="Next result"
+                    disabled={matches.length === 0}
+                    onPointerDown={keepFocus}
+                    onClick={() => go(1)}
+                  >
+                    <PanelIcon name="down" />
+                  </button>
+                </div>
+              )}
+              {index === undefined || matches.length === 0 ? null : (
+                <Results
+                  index={index}
+                  matches={matches}
+                  current={current}
+                  choose={(m) => finder?.select(selectionOf(m))}
+                />
+              )}
+            </>
+          )}
+        </div>
       </div>
     </TaskPane>
   );
@@ -133,18 +189,21 @@ export function FindPane() {
 
 function SearchBox({
   query,
+  autoFocus,
   search,
   go,
 }: {
   query: string;
+  autoFocus: boolean;
   search: (text: string) => void;
   go: (direction: 1 | -1) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
+    if (!autoFocus) return;
     input.current?.focus();
     input.current?.select();
-  }, []);
+  }, [autoFocus]);
   return (
     <div className="doc-find-box">
       <Icon icon="find" />

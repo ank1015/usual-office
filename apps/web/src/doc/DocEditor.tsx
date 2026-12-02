@@ -11,11 +11,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../sheet/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
-import { setDocView, useDocView, zoomOf } from './docState.ts';
+import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocPages } from './DocPages.tsx';
-import { DocIndex, styleOf, stylesByName } from './model.ts';
+import { DocRuler } from './DocRuler.tsx';
+import { DocPrintPages } from './DocPrintPages.tsx';
+import { ImmersiveReader } from './ImmersiveReader.tsx';
+import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
+import { PAGE_GAP, pixels } from './pages.ts';
+import { fitZoom } from './zoom.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1 };
@@ -26,6 +31,7 @@ export function DocEditor() {
   const view = useDocView();
   const zoom = zoomOf(view, sheet);
   const scale = zoom / 100;
+  const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
 
@@ -62,6 +68,21 @@ export function DocEditor() {
   useLayoutEffect(() => {
     setDocView({ actions: control.actions, finder: control.finder, index, styles: styleList });
   }, [control, index, styleList]);
+  const paperWidth = doc?.page.width;
+  const paperHeight = doc?.page.height;
+  useLayoutEffect(() => {
+    setDocView({
+      fit: (axis) => {
+        const viewport = canvas.current;
+        if (viewport === null || paperWidth === undefined || paperHeight === undefined) return;
+        const ruler = viewport.querySelector('.doc-ruler-bar');
+        const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
+        const width = fitZoom(viewport.clientWidth - 2, pixels(paperWidth));
+        const onePage = fitZoom(height - 2, pixels(paperHeight) + PAGE_GAP * 2);
+        setZoom(sheet, axis === 'width' ? width : Math.min(onePage, width));
+      },
+    });
+  }, [paperWidth, paperHeight, sheet]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
   useEffect(() => onReceive(control.received), [control, onReceive]);
 
@@ -96,22 +117,54 @@ export function DocEditor() {
     ));
   });
 
+  const active = index.paragraph(selected?.focus.paragraph ?? '');
+  const indents =
+    active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
-    <DocPages pages={layout.pages} zoom={zoom} page={doc.page} contentRef={content}>
-      <div
-        ref={root}
-        className="doc-text"
-        contentEditable
-        suppressContentEditableWarning
-        role="textbox"
-        aria-multiline="true"
-        aria-label="Document"
-        spellCheck
+    <>
+      <DocPages
+        pages={layout.pages}
+        zoom={zoom}
+        page={doc.page}
+        contentRef={content}
+        canvasRef={canvas}
+        ruler={
+          view.ruler && indents !== undefined ? (
+            <DocRuler
+              page={doc.page}
+              scale={scale}
+              indents={indents}
+              onIndent={control.rulerIndent}
+            />
+          ) : null
+        }
       >
-        {pieces}
-      </div>
-      <PeerMarks root={root} index={index} layout={layout} scale={scale} />
-      <FindMarks root={root} index={index} layout={layout} />
-    </DocPages>
+        <div
+          ref={root}
+          className="doc-text"
+          contentEditable
+          suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Document"
+          spellCheck
+        >
+          {pieces}
+        </div>
+        <PeerMarks root={root} index={index} layout={layout} scale={scale} />
+        <FindMarks root={root} index={index} layout={layout} />
+      </DocPages>
+      <DocPrintPages index={index} styles={styles} layout={layout} page={doc.page} />
+      {view.reader ? (
+        <ImmersiveReader
+          index={index}
+          styles={styles}
+          close={() => {
+            setDocView({ reader: false });
+            control.focusText();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

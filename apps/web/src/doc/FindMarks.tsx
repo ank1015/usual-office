@@ -29,7 +29,7 @@ export function FindMarks({
 }) {
   const find = useFind();
   const { selection } = useDocView();
-  const shown = find.pane || find.dialog;
+  const shown = (find.pane && find.tab === 'Results') || find.dialog;
   const { query, matchCase, wholeWord } = find;
   const matches = useMemo(
     () => (shown ? findAll(index, query, { matchCase, wholeWord }) : []),

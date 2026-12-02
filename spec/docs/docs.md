@@ -16,8 +16,8 @@ It is renamed, moved, coloured, hidden, copied and deleted from its tab as any t
 
 ### DOCS-TAB-002: Its ribbon
 
-While a document is open, the ribbon has File, then "Home" (tab list "Workbook commands"), as
-Word's Home (`spec/reference/word/02-home-ribbon.png`), in its groups: Undo; Clipboard; Font;
+While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-VIEW-001
+(tab list "Workbook commands"). Home is as Word's Home (`spec/reference/word/02-home-ribbon.png`), in its groups: Undo; Clipboard; Font;
 Paragraph; Styles; Editing (DOCS-FIND-001). File is the workbook's.
 
 ### DOCS-TAB-003: Its status bar

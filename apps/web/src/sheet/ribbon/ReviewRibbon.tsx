@@ -15,8 +15,6 @@ import {
 } from '../comments/navigate.ts';
 import { insertComment } from '../comments/threads.ts';
 import { type Editor, useEditor } from '../editor.tsx';
-import { type FileInfo, useFileInfo } from '../fileInfo.ts';
-import { showChanges } from '../history/request.ts';
 import {
   convertNotes,
   deleteNotes,
@@ -30,9 +28,8 @@ import {
   useNotes,
   workbookHasNotes,
 } from '../notes/notes.ts';
-import { openVersionHistory } from '../versions/VersionHistory.tsx';
 import { Group, type MenuEntry, RibbonTab, SplitButton } from './controls.tsx';
-import { reportTo } from './FileMenu.tsx';
+import { ChangesAndHistory } from './ChangesAndHistory.tsx';
 import { openDialog } from './hosts.tsx';
 
 const statistics = () => openDialog((close) => <WorkbookStatistics close={close} />);
@@ -63,30 +60,6 @@ function commentEntries(editor: Editor): MenuEntry[] {
       icon: 'review:delete-comment',
       disabled: selectedThreads(editor).length === 0,
       run: () => deleteComments(editor),
-    },
-  ];
-}
-
-function changesEntries(editor: Editor, file: FileInfo | undefined): MenuEntry[] {
-  return [
-    {
-      label: 'Show Changes',
-      icon: 'review:show-changes',
-      keywords: ['changes', 'activity', 'who changed', 'edits'],
-      run: () => showChanges({ scope: 'workbook' }),
-    },
-    {
-      label: 'Version History',
-      icon: 'review:version-history',
-      disabled: file === undefined,
-      run: () => {
-        if (file !== undefined)
-          openVersionHistory({
-            fileId: file.id,
-            current: file.current,
-            report: (cause) => reportTo(editor, cause),
-          });
-      },
     },
   ];
 }
@@ -143,7 +116,6 @@ function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
 
 export function ReviewRibbon() {
   const editor = useEditor();
-  const file = useFileInfo();
   const { all } = useNotes();
   return (
     <RibbonTab label="Review tools">
@@ -157,13 +129,7 @@ export function ReviewRibbon() {
         />
       </Group>
       <Group name="Changes">
-        <SplitButton
-          label="Changes and History"
-          icon="review:changes-history"
-          text
-          onClick={() => showChanges({ scope: 'workbook' })}
-          menu={() => changesEntries(editor, file)}
-        />
+        <ChangesAndHistory />
       </Group>
       <Group name="Proofing">
         <SplitButton
