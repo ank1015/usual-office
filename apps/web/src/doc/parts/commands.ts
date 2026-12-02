@@ -1,6 +1,14 @@
 import type { Doc, DocPart, NoteKind, Op, Paragraph, Run } from '@usual-office/core';
 import { docView, type DocFinder, setDocView } from '../docState.ts';
-import { caretAt, type DocIndex, type DocSelection, type Place, textOf } from '../model.ts';
+import {
+  caretAt,
+  collapsed,
+  lengthOf,
+  type DocIndex,
+  type DocSelection,
+  type Place,
+  textOf,
+} from '../model.ts';
 import { moveSelection } from '../places.ts';
 import { partsOf, surfaceAt } from './indexes.ts';
 
@@ -35,29 +43,37 @@ function numberingRanges(p: Paragraph) {
   return ranges;
 }
 
-export function removeNumbers(doc: Doc, sheet: string): Op[] {
+function clearNumbering(
+  sheet: string,
+  part: DocPart,
+  paragraphs: Paragraph[],
+  keepMargin = false,
+): Op[] {
   const ops: Op[] = [];
-  for (const part of ['header', 'footer'] as const) {
-    const paragraphs = doc[part] ?? [];
-    const empty: string[] = [];
-    for (const paragraph of paragraphs) {
-      const ranges = numberingRanges(paragraph);
-      if (!ranges.length) continue;
-      if (ranges.reduce((n, r) => n + r.to - r.from, 0) === textOf(paragraph).length) {
-        empty.push(paragraph.id);
-      } else {
-        for (const range of ranges.toReversed())
-          ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, ...range });
-      }
+  const empty: string[] = [];
+  for (const paragraph of paragraphs) {
+    const ranges = numberingRanges(paragraph);
+    if (!ranges.length) continue;
+    if (ranges.reduce((n, r) => n + r.to - r.from, 0) === textOf(paragraph).length) {
+      empty.push(paragraph.id);
+    } else {
+      for (const range of ranges.toReversed())
+        ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, ...range });
     }
-    if (empty.length)
-      ops.push(
-        empty.length === paragraphs.length
-          ? { type: 'setDocPart', sheet, part, paragraphs: [] }
-          : { type: 'removeParagraphs', sheet, paragraphs: empty },
-      );
   }
+  if (empty.length)
+    ops.push(
+      empty.length === paragraphs.length && !keepMargin
+        ? { type: 'setDocPart', sheet, part, paragraphs: [] }
+        : { type: 'removeParagraphs', sheet, paragraphs: empty },
+    );
   return ops;
+}
+
+export function removeNumbers(doc: Doc, sheet: string): Op[] {
+  return (['header', 'footer'] as const).flatMap((part) =>
+    clearNumbering(sheet, part, doc[part] ?? []),
+  );
 }
 
 export class PartCommands {
@@ -120,9 +136,20 @@ export class PartCommands {
     p.runs = total
       ? [{ text: 'Page ' }, field('page'), { text: ' of ' }, field('pages')]
       : [field('page')];
+    const old = body.doc[part] ?? [];
+    const last = old.at(-1);
+    const empty = old.length === 1 && last && !textOf(last);
+    // Insert first so removing an old numbering line always leaves an occupied margin.
+    const ops: Op[] =
+      last && !empty
+        ? [
+            { type: 'insertParagraphs', sheet, after: last.id, paragraphs: [p] },
+            ...clearNumbering(sheet, part, old, true),
+          ]
+        : [{ type: 'setDocPart', sheet, part, paragraphs: [p] }];
     this.#finder.perform({
-      ops: [{ type: 'setDocPart', sheet, part, paragraphs: [p] }],
-      selection: body.doc[part]?.some((old) => old.id === selection.focus.paragraph)
+      ops,
+      selection: old.some((line) => line.id === selection.focus.paragraph)
         ? caretAt({ paragraph: p.id, at: 0 })
         : selection,
     });
@@ -141,6 +168,49 @@ export class PartCommands {
     this.#focus();
   }
 
+  adjacentContents(direction: number) {
+    const body = this.body();
+    const at = this.#finder.selection();
+    if (!body || !at || !collapsed(at)) return;
+    const blocks = body.doc.blocks;
+    const pos = blocks.findIndex((block) => block.id === at.focus.paragraph);
+    const paragraph = blocks[pos];
+    if (
+      paragraph?.kind !== 'paragraph' ||
+      at.focus.at !== (direction < 0 ? 0 : lengthOf(paragraph))
+    )
+      return;
+    const next = blocks[pos + direction];
+    return next?.kind === 'toc' ? next.id : undefined;
+  }
+
+  #contentsEdge(id: string, backwards = false) {
+    const body = this.body();
+    if (!body) return;
+    const blocks = body.doc.blocks;
+    const pos = blocks.findIndex((block) => block.id === id);
+    const after = blocks.slice(pos + 1).find((block) => block.kind === 'paragraph');
+    const before = blocks.slice(0, pos).findLast((block) => block.kind === 'paragraph');
+    if (backwards && before) return { paragraph: before.id, at: lengthOf(before) };
+    return after
+      ? { paragraph: after.id, at: 0 }
+      : before
+        ? { paragraph: before.id, at: lengthOf(before) }
+        : body.start();
+  }
+
+  leaveContents(id: string, backwards: boolean) {
+    const place = this.#contentsEdge(id, backwards);
+    if (place) this.go(place);
+  }
+
+  selectContents(id: string) {
+    const place = this.#contentsEdge(id);
+    if (!place) return;
+    this.#finder.select(caretAt(place), false);
+    setDocView({ selectedToc: id });
+  }
+
   contents(remove: boolean) {
     const body = this.body();
     const sheet = docView().sheet;
@@ -148,10 +218,12 @@ export class PartCommands {
     if (!body || !sheet || !selection || !body.has(selection.focus.paragraph)) return;
     const blocks = body.doc.blocks;
     const pos = blocks.findIndex((b) => b.id === selection.focus.paragraph);
-    if (pos < 0) return;
-    const toc =
-      blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
-      blocks.find((b) => b.kind === 'toc');
+    const selected = docView().selectedToc;
+    if (pos < 0 && !(remove && selected)) return;
+    const toc = selected
+      ? blocks.find((b) => b.kind === 'toc' && b.id === selected)
+      : (blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
+        blocks.find((b) => b.kind === 'toc'));
     const ops: Op[] = remove
       ? toc
         ? [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }]

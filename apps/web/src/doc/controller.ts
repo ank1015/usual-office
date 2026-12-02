@@ -272,6 +272,7 @@ export class DocController {
       activeThread: undefined,
       activeRevision: undefined,
       sheetTable: undefined,
+      selectedToc: undefined,
       selection: next,
       // Marks chosen at the caret go when it moves away.
       pending:
@@ -574,7 +575,7 @@ export class DocController {
    * the text as the keyboard comes back to it; a change applied; the document as it is now.
    */
   readonly finder: DocFinder = {
-    select: (selection) => this.#keep(selection, true),
+    select: (selection, reveal = true) => this.#keep(selection, reveal),
     perform: (edit) => this.#perform(edit),
     current: () => this.#current(),
     // Kept as read, so that the text's last move is not lost as the keyboard leaves it: its
@@ -637,6 +638,7 @@ export class DocController {
         : caretAt(index.start()));
     setDocView({
       sheet,
+      selectedToc: undefined,
       sheetTable: body?.doc.blocks.some(
         (b) => b.kind === 'sheetTable' && b.id === saved?.sheetTable,
       )

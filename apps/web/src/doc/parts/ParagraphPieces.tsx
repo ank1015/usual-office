@@ -1,4 +1,5 @@
 import type { Paragraph } from '@usual-office/core';
+import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
 import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
@@ -32,7 +33,7 @@ export function ParagraphPieces({
   const pieces = layout
     ? piecesOf(paragraph, layout, json)
     : [{ from: 0, to: lengthOf(paragraph), first: true, last: true, page, margin: 0 }];
-  return pieces
+  const lines = pieces
     .filter((piece) => printPage === undefined || piece.page === printPage)
     .map((piece) => (
       <FieldPage key={piece.from + ':' + again} value={piece.page}>
@@ -51,4 +52,27 @@ export function ParagraphPieces({
         />
       </FieldPage>
     ));
+  const label = paragraph.pageBreakBefore
+    ? 'Page Break'
+    : paragraph.columnBreakBefore
+      ? 'Column Break'
+      : undefined;
+  if (!label || printPage !== undefined) return lines;
+  const first = pieces[0];
+  return (
+    <>
+      <span
+        className="doc-break-marker"
+        role="separator"
+        aria-label={label}
+        contentEditable={false}
+        style={
+          first?.column === undefined
+            ? undefined
+            : { ...columnStyle(first), transform: 'translateY(-100%)' }
+        }
+      />
+      {lines}
+    </>
+  );
 }

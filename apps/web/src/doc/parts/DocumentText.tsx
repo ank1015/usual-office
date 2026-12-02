@@ -4,7 +4,7 @@ import type { Part } from './indexes.ts';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
-import { setDocView } from '../docState.ts';
+import { docView, setDocView } from '../docState.ts';
 import { setRibbonTab } from '../../sheet/ribbon/commands.ts';
 import { Contents } from './Contents.tsx';
 import { DocumentFields, FieldPage } from './Fields.tsx';
@@ -41,7 +41,22 @@ export function DocumentText({
           aria-label="Document"
           aria-multiline="true"
           spellCheck
+          onKeyDownCapture={(e) => {
+            if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
+              return;
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            const id = commands?.adjacentContents(e.key === 'ArrowLeft' ? -1 : 1);
+            if (!id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.querySelector<HTMLElement>(`[data-toc="${CSS.escape(id)}"]`)?.focus();
+          }}
           onMouseDownCapture={(e) => {
+            if (
+              docView().selectedToc &&
+              !(e.target instanceof Element && e.target.closest('[data-toc]'))
+            )
+              setDocView({ selectedToc: undefined });
             if (
               drawing.selectedSheetTable &&
               !(e.target instanceof Element && e.target.closest('[data-sheet-table]'))

@@ -1,4 +1,5 @@
 import type { Toc } from '@usual-office/core';
+import { docView } from '../docState.ts';
 import { columnStyle } from '../columns.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';
 import type { PartCommands } from './commands.ts';
@@ -18,7 +19,37 @@ export function Contents({
   printPage?: number;
 }) {
   return (
-    <nav aria-label="Table of Contents" className="doc-contents" contentEditable={false}>
+    <nav
+      aria-label="Table of Contents"
+      className="doc-contents"
+      contentEditable={false}
+      tabIndex={commands ? 0 : undefined}
+      data-toc={toc.id}
+      aria-current={(commands && docView().selectedToc === toc.id) || undefined}
+      onFocus={(e) => {
+        if (e.target !== e.currentTarget || !commands) return;
+        // Mouseup also reads the native selection. The old text caret belongs to another block.
+        document.getSelection()?.removeAllRanges();
+        commands.selectContents(toc.id);
+      }}
+      onMouseDown={(e) => {
+        if (!commands || e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+      }}
+      onKeyDownCapture={(e) => {
+        if (!commands || e.target !== e.currentTarget) return;
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          e.stopPropagation();
+          commands.contents(true);
+        } else if (e.key === 'Escape' || e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          commands.leaveContents(toc.id, e.key === 'ArrowLeft');
+        }
+      }}
+    >
       {[undefined, ...(toc.entries ?? [])].map((entry, i) => {
         const key = tocRow(toc, i);
         const piece = layout.pieces.get(key)?.[0];
@@ -44,7 +75,7 @@ export function Contents({
             style={{ ...style, paddingLeft: (entry.level - 1) * 16 }}
             onClick={(e) => {
               e.preventDefault();
-              commands?.go(place);
+              if (e.ctrlKey || e.metaKey || e.detail === 0) commands?.go(place);
             }}
           >
             <span>{entry.text}</span>

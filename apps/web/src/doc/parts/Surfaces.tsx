@@ -101,13 +101,7 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
               ? { ...columnStyle(at), width: undefined }
               : { top: end && printPage === undefined ? at?.margin : 0 }
           }
-          onDoubleClick={() => commands?.toReference(note.id)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              commands?.toReference(note.id);
-            }
-          }}
+          onClick={() => commands?.toReference(note.id)}
         >
           {note.label}
         </button>
