@@ -120,3 +120,39 @@ test('[DOCS-SUGGEST-007] deleting a mixture of original text and own inserted te
     { runs: [{ text: 'a' }, { text: 'bc', deleted: mark }, { text: 'd' }] },
   ]);
 });
+
+test('[DOCS-SUGGEST-007] replacing a range spanning three paragraphs preserves all three until review', () => {
+  using book = memo();
+  book.apply({
+    type: 'insertParagraphs',
+    sheet,
+    after: paragraph,
+    paragraphs: [
+      { id: 'b', style: 'Normal', runs: [{ text: 'middle' }] },
+      { id: 'c', style: 'Normal', runs: [{ text: 'last' }] },
+    ],
+  });
+  const before = book.toJson();
+  const ops: Op[] = [
+    { type: 'deleteText', sheet, paragraph: 'c', from: 0, to: 2 },
+    del(2, 4),
+    { type: 'removeParagraphs', sheet, paragraphs: ['b'] },
+    { type: 'joinParagraphs', sheet, paragraph },
+    insert(2, 'X'),
+    insert(4, 'Y'),
+  ];
+  using ordinary = Workbook.fromJson(before);
+  change(ordinary, ops);
+  change(book, book.suggestEdits(sheet, ops, mark));
+  expect(book.doc(sheet).blocks).toMatchObject([
+    { joined: mark },
+    { joined: mark, runs: [{ deleted: mark }] },
+    { id: 'c' },
+  ]);
+  const reviewed = book.toJson();
+  change(book, [{ type: 'rejectSuggestions', sheet }]);
+  expect(book.toJson()).toBe(before);
+  using accepted = Workbook.fromJson(reviewed);
+  change(accepted, [{ type: 'acceptSuggestions', sheet }]);
+  expect(accepted.doc(sheet)).toEqual(ordinary.doc(sheet));
+});

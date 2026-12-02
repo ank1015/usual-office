@@ -24,6 +24,7 @@ import init, {
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 import type {
+  Suggestion,
   BorderLines,
   BorderRegions,
   CellFormat,
@@ -91,6 +92,10 @@ import type {
 export { isValidObjectId } from '../wasm/usual_wasm.js';
 
 export type {
+  Suggestion,
+  DocPlace,
+  DocRange,
+  CommentAnchor,
   Applied,
   Author,
   CellChange,
@@ -610,6 +615,11 @@ export class Workbook implements Disposable {
    */
   doc(sheet: string): Doc {
     return call(() => this.#inner.doc(sheet));
+  }
+
+  /** Makes one sequence of ordinary document edits as suggestions. */
+  suggestEdits(sheet: string, ops: Op[], mark: Suggestion): Op[] {
+    return call(() => this.#inner.suggestEdits(sheet, ops, mark));
   }
 
   /**
