@@ -2616,7 +2616,7 @@ const METHODS: Record<string, Method> = {
   },
   'paragraph.delete': (h, args) => {
     const { open, tab, doc, p } = paragraphRef(h, args);
-    if (doc.blocks.length > 1) {
+    if (doc.paragraphs.length > 1) {
       h.change(open, [{ type: 'removeParagraphs', sheet: tab.id, paragraphs: [p.id] }]);
       return null;
     }
