@@ -2,7 +2,7 @@ import type { DocRange } from '@usual-office/core';
 import { useEditor } from '../../sheet/editor.tsx';
 import { Thread, NewComment } from '../../sheet/comments/CommentCard.tsx';
 import { CONTROLS } from '../../sheet/comments/CommentsPane.tsx';
-import { currentAuthor } from '../../sheet/comments/author.ts';
+import { reviewAuthor } from './author.ts';
 import { usePresenceLink } from '../../sheet/presence/presence.tsx';
 import { setDocView, useDocView } from '../docState.ts';
 import { newComment, selectRange } from './actions.ts';
@@ -21,7 +21,7 @@ export function DraftComment({ range }: { range: DocRange }) {
     <NewComment
       editor={editor}
       at={range}
-      author={link?.peers.self?.name ?? currentAuthor()}
+      author={reviewAuthor(link)}
       onDone={done}
       onCancel={() => done()}
     />
@@ -41,7 +41,7 @@ export function ThreadBody({ thread }: { thread: DocThread }) {
         <Thread
           editor={editor}
           thread={thread}
-          author={link?.peers.self?.name ?? currentAuthor()}
+          author={reviewAuthor(link)}
           focusReply={undefined}
           onDone={editor.focusGrid}
           onCancel={editor.focusGrid}
@@ -68,10 +68,10 @@ export function DocumentComments() {
               className="comments-pane-thread"
               aria-current={t.id === thread?.id || undefined}
               onPointerDown={(e) => {
-                setDocView({ activeThread: t.id });
                 if (e.target instanceof Element && e.target.closest(CONTROLS)) return;
                 e.preventDefault();
                 selectRange(t);
+                setDocView({ activeThread: t.id });
                 editor.focusGrid();
               }}
             >

@@ -14,7 +14,7 @@ import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, reviewPeople } from './review/appearance.ts';
 import { usePeers, usePresenceLink } from '../sheet/presence/presence.tsx';
-import { currentAuthor } from '../sheet/comments/author.ts';
+import { reviewAuthor } from './review/author.ts';
 import { DocPages } from './DocPages.tsx';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
@@ -92,7 +92,7 @@ export function DocEditor() {
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({
-      author: () => link?.peers.self?.name ?? currentAuthor(),
+      author: () => reviewAuthor(link),
       editor,
       liveIndex,
       styles,

@@ -66,7 +66,10 @@ export function ReviewLayer({
           const top = (rect.top - origin.top) / scale;
           if (!tops.has(key) || copies[i]?.hasAttribute('data-active-surface')) tops.set(key, top);
           if (bar && markup === 'No Markup') return;
-          const lines = boxes.length ? boxes : [rect];
+          // A hidden deletion has no glyph boxes. Its bar belongs to the
+          // adjacent caret line in Simple Markup.
+          const caret = boxes.length || !bar ? [] : boxesOf(map, range.from, range.from, scale);
+          const lines = boxes.length ? boxes : caret.length ? caret : [rect];
           for (const r of lines) {
             const mark = document.createElement('i');
             mark.className = bar ? 'doc-change-bar' : 'doc-comment-shade';
@@ -141,9 +144,9 @@ export function ReviewLayer({
               aria-label="Comment"
               onFocus={() => setDocView({ activeThread: t.id })}
               onPointerDown={(e) => {
-                setDocView({ activeThread: t.id });
                 if (e.target instanceof Element && !e.target.closest('button,textarea,input'))
                   selectRange(t);
+                setDocView({ activeThread: t.id });
               }}
             >
               <ThreadBody thread={t} />

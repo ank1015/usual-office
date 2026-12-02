@@ -18,6 +18,7 @@ export type DocView = {
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
   activeThread: string | undefined;
+  activeRevision: string | undefined;
   draft: DocRange | undefined;
   parts: PartCommands | undefined;
   marginPage: number;
@@ -58,6 +59,7 @@ const DEFAULTS: DocView = {
   mode: 'Editing',
   markup: 'All Markup',
   activeThread: undefined,
+  activeRevision: undefined,
   draft: undefined,
   parts: undefined,
   marginPage: 1,

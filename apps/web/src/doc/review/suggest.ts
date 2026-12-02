@@ -3,6 +3,17 @@ import type { Edit } from '../edits.ts';
 import { caretAt, collapsed, type DocIndex, type DocSelection } from '../model.ts';
 
 export function suggestEdit(book: Workbook, sheet: string, edit: Edit, mark: Suggestion): Edit {
+  // Entering an untouched page margin materializes its first empty paragraph.
+  // Its text is tracked from the first keystroke.
+  const [first] = edit.ops;
+  if (
+    edit.ops.length === 1 &&
+    first?.type === 'setDocPart' &&
+    first.paragraphs.length === 1 &&
+    !first.paragraphs[0]?.runs?.length &&
+    !book.doc(sheet)[first.part]?.length
+  )
+    return edit;
   const ops = book.suggestEdits(sheet, edit.ops, mark);
   // Replacements can retain deleted text and paragraph breaks. Use the physical end
   // of the insertion the engine emitted for the caret after typing or pasting.

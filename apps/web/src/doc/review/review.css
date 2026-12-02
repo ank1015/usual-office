@@ -2,7 +2,7 @@
   margin: 0 6px 0 auto;
   align-self: center;
 }
-.doc-mode ~ .x-share {
+.x-tab-row .doc-mode ~ .x-share {
   margin-left: 0;
 }
 .doc-review-tools {
@@ -22,11 +22,17 @@
   align-items: center;
 }
 .doc-markup-choice {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   gap: 6px;
   font-size: 12px;
 }
-.doc-markup-choice select {
+.doc-markup-choice select,
+.doc-ribbon .doc-markup-choice .x-menu-button {
+  height: 25px;
+  min-width: 104px;
+  justify-content: space-between;
   font: inherit;
   padding: 3px 6px;
   border: 1px solid var(--x-stroke);
@@ -111,4 +117,26 @@
 .doc-p[data-joined] + .doc-p:not([data-joined]):has(+ .doc-p[data-joined])::after {
   display: block;
   content: '';
+}
+
+.doc-ribbon .doc-review-tools .x-split {
+  flex-direction: column;
+  gap: 0;
+}
+.doc-ribbon .doc-review-tools .x-split-main {
+  width: auto;
+  min-height: 0;
+  height: 42px;
+}
+.doc-ribbon .doc-review-tools .x-split-arrow {
+  width: 100%;
+  height: 13px;
+}
+.doc-review-rail:empty {
+  display: none;
+}
+
+.doc-p[data-joined] > br,
+.doc-p[data-joined] + .doc-p > br {
+  display: none;
 }

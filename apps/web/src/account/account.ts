@@ -33,6 +33,7 @@ function stored(): Account | undefined {
 }
 
 let account: Account | undefined = stored();
+export const currentAccount = () => account;
 const listeners = new Set<() => void>();
 
 function set(next: Account | undefined) {
