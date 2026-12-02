@@ -26,7 +26,14 @@ async function openTab(page: Page, name: string) {
 test('[DOCS-VIEW-001] File, Home, Review and View appear in order', async ({ page }) => {
   await newDocument(page);
   await expect(button(page, 'File')).toBeVisible();
-  await expect(ribbon(page).getByRole('tab')).toHaveText(['Home', 'Review', 'View']);
+  await expect(ribbon(page).getByRole('tab')).toHaveText([
+    'Home',
+    'Insert',
+    'Layout',
+    'References',
+    'Review',
+    'View',
+  ]);
 });
 
 test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size', async ({
