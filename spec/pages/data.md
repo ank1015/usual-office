@@ -71,14 +71,11 @@ agent replies to and resolves them (`thread.reply`, `thread.resolve`), credited 
 
 ## The picture agents see
 
-### PAGES-RENDER-001: render_page
+### PAGES-RENDER-001: Removed
 
-`render_page {file, page, width?}` gives an agent a picture (PNG) of the page as a person sees it,
-`width` pixels wide (320 to 1920; 1280 if not given), as tall as the page (at most 4000 pixels), and
-what went wrong as it ran: its scripts' errors and refused requests, and sites it could not reach.
-It waits for the page to load and settle, at most 15 seconds, and says if it had to stop waiting.
+`render_page`, a picture of a page: removed by decision 0028; an agent opens a preview link
+(AGENTS-PAGES-002).
 
-### PAGES-RENDER-002: Only what the agent may read
+### PAGES-RENDER-002: Removed
 
-`render_page` shows only a file the agent may read. The address the browser opens shows that page
-alone, read only, and works for one minute.
+What `render_page` showed: removed by decision 0028, with it.

@@ -3,6 +3,8 @@
 The rest of what 0025 began. The whole API is `packages/sdk/api.d.ts`: that file is what agents
 are taught (`help()`), what the SDK is checked against, and what this decision describes.
 
+(`render_page` is replaced by 0028: an agent sees a page by a preview link.)
+
 **Decided.**
 
 - **The words of Office.js, without its ceremony.** Ranges by address (`sheet.range("A1:D20")`,

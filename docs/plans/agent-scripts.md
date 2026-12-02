@@ -147,7 +147,7 @@ interface Thread {
   tabs or pages), reads awaited, changes only as a person clicks or types (0024), and
   `wb.onChange(fn)`. Until it is designed, `window.usual` as now (0026).
 - No bindings, no `data-bind` (0026).
-- Not in scripts for now: a picture of the page (`render_page` stays as a tool), elements'
+- A page is seen by a preview link (`await page.preview()`, decision 0028), not a picture. Not in scripts: elements'
   methods, an agent starting a thread on a page's element (it starts one on a cell).
 
 ### Sheets, ranges, looks, help, pages' JavaScript — decided (0027)

@@ -3,7 +3,7 @@
 Step 3 of pages (decisions 0021, 0022). Pages read the sheets; now they change them, the way they
 read and write is shown, people comment on what a page shows, and an agent sees the page it built.
 
-**Decided.** (Bindings, `setPageBinding`, `data-bind` and the Data pane's list of them are
+**Decided.** (`render_page` is replaced by 0028: a preview link the agent opens.) (Bindings, `setPageBinding`, `data-bind` and the Data pane's list of them are
 replaced by 0026: a page reads cells by their address.)
 
 - **A page changes cells only when a person acts on it.** `usual.setCell`, `usual.setCells` and

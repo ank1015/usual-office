@@ -723,7 +723,9 @@ A page reaches no site until the workbook allows it: \`wb.allowSite('cdn.jsdeliv
 
 ## Seeing it
 
-\`render_page\` (a tool beside \`run\`) gives a picture of a page and its scripts' errors. Look at it after making or changing a page, at 1280 and at 390 wide, and fix what you see.
+\`await page.preview()\` gives a link to the page alone, as people see it, good for an hour. If you have a browser, open it after making or changing a page: look at it at a desktop width and at 390 pixels wide, click its buttons, try its forms, read the console, and fix what you find. A reload shows the workbook as it is then, so change the page in another script and reload. Don't share the link: whoever has it sees the workbook's data while it lasts.
+
+Without a browser, check what the page reads: run its reads in a script (\`wb.sheet('Data').table('Orders').rows\`) to see they give what the page expects, and keep its layout to the grid and cards above.
 `,
   run: `Runs JavaScript that works in the person's Usual Office workbooks (spreadsheets with sheets and HTML pages), and gives back what it returns and logs. Do a whole task in one script: read, decide and change in code, and return only what you need to see.
 
@@ -762,7 +764,7 @@ The API (\`help('api')\` for all of it):
 - Sheet: \`range(address)\`, \`usedRange\`, \`describe()\`, \`find(text)\`, \`insertRows(at, count)\`, \`deleteRows\`, \`insertColumns\`, \`deleteColumns\`, \`hideRows\`, \`hideColumns\`, \`freeze(rows, cols)\`, \`tables\`, \`table(name)\`, \`addTable(address, {name, style})\`, \`charts\`, \`addChart({type, data, title, at})\`, \`comments\`, \`addComment(cell, text)\`.
 - Range: \`values\`, \`formulas\`, \`text\`, \`formats\`, \`address\`, \`rowCount\`, \`columnCount\`; \`setValues(grid | value)\` (typed as a person types: \`'=SUM(B2:B9)'\`, \`'5%'\`, \`'2026-03-01'\`), \`clear()\`, \`cell(r, c)\`, \`row(i)\`, \`column(i)\`, \`offset\`, \`resize\`; \`setFormat({bold, fill, color, font, size, align, wrap, numberFormat})\`, \`setNumberFormat\`, \`setStyle('Heading 1')\`, \`setBorders('outside')\`, \`merge\`, \`setColumnWidth\`, \`autofitColumns\`, \`addConditionalFormat\`, \`setValidation\`, \`setCheckboxes\`, \`setNote\`, \`setLink\`, \`sort\`, \`copyTo\`.
 - Table: \`rows\` (objects by header), \`headers\`, \`range\`, \`dataRange\`, \`column(header)\`, \`addRows\`, \`addColumn\`, \`setStyle\`, \`resize\`, \`delete\`.
-- Page: \`html\`, \`setHtml(html)\`, \`editHtml(oldText, newText)\`, \`comments\`. A page is a whole HTML document; its own JavaScript reads the workbook with \`workbook\` (\`help('pages')\`).
+- Page: \`html\`, \`setHtml(html)\`, \`editHtml(oldText, newText)\`, \`comments\`, \`await preview()\` (a link to open it in a browser, for an hour). A page is a whole HTML document; its own JavaScript reads the workbook with \`workbook\` (\`help('pages')\`).
 
 Ask for more in a script: \`return help()\` lists the topics; \`help('Range')\` one interface; \`help('Range.setFormat')\` one method; \`help('design')\` how to make a workbook look finished (read it before making one); \`help('pages')\` how to build a page; \`help('functions')\` the formula functions; \`help('ops')\` the operations.
 

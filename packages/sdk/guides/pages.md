@@ -70,4 +70,6 @@ A page reaches no site until the workbook allows it: `wb.allowSite('cdn.jsdelivr
 
 ## Seeing it
 
-`render_page` (a tool beside `run`) gives a picture of a page and its scripts' errors. Look at it after making or changing a page, at 1280 and at 390 wide, and fix what you see.
+`await page.preview()` gives a link to the page alone, as people see it, good for an hour. If you have a browser, open it after making or changing a page: look at it at a desktop width and at 390 pixels wide, click its buttons, try its forms, read the console, and fix what you find. A reload shows the workbook as it is then, so change the page in another script and reload. Don't share the link: whoever has it sees the workbook's data while it lasts.
+
+Without a browser, check what the page reads: run its reads in a script (`wb.sheet('Data').table('Orders').rows`) to see they give what the page expects, and keep its layout to the grid and cards above.

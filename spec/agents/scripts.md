@@ -5,10 +5,10 @@ do is `packages/sdk/api.d.ts`; this says what the tools do with it.
 
 ## The tools
 
-### AGENTS-RUN-001: Two tools
+### AGENTS-RUN-001: One tool
 
-The MCP endpoint (`/mcp`) has two tools: `run`, which runs a script, and `render_page`
-(PAGES-RENDER-001). The tools of decision 0014 (`list_files` … `apply_operations`) are not there.
+The MCP endpoint (`/mcp`) has one tool, `run`, which runs a script. The tools of decision 0014
+(`list_files` … `apply_operations`) and `render_page` (decision 0028) are not there.
 
 ### AGENTS-RUN-002: run
 
@@ -72,3 +72,11 @@ there throws naming those that are.
 
 A page's scripts have `workbook`, the `PageWorkbook` part of the same API (PAGES-TAB-006,
 PAGES-DATA-001), served by the same code as a script's.
+
+### AGENTS-PAGES-002: A preview link
+
+In a script, `await page.preview()` gives `{ url, expires }`: a link to that page alone, as
+people see it, its scripts running, read only (a change it makes is refused), good for an hour
+(`expires`, ISO 8601). Each load shows the workbook as it is then. A link past its hour, or made
+by an agent that may no longer open the file, shows "This preview link has expired or isn't
+valid." and nothing of the file (decision 0028).
