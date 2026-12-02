@@ -176,6 +176,22 @@ macro_rules! marks {
         }
 
         impl MarkChanges {
+            /// Whether these change no mark.
+            pub(crate) fn is_empty(&self) -> bool {
+                $(self.$field.is_keep())&&*
+            }
+
+            /// These, leaving as it is each mark `other` changes.
+            pub(crate) fn without(&self, other: &Self) -> Self {
+                Self {
+                    $($field: if other.$field.is_keep() {
+                        self.$field.clone()
+                    } else {
+                        Change::Keep
+                    },)*
+                }
+            }
+
             pub(crate) fn apply(&self, marks: &mut Marks) {
                 $(self.$field.apply_to(&mut marks.$field);)*
             }
@@ -284,6 +300,28 @@ macro_rules! paragraph {
                         Change::Keep
                     } else {
                         paragraph.$field.clone().map_or(Change::Clear, Change::Set)
+                    },)*
+                }
+            }
+
+            /// These, leaving as it is each setting `other` changes.
+            pub(crate) fn without(&self, other: &Self) -> Self {
+                Self {
+                    $($field: if other.$field.is_keep() {
+                        self.$field.clone()
+                    } else {
+                        Change::Keep
+                    },)*
+                }
+            }
+
+            /// What makes `from` set what `to` sets: only the settings in which they differ.
+            pub(crate) fn between(from: &Paragraph, to: &Paragraph) -> Self {
+                Self {
+                    $($field: if from.$field == to.$field {
+                        Change::Keep
+                    } else {
+                        to.$field.clone().map_or(Change::Clear, Change::Set)
                     },)*
                 }
             }

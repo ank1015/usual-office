@@ -847,8 +847,8 @@ fn an_edit_is_said_once_in_a_file_s_history() {
     assert_eq!(said, ["Typed in the document Memo"]);
 }
 
-/// Until DOCS-MODEL-007, an edit to a document moved past another change is applied as it is,
-/// and dropped with its tab.
+/// An edit to a document moved past a change to another tab is applied as it is, and dropped
+/// with its tab. Past another edit to the document, it is moved (`tests/transform/docs.rs`).
 #[test]
 fn an_edit_to_a_document_is_moved_past_other_changes_as_it_is() {
     let book = hello();

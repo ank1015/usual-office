@@ -421,6 +421,164 @@ describe('[DOCS-MODEL-006] undo', () => {
   });
 });
 
+const plain = (...lines: string[]): Paragraph[] =>
+  lines.map((text, i) => ({
+    id: `p${i + 1}`,
+    style: 'Normal',
+    runs: text === '' ? [] : [{ text }],
+  }));
+const typed = (paragraph: string, at: number, text: string): Op => ({
+  type: 'insertText',
+  sheet: DOC,
+  paragraph,
+  at,
+  text,
+});
+const cut = (paragraph: string, from: number, to: number): Op => ({
+  type: 'deleteText',
+  sheet: DOC,
+  paragraph,
+  from,
+  to,
+});
+
+/**
+ * Each paragraph's ID and text once `earlier` and `later`, made at the same time on a document
+ * of `paragraphs`, are both applied, `later` placed after: the same whichever is applied first,
+ * the other moved past it.
+ */
+function both(paragraphs: Paragraph[], later: Op, earlier: Op): string[][] {
+  using made = book(paragraphs);
+  using one = Workbook.fromJson(made.toJson());
+  one.apply(earlier);
+  for (const op of made.transform(later, earlier, true)) one.apply(op);
+  using two = Workbook.fromJson(made.toJson());
+  two.apply(later);
+  for (const op of made.transform(earlier, later, false)) two.apply(op);
+  expect(two.doc(DOC)).toEqual(one.doc(DOC));
+  return one.doc(DOC).paragraphs.map((p) => [p.id, (p.runs ?? []).map((r) => r.text).join('')]);
+}
+
+describe('[DOCS-MODEL-007] changes made at the same time', () => {
+  test('text typed in one paragraph by two at once: both stay, the first placed first', () => {
+    expect(both(plain('abcdefg'), typed('p1', 1, 'Y'), typed('p1', 1, 'X'))).toEqual([
+      ['p1', 'aXYbcdefg'],
+    ]);
+    expect(both(plain('abcdefg'), typed('p1', 1, 'X'), typed('p1', 1, 'Y'))).toEqual([
+      ['p1', 'aYXbcdefg'],
+    ]);
+    // Offsets are UTF-16 code units: typed after an emoji moves past it.
+    expect(both(plain('a😀b'), typed('p1', 3, '!'), typed('p1', 0, '>'))).toEqual([
+      ['p1', '>a😀!b'],
+    ]);
+  });
+
+  test('text typed inside text taken out stays; text both took out is taken out once', () => {
+    expect(both(plain('abcdefg'), typed('p1', 3, 'Z'), cut('p1', 1, 5))).toEqual([['p1', 'aZfg']]);
+    expect(both(plain('abcdefg'), cut('p1', 1, 5), typed('p1', 3, 'Z'))).toEqual([['p1', 'aZfg']]);
+    expect(both(plain('abcdefg'), cut('p1', 2, 6), cut('p1', 1, 4))).toEqual([['p1', 'ag']]);
+  });
+
+  test('a format on text another took out is made on what remains of it', () => {
+    using workbook = book(plain('abcdefg'));
+    const bold: Op = {
+      type: 'formatText',
+      sheet: DOC,
+      paragraph: 'p1',
+      from: 2,
+      to: 6,
+      marks: { bold: true },
+    };
+    const past = cut('p1', 4, 7);
+    const moved = workbook.transform(bold, past);
+    workbook.apply(past);
+    for (const op of moved) workbook.apply(op);
+    expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([
+      { text: 'ab' },
+      { text: 'cd', bold: true },
+    ]);
+  });
+
+  test('after a split, what was at or after its offset is in the new paragraph', () => {
+    const split: Op = { type: 'splitParagraph', sheet: DOC, paragraph: 'p1', at: 3, id: 'n' };
+    expect(both(plain('abcdefg'), typed('p1', 5, 'Z'), split)).toEqual([
+      ['p1', 'abc'],
+      ['n', 'deZfg'],
+    ]);
+    expect(both(plain('abcdefg'), typed('p1', 3, 'Z'), split)).toEqual([
+      ['p1', 'abc'],
+      ['n', 'Zdefg'],
+    ]);
+    // Taken out across it: out of both paragraphs.
+    expect(both(plain('abcdefg'), cut('p1', 1, 5), split)).toEqual([
+      ['p1', 'a'],
+      ['n', 'fg'],
+    ]);
+  });
+
+  test('after a join, what was in the paragraph joined is in the first, after its text', () => {
+    const join: Op = { type: 'joinParagraphs', sheet: DOC, paragraph: 'p1' };
+    expect(both(plain('abc', 'defg'), typed('p2', 2, 'Z'), join)).toEqual([['p1', 'abcdeZfg']]);
+    expect(both(plain('abc', 'defg'), join, typed('p2', 2, 'Z'))).toEqual([['p1', 'abcdeZfg']]);
+  });
+
+  test('an edit to a paragraph taken out is dropped; paragraphs put after it go where it was', () => {
+    const removed: Op = { type: 'removeParagraphs', sheet: DOC, paragraphs: ['p2'] };
+    expect(both(plain('abc', 'def', 'ghi'), typed('p2', 1, 'Z'), removed)).toEqual([
+      ['p1', 'abc'],
+      ['p3', 'ghi'],
+    ]);
+    const joined: Op = { type: 'joinParagraphs', sheet: DOC, paragraph: 'p1' };
+    const set: Op = { type: 'setParagraph', sheet: DOC, paragraph: 'p2', style: 'Quote' };
+    expect(both(plain('abc', 'def'), set, joined)).toEqual([['p1', 'abcdef']]);
+    const put: Op = {
+      type: 'insertParagraphs',
+      sheet: DOC,
+      after: 'p2',
+      paragraphs: [{ id: 'n', style: 'Normal', runs: [{ text: 'New' }] }],
+    };
+    expect(both(plain('abc', 'def', 'ghi'), put, removed)).toEqual([
+      ['p1', 'abc'],
+      ['n', 'New'],
+      ['p3', 'ghi'],
+    ]);
+  });
+
+  test('a document written whole has an edit made at the same time made in it', () => {
+    const written: Op = {
+      type: 'setDoc',
+      sheet: DOC,
+      paragraphs: [
+        { id: 'p1', style: 'Normal', runs: [{ text: 'Hello there world' }] },
+        { id: 'w', style: 'Normal', runs: [{ text: 'Written' }] },
+      ],
+    };
+    const start = plain('Hello world', 'Second');
+    const kept = [
+      ['p1', 'Hello there world!'],
+      ['w', 'Written'],
+    ];
+    expect(both(start, written, typed('p1', 11, '!'))).toEqual(kept);
+    expect(both(start, typed('p1', 11, '!'), written)).toEqual(kept);
+    // Not on a paragraph it leaves out.
+    expect(both(start, written, typed('p2', 0, '!'))).toEqual([
+      ['p1', 'Hello there world'],
+      ['w', 'Written'],
+    ]);
+  });
+
+  test('undo after another typed in the paragraph takes out only what it typed', () => {
+    using workbook = book(plain('Three four'));
+    const mine = workbook.applyEnvelope(change([typed('p1', 5, ' and')]));
+    // Another types before it, placed after it.
+    const theirs = typed('p1', 0, 'So: ');
+    const undo = mine.reverse.flatMap((op) => workbook.transform(op, theirs));
+    workbook.apply(theirs);
+    workbook.applyEnvelope(change(undo));
+    expect(texts(workbook)).toEqual(['So: Three four']);
+  });
+});
+
 describe('[DOCS-MODEL-008] kept in the file', () => {
   test('a workbook with a document is written at a new version and opened again the same', () => {
     using workbook = book([

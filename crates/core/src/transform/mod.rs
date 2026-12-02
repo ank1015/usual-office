@@ -18,8 +18,10 @@
 //! Each operation says what it names once, in [`names::visit`]; how each kind of place follows
 //! a change is written once, in [`Mover`]. So every operation is moved past every change. A
 //! restore, which names parts of sheets exactly as they were, is moved by applying it and the
-//! change to copies (`restore.rs`).
+//! change to copies (`restore.rs`). A document's edit past another to the same document, whose
+//! places are a paragraph and an offset in its text, is moved in `doc.rs`.
 
+mod doc;
 pub(crate) mod names;
 mod paste;
 mod restore;
@@ -59,6 +61,10 @@ impl Workbook {
             (op, past)
         {
             return Vec::new();
+        }
+        // A document's edit past another to the same document (DOCS-MODEL-007).
+        if let Some(moved) = doc::transform(self, op, past, past_first) {
+            return moved;
         }
         if let Op::RemoveTable { table } = past
             && let Some(cells) = self.without_table(op, table)
