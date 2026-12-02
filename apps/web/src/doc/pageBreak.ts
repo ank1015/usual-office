@@ -11,7 +11,8 @@ export function pageBreakEdit(
 ): Edit | undefined {
   const { start, end } = index.ordered(selection);
   const paragraph = index.paragraph(start.paragraph);
-  if (paragraph === undefined) return undefined;
+  if (paragraph === undefined || !index.doc.blocks.some((block) => block.id === paragraph.id))
+    return undefined;
   const id = newParagraphId(index);
   const ops = deleteRange(index, sheet, start, end);
   ops.push(...splitParagraphOps(sheet, paragraph, start.at, id, true));

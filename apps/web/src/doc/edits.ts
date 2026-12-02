@@ -801,7 +801,9 @@ function selectionOf(
       return caretAt({ paragraph: op.paragraph, at: joined === undefined ? 0 : lengthOf(joined) });
     }
     case 'setParagraph':
-      return after.has(current.focus.paragraph) && after.has(current.anchor.paragraph)
+      return before.has(op.paragraph) &&
+        after.has(current.focus.paragraph) &&
+        after.has(current.anchor.paragraph)
         ? current
         : caretAt({ paragraph: op.paragraph, at: 0 });
     case 'insertTable': {

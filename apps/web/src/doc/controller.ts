@@ -56,6 +56,7 @@ import {
   withPending,
 } from './edits.ts';
 import { locateCellParagraphs, measureFlow } from './table/pagination.ts';
+import { pageBreakEdit } from './pageBreak.ts';
 import { tableKey } from './table/keys.ts';
 import { paginate, sameLayout } from './layout.ts';
 import {
@@ -703,6 +704,12 @@ export class DocController {
     if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
       done();
       act.setStyle(`Heading ${e.code.slice(5)}`);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'Enter') {
+      done();
+      const edit = pageBreakEdit(index, sheet, at);
+      if (edit !== undefined) this.#perform(edit);
       return;
     }
     if (mod && !e.altKey) {
