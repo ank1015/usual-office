@@ -39,7 +39,9 @@ test('[DOCS-PART-101] numbering preserves the authored footer through removal an
   await item(page, 'Remove Page Numbers').click();
   await expect(footer.getByRole('paragraph')).toHaveText(['Confidential']);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(footer.getByRole('paragraph')).toHaveText(['Confidential', 'Page 1 of 1']);
+  await expect(
+    page.getByLabel('Footer, page 1', { exact: true }).getByRole('paragraph'),
+  ).toHaveText(['Confidential', 'Page 1 of 1']);
 });
 
 for (const part of ['Header', 'Footer']) {
@@ -80,14 +82,18 @@ for (const action of ['Remove Table of Contents', 'Delete', 'Backspace']) {
     const contents = await twoContents(page);
     const first = contents.first();
     if (action === 'Backspace') {
-      await first.focus();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.press('ArrowLeft');
       await expect(first).toBeFocused();
     } else await first.getByRole('heading').click();
     if (action === 'Remove Table of Contents') await button(page, action).click();
     else await page.keyboard.press(action);
     await expect(contents).toHaveCount(1);
     const chapter = paragraphs(page).first();
-    expect((await chapter.boundingBox())!.y).toBeLessThan((await contents.boundingBox())!.y);
+    const headingBox = await chapter.boundingBox();
+    const contentsBox = await contents.boundingBox();
+    if (!headingBox || !contentsBox) throw new Error('Expected the heading and remaining table');
+    expect(headingBox.y).toBeLessThan(contentsBox.y);
     await page.keyboard.press('ControlOrMeta+z');
     await expect(contents).toHaveCount(2);
   });
@@ -154,6 +160,7 @@ test('[DOCS-PART-107] inspect, open, edit and remove the hovered or clicked link
     route.fulfill({ body: 'Guide destination' }),
   );
   const link = await linkWords(page);
+  await page.keyboard.press('End');
   await page.keyboard.type(' tail');
   await link.hover();
   const card = page.getByRole('dialog', { name: 'Link', exact: true });
@@ -193,6 +200,7 @@ for (const kind of ['Page', 'Column']) {
     await page.emulateMedia({ media: 'print' });
     await expect(marker).toBeHidden();
     await page.emulateMedia({ media: 'screen' });
+    await text(page).press('Control+End');
     await page.keyboard.press('Backspace');
     await expect(marker).toHaveCount(0);
     await expect(paragraphs(page)).toHaveText(['Before']);
@@ -257,7 +265,7 @@ test('[DOCS-PART-110] Find visits each part and returns the keyboard to the chos
 for (const [part, key] of [
   ['Footnote 1', 'f'],
   ['Endnote i', 'd'],
-]) {
+] as const) {
   test(`[DOCS-PART-111] a single click follows the ${part} number in either direction`, async ({
     page,
   }) => {
