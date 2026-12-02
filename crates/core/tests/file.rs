@@ -1387,3 +1387,27 @@ fn the_v20_paragraph_body_upgrades_to_v21_blocks() {
     assert!(doc.get("paragraphs").is_none());
     assert_eq!(file::from_json(&saved.to_string()).unwrap(), book);
 }
+
+#[test]
+fn v20_literal_replacement_characters_and_small_pages_survive_edit_and_undo() {
+    let mut file: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v20.json")).unwrap();
+    let doc = &mut file["sheets"][1]["doc"];
+    doc["paragraphs"][0]["runs"][0]["text"] = serde_json::json!("old\u{fffc}text");
+    doc["page"] = serde_json::json!({"width":60,"height":80,"margins":{"left":0,"right":0,"top":0,"bottom":0}});
+    let mut book = file::from_json(&file.to_string()).unwrap();
+    for value in [
+        serde_json::json!({"type":"deleteText","sheet":"doc-1","paragraph":"p1","from":3,"to":4}),
+        serde_json::json!({"type":"setDocPage","sheet":"doc-1","width":100}),
+    ] {
+        let before = file::to_json(&book);
+        let undo = book
+            .apply_with_reverse(serde_json::from_value(value).unwrap())
+            .unwrap();
+        for edit in undo.reverse {
+            book.apply(edit).unwrap();
+        }
+        assert_eq!(file::to_json(&book), before);
+        assert_eq!(file::from_json(&before).unwrap(), book);
+    }
+}

@@ -595,6 +595,7 @@ impl Workbook {
             | Op::SetToc { sheet, .. }
             | Op::InsertNote { sheet, .. }
             | Op::RestoreDocNote { sheet, .. }
+            | Op::RestoreDocPage { sheet, .. }
             | Op::SetDocPart { sheet, .. }
             | Op::SetDoc { sheet, .. } => {
                 let what = match op {

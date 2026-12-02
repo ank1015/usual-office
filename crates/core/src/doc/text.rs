@@ -121,7 +121,11 @@ pub(crate) fn normalize(runs: &mut Vec<Run>) {
             continue;
         }
         match kept.last_mut() {
-            Some(last) if run.marks.object.is_none() && last.marks == run.marks => {
+            Some(last)
+                if !run.marks.legacy_literal
+                    && run.marks.object.is_none()
+                    && last.marks == run.marks =>
+            {
                 last.text.push_str(&run.text);
             }
             _ => kept.push(run),
@@ -139,6 +143,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         if at > start && at <= end {
             return Marks {
                 object: None,
+                legacy_literal: false,
                 ..run.marks.clone()
             };
         }
@@ -149,6 +154,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         .first()
         .map(|run| Marks {
             object: None,
+            legacy_literal: false,
             ..run.marks.clone()
         })
         .unwrap_or_default()

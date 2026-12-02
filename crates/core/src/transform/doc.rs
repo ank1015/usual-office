@@ -21,6 +21,7 @@
 //! change, moved past an edit with the first not applied) is moved as well as its places allow:
 //! what is not found in the document is left as it is, for the engine.
 
+mod blocks;
 use std::collections::BTreeSet;
 
 use crate::doc::{
@@ -34,8 +35,11 @@ pub(super) fn transform(book: &Workbook, op: &Op, past: &Op, past_first: bool) -
     if doc::sheet_of(past)? != sheet {
         return None;
     }
+    let inserted = blocks::insertion(past);
+    let past = inserted.as_ref().unwrap_or(past);
     let mover = Mover::new(sheet, book.doc_of(sheet).ok(), past, past_first);
-    Some(mover.taken(mover.moved(op)))
+    let direct = mover.taken(mover.moved(op));
+    Some(blocks::ordered(&mover, op, direct))
 }
 
 /// What an earlier edit does to the places of a document, one step after another.
@@ -83,13 +87,14 @@ impl<'a> Mover<'a> {
             doc::edit(&mut after, past.clone()).ok()?;
             Some(after)
         });
+        let steps = steps(base, past, after.as_ref());
         Self {
             sheet,
             base,
             after,
             past,
             past_first,
-            steps: steps(base, past),
+            steps,
         }
     }
 
@@ -106,6 +111,11 @@ impl<'a> Mover<'a> {
     }
 
     fn moved(&self, op: &Op) -> Vec<Op> {
+        if !self.past_first
+            && let Some(ops) = blocks::overlapping_settings(op, self.past)
+        {
+            return ops;
+        }
         let sheet = self.sheet.to_owned();
         match op {
             Op::InsertText {
@@ -174,6 +184,18 @@ impl<'a> Mover<'a> {
                 ..
             } => self.insert_paragraphs(after.as_ref(), container.as_ref(), paragraphs),
             Op::RemoveParagraphs { paragraphs, .. } => self.remove_paragraphs(paragraphs),
+            Op::InsertNote { .. } => blocks::note(self, op),
+            Op::SetDocPart { .. } | Op::RestoreDocTable { .. } | Op::RestoreDocNote { .. } => {
+                blocks::replacement(self, op)
+            }
+            Op::InsertTable { .. } => {
+                self.moved(&blocks::insertion(op).expect("a table insertion"))
+            }
+            Op::InsertTableRows { .. }
+            | Op::RemoveTableRows { .. }
+            | Op::InsertTableColumns { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::SetTable { .. } => blocks::axes(self, op),
             Op::SetDoc { .. } => self.set_doc(op),
             _ => vec![op.clone()],
         }
@@ -269,10 +291,13 @@ impl<'a> Mover<'a> {
 
     /// Whether the earlier edit took out a paragraph, or joined it to the one before.
     fn gone(&self, p: &str) -> bool {
-        self.steps.iter().any(|step| match step {
-            Step::Gone { p: q } | Step::Join { next: q, .. } => q == p,
-            _ => false,
-        })
+        self.base
+            .zip(self.after.as_ref())
+            .is_some_and(|(old, new)| old.location(p).is_ok() && new.location(p).is_err())
+            || self.steps.iter().any(|step| match step {
+                Step::Gone { p: q } | Step::Join { next: q, .. } => q == p,
+                _ => false,
+            })
     }
 
     /// The paragraph that the earlier edit joined `p` to.
@@ -326,11 +351,15 @@ impl<'a> Mover<'a> {
             Op::InsertText { paragraph: q, .. }
             | Op::DeleteText { paragraph: q, .. }
             | Op::FormatText { paragraph: q, .. }
+            | Op::InsertNote { paragraph: q, .. }
             | Op::SplitParagraph { paragraph: q, .. } => q == paragraph,
             Op::JoinParagraphs { .. } => self.steps.iter().any(|step| {
                 matches!(step, Step::Join { first, next, .. } if first == paragraph || next == paragraph)
             }),
-            Op::SetDoc { .. } => true,
+            Op::SetDoc { .. }
+            | Op::SetDocPart { .. }
+            | Op::RestoreDocTable { .. }
+            | Op::RestoreDocNote { .. } => true,
             _ => false,
         };
         if !touched {
@@ -515,12 +544,12 @@ impl<'a> Mover<'a> {
                 Vec::new()
             }
             // Written whole: joined only while the two are still one after the other.
-            Op::SetDoc { paragraphs, .. } => {
-                let kept = paragraphs
-                    .iter()
-                    .position(|p| p.id() == q)
-                    .and_then(|i| paragraphs.get(i + 1))
-                    .is_some_and(|p| p.id() == next.id);
+            Op::SetDoc { .. } | Op::SetDocPart { .. } | Op::RestoreDocTable { .. } => {
+                let kept = self
+                    .after
+                    .as_ref()
+                    .and_then(|d| d.following(q))
+                    .is_some_and(|p| p.id == next.id);
                 if kept { join(q) } else { Vec::new() }
             }
             _ => join(q),
@@ -644,7 +673,7 @@ impl<'a> Mover<'a> {
         if let Some(p) = after.clone() {
             if let Some(first) = self.joined_to(&p) {
                 after = Some(first.to_owned());
-            } else if self.gone(&p) && self.base_paragraph(&p).is_some() {
+            } else if self.gone(&p) && self.base.is_some_and(|d| d.location(&p).is_ok()) {
                 after = self.still_before(&p, &[]);
                 container = self.base.and_then(|doc| doc.location(&p).ok()?.0);
             }
@@ -723,8 +752,12 @@ impl<'a> Mover<'a> {
                     }];
                 }
             }
-            Op::SetDoc { paragraphs, .. } => {
-                ids.retain(|id| paragraphs.iter().any(|p| p.id() == id));
+            Op::SetDoc { .. }
+            | Op::SetDocPart { .. }
+            | Op::RemoveTableRows { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::RestoreDocTable { .. } => {
+                ids.retain(|id| !self.gone(id));
             }
             _ => {}
         }
@@ -777,8 +810,21 @@ fn through_delete(x: u32, from: u32, to: u32) -> u32 {
 }
 
 /// What an edit does to the places of the document it was made on (`base`).
-fn steps(base: Option<&Doc>, past: &Op) -> Vec<Step> {
+fn steps(base: Option<&Doc>, past: &Op, after: Option<&Doc>) -> Vec<Step> {
     match past {
+        Op::InsertNote { paragraph, at, .. } => vec![Step::Insert {
+            p: paragraph.clone(),
+            at: *at,
+            len: 1,
+        }],
+        Op::SetDocPart { .. }
+        | Op::RestoreDocTable { .. }
+        | Op::RestoreDocNote { .. }
+        | Op::RemoveTableRows { .. }
+        | Op::RemoveTableColumns { .. } => base
+            .zip(after)
+            .map(|(old, new)| blocks::steps(old, new))
+            .unwrap_or_default(),
         Op::InsertText {
             paragraph,
             at,
@@ -828,21 +874,9 @@ fn steps(base: Option<&Doc>, past: &Op) -> Vec<Step> {
             .iter()
             .map(|p| Step::Gone { p: p.clone() })
             .collect(),
-        Op::SetDoc { paragraphs, .. } => base
-            .map(|base| {
-                base.paragraphs()
-                    .flat_map(|old| {
-                        match paragraphs
-                            .iter()
-                            .filter_map(DocBlock::paragraph)
-                            .find(|new| new.id == old.id)
-                        {
-                            None => vec![Step::Gone { p: old.id.clone() }],
-                            Some(new) => rewritten(old, new),
-                        }
-                    })
-                    .collect()
-            })
+        Op::SetDoc { .. } => base
+            .zip(after)
+            .map(|(old, new)| blocks::steps(old, new))
             .unwrap_or_default(),
         _ => Vec::new(),
     }

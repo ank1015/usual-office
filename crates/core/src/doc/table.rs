@@ -3,6 +3,29 @@ use super::{Doc, DocAfter, DocBlock, DocCell, DocTable, ParagraphAlign, grid};
 use crate::{BorderLines, Change, Error, Op, VerticalAlign, Workbook};
 use serde::{Deserialize, Serialize};
 
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum TableBlock {
+    Table(DocTable),
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub(crate) enum TableInput {
+    Block(TableBlock),
+    Table(DocTable),
+}
+
+pub(crate) fn read_table<'de, D: serde::Deserializer<'de>>(
+    reader: D,
+) -> Result<DocTable, D::Error> {
+    Ok(match TableInput::deserialize(reader)? {
+        TableInput::Block(TableBlock::Table(t)) | TableInput::Table(t) => t,
+    })
+}
+
 pub(super) fn invalid(reason: &str) -> Error {
     Error::InvalidDoc(reason.into())
 }

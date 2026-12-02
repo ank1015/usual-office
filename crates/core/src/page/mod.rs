@@ -238,6 +238,7 @@ impl Workbook {
             | Op::SetToc { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
+            | Op::RestoreDocPage { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }
             | Op::AddComment {

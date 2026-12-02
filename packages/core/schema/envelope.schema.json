@@ -3802,6 +3802,10 @@
         "italic": {
           "type": ["boolean", "null"]
         },
+        "legacyLiteral": {
+          "description": "A literal U+FFFC from a version 20 paragraph, before the character denoted an object.",
+          "type": "boolean"
+        },
         "link": {
           "type": ["string", "null"]
         },
@@ -4512,7 +4516,7 @@
               "type": "string"
             },
             "table": {
-              "$ref": "#/$defs/DocTable"
+              "$ref": "#/$defs/TableInput"
             },
             "type": {
               "type": "string",
@@ -4819,6 +4823,59 @@
             }
           },
           "required": ["type", "sheet", "id", "at"]
+        },
+        {
+          "description": "Restores page properties from a file predating the current page setup limits.",
+          "type": "object",
+          "properties": {
+            "border": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocBorder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "color": {
+              "type": ["string", "null"]
+            },
+            "footerDistance": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "headerDistance": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "height": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "margins": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocMargins"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "restoreDocPage"
+            },
+            "width": {
+              "type": ["number", "null"],
+              "format": "double"
+            }
+          },
+          "required": ["type", "sheet"]
         },
         {
           "description": "Replaces the header or footer, clearing it when the list is empty.",
@@ -8293,6 +8350,10 @@
         "italic": {
           "type": ["boolean", "null"]
         },
+        "legacyLiteral": {
+          "description": "A literal U+FFFC from a version 20 paragraph, before the character denoted an object.",
+          "type": "boolean"
+        },
         "link": {
           "type": ["string", "null"]
         },
@@ -8931,6 +8992,54 @@
       "additionalProperties": false,
       "required": ["id", "name", "range", "hasHeader", "columns", "style"]
     },
+    "TableBlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ParagraphAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "indent": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "table"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DocRow"
+              }
+            },
+            "style": {
+              "type": ["string", "null"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id", "columns", "rows"]
+        }
+      ]
+    },
     "TableColumn": {
       "description": "A table's column as it is kept.",
       "type": "object",
@@ -8945,6 +9054,16 @@
       },
       "additionalProperties": false,
       "required": ["columnType"]
+    },
+    "TableInput": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TableBlock"
+        },
+        {
+          "$ref": "#/$defs/DocTable"
+        }
+      ]
     },
     "TableStyle": {
       "description": "How a table looks.",

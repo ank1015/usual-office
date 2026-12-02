@@ -330,6 +330,7 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::SetToc { sheet, .. }
         | Op::InsertNote { sheet, .. }
         | Op::RestoreDocNote { sheet, .. }
+        | Op::RestoreDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => m.sheet(sheet)?,
         // An element of a page, and those it goes in or before: one it goes before that is gone,

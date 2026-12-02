@@ -248,6 +248,7 @@ impl Workbook {
             | Op::SetToc { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
+            | Op::RestoreDocPage { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }) => self.edit_doc(op).map(|_| ()),
             // Made before decision 0026: it changes nothing.
