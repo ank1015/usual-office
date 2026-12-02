@@ -1,8 +1,8 @@
-// What the app's render view says of the page it shows (decision 0024, spec/pages/data.md,
-// PAGES-RENDER-001): a preview link opens the app at `#/render/<key>`, and the view sets
-// `window.usualRender` once the page has loaded and settled or the view stopped waiting, and keeps
-// it up to date after (errors that come later). Whatever drives the browser (an agent's, a test)
-// can read it there. This file is the only definition of it (the app: apps/web/src/render).
+// What the app's render view says of the page it shows (decisions 0024 and 0028): a preview link
+// (AGENTS-PAGES-002) opens the app at `#/render/<key>`, and the view sets `window.usualRender`
+// once the page has loaded and settled or the view stopped waiting, and keeps it up to date after
+// (errors that come later). Whatever drives the browser (an agent's, a test) can read it there.
+// This file is the only definition of it (the app: apps/web/src/render).
 
 /** The global the view sets. */
 export const RENDER_SIGNAL = 'usualRender';

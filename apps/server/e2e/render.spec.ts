@@ -1,7 +1,8 @@
-// A preview link through the real Worker (`wrangler dev`): Claude, signed in for a person, makes
-// a page that reads a cell, then a preview link to it with `page.preview()` in a script. Opened in
-// a browser with no account, as an agent's own browser would, it shows the page alone, its
-// script running and reading the cell; a reload after a later change shows the change.
+// A preview link (decision 0028, AGENTS-PAGES-002) through the real Worker (`wrangler dev`):
+// Claude, signed in for a person, makes a page that reads a cell, then a preview link to it with
+// `page.preview()` in a script. Opened in a browser with no account, as an agent's own browser
+// would, it shows the page alone, its script running and reading the cell; a reload after a later
+// change shows the change.
 
 import { expect, type Page, test } from '@playwright/test';
 
