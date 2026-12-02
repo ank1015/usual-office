@@ -65,7 +65,9 @@ describe('a .docx as a workbook (DOCS-FILE-011)', () => {
     const sheets = workbook.sheets();
     expect(sheets.map((s) => [s.name, s.kind])).toEqual([['Word  report', 'doc']]);
     expect(bodyParagraphs(workbook.doc(sheets[0]?.id ?? '').blocks).length).toBeGreaterThan(0);
-    expect(opened?.note).toMatch(/^Left out: 1 picture, .*\. Kept as text: 1 table, /);
+    expect(opened?.note).toBe(
+      'Left out: 1 comment, 1 break. Kept as text: 1 text box, 2 tracked changes, 1 paragraph style.',
+    );
   });
 
   test('a file that is not one is not', () => {

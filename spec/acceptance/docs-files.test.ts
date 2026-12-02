@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { assert, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import {
   CoreError,
@@ -268,15 +268,18 @@ function word() {
 describe('[DOCS-FILE-006] what is read', () => {
   test("paragraphs in order, wherever they are, each with its look as Word's", () => {
     const { doc } = word();
-    const paragraphs = doc.blocks.map((block) => {
-      assert(block.kind === 'paragraph', `expected paragraph at ${block.id}`);
-      return block;
-    });
+    const paragraphs = doc.blocks.flatMap((block) =>
+      block.kind === 'paragraph'
+        ? [block]
+        : block.kind === 'table'
+          ? block.rows.flatMap((row) => row.cells.flatMap((cell) => cell.paragraphs))
+          : [],
+    );
     expect(paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'Project plan',
       'Goals',
       // A tab and a line break as spaces, the field's shown page number, no hidden text.
-      'We ship on time and well. Tab then break. Shaded marked page 3 of the plan, see the site.',
+      'We ship on time and well. Tab then break. Shaded marked page ￼ of the plan, see the site.￼',
       // The deletion tracked is not there, the insertion is.
       'Kept text, inserted.',
       'First point',
@@ -287,7 +290,7 @@ describe('[DOCS-FILE-006] what is read', () => {
       'My own style',
       'Cell A1',
       'Cell B1',
-      'After the table, with a box.',
+      'After the table, with a box.￼',
       'In the text box',
       'Said and done.',
       'Arial heading',
@@ -306,7 +309,9 @@ describe('[DOCS-FILE-006] what is read', () => {
       { text: 'well', italic: true, color: '#C00000' },
       { text: 'Shaded', highlight: '#FFDAB9' },
       { text: 'marked', highlight: '#00FF00' },
-      { text: 'the site', underline: true, color: '#0563C1' },
+      { text: '￼', object: { kind: 'page' } },
+      { text: 'the site', link: 'https://example.com/' },
+      { text: '￼', script: 'super', object: { kind: 'note', note: 'footnote1' } },
     ]);
     // A style none of the document's: Normal, with what it set as its own.
     expect(paragraphs[9]).toMatchObject({
@@ -341,8 +346,8 @@ describe('[DOCS-FILE-007] its lists and page', () => {
   test("the last section's page: A4, 1 inch margins", () => {
     const { doc } = word();
     expect(doc.page).toEqual({
-      headerDistance: 36,
-      footerDistance: 36,
+      headerDistance: 35.4,
+      footerDistance: 35.4,
       width: 595.3,
       height: 841.9,
       margins: { top: 72, right: 72, bottom: 72, left: 72 },
@@ -353,14 +358,14 @@ describe('[DOCS-FILE-007] its lists and page', () => {
 describe('[DOCS-FILE-008] what is left out, counted', () => {
   test('each kind of thing a document cannot hold', () => {
     expect(word().leftOut).toEqual({
-      pictures: 1,
-      tables: 1,
+      pictures: 0,
+      tables: 0,
       textBoxes: 1,
       equations: 0,
-      notes: 1,
+      notes: 0,
       comments: 1,
-      headersAndFooters: 1,
-      links: 1,
+      headersAndFooters: 0,
+      links: 0,
       trackedChanges: 2,
       breaks: 1,
       styles: 1,
@@ -524,6 +529,16 @@ test('[DOCS-FILE-012] table grid, merged cells and row settings survive Word', (
   });
 });
 
+test('[DOCS-FILE-012] each gallery style keeps its Word style name', () => {
+  using workbook = Workbook.fromDoc(DOC, 'Gallery', phaseThree);
+  for (const { name } of workbook.docTableStyles()) {
+    workbook.apply({ type: 'setTable', sheet: DOC, table: 'table', settings: { style: name } });
+    const bytes = workbook.docx(DOC);
+    expect(parts(bytes).get('word/styles.xml')).toContain('<w:name w:val="' + name + '"/>');
+    expect(docFromDocx(bytes).doc.blocks[2]).toMatchObject({ kind: 'table', style: name });
+  }
+});
+
 test('[DOCS-FILE-013] a picture uses the containing part’s relationships', () => {
   const files = savedParts();
   expect(files.get('word/header1.xml')).toContain('descr="A &amp; B"');
@@ -543,7 +558,7 @@ test('[DOCS-FILE-015] the section references its header and footer', () => {
   const files = savedParts();
   expect(files.get('word/document.xml')).toContain('<w:headerReference');
   expect(files.get('word/document.xml')).toContain('<w:footerReference');
-  expect(word().doc.header[0]?.runs).toEqual([{ text: 'Header' }]);
+  expect(word().doc.header?.[0]?.runs).toEqual([{ text: 'Header' }]);
 });
 
 test('[DOCS-FILE-016] page fields and the current display text of a cell', () => {
@@ -555,9 +570,25 @@ test('[DOCS-FILE-016] page fields and the current display text of a cell', () =>
       runs: [{ text: '￼', bold: true, object: { kind: 'cell', ref: 'Sheet1!A1' } }],
     },
   ]);
-  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=3+4' });
+  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=1/4' });
+  workbook.apply({
+    type: 'setFormat',
+    sheet: 'sheet-1',
+    range: { startRow: 0, startCol: 0, endRow: 0, endCol: 0 },
+    format: { numberFormat: { kind: 'percent' } },
+  });
+  const paragraph = docFromDocx(workbook.docx(DOC)).doc.blocks[0];
+  expect(paragraph?.kind === 'paragraph' && paragraph.runs).toEqual([
+    { text: '25.00%', bold: true },
+  ]);
+});
+
+test('[DOCS-FILE-016] a cell whose sheet has gone exports its reference error', () => {
+  using workbook = book([
+    { id: 'p1', style: 'Normal', runs: [{ text: '￼', object: { kind: 'cell', ref: 'Gone!A1' } }] },
+  ]);
   expect(docFromDocx(workbook.docx(DOC)).doc.blocks[0]).toMatchObject({
-    runs: [{ text: '7', bold: true }],
+    runs: [{ text: '#REF!' }],
   });
 });
 
@@ -568,7 +599,14 @@ test('[DOCS-FILE-017] notes, references and number formats', () => {
     expect(files.get('word/' + kind + 's.xml')).toContain('<w:' + kind + 'Ref/>');
   }
   expect([...files.values()].join('')).toContain('w:val="lowerRoman"');
-  expect(word().doc.notes[0]?.paragraphs[0]?.runs).toEqual([{ text: 'A note.' }]);
+  expect(word().doc.notes?.[0]?.paragraphs[0]?.runs).toEqual([{ text: 'A note.' }]);
+});
+
+test('[DOCS-FILE-017] a missing note is reported before saving', () => {
+  using workbook = book([
+    { id: 'p1', style: 'Normal', runs: [{ text: '￼', object: { kind: 'note', note: 'missing' } }] },
+  ]);
+  expect(() => workbook.docx(DOC)).toThrow(expect.objectContaining({ code: 'invalid_doc' }));
 });
 
 test('[DOCS-FILE-018] page decorations, break and distances', () => {
@@ -598,8 +636,9 @@ test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive
   using imported = Workbook.fromDoc(DOC, 'Report', first.doc);
   const doc = imported.doc(DOC);
   expect(doc.page).toEqual(phaseThree.page);
-  expect(doc.header[0]?.runs).toEqual(phaseThree.header?.[0]?.runs);
-  expect(doc.footer[0]?.runs).toEqual(phaseThree.footer?.[0]?.runs);
+  expect(doc.blocks[0]).toEqual({ ...phaseThree.blocks[0], id: doc.blocks[0]?.id });
+  expect(doc.header?.[0]?.runs).toEqual(phaseThree.header?.[0]?.runs);
+  expect(doc.footer?.[0]?.runs).toEqual(phaseThree.footer?.[0]?.runs);
   expect(doc.blocks[1]).toMatchObject({
     kind: 'toc',
     levels: 2,
