@@ -545,11 +545,14 @@ enum Content {
 /// A document's paragraphs, as the operations that make them; its page is the one every
 /// document has (no operation changes it yet).
 fn read_doc(workbook: &mut Workbook, sheet: String, doc: Doc) -> Result<(), Error> {
-    if doc.page != crate::LETTER {
+    // Any page a document can have, though this version gives every new one Letter: a later
+    // one sets it, and its files open here.
+    if !crate::doc::is_page(&doc.page) {
         return Err(invalid(
-            "a document's page is Letter, with 1 inch margins, in this version",
+            "a document's page has a width and height above 0, and margins 0 or more that leave room between them",
         ));
     }
+    workbook.set_doc_page(&sheet, doc.page).map_err(invalid)?;
     workbook
         .apply(Op::SetDoc {
             sheet,

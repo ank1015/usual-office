@@ -1254,9 +1254,8 @@ fn the_v20_fixture_keeps_its_documents() {
     refused(&|file| {
         file["sheets"][1].as_object_mut().unwrap().remove("doc");
     });
-    // Nor what operations could not make: another page, a paragraph ID twice, an unknown
-    // style, a line break in a paragraph, no paragraph.
-    refused(&|file| file["sheets"][1]["doc"]["page"]["width"] = serde_json::json!(595.0));
+    // Nor what operations could not make: a paragraph ID twice, an unknown style, a line
+    // break in a paragraph, no paragraph.
     refused(&|file| file["sheets"][1]["doc"]["paragraphs"][1]["id"] = serde_json::json!("p1"));
     refused(&|file| {
         file["sheets"][1]["doc"]["paragraphs"][1]["style"] = serde_json::json!("Heading 9");
@@ -1265,6 +1264,59 @@ fn the_v20_fixture_keeps_its_documents() {
         file["sheets"][1]["doc"]["paragraphs"][1]["runs"][0]["text"] = serde_json::json!("a\nb");
     });
     refused(&|file| file["sheets"][1]["doc"]["paragraphs"] = serde_json::json!([]));
+}
+
+#[test]
+fn a_document_opens_with_any_page_it_can_have() {
+    use serde_json::json;
+    use usual_core::{DocMargins, DocPage, LETTER};
+
+    let fixture = include_str!("fixtures/v20.json");
+    let with_page = |page: &serde_json::Value| {
+        let mut file: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        file["sheets"][1]["doc"]["page"] = page.clone();
+        file
+    };
+
+    // Any other page a document can have opens as it is, and is written again the same: A4
+    // with narrow margins, as a later version's page setup may give.
+    let a4 = DocPage {
+        width: 595.3,
+        height: 841.9,
+        margins: DocMargins {
+            top: 36.0,
+            right: 0.0,
+            bottom: 36.0,
+            left: 36.0,
+        },
+    };
+    let file = with_page(&serde_json::to_value(a4).unwrap());
+    let opened = file::from_json(&file.to_string()).unwrap();
+    assert_eq!(opened.doc("doc-1").unwrap().page, a4);
+    assert_eq!(opened.doc("doc-2").unwrap().page, LETTER);
+    let written: serde_json::Value = serde_json::from_str(&file::to_json(&opened)).unwrap();
+    assert_eq!(written, file);
+
+    // Not one that is not a page: no width or height, a margin below 0, margins that leave no
+    // room, a page without margins, or a length that is not a number.
+    for page in [
+        json!({ "width": 0.0, "height": 792.0, "margins": LETTER.margins }),
+        json!({ "width": 612.0, "height": -1.0, "margins": LETTER.margins }),
+        json!({ "width": 612.0, "height": 792.0,
+            "margins": { "top": -1.0, "right": 72.0, "bottom": 72.0, "left": 72.0 } }),
+        json!({ "width": 612.0, "height": 792.0,
+            "margins": { "top": 72.0, "right": 306.0, "bottom": 72.0, "left": 306.0 } }),
+        json!({ "width": 612.0, "height": 792.0,
+            "margins": { "top": 400.0, "right": 72.0, "bottom": 400.0, "left": 72.0 } }),
+        json!({ "width": 612.0, "height": 792.0 }),
+        json!({ "width": "612", "height": 792.0, "margins": LETTER.margins }),
+    ] {
+        let shown = with_page(&page).to_string();
+        assert!(
+            matches!(file::from_json(&shown), Err(Error::InvalidFile(_))),
+            "{shown}"
+        );
+    }
 }
 
 #[test]
