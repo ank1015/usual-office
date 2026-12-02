@@ -110,9 +110,11 @@ import {
   selectedPictureEnd,
   type PictureChange,
 } from './picture/edits.ts';
-import { choosePicture, pictureFiles, readPicture } from './picture/files.ts';
-import { pastedPictures } from './picture/pasted.ts';
+import { choosePicture, readPicture } from './picture/files.ts';
+import { mouseEditing } from './mouse.ts';
+import { dragEdit } from './dragEdit.ts';
 import { openPasteSpecial } from './TextMenu.tsx';
+import { pastedPictures } from './picture/pasted.ts';
 import { moveSelection } from './places.ts';
 import type { DocTextActions } from './ribbonState.ts';
 
@@ -798,6 +800,21 @@ export class DocController {
   ): () => void {
     this.#root = root;
     if (root === null || content === null) return () => undefined;
+    const detachMouse = mouseEditing(root, content, {
+      current: () => this.#current(),
+      selection: () => this.#selection(),
+      select: (at) => {
+        this.#keep(at);
+        this.focusText();
+      },
+      drop: (source, target, copy, table) =>
+        this.#on((index, _at, sheet) => {
+          const editor = this.#editor;
+          if (editor && docView().mode !== 'Viewing')
+            this.#perform(dragEdit(editor.workbook, sheet, index, source, target, copy, table));
+        }),
+      external: (data, place) => this.#externalDrop(data, place),
+    });
     const listen: [EventTarget, string, (e: never) => void][] = [
       [document, 'selectionchange', this.#selectionChanged],
       [root, 'beforeinput', this.#beforeInput],
@@ -809,9 +826,6 @@ export class DocController {
       [root, 'compositionend', this.#compositionEnd],
       [root, 'mousedown', this.#tripleClick],
       [root, 'mouseup', this.#selectionChanged],
-      [root, 'dragstart', (e: Event) => e.preventDefault()],
-      [content, 'dragover', this.#pictureDragOver],
-      [content, 'drop', this.#dropPictures],
       [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
@@ -820,6 +834,7 @@ export class DocController {
     return () => {
       for (const [target, type, run] of listen)
         target.removeEventListener(type, run as EventListener);
+      detachMouse();
       this.#root = null;
       this.#clipboardVersion++;
     };
@@ -1216,25 +1231,31 @@ export class DocController {
     if (data !== null) this.#pasteTransfer(data);
   };
 
-  readonly #pictureDragOver = (e: DragEvent) => {
-    if (!e.dataTransfer?.types.includes('Files')) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  };
-
-  readonly #dropPictures = (e: DragEvent) => {
-    e.preventDefault();
-    const root = this.#root;
-    if (root === null || e.dataTransfer === null) return;
-    const pictures = pictureFiles(e.dataTransfer);
-    if (pictures.length === 0) return;
-    const place = placeAtPoint(root, e.clientX, e.clientY);
-    if (place === undefined) return;
+  #externalDrop(data: DataTransfer, place: Place) {
+    if (docView().mode === 'Viewing') return;
+    const contents = fromDataTransfer(data, false);
+    const files = [...data.files].filter((f) => f.type === 'text/plain' || /\.txt$/i.test(f.name));
+    if (!files.length && !contents.html && !contents.text && !contents.pictures.length) return;
     const at = caretAt(place);
     this.#keep(at);
     this.focusText();
-    void this.#insertPictures(pictures, at);
-  };
+    if (!files.length) {
+      this.#paste(contents);
+      return;
+    }
+    const current = this.#bookmark(at);
+    void Promise.all(files.map((f) => f.text()))
+      .then((lines) => {
+        if (current()) this.#paste({ ...contents, text: lines.join('\n') });
+      })
+      .catch(() => {
+        if (current())
+          this.#editor?.setError({
+            operation: 'insertText',
+            message: 'The dropped text file could not be read.',
+          });
+      });
+  }
 
   readonly #compositionStart = () => {
     const at = this.#selection();
