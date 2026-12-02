@@ -4,6 +4,7 @@
 // what a paragraph shows of its style. No engine here: the host applies what these make.
 
 import type {
+  DocBlock,
   DocStyle,
   MarkChanges,
   Marks,
@@ -14,7 +15,20 @@ import type {
   Run,
 } from '@usual-office/core';
 
-import { type Block, CODE_FONT, normalRuns, paragraphKey, PLAIN_STYLES } from './markdown.ts';
+import { newCell } from './doc-tables.ts';
+import {
+  type Block,
+  type BodyBlock,
+  CODE_FONT,
+  type MarkdownBlock,
+  type MarkdownTable,
+  normalRuns,
+  type ObjectMarkdown,
+  paragraphInline,
+  paragraphKey,
+  PLAIN_STYLES,
+  tableMarkdown,
+} from './markdown.ts';
 import { align } from './pages.ts';
 
 export const textOf = (p: { runs?: Run[] }): string => (p.runs ?? []).map((r) => r.text).join('');
@@ -30,6 +44,7 @@ export const MARKS = [
   'size',
   'color',
   'highlight',
+  'link',
 ] as const;
 
 /** What a paragraph may set apart from its style. */
@@ -78,7 +93,7 @@ const mdOf = (m: Marks) =>
     m.font === CODE_FONT,
   ]
     .map(Number)
-    .join('');
+    .join('') + (m.link ?? '');
 
 /** A piece of a paragraph's text taken out (`from`…`to`) and `text` typed in its place. */
 type Hunk = { from: number; to: number; text: string; at: number };
@@ -146,6 +161,8 @@ export function textEdits(sheet: string, p: Paragraph, text: string, runs?: Run[
         if (want[key] === true) marks[key] = true;
         else delete marks[key];
       }
+      if (want.link === undefined) delete marks.link;
+      else marks.link = want.link;
       if (want.font === CODE_FONT) marks.font = CODE_FONT;
       else if (marks.font === CODE_FONT) delete marks.font;
     }
@@ -187,6 +204,7 @@ export function textEdits(sheet: string, p: Paragraph, text: string, runs?: Run[
       if ((want[key] === true) !== (have[key] === true))
         marks[key] = want[key] === true ? true : null;
     }
+    if (want.link !== have.link) marks.link = want.link ?? null;
     if ((want.font === CODE_FONT) !== (have.font === CODE_FONT)) {
       marks.font = want.font === CODE_FONT ? CODE_FONT : null;
     }
@@ -229,10 +247,12 @@ function likeness(old: ParagraphWords, next: ParagraphWords): number {
 type Candidate = { index: number; words: ParagraphWords };
 type WordIndex = Map<string, { candidates: Candidate[]; start: number }>;
 
-function indexWords(paragraphs: readonly Paragraph[], from: number, to: number): WordIndex {
+function indexWords(paragraphs: readonly BodyBlock[], from: number, to: number): WordIndex {
   const index: WordIndex = new Map();
   for (let i = from; i < to; i++) {
-    const words = wordsOf(paragraphs[i] ?? {});
+    const p = paragraphs[i];
+    if (p === undefined || p.kind === 'table' || p.kind === 'toc') continue;
+    const words = wordsOf(p);
     const candidate = { index: i, words };
     for (const word of words.counts.keys()) {
       const posting = index.get(word);
@@ -267,17 +287,60 @@ function firstSimilar(index: WordIndex, next: ParagraphWords, from: number, to: 
   return earliest;
 }
 
-/** A paragraph as written: the engine's, without its label. */
-function written(p: Paragraph): Paragraph {
-  const { label: _label, ...rest } = p;
-  return rest;
+function written(block: BodyBlock): BodyBlock {
+  if (block.kind === 'table') return block;
+  if (block.kind === 'toc') {
+    const { entries: _entries, ...toc } = block;
+    return toc;
+  }
+  const { label: _label, ...p } = block;
+  return p;
 }
 
-export type Written = {
-  /** The smallest operations that make the document `blocks`. */
+export function makeTable(block: MarkdownTable, width: number, newId: () => string) {
+  const count = block.align.length;
+  return {
+    kind: 'table' as const,
+    id: newId(),
+    columns: Array.from({ length: count }, () => width / count),
+    rows: block.rows.map((row, r) => ({
+      id: newId(),
+      ...(r === 0 ? { header: true } : {}),
+      cells: row.map((paragraphs, c) =>
+        newCell(
+          paragraphs.map((runs) => ({
+            style: 'Normal',
+            runs,
+            ...(block.align[c] === undefined ? {} : { align: block.align[c] }),
+          })),
+          newId,
+        ),
+      ),
+    })),
+  };
+}
+
+function makeBlock(block: MarkdownBlock, width: number, newId: () => string): BodyBlock {
+  if (block.kind === 'table') return makeTable(block, width, newId);
+  if (block.kind === 'toc') return { kind: 'toc', id: newId(), levels: 3 };
+  return { ...block, id: newId(), runs: normalRuns(block.runs) };
+}
+
+export function bodyKey(block: BodyBlock, objectAt?: ObjectMarkdown): string {
+  if (block.kind === 'toc') return '[TOC]';
+  if (block.kind === 'table') return tableMarkdown(block, objectAt);
+  return paragraphKey(block, paragraphInline(block, objectAt).trim());
+}
+
+export function engineBlock(block: BodyBlock): DocBlock {
+  return block.kind === 'table' || block.kind === 'toc' ? block : { ...block, kind: 'paragraph' };
+}
+
+type Written = {
   ops: Op[];
-  /** The document written whole, its paragraphs' IDs carried over: when `ops` do not make it. */
-  whole: Paragraph[];
+  whole: BodyBlock[];
+  /** A changed paragraph that writes objects whole uses setDoc, so its notes stay attached. */
+  replaceBody: boolean;
 };
 
 /**
@@ -288,18 +351,25 @@ export type Written = {
  */
 export function writeBlocks(
   sheet: string,
-  before: readonly Paragraph[],
-  blocks: readonly Block[],
+  before: readonly BodyBlock[],
+  blocks: readonly MarkdownBlock[],
   newId: () => string,
+  width = 468,
+  objectAt?: ObjectMarkdown,
 ): Written {
   const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
-  const oldKeys = before.map(paragraphKey);
-  const newKeys = wanted.map(paragraphKey);
+  const oldKeys = before.map((block) => bodyKey(block, objectAt));
+  const newKeys = wanted.map((block) =>
+    bodyKey(
+      makeBlock(block, width, () => ''),
+      objectAt,
+    ),
+  );
   const oldKeySet = new Set(oldKeys);
   const same = newKeys.some((key) => oldKeySet.has(key)) ? align(oldKeys, newKeys) : [];
   /** Each new block's old paragraph, and whether it is unchanged. */
   const pairs = new Map<number, { old: number; same: boolean }>();
-  const omittedBefore = new Map<number, Paragraph[]>();
+  const omittedBefore = new Map<number, BodyBlock[]>();
   const kept = new Set<number>();
   let lastOld = -1;
   let lastNew = -1;
@@ -309,7 +379,16 @@ export function writeBlocks(
     if (lastOld >= 0 && oi < before.length && from < oi && lastNew + 1 === ni) {
       const omitted = before.slice(from, oi);
       // The export leaves these out, even when the paragraphs on both sides survive.
-      if (omitted.every((p) => p.list === undefined && textOf(p) === '')) {
+      if (
+        omitted.every(
+          (p) =>
+            p.kind !== 'table' &&
+            p.kind !== 'toc' &&
+            !p.pageBreakBefore &&
+            p.list === undefined &&
+            textOf(p) === '',
+        )
+      ) {
         omittedBefore.set(ni, omitted);
         for (let o = from; o < oi; o++) kept.add(o);
       }
@@ -317,7 +396,9 @@ export function writeBlocks(
     if (from < oi && lastNew + 1 < ni) {
       const byWord = indexWords(before, from, oi);
       for (let n = lastNew + 1; n < ni && from < oi; n++) {
-        const o = firstSimilar(byWord, wordsOf(wanted[n] ?? {}), from, oi);
+        const next = wanted[n];
+        if (next === undefined || next.kind === 'table' || next.kind === 'toc') continue;
+        const o = firstSimilar(byWord, wordsOf(next), from, oi);
         if (o < oi) {
           pairs.set(n, { old: o, same: false });
           from = o + 1;
@@ -330,9 +411,10 @@ export function writeBlocks(
   }
 
   const ops: Op[] = [];
-  const whole: Paragraph[] = [];
+  const whole: BodyBlock[] = [];
+  let replaceBody = false;
   /** Paragraphs to put in, after the paragraph `after`. */
-  let pending: { after: string | undefined; paragraphs: Paragraph[] } | undefined;
+  let pending: { after: string | undefined; paragraphs: BodyBlock[] } | undefined;
   const inserts: Op[] = [];
   const flush = () => {
     if (pending !== undefined && pending.paragraphs.length > 0) {
@@ -358,10 +440,27 @@ export function writeBlocks(
         whole.push(written(old));
         return;
       }
-      ops.push(...textEdits(sheet, old, textOf(block), block.runs));
+      if (
+        old.kind === 'table' ||
+        old.kind === 'toc' ||
+        block.kind === 'table' ||
+        block.kind === 'toc'
+      ) {
+        throw new Error('Only paragraphs can match by their words.');
+      }
+      if (
+        (old.runs ?? []).some((r) => r.object !== undefined) ||
+        block.runs.some((r) => r.object !== undefined)
+      ) {
+        replaceBody = true;
+      } else {
+        ops.push(...textEdits(sheet, old, textOf(block), block.runs));
+      }
       const style = styleFor(old, block);
       const settings: ParagraphChanges = {};
       if (!sameList(old.list, block.list)) settings.list = block.list ?? null;
+      if (Boolean(old.pageBreakBefore) !== Boolean(block.pageBreakBefore))
+        settings.pageBreakBefore = block.pageBreakBefore ?? null;
       const changes = Object.keys(settings).length > 0;
       if (style !== old.style || changes) {
         ops.push({
@@ -372,14 +471,16 @@ export function writeBlocks(
           ...(changes ? { settings } : {}),
         });
       }
-      const next: Paragraph = { ...written(old), style, runs: normalRuns(block.runs) };
+      const { label: _label, ...original } = old;
+      const next: Paragraph = { ...original, style, runs: normalRuns(block.runs) };
+      if (block.pageBreakBefore) next.pageBreakBefore = true;
+      else delete next.pageBreakBefore;
       if (block.list === undefined) delete next.list;
       else if (!sameList(old.list, block.list)) next.list = block.list;
       whole.push(next);
       return;
     }
-    const made: Paragraph = { id: newId(), style: block.style, runs: normalRuns(block.runs) };
-    if (block.list !== undefined) made.list = block.list;
+    const made = makeBlock(block, width, newId);
     pending ??= { after: previous, paragraphs: [] };
     pending.paragraphs.push(made);
     whole.push(made);
@@ -389,23 +490,30 @@ export function writeBlocks(
   ops.push(...inserts);
   const removed = before.filter((_, o) => !kept.has(o)).map((p) => p.id);
   if (removed.length > 0) ops.push({ type: 'removeParagraphs', sheet, paragraphs: removed });
-  return { ops, whole };
+  return { ops, whole, replaceBody };
 }
 
-/** New paragraphs from blocks, each with a new ID. */
-export function paragraphsOf(blocks: readonly Block[], newId: () => string): Paragraph[] {
-  return blocks.map((block) => {
-    const p: Paragraph = { id: newId(), style: block.style, runs: normalRuns(block.runs) };
-    if (block.list !== undefined) p.list = block.list;
-    return p;
-  });
+export function newBlocks(
+  blocks: readonly MarkdownBlock[],
+  width: number,
+  newId: () => string,
+): BodyBlock[] {
+  return blocks.map((block) => makeBlock(block, width, newId));
 }
 
 /** Whether a document is as made: one empty paragraph. */
-export const isBlank = (paragraphs: readonly Paragraph[]) =>
-  paragraphs.length === 1 &&
-  textOf(paragraphs[0] ?? {}) === '' &&
-  paragraphs[0]?.list === undefined;
+export const isBlank = (blocks: readonly BodyBlock[]) => {
+  const first = blocks[0];
+  return (
+    blocks.length === 1 &&
+    first !== undefined &&
+    first.kind !== 'table' &&
+    first.kind !== 'toc' &&
+    !first.pageBreakBefore &&
+    textOf(first) === '' &&
+    first.list === undefined
+  );
+};
 
 // ─── Finding ────────────────────────────────────────────────────────────────────────────────
 

@@ -581,21 +581,31 @@ interface Doc extends Tab {
   paragraph(idOrIndex: string | number): Paragraph;
   /** Its paragraphs' text, joined by "\n". */
   readonly text: string;
-  /** All of it as Markdown (help("docs")): headings, lists, quotes, bold, italic… */
+  /** The body as Markdown (help("docs")), with tables, links, notes, contents and page breaks. */
   readonly markdown: string;
   /**
-   * Writes it whole, from Markdown. Paragraphs written as they were keep their IDs (and what
+   * Writes the body from Markdown. Blocks written as they were keep their IDs (and what
    * Markdown cannot say: alignment, colours); one whose text changed keeps its ID too.
    */
   setMarkdown(markdown: string): void;
   /**
-   * Puts the paragraphs `markdown` writes after a paragraph (its handle, ID or index), before
-   * one, or at the end; in a document of one empty paragraph (as made), in its place.
+   * Puts the blocks `markdown` writes after a paragraph (its handle, ID or index), before one,
+   * or at the end. Gives the inserted body paragraphs. Replaces the initial empty paragraph.
    */
-  insertMarkdown(
-    markdown: string,
-    options?: { after?: Paragraph | string | number; before?: Paragraph | string | number },
-  ): Paragraph[];
+  insertMarkdown(markdown: string, options?: DocPlacement): Paragraph[];
+  readonly page: DocPageSetup;
+  /** Changes only the given settings. Sizes and margins are in points. */
+  setPage(settings: DocPageSettings): void;
+  /** Repeating header as Markdown. Page fields read as {page} and {pages}. */
+  readonly header: string;
+  setHeader(markdown: string): void;
+  /** Repeating footer as Markdown. Page fields read as {page} and {pages}. */
+  readonly footer: string;
+  setFooter(markdown: string): void;
+  /** Body tables in order. */
+  readonly tables: DocTable[];
+  /** Inserts a nonempty rectangular grid of text. Newlines separate paragraphs in a cell. */
+  insertTable(rows: string[][], options?: DocTableOptions): DocTable;
   /** A paragraph at the end (Normal unless `style` is given); in a document as made, its first. */
   appendParagraph(text: string, options?: { style?: string }): Paragraph;
   /** Where `text` is, in any case unless `matchCase`; at most 1000. Text is found in one paragraph. */
@@ -613,6 +623,59 @@ interface Doc extends Tab {
   readonly styles: DocStyle[];
   /** What is in it, in short: its words, headings and first paragraphs. */
   describe(): DocDescription;
+}
+
+interface DocPlacement {
+  after?: Paragraph | string | number;
+  before?: Paragraph | string | number;
+}
+
+type DocPageSize = 'Letter' | 'Legal' | 'A4' | { width: number; height: number };
+
+interface DocMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+interface DocPageSetup {
+  /** A named size or custom dimensions in portrait order, in points. */
+  size: DocPageSize;
+  orientation: 'portrait' | 'landscape';
+  margins: DocMargins;
+  /** Hex or null for white. */
+  color: string | null;
+}
+
+interface DocPageSettings {
+  size?: DocPageSize;
+  orientation?: 'portrait' | 'landscape';
+  margins?: Partial<DocMargins>;
+  color?: string | null;
+}
+
+interface DocTableOptions extends DocPlacement {
+  /** Repeat the first row as the header. */
+  header?: boolean;
+  style?: string;
+  /** In points. Defaults to equal widths across the page's text area. */
+  widths?: number[];
+}
+
+interface DocTable {
+  readonly id: string;
+  /** Cell text across the grid. Merged cells occupy their top-left position. */
+  readonly rows: string[][];
+  readonly style: string;
+  readonly widths: number[];
+  /** Edits the cell covering this position. Newlines separate paragraphs. */
+  setCellText(row: number, column: number, text: string): void;
+  /** Indexes start at 0. Each change defaults to one row or column. */
+  insertRows(at: number, count?: number): void;
+  removeRows(at: number, count?: number): void;
+  insertColumns(at: number, count?: number): void;
+  removeColumns(at: number, count?: number): void;
 }
 
 interface Paragraph {
@@ -656,6 +719,10 @@ interface Paragraph {
   setFormat(format: ParagraphFormat): void;
   /** Marks on its text from `from` to `to`; null takes a mark out (back to its style's). */
   formatText(from: number, to: number, marks: TextMarks): void;
+  /** Links these offsets to a web address, mailto address or #paragraph-ID. Null clears it. */
+  setLink(from: number, to: number, url: string | null): void;
+  /** Inserts a live display value from one cell, with its sheet, such as "Data!B2". */
+  insertCellValue(at: number, address: string): void;
   /**
    * A paragraph after this one, as Enter at its end then typing: this one's style (after a
    * heading, Normal) and its list. With `style`, that style, in no list.
@@ -683,7 +750,15 @@ interface TextRange {
 /** A run of text and its marks; a mark left out is its paragraph's style's. */
 interface Run extends TextMarks {
   text: string;
+  /** Inline objects occupy one U+FFFC unit in text and offsets. */
+  object?: DocInlineObject;
 }
+
+type DocInlineObject =
+  | { kind: 'picture'; format: string; bytes: string; width: number; height: number; alt?: string }
+  | { kind: 'page' | 'pages' }
+  | { kind: 'cell'; ref: string }
+  | { kind: 'note'; note: string };
 
 /** Each part is optional; null takes it out (where marks are set). */
 interface TextMarks {
@@ -699,6 +774,7 @@ interface TextMarks {
   /** Hex: "#1F3763". */
   color?: string | null;
   highlight?: string | null;
+  link?: string | null;
 }
 
 /** Each part is optional; null takes it out. Points, except lineSpacing. */

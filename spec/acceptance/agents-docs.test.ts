@@ -51,14 +51,13 @@ test('[AGENTS-DOCS-014] links and both kinds of notes read and write as Markdown
     ['foot', '1'],
     ['end', 'i'],
   ]);
-  const count = ops('book').length;
   expect(
     await run(`${open}
     const doc = wb.doc('Report'); const md = doc.markdown; doc.setMarkdown(md); return md;`),
   ).toBe(
     '[Evidence](https://example.com)[^1] and more[^end-i].\n\n[^1]: **First**\n\n[^end-i]: Last',
   );
-  expect(ops('book')).toHaveLength(count);
+  expect(ops('book')).toEqual([]);
 });
 
 test('[AGENTS-DOCS-015] page setup is partial and the footer has live fields', async () => {

@@ -1,91 +1,75 @@
 # Writing a document
 
-A document is a tab of the workbook that is text in paragraphs, laid out on Letter pages as Word lays it out: a memo, a report, a plan, notes. Make one when the work is prose; keep numbers in sheets.
-
-```js
-const doc = wb.addDoc('Launch plan', { markdown }); // a new one, written from Markdown
-const memo = wb.doc('Memo'); // one that is there
-return memo.describe(); // start here: its words, headings and first paragraphs
-```
-
-Write it as Markdown, and change it as Markdown or a paragraph at a time:
-
-- `doc.markdown` reads it all; `doc.setMarkdown(md)` writes it all. Paragraphs written as they were stay as they are (with their comments and what Markdown cannot say, as a centred line or a colour), so read it, change the text, and write it back.
-- `doc.insertMarkdown(md, { after: paragraph })` (or `before`, or at the end) adds paragraphs; `doc.appendParagraph(text, { style })` one.
-- `doc.find(text)` gives text ranges to `replace`, `setFormat` or `delete`; `doc.replace(text, replacement, { all: true })` replaces each.
-- A paragraph: `text`, `style`, `list`, `runs`; `setText`, `insertText(at, text, marks)`, `appendText`, `setStyle('Heading 2')`, `setFormat({ align: 'center' })`, `formatText(from, to, { bold: true })`, `insertParagraphAfter(text)`, `delete()`.
-
-A paragraph is one line of text: it has no line breaks. A new line is a new paragraph.
-
-## Markdown, as a document has it
-
-| Markdown                                       | In the document                                     |
-| ---------------------------------------------- | --------------------------------------------------- |
-| `# …` to `###### …`                            | Heading 1 to Heading 6                              |
-| A paragraph (lines together, then a blank one) | Normal; its lines are joined by a space             |
-| `- …`, `* …`, `+ …`; `1. …`, `1) …`            | A bulleted or numbered list; indented, a level down |
-| `> …`                                          | Quote                                               |
-| `**bold**`, `*italic*`, `~~strike~~`           | Bold, italic, strikethrough                         |
-| `<u>underlined</u>`, `` `code` ``              | Underlined; code in Consolas                        |
-| `[text](url)`                                  | The text (links come later)                         |
-| ` ``` ` fenced code                            | A No Spacing paragraph per line, in Consolas        |
-| `---`, pictures, tables                        | Left out (page breaks, pictures, tables come later) |
-| `\*`                                           | The character itself                                |
-
-**Title, Subtitle and No Spacing have no Markdown.** They read as plain paragraphs, and stay as they are when `setMarkdown` writes the same text; set them on a paragraph: `doc.paragraph(0).setStyle('Title')`. Empty paragraphs are not in `markdown` either.
-
-## A document that looks finished
-
-- **Title and Subtitle at the top.** The first paragraph is the document's name, styled `Title`; under it a `Subtitle` with what it is, for whom or when ("Q3 review · Prepared for the board · March 2027"). Then the body.
-- **Structure with headings.** `Heading 1` for each part, `Heading 2` inside one; rarely deeper. Start each part with a heading, in order: never a Heading 3 straight under a Heading 1. A heading is a few words, no full stop.
-- **No fake headings.** A bold line is not a heading: people's navigation, a table of contents and readers of the file see only real ones. Make it a heading (`## Risks`), and keep bold for a few words inside a sentence that must not be missed.
-- **Short paragraphs.** One idea each, three to five sentences at most. The first sentence says the point.
-- **Lists for lists.** Steps in order are numbered; items in no order are bullets. Each item a line or two, all written the same way (all verbs, or all nouns), with no full stops on fragments. A list of one is a sentence.
-- **Spacing comes from the styles.** Each style has its space before and after: never put empty paragraphs between paragraphs or around headings, and never spaces to indent; nest a list item by its level.
-- **Consistent styles.** Use the styles for what they are (Quote for a quotation, not for a note); don't set fonts, sizes or colours on whole paragraphs. One emphasis: bold for what must not be missed, italic for a term or a title.
-- **Numbers from the sheets.** Quote a figure as the workbook has it, with its unit and format ("$1.2M", "31%"); a table of data belongs in a sheet, said in a sentence here.
-
-## Worked example
+Use a document for a memo, report or plan. Give it a title and subtitle, use headings in
+order, and keep figures that need to stay current in a sheet.
 
 ```js
 const wb = await workbooks.open(link);
-const total = wb.range('Summary!B2').text[0][0];
-const doc = wb.addDoc('Q3 review', {
-  markdown: `Q3 review
+const doc = wb.addDoc('Quarterly review', {
+  markdown: `Quarterly review
 
-Sales and costs, July to September 2027
+Prepared for the board · September 2027
 
-## Summary
+[TOC]
 
-Sales were **${total}**, ahead of plan for the second quarter running. Costs held flat.
+# Results
 
-## What went well
+Renewals rose to **94%**.[^source] Read the [release notes](https://example.com/releases).
 
-- The EU launch, two weeks early
-- Renewals at 94%
+| Region | Renewals |
+| --- | ---: |
+| EU | 94% |
+| APAC | 91% |
 
-## Next quarter
+\\pagebreak
 
-1. Hire two account managers
-2. Open the APAC price list
-3. Review the costs of support
+# Next quarter
 
-> We grew without adding cost. — Ada, finance`,
+1. Open the APAC price list.
+2. Review support costs.
+
+[^source]: Renewal figures come from the September close.`,
 });
 doc.paragraph(0).setStyle('Title');
 doc.paragraph(1).setStyle('Subtitle');
+doc.setPage({ size: 'A4', margins: { top: 54, bottom: 54 } });
+doc.setHeader('**Finance** · Quarterly review');
+doc.setFooter('Page {page} of {pages}');
 return doc.describe();
 ```
 
-Later changes go to the paragraph, or to the text found:
+## Read and revise
 
-```js
-const doc = wb.doc('Q3 review');
-doc.replace('two weeks early', 'three weeks early');
-const next = doc.paragraphs.find((p) => p.text === 'Next quarter');
-doc.insertMarkdown('Each of these has an owner and a date in the Plan sheet.', { after: next });
-const [first] = doc.find('94%');
-first.setFormat({ bold: true });
-```
+- `doc.markdown` reads the body. `doc.setMarkdown(md)` writes it back. Blocks that read the
+  same keep their IDs and settings, including paragraph formatting, table styles and widths.
+  `doc.insertMarkdown(md, { after: paragraph })` adds blocks and gives you its new paragraphs.
+- `doc.paragraph(0)` finds a body paragraph by index. Use `setStyle('Heading 2')`,
+  `setFormat({ align: 'center' })`, or `setLink(from, to, url)`. Pass `null` to clear the link.
+  `doc.find('94%')` gives ranges to format or replace. `doc.replace(old, next, { all: true })`
+  replaces every match.
+- `doc.tables[0].rows` reads the first table. `doc.tables[0].setCellText(1, 1, '95%')`
+  edits the second row and column. Use `insertRows`, `removeRows`, `insertColumns` and
+  `removeColumns` with a zero-based index and optional count.
+- Use `doc.insertTable(rows, options)` with a grid like `[['Item', 'Status'], ['Review', 'Done']]`.
+  Options include `header: true`, `style: 'Grid Table 4 - Accent 1'` and `widths: [180, 100]`
+  in points.
+- `const p = doc.appendParagraph('Sales to date: ')` followed by
+  `p.insertCellValue(p.text.length, 'Summary!B2')` keeps the figure live. Markdown reads
+  its current formatted value. Each inline object takes one character in paragraph offsets.
+- `doc.page` reads size, orientation, margins and color. `setPage` changes only what you give.
+  Sizes are `'Letter'`, `'Legal'`, `'A4'` or portrait dimensions `{ width, height }` in points.
+  Set `orientation: 'landscape'` for a wide page. Read repeating parts as `doc.header` and
+  `doc.footer`; set either to empty Markdown to clear it.
 
-Read back what you made (`doc.markdown`, or `describe()`), then tell the person what you wrote and where.
+## Markdown details
+
+- Write headings with `#` through `######`, lists with `-` or `1.`, and quotes with `>`.
+  Start a new paragraph with a blank line. Use `**bold**`, `*italic*`, `~~strike~~`,
+  `<u>underline</u>` and backticks for inline code.
+- Use `[TOC]` on its own line for live contents and `\pagebreak` on its own line before the
+  next page. Double the backslash in a JavaScript string, as in the example.
+- Put footnote definitions after the body. Use `[^end-source]` and `[^end-source]: …` for
+  endnotes. Indent additional note paragraphs by four spaces.
+- Pictures read as `![alt](picture:…)`. Keep the local reference when editing the same
+  document. Use `{page}` and `{pages}` in repeating parts, or escape the opening brace for
+  literal text. In the body, Markdown shows page fields counting explicit breaks.

@@ -752,6 +752,17 @@
     return wrap('Paragraph', new Paragraph(cx, { wb: ref.wb, tab: ref.tab, paragraph: id }));
   }
 
+  function docTableHandle(cx, ref, id) {
+    return wrap('DocTable', new DocTable(cx, { wb: ref.wb, tab: ref.tab, docTable: id }));
+  }
+
+  function bodyOptions(options) {
+    const o = Object.assign({}, options);
+    if (o.after !== undefined) o.after = placeOf(o.after);
+    if (o.before !== undefined) o.before = placeOf(o.before);
+    return o;
+  }
+
   function textRangeHandle(cx, ref, found) {
     return wrap(
       'TextRange',
@@ -794,12 +805,34 @@
       return callOf(this, 'doc.setMarkdown', [markdown]);
     }
     insertMarkdown(markdown, options) {
-      const o = Object.assign({}, options);
-      if (o.after !== undefined) o.after = placeOf(o.after);
-      if (o.before !== undefined) o.before = placeOf(o.before);
-      return callOf(this, 'doc.insertMarkdown', [markdown, o]).map((p) =>
+      return callOf(this, 'doc.insertMarkdown', [markdown, bodyOptions(options)]).map((p) =>
         paragraphHandle(this[CX], this[REF], p.id),
       );
+    }
+    get page() {
+      return callOf(this, 'doc.page');
+    }
+    setPage(options) {
+      return callOf(this, 'doc.setPage', [options]);
+    }
+    get header() {
+      return callOf(this, 'doc.header');
+    }
+    setHeader(markdown) {
+      return callOf(this, 'doc.setHeader', [markdown]);
+    }
+    get footer() {
+      return callOf(this, 'doc.footer');
+    }
+    setFooter(markdown) {
+      return callOf(this, 'doc.setFooter', [markdown]);
+    }
+    get tables() {
+      return callOf(this, 'doc.tables').map((t) => docTableHandle(this[CX], this[REF], t.id));
+    }
+    insertTable(rows, options) {
+      const made = callOf(this, 'doc.insertTable', [rows, bodyOptions(options)]);
+      return docTableHandle(this[CX], this[REF], made.id);
     }
     appendParagraph(text, options) {
       const made = callOf(this, 'doc.appendParagraph', [text, options]);
@@ -818,6 +851,39 @@
     }
     describe() {
       return callOf(this, 'doc.describe');
+    }
+  }
+
+  class DocTable extends Handle {
+    get id() {
+      return this[REF].docTable;
+    }
+    get rows() {
+      return callOf(this, 'docTable.rows');
+    }
+    get style() {
+      return callOf(this, 'docTable.style');
+    }
+    get widths() {
+      return callOf(this, 'docTable.widths');
+    }
+    setCellText(row, column, text) {
+      return callOf(this, 'docTable.setCellText', [row, column, text]);
+    }
+    insertRows(at, count) {
+      return callOf(this, 'docTable.insertRows', [at, count]);
+    }
+    removeRows(at, count) {
+      return callOf(this, 'docTable.removeRows', [at, count]);
+    }
+    insertColumns(at, count) {
+      return callOf(this, 'docTable.insertColumns', [at, count]);
+    }
+    removeColumns(at, count) {
+      return callOf(this, 'docTable.removeColumns', [at, count]);
+    }
+    toJSON() {
+      return { id: this[REF].docTable };
     }
   }
 
@@ -887,6 +953,12 @@
     }
     formatText(from, to, marks) {
       return callOf(this, 'paragraph.formatText', [from, to, marks]);
+    }
+    setLink(from, to, url) {
+      return callOf(this, 'paragraph.setLink', [from, to, url]);
+    }
+    insertCellValue(at, address) {
+      return callOf(this, 'paragraph.insertCellValue', [at, address]);
     }
     insertParagraphAfter(text, options) {
       const made = callOf(this, 'paragraph.insertParagraphAfter', [text, options]);

@@ -1,29 +1,57 @@
-// Documents as Markdown (spec/agents/docs.md, AGENTS-DOCS-003): what a script writes, made the
-// paragraphs of a document (`blocksOf`), and a document's paragraphs written as Markdown
-// (`docMarkdown`), each the other's inverse for what Markdown can say. No library: the engine's
-// paragraphs are few things (a style, a list, runs with five marks Markdown has), and what is
-// read is the same in the Worker, QuickJS and the app.
-//
-// What Markdown says and how it is kept:
-// - `#` … `######`: Heading 1–6. `> `: Quote. `-`, `*`, `+`, `1.`, `1)`: a list, its level by how
-//   far it is indented. Any other paragraph: Normal (Title, Subtitle and No Spacing are written
-//   as plain paragraphs: Markdown has no way to say them).
-// - `**bold**`, `*italic*` or `_italic_`, `~~strike~~`, `<u>underline</u>`, `` `code` `` (the
-//   font Consolas). A link `[text](url)` is its text; a picture `![alt](src)` is left out.
-// - Lines of one paragraph are one line of text, joined by a space (a paragraph has no line
-//   breaks); a line of only `---`, `***` or `___` is left out. A fenced code block is a paragraph
-//   per line, No Spacing, in Consolas. `\` before punctuation is that character.
+// Documents as Markdown (AGENTS-DOCS-003, 013 and 014).
+import type {
+  DocBlock,
+  DocObject,
+  DocTable,
+  Marks,
+  NumberingFormat,
+  Paragraph,
+  ParagraphAlign,
+  ParagraphList,
+  Run,
+} from '@usual-office/core';
 
-import type { Marks, NumberingFormat, Paragraph, ParagraphList, Run } from '@usual-office/core';
+import { tableGrid } from './doc-tables.ts';
 
+export const OBJECT = '\uFFFC';
+export const PAGE_BREAK = '\\pagebreak';
 /** The font code is written in, as Word's. */
 export const CODE_FONT = 'Consolas';
 
 /** A paragraph as Markdown makes it: no ID yet. */
-export type Block = { style: string; runs: Run[]; list?: ParagraphList };
+export type Block = {
+  kind?: 'paragraph';
+  style: string;
+  runs: Run[];
+  list?: ParagraphList;
+  pageBreakBefore?: boolean;
+};
+export type MarkdownTable = {
+  kind: 'table';
+  rows: Run[][][][];
+  align: (ParagraphAlign | undefined)[];
+};
+export type MarkdownBlock = Block | MarkdownTable | { kind: 'toc' };
+export type BodyBlock =
+  (Paragraph & { kind?: 'paragraph' }) | Exclude<DocBlock, { kind: 'paragraph' }>;
+export type ObjectMarkdown = (object: DocObject, paragraph: Paragraph, index: number) => string;
+
+type InlineOptions = {
+  pageFields?: boolean;
+  note?: (label: string) => DocObject | undefined;
+  picture?: (source: string) => DocObject | undefined;
+};
 
 /** The marks Markdown has. */
-type MdMarks = { bold?: true; italic?: true; strike?: true; underline?: true; code?: true };
+type MdMarks = {
+  bold?: true;
+  italic?: true;
+  strike?: true;
+  underline?: true;
+  code?: true;
+  link?: string;
+  object?: DocObject;
+};
 
 const PUNCTUATION = /^[!-/:-@[-`{-~]$/;
 const SPACE = /\s/;
@@ -42,6 +70,8 @@ function runOf(text: string, marks: MdMarks): Run {
   if (marks.underline) run.underline = true;
   if (marks.strike) run.strike = true;
   if (marks.code) run.font = CODE_FONT;
+  if (marks.link !== undefined) run.link = marks.link;
+  if (marks.object !== undefined) run.object = marks.object;
   return run;
 }
 
@@ -54,7 +84,10 @@ const sameMarks = (a: Marks, b: Marks) =>
   a.font === b.font &&
   a.size === b.size &&
   a.color === b.color &&
-  a.highlight === b.highlight;
+  a.highlight === b.highlight &&
+  a.link === b.link &&
+  a.object === undefined &&
+  b.object === undefined;
 
 /** Runs as the engine keeps them: none empty, none with the same marks as the one before. */
 export function normalRuns(runs: Run[]): Run[] {
@@ -177,6 +210,20 @@ function emphasized(inlines: Inline[], marks: MdMarks): Piece[] {
   return pieces;
 }
 
+/** The opening backtick run and its matching closing run, if present. */
+function codeAt(src: string, start: number) {
+  let length = 1;
+  while (src[start + length] === '`') length++;
+  const fence = '`'.repeat(length);
+  let close = src.indexOf(fence, start + length);
+  while (close !== -1 && src[close + length] === '`') {
+    let after = close + length;
+    while (src[after] === '`') after++;
+    close = src.indexOf(fence, after);
+  }
+  return { length, close };
+}
+
 /** `[text](url)` at `i` (at its `[`): where its text is, and where it ends. */
 function linkAt(src: string, i: number): { from: number; to: number; end: number } | undefined {
   let depth = 0;
@@ -184,7 +231,10 @@ function linkAt(src: string, i: number): { from: number; to: number; end: number
   for (; j < src.length; j++) {
     const c = src[j];
     if (c === '\\') j++;
-    else if (c === '[') depth++;
+    else if (c === '`') {
+      const { length, close } = codeAt(src, j);
+      j = (close === -1 ? j : close) + length - 1;
+    } else if (c === '[') depth++;
     else if (c === ']' && --depth === 0) break;
   }
   if (j >= src.length || src[j + 1] !== '(') return undefined;
@@ -200,6 +250,12 @@ function linkAt(src: string, i: number): { from: number; to: number; end: number
   return { from: i + 1, to: j, end: k + 1 };
 }
 
+function destination(src: string, link: { to: number; end: number }): string {
+  return src.slice(link.to + 2, link.end - 1).replace(/\\([!-/:-@[-`{-~])/g, '$1');
+}
+
+const NOTE_REF = /^\[\^([\w-]+)\]/;
+
 /**
  * The text from `i` to its `closer` (to the end when there is none), as pieces with their
  * marks; undefined when the closer is not there, so that its opener is text.
@@ -210,6 +266,7 @@ function span(
   closer: string | undefined,
   marks: MdMarks,
   depth: number,
+  options: InlineOptions,
 ): { end: number; pieces: Piece[] } | undefined {
   const inlines: Inline[] = [];
   let text = '';
@@ -233,17 +290,9 @@ function span(
       continue;
     }
     if (c === '`') {
-      let n = 1;
-      while (src[i + n] === '`') n++;
-      const fence = '`'.repeat(n);
-      let close = src.indexOf(fence, i + n);
-      while (close !== -1 && src[close + n] === '`') {
-        let after = close;
-        while (src[after] === '`') after++;
-        close = src.indexOf(fence, after);
-      }
+      const { length: n, close } = codeAt(src, i);
       if (close === -1) {
-        text += fence;
+        text += '`'.repeat(n);
         i += n;
         continue;
       }
@@ -257,7 +306,7 @@ function span(
       continue;
     }
     if (depth < MAX_DEPTH && src.startsWith('<u>', i)) {
-      const inner = span(src, i + 3, '</u>', { ...marks, underline: true }, depth + 1);
+      const inner = span(src, i + 3, '</u>', { ...marks, underline: true }, depth + 1, options);
       if (inner !== undefined) {
         flush();
         for (const piece of inner.pieces) inlines.push(piece);
@@ -275,17 +324,52 @@ function span(
       i += br[0].length;
       continue;
     }
+    if (options.pageFields && c === '{') {
+      const field = /^\{(pages?)\}/.exec(src.slice(i));
+      if (field !== null) {
+        flush();
+        inlines.push([
+          OBJECT,
+          { ...marks, object: { kind: field[1] === 'pages' ? 'pages' : 'page' } },
+        ]);
+        i += field[0].length;
+        continue;
+      }
+    }
     if (c === '!' && src[i + 1] === '[') {
       const picture = linkAt(src, i + 1);
       if (picture !== undefined) {
+        const object = options.picture?.(destination(src, picture));
+        if (object !== undefined) {
+          flush();
+          inlines.push([OBJECT, { ...marks, object }]);
+        }
         i = picture.end;
         continue;
       }
     }
     if (c === '[' && depth < MAX_DEPTH) {
-      const link = linkAt(src, i);
+      const ref = NOTE_REF.exec(src.slice(i));
+      const note = ref?.[1] === undefined ? undefined : options.note?.(ref[1]);
+      if (ref !== null && note !== undefined) {
+        flush();
+        inlines.push([OBJECT, { ...marks, object: note }]);
+        i += ref[0].length;
+        continue;
+      }
+      const link = marks.link === undefined ? linkAt(src, i) : undefined;
       if (link !== undefined) {
-        const inner = span(src.slice(link.from, link.to), 0, undefined, marks, depth + 1);
+        const inner = span(
+          src.slice(link.from, link.to),
+          0,
+          undefined,
+          {
+            ...marks,
+            link: destination(src, link),
+          },
+          depth + 1,
+          options,
+        );
         flush();
         for (const piece of inner?.pieces ?? []) inlines.push(piece);
         i = link.end;
@@ -298,7 +382,7 @@ function span(
       !SPACE.test(src[i + 2] ?? '') &&
       src.indexOf('~~', i + 2) !== -1
     ) {
-      const inner = span(src, i + 2, '~~', { ...marks, strike: true }, depth + 1);
+      const inner = span(src, i + 2, '~~', { ...marks, strike: true }, depth + 1, options);
       if (inner !== undefined && inner.pieces.length > 0) {
         flush();
         for (const piece of inner.pieces) inlines.push(piece);
@@ -322,15 +406,15 @@ function span(
 }
 
 /** A paragraph's text as Markdown writes it, as runs. */
-export function inlineOf(markdown: string): Run[] {
+export function inlineOf(markdown: string, options: InlineOptions = {}): Run[] {
   const text = markdown.replace(/[\t\n\r]/g, ' ').trim();
-  const pieces = span(text, 0, undefined, {}, 0)?.pieces ?? [];
+  const pieces = span(text, 0, undefined, {}, 0, options)?.pieces ?? [];
   return normalRuns(pieces.map(([t, marks]) => runOf(t, marks)));
 }
 
 type Open = { style: string; list?: ParagraphList; lines: string[] };
 
-function blockOf(open: Open): Block {
+function blockOf(open: Open, options: InlineOptions): Block {
   const text = open.lines
     .map((line, i) =>
       // A hard line break (a `\` at a line's end) is a space too.
@@ -338,7 +422,7 @@ function blockOf(open: Open): Block {
     )
     .map((line) => line.trim())
     .join(' ');
-  const block: Block = { style: open.style, runs: inlineOf(text) };
+  const block: Block = { style: open.style, runs: inlineOf(text, options) };
   if (open.list !== undefined) block.list = open.list;
   return block;
 }
@@ -348,46 +432,211 @@ const ITEM = /^( *)([-*+]|(\d{1,9})([.)]))(?:[ \t]+(.*))?$/;
 const RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-/** The paragraphs Markdown writes, in order. */
-export function markdownBlocks(markdown: string): Block[] {
-  const lines = markdown
+function sourceLines(markdown: string): string[] {
+  return markdown
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line) => line.replace(/\t/g, '    '));
-  const blocks: Block[] = [];
+}
+
+function fenceStart(line: string): string | undefined {
+  const fence = FENCE.exec(line)?.[1];
+  // A backtick fence's info string cannot itself contain backticks.
+  return fence?.startsWith('`') && line.trimStart().slice(fence.length).includes('`')
+    ? undefined
+    : fence;
+}
+
+function fenceEnd(line: string, fence: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.startsWith(fence) && [...trimmed].every((char) => char === fence[0]);
+}
+
+/** Read definitions first so references can precede them. Fenced examples stay literal. */
+export function markdownDefinitions(markdown: string) {
+  const lines = sourceLines(markdown);
+  const definitions = new Map<string, string[]>();
+  let fence: string | undefined;
+  const content: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (fence !== undefined) {
+      if (fenceEnd(line, fence)) fence = undefined;
+    } else {
+      fence = fenceStart(line);
+      const def = /^ {0,3}\[\^([\w-]+)\]: *(.*)$/.exec(line);
+      if (def?.[1] !== undefined) {
+        const paragraphs = [def[2] ?? ''];
+        while (lines[i + 1]?.startsWith('    ')) paragraphs.push(lines[++i]?.slice(4) ?? '');
+        if (!definitions.has(def[1])) definitions.set(def[1], paragraphs);
+        content.push('');
+        continue;
+      }
+    }
+    content.push(line);
+  }
+  return { content: content.join('\n'), definitions };
+}
+
+function pipeCells(line: string) {
+  const text = line.trim();
+  const cells = [''];
+  let pipes = 0;
+  let finalPipe = false;
+  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\||[^\\|]+|\\/g)) {
+    finalPipe = token === '|';
+    if (finalPipe) {
+      pipes++;
+      if (index !== 0) cells.push('');
+    } else {
+      cells[cells.length - 1] += token === '\\|' ? '|' : token;
+    }
+  }
+  if (finalPipe && text.length > 1) cells.pop();
+  return { cells: cells.map((cell) => cell.trim()), pipes };
+}
+
+function cellLines(text: string): string[] {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '`') {
+      const { length, close } = codeAt(text, i);
+      i = (close === -1 ? i : close) + length - 1;
+    } else if (text.slice(i, i + 4).toLowerCase() === '<br>') {
+      lines.push(text.slice(start, i));
+      i += 3;
+      start = i + 1;
+    }
+  }
+  lines.push(text.slice(start));
+  return lines;
+}
+
+function tableBoundary(line: string): boolean {
+  return (
+    line.trim() === '' ||
+    line.trim() === PAGE_BREAK ||
+    line.trim() === '[TOC]' ||
+    HEADING.test(line) ||
+    /^ {0,3}>/.test(line) ||
+    ITEM.test(line) ||
+    RULE.test(line) ||
+    fenceStart(line) !== undefined
+  );
+}
+
+function tableAt(lines: string[], at: number, options: InlineOptions) {
+  const first = lines[at] ?? '';
+  const second = lines[at + 1] ?? '';
+  if (
+    (!first.includes('|') && !second.includes('|')) ||
+    /^ {4}/.test(first) ||
+    /^ {4}/.test(second) ||
+    tableBoundary(first)
+  )
+    return undefined;
+  const { cells: header, pipes: headerPipes } = pipeCells(first);
+  const { cells: separator, pipes: delimiterPipes } = pipeCells(second);
+  if (
+    headerPipes + delimiterPipes === 0 ||
+    separator.length !== header.length ||
+    !separator.every((c) => /^:?-+:?$/.test(c))
+  )
+    return undefined;
+  const align = separator.map((c) =>
+    c.endsWith(':')
+      ? c.startsWith(':')
+        ? 'center'
+        : 'right'
+      : c.startsWith(':')
+        ? 'left'
+        : undefined,
+  );
+  const cells = (row: string[]) =>
+    header.map((_, i) => cellLines(row[i] ?? '').map((part) => inlineOf(part, options)));
+  const rows = [cells(header)];
+  let end = at + 2;
+  for (; end < lines.length; end++) {
+    const line = lines[end] ?? '';
+    if (tableBoundary(line)) break;
+    rows.push(cells(pipeCells(line).cells));
+  }
+  const block: MarkdownTable = { kind: 'table', rows, align };
+  return { block, end };
+}
+
+/** The blocks Markdown writes, in order. */
+export function markdownBlocks(
+  markdown: string,
+  options: InlineOptions & { paragraphsOnly?: boolean } = {},
+): MarkdownBlock[] {
+  const lines = sourceLines(markdown);
+  const blocks: MarkdownBlock[] = [];
+  let pageBreak = false;
+  const push = (block: Block) => {
+    if (pageBreak) block.pageBreakBefore = true;
+    pageBreak = false;
+    blocks.push(block);
+  };
+  const flushBreak = () => {
+    if (pageBreak) push({ style: 'Normal', runs: [] });
+  };
   let open: Open | undefined;
   /** The indents of the list items open, outermost first. */
   let indents: number[] = [];
   let fence: string | undefined;
   const end = () => {
-    if (open !== undefined) blocks.push(blockOf(open));
+    if (open !== undefined) push(blockOf(open, options));
     open = undefined;
   };
-  for (const line of lines) {
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? '';
     if (fence !== undefined) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith(fence) && /^[`~]+$/.test(trimmed) && trimmed[0] === fence[0]) {
+      if (fenceEnd(line, fence)) {
         fence = undefined;
         continue;
       }
       const text = line.replace(/[\r\n]/g, '');
-      blocks.push({ style: 'No Spacing', runs: text === '' ? [] : [{ text, font: CODE_FONT }] });
+      push({ style: 'No Spacing', runs: text === '' ? [] : [{ text, font: CODE_FONT }] });
       continue;
     }
     if (line.trim() === '') {
       end();
       continue;
     }
-    const fenced = FENCE.exec(line);
-    // A backtick fence's info string cannot itself contain backticks.
-    if (
-      fenced !== null &&
-      (fenced[0].includes('~') || !line.slice(fenced[0].length).includes('`'))
-    ) {
+    const fenced = fenceStart(line);
+    if (fenced !== undefined) {
       end();
       indents = [];
-      fence = fenced[1];
+      fence = fenced;
       continue;
+    }
+    if (!options.paragraphsOnly) {
+      if (line.trim() === PAGE_BREAK) {
+        end();
+        flushBreak();
+        pageBreak = true;
+        indents = [];
+        continue;
+      }
+      if (line.trim() === '[TOC]') {
+        end();
+        flushBreak();
+        blocks.push({ kind: 'toc' });
+        indents = [];
+        continue;
+      }
+      const table = tableAt(lines, at, options);
+      if (table !== undefined) {
+        end();
+        flushBreak();
+        blocks.push(table.block);
+        at = table.end - 1;
+        indents = [];
+        continue;
+      }
     }
     if (RULE.test(line)) {
       end();
@@ -398,9 +647,9 @@ export function markdownBlocks(markdown: string): Block[] {
     if (heading !== null) {
       end();
       indents = [];
-      blocks.push({
+      push({
         style: `Heading ${heading[1]?.length ?? 1}`,
-        runs: inlineOf(heading[2] ?? ''),
+        runs: inlineOf(heading[2] ?? '', options),
       });
       continue;
     }
@@ -452,19 +701,21 @@ export function markdownBlocks(markdown: string): Block[] {
     open.lines.push(line);
   }
   end();
+  flushBreak();
   return blocks;
 }
 
 // ─── Writing ────────────────────────────────────────────────────────────────────────────────
 
-type Segment = { text: string; marks: (keyof MdMarks)[]; code: boolean };
+type EmittedMark = 'underline' | 'strike' | 'bold' | 'italic';
+type Segment = { text: string; marks: EmittedMark[]; code: boolean; raw?: string | undefined };
 /** The order marks are opened in, outermost first. */
-const ORDER: (keyof MdMarks)[] = ['underline', 'strike', 'bold', 'italic'];
+const ORDER: EmittedMark[] = ['underline', 'strike', 'bold', 'italic'];
 const OPEN: Record<string, string> = { underline: '<u>', strike: '~~', bold: '**', italic: '*' };
 const CLOSE: Record<string, string> = { underline: '</u>', strike: '~~', bold: '**', italic: '*' };
 
 /** Text as Markdown reads it back as itself. */
-function escaped(text: string): string {
+export function escaped(text: string, inLink = false): string {
   let out = '';
   for (let i = 0; i < text.length; i++) {
     const c = text[i] ?? '';
@@ -475,6 +726,8 @@ function escaped(text: string): string {
       c === '*' ||
       c === '`' ||
       c === '[' ||
+      (inLink && c === ']') ||
+      (c === '{' && /^\{pages?\}/.test(text.slice(i))) ||
       (c === '_' && !(ALNUM.test(before) && ALNUM.test(after))) ||
       (c === '~' && (before === '~' || after === '~')) ||
       (c === '<' && (/[A-Za-z/]/.test(after) || text.startsWith(EMPHASIS_SEPARATOR, i))) ||
@@ -505,18 +758,54 @@ function codeSpan(text: string): string {
 }
 
 /** Runs as Markdown, with the marks it has. */
-export function inlineMarkdown(runs: Run[]): string {
+export function inlineMarkdown(
+  runs: Run[],
+  objectAt?: (object: DocObject, index: number) => string,
+): string {
+  let start = 0;
+  let out = '';
+  while (start < runs.length) {
+    let end = start + 1;
+    const link = runs[start]?.link;
+    while (end < runs.length && runs[end]?.link === link) end++;
+    const text = writeInline(runs.slice(start, end), start, objectAt, link !== undefined);
+    if (link === undefined || text.trim() === '') out += text;
+    else {
+      const url = link.replace(/[\\()]/g, '\\$&');
+      const leading = text.match(/^\s*/)?.[0] ?? '';
+      const trailing = text.match(/\s*$/)?.[0] ?? '';
+      out += `${leading}[${text.trim()}](${url})${trailing}`;
+    }
+    start = end;
+  }
+  return out;
+}
+
+function writeInline(
+  runs: Run[],
+  start: number,
+  objectAt: ((object: DocObject, index: number) => string) | undefined,
+  inLink: boolean,
+): string {
   const segments: Segment[] = [];
-  for (const run of runs) {
-    const marks = ORDER.filter((m) => run[m as 'bold'] === true);
+  for (const [index, run] of runs.entries()) {
+    const marks = ORDER.filter((m) => run[m] === true);
+    const raw = run.object === undefined ? undefined : objectAt?.(run.object, start + index);
+    if (raw === '') continue;
     const code = run.font === CODE_FONT;
     const last = segments.at(-1);
-    if (last !== undefined && last.code === code && last.marks.join() === marks.join()) {
+    if (
+      last !== undefined &&
+      last.raw === undefined &&
+      raw === undefined &&
+      last.code === code &&
+      last.marks.join() === marks.join()
+    ) {
       last.text += run.text;
-    } else segments.push({ text: run.text, marks, code });
+    } else segments.push({ text: run.text, marks, code, raw });
   }
   let out = '';
-  const stack: (keyof MdMarks)[] = [];
+  const stack: EmittedMark[] = [];
   /** White space after the last text, written once the marks around it are known. */
   let pending = '';
   for (const segment of segments) {
@@ -550,7 +839,7 @@ export function inlineMarkdown(runs: Run[]): string {
       opening += OPEN[m];
       stack.push(m);
     }
-    const body = segment.code ? codeSpan(core) : escaped(core);
+    const body = segment.raw ?? (segment.code ? codeSpan(core) : escaped(core, inLink));
     const gap = pending + lead;
     // A delimiter between punctuation inside the span and a word outside it needs a boundary.
     const separateClose =
@@ -583,12 +872,16 @@ function kindOf(p: { style: string; list?: ParagraphList | undefined }): string 
 }
 
 /** A paragraph as Markdown, apart from its list's numbers and indents: what says two are the same. */
-export function paragraphKey(p: {
-  style: string;
-  runs?: Run[];
-  list?: ParagraphList | undefined;
-}): string {
-  return `${kindOf(p)}|${inlineMarkdown(p.runs ?? [])}`;
+export function paragraphKey(
+  p: {
+    style: string;
+    runs?: Run[];
+    list?: ParagraphList | undefined;
+    pageBreakBefore?: boolean | undefined;
+  },
+  body = inlineMarkdown(p.runs ?? []),
+): string {
+  return `${p.pageBreakBefore === true ? PAGE_BREAK : ''}${kindOf(p)}|${body}`;
 }
 
 /** Styles Markdown writes as a plain paragraph. */
@@ -599,14 +892,51 @@ export const PLAIN_STYLES = new Set(['Normal', 'Title', 'Subtitle', 'No Spacing'
  * the document numbers them (spec/docs/engine.md), each level indented under the one before.
  * Empty paragraphs are left out.
  */
-export function docMarkdown(paragraphs: readonly Paragraph[]): string {
+export function paragraphInline(p: Paragraph, objectAt?: ObjectMarkdown): string {
+  return inlineMarkdown(
+    p.runs ?? [],
+    objectAt === undefined ? undefined : (object, index) => objectAt(object, p, index),
+  );
+}
+
+export function tableMarkdown(table: DocTable, objectAt?: ObjectMarkdown): string {
+  const align: (ParagraphAlign | undefined)[] = table.columns.map(() => undefined);
+  const rows = tableGrid(table, '', (cell, col, row) => {
+    if (row === 0) align[col] = cell.paragraphs[0]?.align;
+    return cell.paragraphs
+      .map((p) => paragraphInline(p, objectAt).trim().replace(/\|/g, '\\|'))
+      .join('<br>');
+  });
+  const delimiter = align.map((a) =>
+    a === 'center' ? ':---:' : a === 'left' ? ':---' : a === 'right' ? '---:' : '---',
+  );
+  rows.splice(1, 0, delimiter);
+  return rows.map((cells) => `| ${cells.join(' | ')} |`).join('\n');
+}
+
+export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkdown): string {
   const out: string[] = [];
   /** Each list level's count, and the column its text starts at. */
   let counts: number[] = [];
   let columns: number[] = [];
   let inList = false;
-  for (const p of paragraphs) {
-    const body = inlineMarkdown(p.runs ?? []);
+  const push = (line: string, tight = false) =>
+    out.push(out.length === 0 ? line : (tight ? '\n' : '\n\n') + line);
+  for (const p of blocks) {
+    if ('kind' in p && (p.kind === 'table' || p.kind === 'toc')) {
+      push(p.kind === 'table' ? tableMarkdown(p, objectAt) : '[TOC]');
+      counts = [];
+      columns = [];
+      inList = false;
+      continue;
+    }
+    if (p.pageBreakBefore === true) {
+      push(PAGE_BREAK);
+      counts = [];
+      columns = [];
+      inList = false;
+    }
+    const body = paragraphInline(p, objectAt);
     const list = p.list;
     if (list === undefined) {
       counts = [];
@@ -630,7 +960,7 @@ export function docMarkdown(paragraphs: readonly Paragraph[]): string {
       }
       columns[level] = indent + marker.length + 1;
       line = `${' '.repeat(indent)}${marker} ${escapedStart(body)}`.trimEnd();
-      out.push(inList ? `\n${line}` : out.length === 0 ? line : `\n\n${line}`);
+      push(line, inList);
       inList = true;
       continue;
     }
@@ -638,17 +968,17 @@ export function docMarkdown(paragraphs: readonly Paragraph[]): string {
     if (heading !== null) line = `${'#'.repeat(Number(heading[1]))} ${body}`.trimEnd();
     else if (p.style === 'Quote') line = `> ${escapedStart(body)}`;
     else line = escapedStart(body);
-    out.push(out.length === 0 ? line : `\n\n${line}`);
+    push(line);
     inList = false;
   }
   return out.join('');
 }
 
 /** One paragraph as Markdown, by itself: a list item unindented, with its own number. */
-export function paragraphMarkdown(p: Paragraph): string {
+export function paragraphMarkdown(p: Paragraph, objectAt?: ObjectMarkdown): string {
   const list = p.list;
-  if (list === undefined) return docMarkdown([p]);
-  const line = docMarkdown([{ ...p, list: { ...list, level: 0 } }]);
+  if (list === undefined) return docMarkdown([p], objectAt);
+  const line = docMarkdown([{ ...p, list: { ...list, level: 0 } }], objectAt);
   const number = list.kind === 'number' ? /^(\d+)[.)]$/.exec(p.label ?? '') : null;
-  return number === null ? line : line.replace(/^\d+/, number[1] ?? '1');
+  return number === null ? line : line.replace(/^\d+/m, number[1] ?? '1');
 }
