@@ -141,35 +141,40 @@ test('[DOCS-SUGGEST-005] Replace All is one reviewable change and Reject All res
   await expect(page.getByRole('article', { name: 'Suggestion' })).toHaveCount(1);
 });
 
-test.describe('shared comments', () => {
-  test.use({ baseURL: `http://localhost:${Number(process.env['PREVIEW_PORT'] ?? 4173) + 1}` });
-  test('[DOCS-COMMENT-002] a card follows its word onto another page and survives its deletion', async ({
-    page,
-    browser,
-  }) => {
-    const { guest, context } = await shared(page, browser, 'word');
-    await text(guest).press('End');
-    await guest.keyboard.press('ControlOrMeta+Alt+m');
-    const draft = guest.getByRole('textbox', { name: 'Comment', exact: true });
-    await draft.fill('Discuss');
-    await draft.press('ControlOrMeta+Enter');
-    const card = page.getByRole('dialog', { name: 'Comment', exact: true });
-    await expect(card).toContainText('Discuss');
-    const relativeY = () =>
-      card.evaluate((el) => {
-        const anchor =
-          document.querySelector('[aria-label="Document"]')?.getBoundingClientRect().top ?? 0;
-        return el.getBoundingClientRect().top - anchor;
-      });
-    const initial = await relativeY();
-    await text(guest).press('Control+Home');
-    await guest.keyboard.press('ControlOrMeta+Enter');
-    await expect.poll(relativeY).toBeGreaterThan(initial + 900);
-    await text(guest).press('ControlOrMeta+a');
-    await guest.keyboard.press('Backspace');
-    await expect(card).toContainText('The text this comment was on was deleted');
-    await context.close();
-  });
+test('[DOCS-COMMENT-002] a card follows its word onto another page and survives its deletion', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('word');
+  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other
+    .getByRole('tab', { name: 'Document1', exact: true })
+    .click({ position: { x: 8, y: 8 } });
+  await expect(paragraphs(other)).toHaveText(['word']);
+  await text(other).press('End');
+  await other.keyboard.press('ControlOrMeta+Alt+m');
+  const draft = other.getByRole('textbox', { name: 'Comment', exact: true });
+  await draft.fill('Discuss');
+  await draft.press('ControlOrMeta+Enter');
+  const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+  await expect(card).toContainText('Discuss');
+  const relativeY = () =>
+    card.evaluate((el) => {
+      const anchor =
+        document.querySelector('[aria-label="Document"]')?.getBoundingClientRect().top ?? 0;
+      return el.getBoundingClientRect().top - anchor;
+    });
+  const initial = await relativeY();
+  await text(other).press('Control+Home');
+  await other.keyboard.press('ControlOrMeta+Enter');
+  await expect.poll(relativeY).toBeGreaterThan(initial + 900);
+  await text(other).press('ControlOrMeta+a');
+  await other.keyboard.press('Backspace');
+  await expect(card).toContainText('The text this comment was on was deleted');
+  await other.close();
 });
 
 test('[DOCS-SUGGEST-004] start an empty header in Suggesting and reject its text', async ({
