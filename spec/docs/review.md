@@ -36,6 +36,16 @@ are.
 Comments and suggestions are kept in the file, and written to and read from .docx as Word's
 comments and tracked changes.
 
+### DOCS-SUGGEST-007: Making an edit as a suggestion
+
+`Workbook.suggestEdits(sheet, ops, { id, author, time })` gives the operations for making a
+document edit as a suggestion, without changing the workbook. Offsets in each input operation
+are those after the preceding ordinary edits. Typing keeps its formatting and marks an insertion.
+Deleting keeps the text marked as a deletion, except that deleting the same author's suggested
+insertion takes that text out. Splitting marks the start of the new paragraph as inserted.
+Joining marks the first paragraph's end as joined. A deletion across paragraphs suggests the
+text and every break it would take out. Formatting is applied as given.
+
 ## The app
 
 ### DOCS-COMMENT-002: Comments
