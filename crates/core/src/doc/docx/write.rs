@@ -1,7 +1,14 @@
 //! Writing a document as a .docx: the parts Word writes for one, each as Word would write it,
 //! so that Word, Google Docs and `LibreOffice` show it as the app does (DOCS-FILE-001 to 004).
 
-use std::collections::BTreeSet;
+mod objects;
+mod parts;
+mod table;
+use super::names::note_name;
+use crate::{DocBlock, DocTableStyle, NoteKind};
+pub(crate) use parts::write;
+use parts::{Stories, open_story};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{HALF_POINTS, HIGHLIGHTS, LINES, R, STYLE_IDS, TWIPS, W, units};
 use crate::doc::label::{self, LEVELS};
@@ -16,34 +23,11 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/rela
 const RELATIONSHIP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml";
 
-/// The document's Word file, whole.
-pub(crate) fn write(doc: &Doc, title: &str) -> Vec<u8> {
-    let lists = Lists::of(&doc.paragraphs().cloned().collect::<Vec<_>>());
-    let mut parts: Vec<(&str, Vec<u8>)> = vec![
-        ("[Content_Types].xml", content_types(!lists.nums.is_empty())),
-        ("_rels/.rels", package_relationships()),
-        ("docProps/core.xml", core(title)),
-        ("docProps/app.xml", app()),
-        ("word/document.xml", document(doc, &lists)),
-        ("word/styles.xml", styles_part()),
-    ];
-    if !lists.nums.is_empty() {
-        parts.push(("word/numbering.xml", numbering(&lists)));
-    }
-    parts.push(("word/settings.xml", settings()));
-    parts.push(("word/fontTable.xml", font_table(doc)));
-    parts.push((
-        "word/_rels/document.xml.rels",
-        document_relationships(!lists.nums.is_empty()),
-    ));
-    let mut out = zip::Writer::default();
-    for (name, bytes) in parts {
-        out.add(name, &bytes);
-    }
-    out.finish()
-}
-
-fn content_types(numbering: bool) -> Vec<u8> {
+fn content_types(
+    numbering: bool,
+    extra: &[(String, String)],
+    images: &BTreeSet<(&str, &str)>,
+) -> Vec<u8> {
     let mut x = xml::Writer::new();
     x.open(
         "Types",
@@ -66,6 +50,9 @@ fn content_types(numbering: bool) -> Vec<u8> {
         "Default",
         &[("Extension", "xml"), ("ContentType", "application/xml")],
     );
+    for (ext, mime) in images {
+        x.empty("Default", &[("Extension", ext), ("ContentType", mime)]);
+    }
     let mut overrides = vec![
         ("/word/document.xml", format!("{MAIN}.document.main+xml")),
         ("/word/styles.xml", format!("{MAIN}.styles+xml")),
@@ -82,6 +69,9 @@ fn content_types(numbering: bool) -> Vec<u8> {
     ];
     if numbering {
         overrides.push(("/word/numbering.xml", format!("{MAIN}.numbering+xml")));
+    }
+    for (part, kind) in extra {
+        x.empty("Override", &[("PartName", part), ("ContentType", kind)]);
     }
     for (part, kind) in &overrides {
         x.empty("Override", &[("PartName", part), ("ContentType", kind)]);
@@ -115,32 +105,6 @@ fn package_relationships() -> Vec<u8> {
         ),
         ("rId3", &app, "docProps/app.xml"),
     ])
-}
-
-fn document_relationships(numbering: bool) -> Vec<u8> {
-    let kinds = [
-        ("styles", "styles.xml"),
-        ("settings", "settings.xml"),
-        ("fontTable", "fontTable.xml"),
-        ("numbering", "numbering.xml"),
-    ];
-    let count = if numbering { 4 } else { 3 };
-    let list: Vec<(String, String, &str)> = kinds[..count]
-        .iter()
-        .enumerate()
-        .map(|(i, (kind, target))| {
-            (
-                format!("rId{}", i + 1),
-                format!("{RELATIONSHIP}/{kind}"),
-                *target,
-            )
-        })
-        .collect();
-    let list: Vec<(&str, &str, &str)> = list
-        .iter()
-        .map(|(id, kind, target)| (id.as_str(), kind.as_str(), *target))
-        .collect();
-    relationships(&list)
 }
 
 /// The document's properties: its title, the tab's name. No dates: the engine has no clock.
@@ -185,12 +149,28 @@ fn app() -> Vec<u8> {
 }
 
 /// Word 2013 and later's layout, not a compatibility mode for an older Word's.
-fn settings() -> Vec<u8> {
+fn settings(doc: &Doc) -> Vec<u8> {
     let mut x = xml::Writer::new();
     x.open("w:settings", &[("xmlns:w", W)]);
     x.empty("w:zoom", &[("w:percent", "100")]);
+    if doc.page.color.is_some() {
+        x.empty("w:displayBackgroundShape", &[]);
+    }
     x.empty("w:defaultTabStop", &[("w:val", "720")]);
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
+    for (kind, tag, fmt) in [
+        (NoteKind::Foot, "w:footnotePr", "decimal"),
+        (NoteKind::End, "w:endnotePr", "lowerRoman"),
+    ] {
+        if doc.notes.iter().any(|n| n.kind == kind) {
+            x.open(tag, &[]);
+            x.empty("w:numFmt", &[("w:val", fmt)]);
+            for id in ["-1", "0"] {
+                x.empty(&format!("w:{}", note_name(kind)), &[("w:id", id)]);
+            }
+            x.close(tag);
+        }
+    }
     x.open("w:compat", &[]);
     x.empty(
         "w:compatSetting",
@@ -212,7 +192,11 @@ fn font_table(doc: &Doc) -> Vec<u8> {
     for style in &all {
         fonts.insert(&style.font);
     }
-    for run in doc.paragraphs().flat_map(|p| &p.runs) {
+    for run in doc
+        .paragraphs()
+        .chain(doc.lists().flat_map(|(_, ps)| ps))
+        .flat_map(|p| &p.runs)
+    {
         if let Some(font) = &run.marks.font {
             fonts.insert(font);
         }
@@ -311,7 +295,7 @@ fn indent(x: &mut xml::Writer, left: Option<f64>, right: Option<f64>, first: Opt
 /// The styles, each with every part of its look given, so that an app reading it needs no
 /// defaults of its own; and the defaults, as Word's before 2023 (Calibri 11, 8 points after,
 /// 1.08 lines).
-fn styles_part() -> Vec<u8> {
+fn styles_part(doc: &Doc, table_styles: &[DocTableStyle]) -> Vec<u8> {
     let all = styles::all();
     let normal = &all[0];
     let mut x = xml::Writer::new();
@@ -358,6 +342,7 @@ fn styles_part() -> Vec<u8> {
     x.empty("w:semiHidden", &[]);
     x.empty("w:unhideWhenUsed", &[]);
     x.close("w:style");
+    table::styles(&mut x, doc, table_styles);
     x.close("w:styles");
     x.finish()
 }
@@ -368,15 +353,19 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle) {
         .iter()
         .find(|(ours, _, _)| *ours == style.name)
         .expect("every style has Word's name");
+    if id == "Hyperlink" {
+        x.open("w:style", &[("w:type", "character"), ("w:styleId", id)]);
+        x.empty("w:name", &[("w:val", word_name)]);
+        x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
+        x.open("w:rPr", &[]);
+        x.empty("w:color", &[("w:val", color_value(&style.color))]);
+        x.empty("w:u", &[("w:val", "single")]);
+        x.close("w:rPr");
+        x.close("w:style");
+        return;
+    }
     let normal = id == "Normal";
-    let mut attributes = vec![(
-        "w:type",
-        if id == "Hyperlink" {
-            "character"
-        } else {
-            "paragraph"
-        },
-    )];
+    let mut attributes = vec![("w:type", "paragraph")];
     if normal {
         attributes.push(("w:default", "1"));
     }
@@ -461,6 +450,23 @@ struct Lists {
 }
 
 impl Lists {
+    fn document(doc: &Doc) -> (Self, BTreeMap<String, (usize, u8)>) {
+        let mut lists = Self::default();
+        let mut by_id = BTreeMap::new();
+        let body = doc.paragraphs().cloned().collect::<Vec<_>>();
+        for ps in std::iter::once(body.as_slice()).chain(doc.lists().map(|(_, ps)| ps)) {
+            let group = Self::of(ps);
+            let offset = lists.nums.len();
+            for (p, list) in ps.iter().zip(group.of) {
+                if let Some((id, level)) = list {
+                    by_id.insert(p.id.clone(), (offset + id, level));
+                }
+            }
+            lists.nums.extend(group.nums);
+        }
+        (lists, by_id)
+    }
+
     /// Puts each list paragraph in a list of Word's whose count gives it the number the
     /// document's rule gives it (DOCS-MODEL-002): Word counts on through paragraphs in no list
     /// and between lists, where the document starts again. A paragraph goes in the latest list
@@ -594,15 +600,31 @@ fn level_element(x: &mut xml::Writer, level: u8, shows: &Shows, start: u64) {
     x.close("w:lvl");
 }
 
-fn document(doc: &Doc, lists: &Lists) -> Vec<u8> {
+fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
     let mut x = xml::Writer::new();
-    x.open("w:document", &[("xmlns:w", W), ("xmlns:r", R)]);
-    x.open("w:body", &[]);
-    for (paragraph, list) in doc.paragraphs().zip(&lists.of) {
-        paragraph_element(&mut x, paragraph, *list);
-    }
+    open_story(&mut x, "w:document");
     let page = &doc.page;
+    if let Some(color) = &page.color {
+        x.empty("w:background", &[("w:color", color_value(color))]);
+    }
+    x.open("w:body", &[]);
+    for block in &doc.blocks {
+        match block {
+            DocBlock::Paragraph(p) => paragraph_element(&mut x, p, stories, None),
+            DocBlock::Table(t) => table::write(&mut x, t, stories),
+            DocBlock::Toc(t) => objects::toc(&mut x, t),
+        }
+    }
     x.open("w:sectPr", &[]);
+    for (kind, name, tag, paragraphs) in [
+        ("header", "header1.xml", "w:headerReference", &doc.header),
+        ("footer", "footer1.xml", "w:footerReference", &doc.footer),
+    ] {
+        if !paragraphs.is_empty() {
+            let id = stories.rels.add(kind, name);
+            x.empty(tag, &[("w:type", "default"), ("r:id", &id)]);
+        }
+    }
     let mut size = vec![("w:w", twips(page.width)), ("w:h", twips(page.height))];
     if page.width > page.height {
         size.push(("w:orient", "landscape".to_owned()));
@@ -615,12 +637,15 @@ fn document(doc: &Doc, lists: &Lists) -> Vec<u8> {
         ("w:right", twips(margins.right)),
         ("w:bottom", twips(margins.bottom)),
         ("w:left", twips(margins.left)),
-        ("w:header", "720".to_owned()),
-        ("w:footer", "720".to_owned()),
+        ("w:header", twips(page.header_distance)),
+        ("w:footer", twips(page.footer_distance)),
         ("w:gutter", "0".to_owned()),
     ];
     let margins: Vec<(&str, &str)> = margins.iter().map(|(k, v)| (*k, v.as_str())).collect();
     x.empty("w:pgMar", &margins);
+    if let Some(border) = &page.border {
+        objects::page_border(&mut x, border);
+    }
     x.empty("w:cols", &[("w:space", "720")]);
     x.empty("w:docGrid", &[("w:linePitch", "360")]);
     x.close("w:sectPr");
@@ -631,10 +656,17 @@ fn document(doc: &Doc, lists: &Lists) -> Vec<u8> {
 
 /// A paragraph: its style, list and settings (in the order Word's schema has them), then its
 /// runs.
-fn paragraph_element(x: &mut xml::Writer, paragraph: &Paragraph, list: Option<(usize, u8)>) {
+fn paragraph_element<'a>(
+    x: &mut xml::Writer,
+    paragraph: &'a Paragraph,
+    stories: &mut Stories<'a>,
+    note: Option<NoteKind>,
+) {
+    let list = stories.lists.get(&paragraph.id).copied();
     x.open("w:p", &[]);
     let style = style_id(&paragraph.style);
     let sets = style != "Normal"
+        || paragraph.page_break_before.is_some()
         || list.is_some()
         || paragraph.space_before.is_some()
         || paragraph.space_after.is_some()
@@ -648,6 +680,7 @@ fn paragraph_element(x: &mut xml::Writer, paragraph: &Paragraph, list: Option<(u
         if style != "Normal" {
             x.empty("w:pStyle", &[("w:val", style)]);
         }
+        toggle(x, "w:pageBreakBefore", paragraph.page_break_before);
         if let Some((num, level)) = list {
             x.open("w:numPr", &[]);
             x.empty("w:ilvl", &[("w:val", &level.to_string())]);
@@ -671,8 +704,26 @@ fn paragraph_element(x: &mut xml::Writer, paragraph: &Paragraph, list: Option<(u
         }
         x.close("w:pPr");
     }
+    let bookmark = stories
+        .bookmarks
+        .get(paragraph.id.as_str())
+        .map(ToString::to_string);
+    if let Some(id) = &bookmark {
+        x.empty(
+            "w:bookmarkStart",
+            &[("w:id", id), ("w:name", &format!("Paragraph{id}"))],
+        );
+    }
+    if let Some(kind) = note {
+        x.open("w:r", &[]);
+        x.empty(&format!("w:{}Ref", note_name(kind)), &[]);
+        x.close("w:r");
+    }
     for run in &paragraph.runs {
-        run_element(x, run);
+        objects::run(x, run, stories);
+    }
+    if let Some(id) = &bookmark {
+        x.empty("w:bookmarkEnd", &[("w:id", id)]);
     }
     x.close("w:p");
 }
@@ -689,11 +740,12 @@ fn toggle(x: &mut xml::Writer, name: &str, on: Option<bool>) {
 /// A run, its marks in the order Word's schema has them. A highlight that is one of Word's
 /// colours is Word's highlight; any other is shading of that exact colour, which every app
 /// shows behind the text as a highlight is.
-fn run_element(x: &mut xml::Writer, run: &Run) {
-    x.open("w:r", &[]);
-    let marks: &Marks = &run.marks;
+fn run_properties(x: &mut xml::Writer, marks: &Marks) {
     if *marks != Marks::default() {
         x.open("w:rPr", &[]);
+        if marks.link.is_some() {
+            x.empty("w:rStyle", &[("w:val", "Hyperlink")]);
+        }
         if let Some(font) = &marks.font {
             fonts(x, font);
         }
@@ -741,8 +793,6 @@ fn run_element(x: &mut xml::Writer, run: &Run) {
         }
         x.close("w:rPr");
     }
-    x.leaf("w:t", &[("xml:space", "preserve")], &run.text);
-    x.close("w:r");
 }
 
 #[cfg(test)]
@@ -879,7 +929,7 @@ mod tests {
     }
 
     fn parts(doc: &Doc) -> Vec<(String, Element)> {
-        let bytes = write(doc, "Memo & co");
+        let bytes = write(doc, "Memo & co", &[]);
         let archive = Archive::new(&bytes).unwrap();
         archive
             .names()

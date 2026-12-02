@@ -2,6 +2,7 @@
 //! into one (`spec/docs/files.md`). What both sides share is here: Word's names for the styles,
 //! its highlight colours, and its units.
 
+mod names;
 mod read;
 mod write;
 
@@ -93,19 +94,19 @@ fn from_units(raw: f64, unit: f64) -> f64 {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocxLeftOut {
-    /// Pictures, shapes and charts.
+    /// Unsupported pictures, shapes and charts.
     pub pictures: u32,
     /// Tables: their text is kept, a paragraph for each paragraph of their cells, in order.
     pub tables: u32,
     /// Text boxes: their text is kept, after the paragraph they are in.
     pub text_boxes: u32,
     pub equations: u32,
-    /// Footnotes and endnotes, where they were.
+    /// Unresolved footnote and endnote references.
     pub notes: u32,
     pub comments: u32,
-    /// The headers and footers the document's sections have.
+    /// Section headers and footers that could not be retained.
     pub headers_and_footers: u32,
-    /// Links: their text is kept.
+    /// Unsupported links, with their text kept.
     pub links: u32,
     /// Insertions and deletions tracked: the document is read as if each was accepted.
     pub tracked_changes: u32,
@@ -144,6 +145,16 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<DocxRead, Error> {
     read(bytes)
 }
 
+fn resolve_cells(book: &Workbook, sheet: &str, p: &mut super::Paragraph) -> Result<(), Error> {
+    for run in &mut p.runs {
+        if let Some(super::DocObject::Cell { reference }) = &run.marks.object {
+            run.text = book.doc_text(sheet, reference)?;
+            run.marks.object = None;
+        }
+    }
+    Ok(())
+}
+
 impl Workbook {
     /// A document's Word file (.docx): its page, paragraphs, styles and lists, as Word writes
     /// them. The same document always gives the same bytes.
@@ -153,8 +164,23 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no tab has the ID, [`Error::NotADoc`] when it is not a
     /// document.
     pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, Error> {
-        let doc = self.doc_of(sheet)?;
-        Ok(write(doc, &self.sheet(sheet)?.name))
+        let mut doc = self.doc_of(sheet)?.clone();
+        for block in &mut doc.blocks {
+            if let crate::DocBlock::Paragraph(p) = block {
+                resolve_cells(self, sheet, p)?;
+            }
+        }
+        for (_, list) in doc.lists_mut() {
+            for p in list {
+                resolve_cells(self, sheet, p)?;
+            }
+        }
+        super::references::labels(&mut doc);
+        Ok(write(
+            &doc,
+            &self.sheet(sheet)?.name,
+            &self.doc_table_styles(),
+        ))
     }
 
     /// A new workbook whose one tab is a document: as a file opened as one is made, by applying
