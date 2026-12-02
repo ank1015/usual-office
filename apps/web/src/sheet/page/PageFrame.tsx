@@ -72,7 +72,7 @@ export function PageFrame({
   id: string;
   title: string;
   page: Page;
-  /** What the page says of itself: what failed, its height, when it settled (render_page's). */
+  /** What the page says of itself: what failed, its height, when it settled (the render view's). */
   onReport?: ((report: PageReport) => void) | undefined;
 }) {
   const editor = useEditor();

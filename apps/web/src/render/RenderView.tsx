@@ -1,9 +1,10 @@
-// A page alone, as render_page's browser opens it (decision 0024, `#/render/<key>`): the workbook
-// the key shows, read from the server (GET /api/render/<key>), opened in memory and never saved,
-// and its page in the frame the editor shows it in (`PageFrame`: the same policy, allowed sites
-// and bridge), across the whole window, with nothing else. Its changes are all refused. It says
-// when the page has settled, and what went wrong, in `window.usualRender`
-// (`@usual-office/core/render`), for the server to take the picture.
+// A page alone, as a preview link opens it (`page.preview()` in an agent's script,
+// `#/render/<key>`): the workbook the key shows, read from the server (GET /api/render/<key>) as
+// it is now, at every load, opened in memory and never saved, and its page in the frame the
+// editor shows it in (`PageFrame`: the same policy, allowed sites and bridge), across the whole
+// window, with nothing else. Its changes are all refused. It says when the page has settled, and
+// what went wrong, in `window.usualRender` (`@usual-office/core/render`), for whatever drives the
+// browser to read.
 
 import { type Page, Workbook } from '@usual-office/core';
 import {
@@ -28,14 +29,17 @@ declare global {
 
 type Opened = { workbook: Workbook; page: string };
 
-/** Tells the server, and keeps telling it: errors may come after the page settled. */
+/** Says it, and keeps saying it: errors may come after the page settled. */
 function signal(value: RenderSignal) {
   window[RENDER_SIGNAL] = value;
 }
 
+/** A key that is none, past its hour, or whose agent may no longer open the file: the API's 404. */
+const NOT_VALID = "This preview link has expired or isn't valid.";
+
 /** Why the page cannot be shown, from the API's answer. */
 async function failureOf(response: Response): Promise<string> {
-  if (response.status === 404) return 'The address is not one, or its minute is over.';
+  if (response.status === 404) return NOT_VALID;
   const body = (await response.json().catch(() => ({}))) as { error?: string };
   return `The server answered ${response.status}${body.error === undefined ? '' : ` (${body.error})`}.`;
 }
