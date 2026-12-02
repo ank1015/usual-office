@@ -2,7 +2,7 @@
 // marks and settings text and paragraphs show, their own or their style's. Pure: the engine's
 // `Doc` in, plain values out.
 
-import { bodyParagraphs } from '@usual-office/core';
+import { cellsBetween, type LocatedCell, readingOrder, TableGrid } from './table/grid.ts';
 import type {
   Doc,
   DocStyle,
@@ -40,9 +40,21 @@ export class DocIndex {
   readonly paragraphs: Paragraph[];
   readonly #at = new Map<string, number>();
 
+  readonly cells = new Map<string, LocatedCell>();
+  readonly tables = new Map<string, TableGrid>();
+
   constructor(doc: Doc) {
     this.doc = doc;
-    this.paragraphs = bodyParagraphs(doc.blocks);
+    this.paragraphs = readingOrder(doc.blocks);
+    for (const block of doc.blocks) {
+      if (block.kind !== 'table') continue;
+      const { kind: _kind, ...table } = block;
+      const grid = new TableGrid(table);
+      this.tables.set(block.id, grid);
+      for (const position of grid.cells) {
+        for (const p of position.cell.paragraphs) this.cells.set(p.id, { grid, position });
+      }
+    }
     for (const [i, paragraph] of this.paragraphs.entries()) this.#at.set(paragraph.id, i);
   }
 
@@ -68,6 +80,13 @@ export class DocIndex {
     return a.at === b.at ? 0 : a.at < b.at ? -1 : 1;
   }
 
+  cellRange(a: Place, b: Place) {
+    const first = this.cells.get(a.paragraph);
+    const last = this.cells.get(b.paragraph);
+    if (!first || first.grid !== last?.grid || first.position === last.position) return undefined;
+    return cellsBetween(first.grid, first.position, last.position);
+  }
+
   /** The selection's ends in the document's order. */
   ordered(selection: DocSelection): { start: Place; end: Place } {
     const { anchor, focus } = selection;
@@ -78,6 +97,8 @@ export class DocIndex {
 
   /** The paragraphs from the one `start` is in to the one `end` is in. */
   between(start: Place, end: Place): Paragraph[] {
+    const cells = this.cellRange(start, end);
+    if (cells) return cells.flatMap((p) => p.cell.paragraphs);
     const from = this.indexOf(start.paragraph);
     const to = this.indexOf(end.paragraph);
     return this.paragraphs.slice(from, to + 1);
@@ -89,10 +110,11 @@ export class DocIndex {
    */
   pieces(selection: DocSelection): { paragraph: Paragraph; from: number; to: number }[] {
     const { start, end } = this.ordered(selection);
+    const wholeCells = this.cellRange(start, end) !== undefined;
     return this.between(start, end).map((paragraph) => ({
       paragraph,
-      from: paragraph.id === start.paragraph ? start.at : 0,
-      to: paragraph.id === end.paragraph ? end.at : lengthOf(paragraph),
+      from: !wholeCells && paragraph.id === start.paragraph ? start.at : 0,
+      to: !wholeCells && paragraph.id === end.paragraph ? end.at : lengthOf(paragraph),
     }));
   }
 

@@ -1,5 +1,6 @@
 // Document carets follow the engine's insertion-point rules (DOCS-MODEL-007).
-import { bodyParagraphs, type Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core';
+import { readingOrder } from './table/grid.ts';
 
 import { type DocIndex, type DocSelection, type Place, samePlace, textOf } from './model.ts';
 
@@ -102,7 +103,7 @@ export function moveSelection(
         break;
       }
       case 'insertParagraphs': {
-        const paragraphs = bodyParagraphs(op.paragraphs);
+        const paragraphs = readingOrder(op.paragraphs);
         if (op.in !== undefined || (op.after != null && typeof op.after !== 'string')) break;
         order.splice(
           op.after == null ? 0 : order.indexOf(op.after) + 1,
@@ -127,7 +128,7 @@ export function moveSelection(
         break;
       }
       case 'setDoc': {
-        const paragraphs = bodyParagraphs('blocks' in op ? op.blocks : op.paragraphs);
+        const paragraphs = readingOrder('blocks' in op ? op.blocks : op.paragraphs);
         const next = new Map(paragraphs.map((p) => [p.id, textOf(p)]));
         move((p) => {
           const text = next.get(p.paragraph);

@@ -55,6 +55,8 @@ import {
   typeText,
   withPending,
 } from './edits.ts';
+import { locateCellParagraphs, measureFlow } from './table/pagination.ts';
+import { tableKey } from './table/keys.ts';
 import { paginate, sameLayout } from './layout.ts';
 import {
   caretAt,
@@ -674,6 +676,13 @@ export class DocController {
       e.stopPropagation();
     };
 
+    const tableMove = !mod && !e.altKey && tableKey(index, at, sheet, e, this.#root);
+    if (tableMove) {
+      done();
+      if ('ops' in tableMove) this.#perform(tableMove);
+      else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
+      return;
+    }
     if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
       done();
       act.setStyle(`Heading ${e.code.slice(5)}`);
@@ -934,7 +943,7 @@ export class DocController {
       }
       return lines;
     }
-    const measured = index.paragraphs.map((paragraph) => {
+    const measured = measureFlow(index, root, scale, (paragraph) => {
       const json = JSON.stringify(paragraph);
       let measure = this.#measures.get(paragraph.id);
       if (measure === undefined || measure.json !== json) {
@@ -961,7 +970,7 @@ export class DocController {
       const mine: PieceAt[] = [];
       for (const piece of at) {
         if (piece.line === 0) {
-          mine.push({ from: 0, margin: piece.margin, page: piece.page });
+          mine.push({ ...piece, from: 0 });
           continue;
         }
         let from = measure?.starts.get(piece.line);
@@ -975,6 +984,7 @@ export class DocController {
       next.set(id, mine);
       if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
     }
+    locateCellParagraphs(index, next);
     const result = { pieces: next, pages: laid.pages, splitParagraphs };
     if (samePieces(result, layout)) {
       this.#layouts = 0;
@@ -1041,7 +1051,7 @@ function plainLayout(x: PageLayout) {
     if (at.length === 1 && at[0]?.margin === 0 && at[0].page === 0) continue;
     pieces.set(
       id,
-      at.map((p) => ({ line: p.from, margin: p.margin, page: p.page })),
+      at.map((p) => ({ ...p, line: p.from })),
     );
   }
   return { pieces, pages: x.pages };

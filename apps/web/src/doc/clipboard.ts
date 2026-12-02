@@ -8,7 +8,13 @@
 import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
 import { cssFontName } from './font.ts';
-import { deleteRange, type Edit, settingsOf, splitParagraphOps } from './edits.ts';
+import {
+  deleteRange,
+  replacementStart,
+  type Edit,
+  settingsOf,
+  splitParagraphOps,
+} from './edits.ts';
 import {
   caretAt,
   type DocIndex,
@@ -163,11 +169,13 @@ export function paste(
   const first = paragraphs[0];
   const last = paragraphs.at(-1);
   if (first === undefined || last === undefined) return undefined;
-  const { start, end } = index.ordered(selection);
+  const range = index.ordered(selection);
+  const { end } = range;
+  const start = replacementStart(index, range.start, end);
   const into = index.paragraph(start.paragraph);
   if (into === undefined) return undefined;
   const caretMarks = marksAt(into, start.at);
-  const ops = deleteRange(index, sheet, start, end);
+  const ops = deleteRange(index, sheet, range.start, end);
 
   /** Puts a paragraph's runs in `paragraph` from `at`, giving where they end. */
   const insertRuns = (paragraph: string, at: number, runs: readonly Run[]) => {

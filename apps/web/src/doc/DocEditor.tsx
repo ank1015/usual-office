@@ -11,6 +11,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../sheet/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
 import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { TableBlock } from './table/TableBlock.tsx';
+import { tablePages } from './table/pagination.ts';
 import { DocPages } from './DocPages.tsx';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
@@ -57,6 +59,7 @@ export function DocEditor() {
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
   const styleList = useMemo(() => workbook.docStyles(), [workbook]);
+  const tableStyles = useMemo(() => workbook.docTableStyles(), [workbook]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
 
   useLayoutEffect(() => {
@@ -98,7 +101,24 @@ export function DocEditor() {
   );
 
   if (doc === undefined || index === undefined) return null;
-  const pieces = index.paragraphs.flatMap((paragraph) => {
+  const pieces = doc.blocks.flatMap((paragraph) => {
+    if (paragraph.kind === 'toc') return [];
+    if (paragraph.kind === 'table') {
+      const grid = index.tables.get(paragraph.id);
+      if (!grid) return [];
+      const look = tableStyles.find((s) => s.name === (paragraph.style ?? 'Table Grid'));
+      return tablePages(paragraph, layout.pieces).map((part) => (
+        <TableBlock
+          key={paragraph.id + ':' + part.start}
+          grid={grid}
+          part={part}
+          look={look}
+          styles={styles}
+          redrawn={redrawn}
+          selected={selected}
+        />
+      ));
+    }
     const style = styleOf(styles, paragraph);
     const json = JSON.stringify(paragraph);
     const again = redrawn.get(paragraph.id) ?? 0;
@@ -154,7 +174,13 @@ export function DocEditor() {
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={root} index={index} layout={layout} />
       </DocPages>
-      <DocPrintPages index={index} styles={styles} layout={layout} page={doc.page} />
+      <DocPrintPages
+        tableStyles={tableStyles}
+        index={index}
+        styles={styles}
+        layout={layout}
+        page={doc.page}
+      />
       {view.reader ? (
         <ImmersiveReader
           index={index}

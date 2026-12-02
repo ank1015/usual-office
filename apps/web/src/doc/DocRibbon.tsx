@@ -10,6 +10,9 @@ import { DocReview, DocViewRibbon } from './DocReviewView.tsx';
 import { DocInsert } from './insert/DocInsert.tsx';
 import type { DocRibbonProps } from './ribbonState.ts';
 
+import { TableDesign, TableLayout } from './table/TableRibbon.tsx';
+import { useDocView } from './docState.ts';
+
 const TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: DocHome },
   { name: 'Insert', Commands: DocInsert },
@@ -19,10 +22,18 @@ const TABS: readonly RibbonTabSpec[] = [
   { name: 'View', Commands: DocViewRibbon },
 ];
 
+const TABLE_TABS = [
+  ...TABS,
+  { name: 'Table Design', Commands: TableDesign },
+  { name: 'Table Layout', Commands: TableLayout },
+];
+
 export function DocRibbon(props: DocRibbonProps) {
+  const { index, selection } = useDocView();
+  const inside = selection && index?.cells.has(selection.focus.paragraph);
   return (
     <DocRibbonContext value={props}>
-      <Ribbon tabs={TABS} />
+      <Ribbon tabs={inside ? TABLE_TABS : TABS} />
     </DocRibbonContext>
   );
 }
