@@ -47,10 +47,6 @@
   // The OAuth provider's clients, grants and tokens (decision 0014). A deploy binds it only when
   // it is set up (OAUTH_KV_ID); without it, agents use agent links only.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local" }],
-  // Cloudflare's Browser Rendering, which render_page opens the app in (src/render, decision
-  // 0024). A deploy binds it only when it is set up (BROWSER_RENDERING); locally, wrangler runs a
-  // Chrome of its own for it.
-  "browser": { "binding": "BROWSER" },
   // A file's room, which orders its changes and keeps them, in its own SQLite storage. A class
   // is added, renamed or removed only by a new migration here, after the others, never by
   // editing one: wrangler deploy applies them.

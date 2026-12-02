@@ -37,7 +37,6 @@
         "wrangler",
         "@cloudflare/workers-types",
         "@cloudflare/workers-oauth-provider",
-        "@cloudflare/puppeteer",
         "@modelcontextprotocol/server",
         "@modelcontextprotocol/client",
         "quickjs-emscripten-core",
