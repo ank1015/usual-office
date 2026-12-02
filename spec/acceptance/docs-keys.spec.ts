@@ -366,6 +366,31 @@ test('[DOCS-KEY-007] vertical movement crosses columns with its horizontal posit
     ]);
 });
 
+test('[DOCS-KEY-007] a short first line in the next column preserves the preferred position', async ({
+  page,
+}) => {
+  await seed(page, ['Alpha textX', 'Alpha text']);
+  await at(page, 0, 10);
+  await ribbon(page, 'Layout').click();
+  await choose(page, 'Columns', 'Two');
+  await choose(page, 'Breaks', 'Column');
+  await at(page, 0, 4);
+  await key(page, 'Shift+ArrowDown');
+  await expect
+    .poll(() => selection(page))
+    .toEqual([
+      [0, 4],
+      [1, 1],
+    ]);
+  await key(page, 'Shift+ArrowDown');
+  await expect
+    .poll(() => selection(page))
+    .toEqual([
+      [0, 4],
+      [2, 4],
+    ]);
+});
+
 test('[DOCS-KEY-008] ribbon, dialog, tab and insert actions return the writing position', async ({
   page,
 }) => {
