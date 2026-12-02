@@ -80,7 +80,7 @@ fn page_of(section: &Element) -> Option<DocPage> {
             .and_then(|e| number(e, name))
             .map_or(default, |twips| from_units(twips.abs(), TWIPS))
     };
-    let page = DocPage {
+    let mut page = DocPage {
         width: length(size, "w", LETTER.width),
         height: length(size, "h", LETTER.height),
         margins: DocMargins {
@@ -94,6 +94,36 @@ fn page_of(section: &Element) -> Option<DocPage> {
         border: parts::border(section),
         ..LETTER
     };
+    if let Some(cols) = section.child(W, "cols") {
+        let count = integer(cols, "num")
+            .and_then(|n| u8::try_from(n).ok())
+            .unwrap_or(1);
+        let unequal = matches!(cols.attr(W, "equalWidth"), Some("0" | "false" | "off"));
+        let columns = crate::DocColumns {
+            count,
+            spacing: length(
+                if unequal {
+                    cols.child(W, "col")
+                } else {
+                    Some(cols)
+                },
+                "space",
+                36.0,
+            ),
+            widths: unequal.then(|| {
+                cols.elements()
+                    .filter(|e| e.is(W, "col"))
+                    .map(|e| length(Some(e), "w", 0.0))
+                    .collect()
+            }),
+            line: matches!(cols.attr(W, "sep"), Some("1" | "true" | "on")).then_some(true),
+        };
+        if cols.attr(W, "num").is_some()
+            && columns.fits(page.width - page.margins.left - page.margins.right)
+        {
+            page.columns = Some(columns);
+        }
+    }
     is_page(&page).then_some(page)
 }
 
@@ -779,6 +809,8 @@ struct Building<'a> {
     place: crate::DocPlace,
     runs: Vec<Run>,
     boxes: Vec<&'a Element>,
+    preceding: Vec<(String, Vec<Run>, bool)>,
+    column_break: bool,
 }
 
 impl Reader {
@@ -957,6 +989,8 @@ impl Reader {
             },
             runs: Vec::new(),
             boxes: Vec::new(),
+            preceding: Vec::new(),
+            column_break: false,
         };
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
@@ -1050,17 +1084,32 @@ impl Reader {
         };
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
-        self.last_place = Some(building.place);
-        text::normalize(&mut building.runs);
-        paragraph.runs = building.runs;
-        crate::doc::blocks::upgrade_literal_runs(&mut paragraph);
-        self.paragraphs.push(paragraph);
-        self.contexts.push((
+        let context = (
             style_id
                 .or(self.styles.default_paragraph.as_deref())
                 .map(str::to_owned),
             direct.contextual.or(style_para.contextual).unwrap_or(false),
+        );
+        self.last_place = Some(building.place.clone());
+        building.preceding.push((
+            building.place.paragraph,
+            building.runs,
+            building.column_break,
         ));
+        for (id, mut runs, column_break) in building.preceding {
+            let mut part = paragraph.clone();
+            if id != paragraph.id {
+                part.page_break_before = None;
+                part.inserted = None;
+            }
+            part.id = id;
+            part.column_break_before = column_break.then_some(true);
+            text::normalize(&mut runs);
+            part.runs = runs;
+            crate::doc::blocks::upgrade_literal_runs(&mut part);
+            self.paragraphs.push(part);
+            self.contexts.push(context.clone());
+        }
         for text_box in building.boxes {
             self.left_out.text_boxes += 1;
             self.blocks(text_box);
@@ -1255,7 +1304,23 @@ impl Reader {
                 }
                 "tab" | "ptab" | "cr" if shown => text.push(' '),
                 "br" if shown => match e.attr(W, "type") {
-                    Some("page" | "column") => self.left_out.breaks += 1,
+                    Some("column") => {
+                        building.flush(text, marks);
+                        if building.place.at > 0 || building.column_break {
+                            let id = std::mem::replace(
+                                &mut building.place.paragraph,
+                                self.paragraph_id(),
+                            );
+                            building.preceding.push((
+                                id,
+                                std::mem::take(&mut building.runs),
+                                building.column_break,
+                            ));
+                            building.place.at = 0;
+                        }
+                        building.column_break = true;
+                    }
+                    Some("page") => self.left_out.breaks += 1,
                     _ => text.push(' '),
                 },
                 "noBreakHyphen" if shown => text.push('-'),

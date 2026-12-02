@@ -67,6 +67,7 @@ pub(super) fn overlapping_settings(op: &Op, past: &Op) -> Option<Vec<Op>> {
                 margins,
                 color,
                 border,
+                columns,
                 header_distance,
                 footer_distance
             );

@@ -3,6 +3,43 @@ use super::{DocMargins, DocPage, DocPictureSize};
 use crate::{CellRef, Change, Error, ImageFormat, Workbook};
 use serde::{Deserialize, Serialize};
 
+/// Text columns in reading order. Widths share the space left after the gutters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocColumns {
+    pub count: u8,
+    pub spacing: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widths: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<bool>,
+}
+
+impl DocColumns {
+    pub(super) fn fits(&self, width: f64) -> bool {
+        (1..=45).contains(&self.count)
+            && self.spacing.is_finite()
+            && self.spacing >= 0.0
+            && self.spacing * f64::from(self.count - 1) < width
+            && self.widths.as_ref().is_none_or(|ws| {
+                ws.len() == usize::from(self.count)
+                    && ws.iter().all(|w| w.is_finite() && *w > 0.0)
+                    && ws.iter().sum::<f64>().is_finite()
+            })
+    }
+}
+
+impl super::Doc {
+    pub(crate) fn has_columns(&self) -> bool {
+        self.page.columns.is_some()
+            || self
+                .all_paragraphs()
+                .any(|p| p.column_break_before.is_some())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -146,6 +183,9 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
     [p.header_distance, p.footer_distance]
         .iter()
         .all(|x| x.is_finite() && *x >= 0.0)
+        && p.columns
+            .as_ref()
+            .is_none_or(|c| c.fits(p.width - p.margins.left - p.margins.right))
         && p.color
             .as_ref()
             .is_none_or(|s| crate::format::valid_color(s))
@@ -184,6 +224,9 @@ pub struct DocPageChanges {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub border: Change<DocBorder>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub columns: Change<DocColumns>,
 }
 
 impl DocPageChanges {
@@ -204,6 +247,7 @@ impl DocPageChanges {
         if let Some(value) = self.footer_distance {
             p.footer_distance = value;
         }
+        self.columns.apply_to(&mut p.columns);
         self.color.apply_to(&mut p.color);
         self.border.apply_to(&mut p.border);
         if !super::is_page(&p)
@@ -231,6 +275,11 @@ impl DocPageChanges {
                 Change::Keep
             } else {
                 p.color.clone().map_or(Change::Clear, Change::Set)
+            },
+            columns: if self.columns.is_keep() {
+                Change::Keep
+            } else {
+                p.columns.clone().map_or(Change::Clear, Change::Set)
             },
             border: if self.border.is_keep() {
                 Change::Keep

@@ -36,6 +36,8 @@ pub struct DocPage {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<super::DocBorder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<super::DocColumns>,
     #[serde(default = "default_distance")]
     pub header_distance: f64,
     #[serde(default = "default_distance")]
@@ -64,6 +66,7 @@ pub const LETTER: DocPage = DocPage {
     footer_distance: default_distance(),
     color: None,
     border: None,
+    columns: None,
     width: 612.0,
     height: 792.0,
     margins: DocMargins {
@@ -488,6 +491,7 @@ paragraph! {
     line_spacing: f64,
     list: ParagraphList,
     page_break_before: bool,
+    column_break_before: bool,
 }
 
 /// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its
