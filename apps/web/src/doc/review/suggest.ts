@@ -1,6 +1,6 @@
 import type { Suggestion, Workbook } from '@usual-office/core';
 import type { Edit } from '../edits.ts';
-import { caretAt } from '../model.ts';
+import { caretAt, collapsed, type DocIndex, type DocSelection } from '../model.ts';
 
 export function suggestEdit(book: Workbook, sheet: string, edit: Edit, mark: Suggestion): Edit {
   const ops = book.suggestEdits(sheet, edit.ops, mark);
@@ -22,4 +22,25 @@ export function suggestEdit(book: Workbook, sheet: string, edit: Edit, mark: Sug
       selection: caretAt({ paragraph: inserted.paragraph, at: inserted.at + inserted.text.length }),
     };
   return { ops, selection: edit.selection };
+}
+
+/** A second Delete at the same caret acts on the next surviving character or break. */
+export function nextUndeleted(index: DocIndex, selection: DocSelection): DocSelection {
+  if (!collapsed(selection)) return selection;
+  let { at, paragraph } = selection.focus;
+  for (let i = index.indexOf(paragraph); i >= 0 && i < index.paragraphs.length; i++) {
+    const p = index.paragraphs[i];
+    if (!p) break;
+    paragraph = p.id;
+    let offset = 0;
+    for (const run of p.runs ?? []) {
+      offset += run.text.length;
+      if (at >= offset) continue;
+      if (!run.deleted) return caretAt({ paragraph, at });
+      at = offset;
+    }
+    if (!p.joined || !index.paragraphs[i + 1]) break;
+    at = 0;
+  }
+  return caretAt({ paragraph, at });
 }

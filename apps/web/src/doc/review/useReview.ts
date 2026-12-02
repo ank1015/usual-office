@@ -1,3 +1,5 @@
+import { selectionAfterReview } from './anchors.ts';
+import type { Op } from '@usual-office/core';
 import { useMemo } from 'react';
 import { useEditor } from '../../sheet/editor.tsx';
 import { threadsOf } from '../../sheet/comments/threads.ts';
@@ -20,11 +22,14 @@ export function useReview() {
   const viewing = view.mode === 'Viewing';
   function decide(accept: boolean, ids?: string[]) {
     if (viewing) return;
-    editor.apply({
+    const op: Op = {
       type: accept ? 'acceptSuggestions' : 'rejectSuggestions',
       sheet: editor.sheet,
       ...(ids && { ids }),
-    });
+    };
+    const moved =
+      view.selection && selectionAfterReview(editor.workbook, editor.sheet, view.selection, [op]);
+    if (editor.apply(op) && moved) view.finder?.select(moved);
     editor.focusGrid();
   }
   return { editor, view, index, changes, threads, current, thread, viewing, decide };

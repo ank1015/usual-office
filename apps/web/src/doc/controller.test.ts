@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ApplyOptions } from '../sheet/editor.tsx';
 import { DocController } from './controller.ts';
 import * as dom from './dom.ts';
-import { docView, resetDocView } from './docState.ts';
+import { docView, resetDocView, setDocView } from './docState.ts';
 import { DocIndex, textOf } from './model.ts';
 import { fragmentHtml } from './clipboard.ts';
 
@@ -277,4 +277,57 @@ test('a paragraph reintroduced after deletion is measured again', () => {
   });
   layOut(doc);
   expect(geometry).toHaveBeenCalledOnce();
+});
+
+test('forward deletion keeps moving across text and breaks already suggested for deletion', () => {
+  const doc = open(['ab', 'cd']);
+  setDocView({ mode: 'Suggesting' });
+  for (let key = 0; key < 4; key++) doc.event('beforeinput', { inputType: 'deleteContentForward' });
+  doc.workbook.apply({ type: 'acceptSuggestions', sheet });
+  expect(doc.text()).toEqual(['d']);
+});
+
+test('a four-line paste replacing a selection can be rejected as one change', () => {
+  const doc = open(['original']);
+  doc.select(range(0, 8));
+  setDocView({ mode: 'Suggesting' });
+  doc.event('paste', { clipboardData: transfer({ 'text/plain': 'one\ntwo\nthree\nfour' }) });
+  expect(doc.apply).toHaveBeenCalledTimes(1);
+  const marked = doc.workbook.toJson();
+  doc.workbook.apply({ type: 'rejectSuggestions', sheet });
+  expect(doc.text()).toEqual(['original']);
+  using accepted = Workbook.fromJson(marked);
+  accepted.apply({ type: 'acceptSuggestions', sheet });
+  expect(bodyParagraphs(accepted.doc(sheet).blocks).map(textOf)).toEqual([
+    'one',
+    'two',
+    'three',
+    'four',
+  ]);
+});
+
+test('accepting on another device moves the caret and an unfinished comment past disjoint deletions', () => {
+  const doc = open(['abcdefg']);
+  const mark = { id: 'old', author: 'Robin', time: 1 };
+  for (const [from, to] of [
+    [0, 1],
+    [3, 5],
+  ] as const)
+    doc.workbook.apply({
+      type: 'formatText',
+      sheet,
+      paragraph: 'a',
+      from,
+      to,
+      marks: { deleted: mark },
+    });
+  doc.draw();
+  doc.select(range(6));
+  setDocView({ draft: { from: at(5), to: at(7) } });
+  const accept: Op = { type: 'acceptSuggestions', sheet };
+  doc.control.received([accept]);
+  doc.workbook.apply(accept);
+  doc.draw();
+  expect(docView().selection).toEqual(range(3));
+  expect(docView().draft).toMatchObject({ from: at(2), to: at(4) });
 });
