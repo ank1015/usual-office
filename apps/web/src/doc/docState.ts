@@ -32,6 +32,7 @@ export type DocView = {
   actions: DocTextActions | undefined;
   /** What finding and replacing does, while a document is drawn. */
   finder: DocFinder | undefined;
+  pickPicture: (() => void) | undefined;
 };
 
 export type DocFinder = {
@@ -59,6 +60,7 @@ const DEFAULTS: DocView = {
   zooms: new Map(),
   actions: undefined,
   finder: undefined,
+  pickPicture: undefined,
 };
 
 let view = DEFAULTS;

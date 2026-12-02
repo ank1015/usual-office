@@ -39,7 +39,7 @@ function open(texts = ['cat']) {
     for (const op of Array.isArray(input) ? input : [input]) workbook.apply(op);
     return true;
   });
-  const editor = { workbook, sheet, apply, undo: vi.fn(), redo: vi.fn() };
+  const editor = { workbook, sheet, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
   const root = Object.assign(new EventTarget(), {
     focus: vi.fn(),
     querySelectorAll: () => [],
@@ -155,10 +155,11 @@ test.each(['denied', 'moved', 'rewritten', 'copied'])(
 
 const transfer = (data: Record<string, string>) => ({
   types: Object.keys(data),
+  files: [],
   getData: (type: string) => data[type] ?? '',
 });
 
-test('image-only paste preserves selected text, and copied empty paragraphs still paste', async () => {
+test('paste without readable image data preserves selected text, and copied empty paragraphs still paste', async () => {
   const doc = open();
   doc.select(range(0, 3));
   vi.stubGlobal('navigator', { clipboard: { read: async () => [{ types: ['image/png'] }] } });

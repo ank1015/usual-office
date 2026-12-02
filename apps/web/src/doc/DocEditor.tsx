@@ -22,6 +22,7 @@ import { collapsed, DocIndex, shownParagraph, styleOf, stylesByName } from './mo
 import { FindMarks } from './FindMarks.tsx';
 import { PeerMarks } from './PeerMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
+import { PictureEditing } from './picture/Picture.tsx';
 import { fitZoom } from './zoom.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
@@ -74,7 +75,13 @@ export function DocEditor() {
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
   useLayoutEffect(() => control.open(sheet), [control, sheet]);
   useLayoutEffect(() => {
-    setDocView({ actions: control.actions, finder: control.finder, index, styles: styleList });
+    setDocView({
+      actions: control.actions,
+      finder: control.finder,
+      pickPicture: control.pickPicture,
+      index,
+      styles: styleList,
+    });
   }, [control, index, styleList]);
   const paperWidth = doc?.page.width;
   const paperHeight = doc?.page.height;
@@ -183,7 +190,7 @@ export function DocEditor() {
           aria-label="Document"
           spellCheck
         >
-          {pieces}
+          <PictureEditing value={control.pictureEditing}>{pieces}</PictureEditing>
         </div>
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={root} index={index} layout={layout} />

@@ -71,11 +71,15 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await expect(described).toBeVisible();
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByRole('tab', { name: 'Document1', exact: true }).click();
   await expect(described).toBeVisible();
   expect((await described.boundingBox())?.width).toBe(312);
   expect(
-    await described.evaluate((img) => img.parentElement?.parentElement?.textContent),
-  ).toContain('Before\uFFFCafter');
+    await described.evaluate((img) => {
+      const run = img.closest('[contenteditable="false"]');
+      return [run?.previousSibling?.textContent, run?.nextSibling?.textContent];
+    }),
+  ).toEqual(['Before', 'after']);
 
   await described.click();
   await page.keyboard.press('Backspace');
@@ -110,6 +114,8 @@ test('[DOCS-INSERT-004] an image pasted on a tall line moves to the next page an
   await page.keyboard.insertText('after');
   await expect(doc(page).getByText('after', { exact: true })).toBeVisible();
 
+  await image.click();
+  await expect(doc(page).getByRole('button', { name: /^Resize picture/ })).toHaveCount(8);
   await page.emulateMedia({ media: 'print' });
   const paper = page.getByRole('region', { name: 'Printable document' });
   const printed = paper
@@ -153,4 +159,36 @@ test('[DOCS-INSERT-004] dropping a picture uses the drop point and is one undoab
   await page.keyboard.press('ControlOrMeta+z');
   await expect(doc(page).getByRole('img')).toHaveCount(0);
   await expect(doc(page).getByRole('paragraph')).toHaveText(['first', 'second']);
+});
+
+test('[DOCS-INSERT-004] a paste keeps PNG, JPEG and WebP pictures in their original formats', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const formats = ['png', 'jpeg', 'webp'];
+  await doc(page).evaluate(async (editor, supported) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 12;
+    const data = new DataTransfer();
+    for (const format of supported) {
+      const mime = `image/${format}`;
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((encoded) => {
+          if (encoded?.type === mime) resolve(encoded);
+          else reject(new Error(`Could not encode a ${format} fixture`));
+        }, mime);
+      });
+      data.items.add(new File([blob], `image.${format}`, { type: mime }));
+    }
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, formats);
+  const pictures = doc(page).getByRole('img', { name: 'Picture', exact: true });
+  await expect(pictures).toHaveCount(formats.length);
+  for (const [index, format] of formats.entries()) {
+    await expect(pictures.nth(index)).toHaveAttribute('src', new RegExp(`^data:image/${format};`));
+    expect((await pictures.nth(index).boundingBox())?.width).toBe(24);
+  }
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(pictures).toHaveCount(0);
 });

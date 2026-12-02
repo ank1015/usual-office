@@ -1,0 +1,38 @@
+.doc-picture {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  text-indent: 0;
+  line-height: 0;
+}
+
+.doc-picture > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.doc-picture[data-selected] {
+  outline: 1px solid #185abd;
+}
+
+.doc-picture-handle {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 1px solid #185abd;
+  border-radius: 50%;
+  background: white;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+
+.doc-picture-preview {
+  position: absolute;
+  inset: 0 auto auto 0;
+  outline: 1px dashed #185abd;
+  pointer-events: none;
+}
