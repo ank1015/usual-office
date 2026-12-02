@@ -167,7 +167,10 @@ export function marksAt(paragraph: Paragraph, at: number): Marks {
   let start = 0;
   for (const run of runs) {
     const end = start + run.text.length;
-    if (at === 0 ? end > 0 : at <= end) return marksOf(run);
+    if (at === 0 ? end > 0 : at <= end) {
+      const { object: _, legacyLiteral: _legacy, ...marks } = marksOf(run);
+      return marks;
+    }
     start = end;
   }
   return {};
@@ -232,16 +235,18 @@ export type ShownMarks = {
   highlight: string | null;
 };
 
+export const HYPERLINK_COLOR = '#0563C1';
+
 export function shownMarks(style: DocStyle, marks: Marks): ShownMarks {
   return {
     bold: marks.bold ?? style.bold ?? false,
     italic: marks.italic ?? style.italic ?? false,
-    underline: marks.underline ?? false,
+    underline: marks.underline ?? (marks.link !== undefined || style.underline === true),
     strike: marks.strike ?? false,
     script: marks.script ?? null,
     font: marks.font ?? style.font,
     size: marks.size ?? style.size,
-    color: marks.color ?? style.color,
+    color: marks.color ?? (marks.link === undefined ? style.color : HYPERLINK_COLOR),
     highlight: marks.highlight ?? null,
   };
 }

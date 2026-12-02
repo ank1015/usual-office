@@ -4,7 +4,8 @@
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
 import { type CSSProperties, memo } from 'react';
 
-import { textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { HYPERLINK_COLOR, textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
 import { pixels } from './pages.ts';
 
@@ -23,10 +24,11 @@ function runStyle(style: DocStyle, marks: Marks): CSSProperties {
   const css: CSSProperties = {};
   if (marks.font !== undefined) css.fontFamily = fontFamily(marks.font);
   if (marks.size !== undefined) css.fontSize = `${marks.size}pt`;
-  if (marks.color !== undefined) css.color = marks.color;
+  css.color = marks.color ?? (marks.link === undefined ? undefined : HYPERLINK_COLOR);
   if (marks.bold !== undefined) css.fontWeight = marks.bold ? 700 : 400;
   if (marks.italic !== undefined) css.fontStyle = marks.italic ? 'italic' : 'normal';
-  const lines = [marks.underline === true && 'underline', marks.strike === true && 'line-through'];
+  const underline = marks.underline ?? (marks.link !== undefined || style.underline === true);
+  const lines = [underline && 'underline', marks.strike === true && 'line-through'];
   const decoration = lines.filter(Boolean).join(' ');
   if (decoration !== '') css.textDecorationLine = decoration;
   if (marks.highlight !== undefined) css.backgroundColor = marks.highlight;
@@ -89,11 +91,22 @@ export const Piece = memo(
         {runs.length === 0 ? (
           <br />
         ) : (
-          runs.map((run) => (
-            <span key={run.from} data-at={run.from} style={runStyle(style, run.marks)}>
-              {run.text}
-            </span>
-          ))
+          runs.map((run) =>
+            run.marks.link === undefined ? (
+              <span key={run.from} data-at={run.from} style={runStyle(style, run.marks)}>
+                {run.text}
+              </span>
+            ) : (
+              <RunLink
+                key={run.from}
+                at={run.from}
+                address={run.marks.link}
+                style={runStyle(style, run.marks)}
+              >
+                {run.text}
+              </RunLink>
+            ),
+          )
         )}
       </p>
     );

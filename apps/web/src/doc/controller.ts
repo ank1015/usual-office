@@ -58,6 +58,8 @@ import {
 import { locateCellParagraphs, measureFlow } from './table/pagination.ts';
 import { pageBreakEdit } from './pageBreak.ts';
 import { tableKey } from './table/keys.ts';
+import { openDocLink } from './insert/LinkDialog.tsx';
+import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
 import { paginate, sameLayout } from './layout.ts';
 import {
   caretAt,
@@ -277,14 +279,19 @@ export class DocController {
     const paragraph = index.paragraph(start.paragraph);
     if (paragraph === undefined) return;
     const pending = collapsed(at) ? pendingAt(at) : undefined;
+    const inherited = marksAt(paragraph, start.at);
     const chosen =
-      pending === undefined ? undefined : withPending(marksAt(paragraph, start.at), pending);
+      pending === undefined && inherited.link === undefined
+        ? undefined
+        : marksForTyping(paragraph, start.at, withPending(inherited, pending));
     const group =
       collapsed(at) && this.#typing !== undefined && samePlace(this.#typing.caret, start)
         ? this.#typing.id
         : `type:${crypto.randomUUID()}`;
     const edit = typeText(index, sheet, at, text, chosen);
-    if (edit === undefined || !this.#perform(edit, group)) return;
+    if (edit === undefined) return;
+    addTypedLink(edit, paragraph, sheet, at, text.replace(/[\r\n\t]+/g, ' '));
+    if (!this.#perform(edit, group)) return;
     setDocView({ pending: undefined });
     if (!/\s$/.test(text)) {
       this.#typing = { id: group, caret: edit.selection.focus };
@@ -706,10 +713,12 @@ export class DocController {
       act.setStyle(`Heading ${e.code.slice(5)}`);
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'Enter') {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === 'Enter' || key === 'k')) {
       done();
-      const edit = pageBreakEdit(index, sheet, at);
-      if (edit !== undefined) this.#perform(edit);
+      if (key === 'Enter') {
+        const edit = pageBreakEdit(index, sheet, at);
+        if (edit !== undefined) this.#perform(edit);
+      } else openDocLink();
       return;
     }
     if (mod && !e.altKey) {

@@ -304,8 +304,10 @@ function markChange<K extends keyof ShownMarks>(
   style: DocStyle,
   mark: K,
   value: ShownMarks[K],
+  marks?: Marks,
 ): Exclude<MarkChanges[K], undefined> {
-  return (shownMarks(style, {})[mark] === value ? null : value) as Exclude<
+  const defaults = marks?.link === undefined ? {} : { link: marks.link };
+  return (shownMarks(style, defaults)[mark] === value ? null : value) as Exclude<
     MarkChanges[K],
     undefined
   >;
@@ -448,8 +450,8 @@ export function toggleMark(
   mark: 'bold' | 'italic' | 'underline' | 'strike',
 ): MarkEdit {
   const on = selectionMarks(index, styles, selection, pending)[mark] !== true;
-  return setMarks(index, styles, sheet, selection, pending, (style) => ({
-    [mark]: markChange(style, mark, on),
+  return setMarks(index, styles, sheet, selection, pending, (style, marks) => ({
+    [mark]: markChange(style, mark, on, marks),
   }));
 }
 
@@ -476,8 +478,8 @@ export function setMark(
   mark: 'font' | 'size' | 'color' | 'highlight',
   value: string | number | null,
 ): MarkEdit {
-  return setMarks(index, styles, sheet, selection, pending, (style) => ({
-    [mark]: value === null ? null : markChange(style, mark, value as never),
+  return setMarks(index, styles, sheet, selection, pending, (style, marks) => ({
+    [mark]: value === null ? null : markChange(style, mark, value as never, marks),
   }));
 }
 
@@ -505,6 +507,7 @@ const NO_MARKS: MarkChanges = {
   size: null,
   color: null,
   highlight: null,
+  link: null,
 };
 
 /** The paragraphs' settings, all taken out but their list. */
