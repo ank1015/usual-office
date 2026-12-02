@@ -166,8 +166,28 @@ export function enter(index: DocIndex, sheet: string, selection: DocSelection): 
   }
   const id = newParagraphId(index);
   const ops = deleteRange(index, sheet, start, end);
-  ops.push({ type: 'splitParagraph', sheet, paragraph: start.paragraph, at: start.at, id });
+  ops.push(...splitParagraphOps(sheet, paragraph, start.at, id));
   return { ops, selection: caretAt({ paragraph: id, at: 0 }) };
+}
+
+/** A text split keeps the existing break on its original paragraph. */
+export function splitParagraphOps(
+  sheet: string,
+  paragraph: Paragraph,
+  at: number,
+  id: string,
+  pageBreak = false,
+): Op[] {
+  const ops: Op[] = [{ type: 'splitParagraph', sheet, paragraph: paragraph.id, at, id }];
+  if (pageBreak || paragraph.pageBreakBefore === true) {
+    ops.push({
+      type: 'setParagraph',
+      sheet,
+      paragraph: id,
+      settings: { pageBreakBefore: pageBreak ? true : null },
+    });
+  }
+  return ops;
 }
 
 /**
@@ -620,16 +640,13 @@ export function setSpace(
   });
 }
 
-/**
- * Increase Indent (1) and Decrease Indent (-1), and Tab and Shift+Tab in a list
- * (DOCS-PARA-001, 002): a list paragraph a level in or out, another by half an inch.
- */
-export function setRulerIndent(
+/** Set one measured value on the selected paragraphs, in points. */
+export function setParagraphMeasure(
   index: DocIndex,
   styles: Styles,
   sheet: string,
   selection: DocSelection,
-  name: Indent,
+  name: Indent | 'spaceBefore' | 'spaceAfter',
   value: number,
 ): Edit | undefined {
   return setParagraphs(index, styles, sheet, selection, (paragraph, style) =>
@@ -637,6 +654,10 @@ export function setRulerIndent(
   );
 }
 
+/**
+ * Increase Indent (1) and Decrease Indent (-1), and Tab and Shift+Tab in a list
+ * (DOCS-PARA-001, 002): a list paragraph a level in or out, another by half an inch.
+ */
 export function indent(
   index: DocIndex,
   styles: Styles,

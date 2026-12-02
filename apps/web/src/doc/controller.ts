@@ -42,11 +42,11 @@ import {
   indent,
   type MarkEdit,
   selectionAfter,
-  setRulerIndent,
   setAlign,
   setLineSpacing,
   setList,
   setMark,
+  setParagraphMeasure,
   setSpace,
   setStyle,
   stepSize,
@@ -142,6 +142,7 @@ export class DocController {
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
   #layouts = 0;
+  #textWidth: number | undefined;
   readonly actions: DocTextActions;
 
   constructor(host: Host) {
@@ -433,7 +434,7 @@ export class DocController {
 
   readonly rulerIndent = (name: Indent, value: number) => {
     this.#on((index, at, sheet, styles) => {
-      this.#perform(setRulerIndent(index, styles, sheet, at, name, value));
+      this.#perform(setParagraphMeasure(index, styles, sheet, at, name, value));
     });
   };
 
@@ -911,6 +912,18 @@ export class DocController {
     if (index === undefined || page === undefined) return;
     // Print hides the editor. Keep its last layout until the text can be measured again.
     if (root.getClientRects().length === 0) return;
+    const { margins } = page;
+    const textWidth = page.width - margins.left - margins.right;
+    if (this.#textWidth !== textWidth) {
+      this.#textWidth = textWidth;
+      this.#measures.clear();
+      this.#layouts = 0;
+      // Break offsets belong to the old wrapping width. Measure whole paragraphs first.
+      if (layout.splitParagraphs.size > 0) {
+        this.#host.setLayout({ pieces: new Map(), pages: 1, splitParagraphs: new Map() });
+        return;
+      }
+    }
     const pieces = piecesById(root);
     const geometry = new Map<string, ReturnType<typeof measureLines>>();
     function linesOf(id: string) {
@@ -935,14 +948,14 @@ export class DocController {
         before: pixels(shown.spaceBefore),
         after: pixels(shown.spaceAfter),
         lines: measure.lines,
+        pageBreakBefore: paragraph.pageBreakBefore,
       };
     });
-    const { margins } = page;
     const height = pixels(page.height - margins.top - margins.bottom);
     const laid = paginate(measured, height, pixels(page.height) + PAGE_GAP);
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
-    const splitText = new Map<string, string>();
+    const splitParagraphs = new Map<string, string>();
     for (const [id, at] of laid.pieces) {
       const measure = this.#measures.get(id);
       const mine: PieceAt[] = [];
@@ -960,16 +973,18 @@ export class DocController {
           mine.push({ from, margin: piece.margin, page: piece.page });
       }
       next.set(id, mine);
-      const paragraph = index.paragraph(id);
-      if (mine.length > 1 && paragraph !== undefined) splitText.set(id, textOf(paragraph));
+      if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
     }
-    const result = { pieces: next, pages: laid.pages, splitText };
+    const result = { pieces: next, pages: laid.pages, splitParagraphs };
     if (samePieces(result, layout)) {
       this.#layouts = 0;
       return;
     }
     // Laid out again until it settles: each drawing moves what comes after it.
-    if (this.#layouts >= MOST_LAYOUTS) return;
+    if (this.#layouts >= MOST_LAYOUTS) {
+      this.#layouts = 0;
+      return;
+    }
     this.#layouts += 1;
     this.#host.setLayout(result);
   }
@@ -998,7 +1013,7 @@ export class DocController {
       writeSelection(root, selection);
     }
     // Shown with the keyboard elsewhere too: a match found from the Find pane.
-    if (this.#reveal) {
+    if (this.#reveal && this.#layouts === 0) {
       this.#reveal = false;
       showCaret(root, selection.focus);
     }
@@ -1033,7 +1048,7 @@ function plainLayout(x: PageLayout) {
 }
 
 function samePieces(a: PageLayout, b: PageLayout): boolean {
-  for (const [id, text] of a.splitText) if (b.splitText.get(id) !== text) return false;
+  for (const [id, json] of a.splitParagraphs) if (b.splitParagraphs.get(id) !== json) return false;
   return sameLayout(plainLayout(a), plainLayout(b));
 }
 

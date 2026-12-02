@@ -1,15 +1,12 @@
 // Where a document's pages are (DOCS-PAGE-001): one under the other, 16 pixels apart, each its
 // page size. In CSS pixels at 100%, from the first page's top: zoom scales all of it.
 
-/** A page's size and margins, in points, as `Workbook.doc` gives them. */
-export type PageSize = {
-  width: number;
-  height: number;
-  margins: { top: number; right: number; bottom: number; left: number };
-};
+import type { DocPage } from '@usual-office/core';
+
+export type PageSize = Pick<DocPage, 'width' | 'height' | 'margins'>;
 
 /** Letter, with 1 inch margins: a new document's page. */
-export const LETTER: PageSize = {
+export const LETTER: DocPage = {
   width: 612,
   height: 792,
   margins: { top: 72, right: 72, bottom: 72, left: 72 },
@@ -18,9 +15,11 @@ export const LETTER: PageSize = {
 /** The space between two pages. */
 export const PAGE_GAP = 16;
 
+export const POINTS_PER_INCH = 72;
+
 /** Points in CSS pixels at 100%: an inch is 72 points and 96 pixels. */
 export function pixels(points: number): number {
-  return (points * 96) / 72;
+  return (points * 96) / POINTS_PER_INCH;
 }
 
 /** Where page `index` (from 0) starts. */

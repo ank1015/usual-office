@@ -21,6 +21,7 @@ import {
   typeText,
 } from './edits.ts';
 import { caretAt, DocIndex, type DocSelection, stylesByName, textOf } from './model.ts';
+import { pageBreakEdit } from './pageBreak.ts';
 
 const DOC = 'd';
 
@@ -334,4 +335,25 @@ describe('[DOCS-PARA-002] indent, alignment and spacing', () => {
     doc.apply(setSpace(doc.index(), doc.styles, DOC, caret, 'spaceAfter', true)?.ops ?? []);
     expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.spaceAfter).toBe(12);
   });
+});
+
+test('[DOCS-LAYOUT-001] a page break splits at the caret and undoes in a step', () => {
+  const doc = book(['FirstSecond']);
+  const edit = pageBreakEdit(doc.index(), DOC, caretAt(at('a', 5)));
+  if (edit === undefined) throw new Error('Nothing changed');
+  const reverse = doc.apply(edit.ops);
+  expect(doc.texts()).toEqual(['First', 'Second']);
+  expect(doc.index().paragraphs.map((p) => p.pageBreakBefore)).toEqual([undefined, true]);
+  expect(doc.index().paragraph(edit.selection.focus.paragraph)?.pageBreakBefore).toBe(true);
+  doc.apply(reverse);
+  expect(doc.texts()).toEqual(['FirstSecond']);
+});
+
+test('[DOCS-LAYOUT-001] Enter after a page break keeps it at the start of its own paragraph', () => {
+  const doc = book([{ runs: [{ text: 'Two' }], pageBreakBefore: true }]);
+  const edit = enter(doc.index(), DOC, caretAt(at('a', 3)));
+  if (edit === undefined) throw new Error('Nothing changed');
+  doc.apply(edit.ops);
+  expect(doc.texts()).toEqual(['Two', '']);
+  expect(doc.index().paragraphs.map((p) => p.pageBreakBefore)).toEqual([true, undefined]);
 });

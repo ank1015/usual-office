@@ -1,9 +1,9 @@
+import type { DocPage } from '@usual-office/core';
 import { type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
 import { pageStyles } from './DocPages.tsx';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
-import type { PageSize } from './pages.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
 /** Paper uses the editor's page breaks and text styles, at their actual size. */
@@ -16,14 +16,14 @@ export function DocPrintPages({
   index: DocIndex;
   styles: Styles;
   layout: PageLayout;
-  page: PageSize;
+  page: DocPage;
 }) {
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
     for (const paragraph of index.paragraphs) {
       const style = styleOf(styles, paragraph);
       const json = JSON.stringify(paragraph);
-      for (const piece of piecesOf(paragraph, layout)) {
+      for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <Piece
             key={`${paragraph.id}:${piece.from}`}

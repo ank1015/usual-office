@@ -11,6 +11,7 @@ export type MeasuredParagraph = {
   before: number;
   after: number;
   lines: readonly number[];
+  pageBreakBefore?: boolean | undefined;
 };
 
 /**
@@ -46,9 +47,10 @@ export function paginate(
   for (const paragraph of paragraphs) {
     const mine: Piece[] = [];
     const first = paragraph.lines[0] ?? 0;
-    // A paragraph whose first line does not fit goes to the next page whole, its space before
-    // with it, unless it is the page's first.
-    if (!fits(y + paragraph.before + first) && y > pageTop() + SLACK) {
+    // An explicit break already before the first paragraph has no preceding page to end.
+    const breaks = paragraph.pageBreakBefore === true && pieces.size > 0;
+    const overflows = !fits(y + paragraph.before + first) && y > pageTop() + SLACK;
+    if (breaks || overflows) {
       page += 1;
       mine.push({ line: 0, margin: pageTop() - y, page });
       y = pageTop();

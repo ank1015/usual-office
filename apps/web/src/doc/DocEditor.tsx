@@ -22,7 +22,7 @@ import { PAGE_GAP, pixels } from './pages.ts';
 import { fitZoom } from './zoom.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
-const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitText: new Map() };
+const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
 export function DocEditor() {
   const editor = useEditor();
@@ -102,7 +102,7 @@ export function DocEditor() {
     const style = styleOf(styles, paragraph);
     const json = JSON.stringify(paragraph);
     const again = redrawn.get(paragraph.id) ?? 0;
-    return piecesOf(paragraph, layout).map((piece) => (
+    return piecesOf(paragraph, layout, json).map((piece) => (
       <Piece
         key={`${paragraph.id}:${piece.first ? 0 : piece.from}:${again}`}
         paragraph={paragraph}
