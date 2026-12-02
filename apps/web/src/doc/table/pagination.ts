@@ -1,4 +1,5 @@
 import type { DocTable } from '@usual-office/core';
+import type { MeasuredNote } from '../parts/footnoteLayout.ts';
 import type { DocIndex } from '../model.ts';
 import type { MeasuredParagraph } from '../layout.ts';
 import type { PieceAt, Pieces } from '../Piece.tsx';
@@ -11,6 +12,7 @@ export function headerCount(table: DocTable) {
 export function measureRows(
   table: DocTable,
   heights: ReadonlyMap<string, number>,
+  notesByRow?: ReadonlyMap<string, MeasuredNote[]>,
 ): MeasuredParagraph[] {
   const heads = headerCount(table);
   const headerHeight = table.rows.slice(0, heads).reduce((h, r) => h + (heights.get(r.id) ?? 0), 0);
@@ -20,6 +22,7 @@ export function measureRows(
     after: 0,
     lines: [heights.get(row.id) ?? 0],
     headerHeight: i >= heads ? headerHeight : 0,
+    footnotes: new Map([[0, notesByRow?.get(row.id) ?? []]]),
   }));
   let start = 0;
   let until = Math.min(heads + 1, table.rows.length);
@@ -29,7 +32,13 @@ export function measureRows(
     for (const cell of row.cells) until = Math.max(until, i + (cell.rowSpan ?? 1));
     if (i + 1 >= until) {
       const first = measured[start];
-      if (first && start < i) first.keepHeight = height;
+      if (first && start < i) {
+        first.keepHeight = height;
+        if (notesByRow?.size)
+          first.keepNotes = table.rows
+            .slice(start, i + 1)
+            .flatMap((r) => notesByRow.get(r.id) ?? []);
+      }
       start = i + 1;
       height = 0;
     }
