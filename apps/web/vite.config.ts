@@ -11,7 +11,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,svg,woff,woff2,webmanifest}'],
-        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         navigateFallback: 'index.html',
         // What the server's Worker answers (apps/server, `run_worker_first` in its wrangler.jsonc)
         // is never the app, and never kept: its API, and the pages agents sign in with (MCP's
