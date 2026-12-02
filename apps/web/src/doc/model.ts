@@ -1,0 +1,291 @@
+// A document as the editor reads it (DOCS-MODEL-002): places in its text, its selection, and the
+// marks and settings text and paragraphs show, their own or their style's. Pure: the engine's
+// `Doc` in, plain values out.
+
+import type {
+  Doc,
+  DocStyle,
+  Marks,
+  Paragraph,
+  ParagraphAlign,
+  ParagraphList,
+} from '@usual-office/core';
+
+/** A place in the text: a paragraph's ID and an offset in its text, in UTF-16 (as the engine). */
+export type Place = { paragraph: string; at: number };
+
+/** The selection: where it was started and where it is now (the caret). */
+export type DocSelection = { anchor: Place; focus: Place };
+
+export const samePlace = (a: Place, b: Place) => a.paragraph === b.paragraph && a.at === b.at;
+
+export const collapsed = (selection: DocSelection) => samePlace(selection.anchor, selection.focus);
+
+export const caretAt = (place: Place): DocSelection => ({ anchor: place, focus: place });
+
+export function textOf(paragraph: Paragraph): string {
+  return (paragraph.runs ?? []).map((run) => run.text).join('');
+}
+
+export function lengthOf(paragraph: Paragraph): number {
+  let length = 0;
+  for (const run of paragraph.runs ?? []) length += run.text.length;
+  return length;
+}
+
+/** A document's paragraphs by ID, with where each is. */
+export class DocIndex {
+  readonly doc: Doc;
+  readonly #at = new Map<string, number>();
+
+  constructor(doc: Doc) {
+    this.doc = doc;
+    for (const [i, paragraph] of doc.paragraphs.entries()) this.#at.set(paragraph.id, i);
+  }
+
+  get paragraphs(): Paragraph[] {
+    return this.doc.paragraphs;
+  }
+
+  /** Where the paragraph is, from 0; -1 when it is not there. */
+  indexOf(id: string): number {
+    return this.#at.get(id) ?? -1;
+  }
+
+  has(id: string): boolean {
+    return this.#at.has(id);
+  }
+
+  paragraph(id: string): Paragraph | undefined {
+    const i = this.#at.get(id);
+    return i === undefined ? undefined : this.doc.paragraphs[i];
+  }
+
+  /** -1, 0 or 1 as `a` is before, at or after `b`. */
+  compare(a: Place, b: Place): number {
+    const i = this.indexOf(a.paragraph);
+    const j = this.indexOf(b.paragraph);
+    if (i !== j) return i < j ? -1 : 1;
+    return a.at === b.at ? 0 : a.at < b.at ? -1 : 1;
+  }
+
+  /** The selection's ends in the document's order. */
+  ordered(selection: DocSelection): { start: Place; end: Place } {
+    const { anchor, focus } = selection;
+    return this.compare(anchor, focus) <= 0
+      ? { start: anchor, end: focus }
+      : { start: focus, end: anchor };
+  }
+
+  /** The paragraphs from the one `start` is in to the one `end` is in. */
+  between(start: Place, end: Place): Paragraph[] {
+    const from = this.indexOf(start.paragraph);
+    const to = this.indexOf(end.paragraph);
+    return this.doc.paragraphs.slice(from, to + 1);
+  }
+
+  /**
+   * Each paragraph the selection is in, with the part of its text selected (all of it in
+   * those between its ends).
+   */
+  pieces(selection: DocSelection): { paragraph: Paragraph; from: number; to: number }[] {
+    const { start, end } = this.ordered(selection);
+    return this.between(start, end).map((paragraph) => ({
+      paragraph,
+      from: paragraph.id === start.paragraph ? start.at : 0,
+      to: paragraph.id === end.paragraph ? end.at : lengthOf(paragraph),
+    }));
+  }
+
+  /** The place in the document nearest `place`: its paragraph's or, gone, the first's. */
+  clamp(place: Place): Place {
+    const paragraph = this.paragraph(place.paragraph) ?? this.doc.paragraphs[0];
+    if (paragraph === undefined) return place;
+    return { paragraph: paragraph.id, at: Math.min(Math.max(0, place.at), lengthOf(paragraph)) };
+  }
+
+  start(): Place {
+    return { paragraph: this.doc.paragraphs[0]?.id ?? '', at: 0 };
+  }
+
+  end(): Place {
+    const last = this.doc.paragraphs.at(-1);
+    return { paragraph: last?.id ?? '', at: last === undefined ? 0 : lengthOf(last) };
+  }
+}
+
+/** A run's marks, without its text. */
+export function marksOf(run: Marks & { text?: string }): Marks {
+  const { text: _, ...marks } = run;
+  return marks;
+}
+
+/**
+ * The marks text typed at `at` takes, as the engine gives it (DOCS-MODEL-004): those of the
+ * text before, or after it at the paragraph's start; none in an empty paragraph.
+ */
+export function marksAt(paragraph: Paragraph, at: number): Marks {
+  const runs = paragraph.runs ?? [];
+  let start = 0;
+  for (const run of runs) {
+    const end = start + run.text.length;
+    if (at === 0 ? end > 0 : at <= end) return marksOf(run);
+    start = end;
+  }
+  return {};
+}
+
+/** The runs of a paragraph's text from `from` to `to`, cut at their ends. */
+export function runsIn(
+  paragraph: Paragraph,
+  from: number,
+  to: number,
+): { from: number; to: number; marks: Marks; text: string }[] {
+  const pieces: { from: number; to: number; marks: Marks; text: string }[] = [];
+  let start = 0;
+  for (const run of paragraph.runs ?? []) {
+    const end = start + run.text.length;
+    const a = Math.max(start, from);
+    const b = Math.min(end, to);
+    if (a < b) {
+      pieces.push({
+        from: a,
+        to: b,
+        marks: marksOf(run),
+        text: run.text.slice(a - start, b - start),
+      });
+    }
+    start = end;
+  }
+  return pieces;
+}
+
+const NORMAL: DocStyle = {
+  name: 'Normal',
+  font: 'Calibri',
+  size: 11,
+  color: '#000000',
+  spaceBefore: 0,
+  spaceAfter: 8,
+  lineSpacing: 1.08,
+};
+
+/** The styles by name. */
+export type Styles = ReadonlyMap<string, DocStyle>;
+
+export function stylesByName(styles: readonly DocStyle[]): Styles {
+  return new Map(styles.map((style) => [style.name, style]));
+}
+
+export function styleOf(styles: Styles, paragraph: Paragraph): DocStyle {
+  return styles.get(paragraph.style) ?? styles.get('Normal') ?? NORMAL;
+}
+
+/** Marks as text shows them: each its own, or its style's. */
+export type ShownMarks = {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  script: 'sub' | 'super' | null;
+  font: string;
+  size: number;
+  color: string;
+  highlight: string | null;
+};
+
+export function shownMarks(style: DocStyle, marks: Marks): ShownMarks {
+  return {
+    bold: marks.bold ?? style.bold ?? false,
+    italic: marks.italic ?? style.italic ?? false,
+    underline: marks.underline ?? false,
+    strike: marks.strike ?? false,
+    script: marks.script ?? null,
+    font: marks.font ?? style.font,
+    size: marks.size ?? style.size,
+    color: marks.color ?? style.color,
+    highlight: marks.highlight ?? null,
+  };
+}
+
+/** What a paragraph's style sets of a mark, as a run leaves it out. */
+export function styleMark<K extends keyof ShownMarks>(style: DocStyle, mark: K): ShownMarks[K] {
+  return shownMarks(style, {})[mark];
+}
+
+/** A paragraph's settings as it shows them: its own, or its style's. */
+export type ShownParagraph = {
+  align: ParagraphAlign;
+  indentLeft: number;
+  indentRight: number;
+  indentFirst: number;
+  spaceBefore: number;
+  spaceAfter: number;
+  lineSpacing: number;
+  list: ParagraphList | undefined;
+};
+
+/** Where a list paragraph's text starts, and how far its label hangs (DOCS-MODEL-003). */
+export const LIST_INDENT = 36;
+export const LIST_HANG = 18;
+
+export function shownParagraph(style: DocStyle, paragraph: Paragraph): ShownParagraph {
+  const { list } = paragraph;
+  const listLeft = list === undefined ? undefined : LIST_INDENT * (list.level + 1);
+  return {
+    align: paragraph.align ?? style.align ?? 'left',
+    indentLeft: paragraph.indentLeft ?? listLeft ?? style.indentLeft ?? 0,
+    indentRight: paragraph.indentRight ?? style.indentRight ?? 0,
+    indentFirst: paragraph.indentFirst ?? (list === undefined ? 0 : -LIST_HANG),
+    spaceBefore: paragraph.spaceBefore ?? style.spaceBefore,
+    spaceAfter: paragraph.spaceAfter ?? style.spaceAfter,
+    lineSpacing: paragraph.lineSpacing ?? style.lineSpacing,
+    list,
+  };
+}
+
+/** A new paragraph's ID: unique on this device and, by its randomness, on every other. */
+export function newParagraphId(index: DocIndex, taken: ReadonlySet<string> = new Set()): string {
+  for (;;) {
+    const id = `p${crypto.randomUUID().slice(0, 8)}`;
+    if (!index.has(id) && !taken.has(id)) return id;
+  }
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** The offset of the character (as it is seen: a grapheme) before `at`. */
+export function previousCharacter(text: string, at: number): number {
+  let last = 0;
+  for (const { index } of segmenter.segment(text)) {
+    if (index >= at) break;
+    last = index;
+  }
+  return last;
+}
+
+/** The offset after the character at `at`. */
+export function nextCharacter(text: string, at: number): number {
+  for (const { index, segment } of segmenter.segment(text)) {
+    if (index + segment.length > at) return index + segment.length;
+  }
+  return text.length;
+}
+
+const isSpace = (c: string | undefined) => c !== undefined && /\s/.test(c);
+
+/** Ctrl+Backspace and Ctrl+← go back over spaces, then over the word before them. */
+export function previousWord(text: string, at: number): number {
+  let i = at;
+  while (i > 0 && isSpace(text[i - 1])) i--;
+  while (i > 0 && !isSpace(text[i - 1])) i--;
+  return i;
+}
+
+/** Ctrl+Delete and Ctrl+→ go over the word at the caret, then the spaces after it (as Word). */
+export function nextWord(text: string, at: number): number {
+  let i = at;
+  while (i < text.length && !isSpace(text[i])) i++;
+  while (i < text.length && isSpace(text[i])) i++;
+  return i;
+}

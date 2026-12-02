@@ -2,11 +2,13 @@
 // a number is shown in a format, for the Numbering Library's tiles. A paragraph's own label is
 // the engine's (`label`, DOCS-MODEL-002).
 
+import type { NumberingFormat } from '@usual-office/core';
+
 /** The Bullet Library's bullets, in its order. */
 export const BULLETS = ['•', '○', '■', '◆', '➢', '✓', '★'];
 
 /** The Numbering Library's formats, in its order. */
-export const NUMBER_FORMATS = ['1.', '1)', '(1)', 'I.', 'A.', 'a)', 'a.', 'i.'];
+export const NUMBER_FORMATS: NumberingFormat[] = ['1.', '1)', '(1)', 'I.', 'A.', 'a)', 'a.', 'i.'];
 
 const ROMAN: [number, string][] = [
   [1000, 'm'],

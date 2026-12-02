@@ -1,32 +1,30 @@
 // What a document's Home ribbon is given (`DocRibbon.tsx`): the selection's state, as the editor
 // reads it from the engine, and what each control does, which the editor makes operations of.
-// The ribbon keeps no state of the document's own.
-//
-// Until the engine has documents (`spec/docs/engine.md`), the few engine shapes this names
-// (alignment, a list, a style's look) are written here; once it does, they are its generated
-// types (AGENTS.md: types are written once, in Rust).
+// The ribbon keeps no state of the document's own. Its shapes are the engine's
+// (`@usual-office/core`, generated from Rust).
 
-export type Align = 'left' | 'center' | 'right' | 'justify';
+import type {
+  DocStyle,
+  NumberingFormat,
+  ParagraphAlign,
+  ParagraphList,
+  TextScript,
+} from '@usual-office/core';
 
-/** `script` as a run gives it. */
-export type Script = 'sub' | 'super';
+export type Align = ParagraphAlign;
+
+export type Script = TextScript;
 
 /** A bulleted or numbered list, as a paragraph's `list` gives it, without its level. */
 export type ListState =
-  { kind: 'bullet'; bullet?: string | undefined } | { kind: 'number'; format?: string | undefined };
+  | Omit<Extract<ParagraphList, { kind: 'bullet' }>, 'level'>
+  | Omit<Extract<ParagraphList, { kind: 'number' }>, 'level'>;
 
 /** A style's look, as `Workbook.docStyles()` gives it: what the gallery draws it with. */
-export type StyleLook = {
-  name: string;
-  font: string;
-  /** Points. */
-  size: number;
-  color: string;
-  bold?: boolean | undefined;
-  italic?: boolean | undefined;
-  /** Points. */
-  letterSpacing?: number | undefined;
-};
+export type StyleLook = Pick<
+  DocStyle,
+  'name' | 'font' | 'size' | 'color' | 'bold' | 'italic' | 'letterSpacing'
+>;
 
 /**
  * The selection's state. A value `undefined` is mixed: the selection has more than one (the
@@ -92,7 +90,7 @@ export type DocRibbonActions = {
   setBullet: (bullet: string | null) => void;
   toggleNumbering: () => void;
   /** A format from the Numbering Library (`1.`, `a)`), or `null` for None. */
-  setNumbering: (format: string | null) => void;
+  setNumbering: (format: NumberingFormat | null) => void;
   /** Increase Indent (1) and Decrease Indent (-1). */
   indent: (direction: 1 | -1) => void;
   setAlign: (align: Align) => void;
