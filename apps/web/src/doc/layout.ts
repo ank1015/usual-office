@@ -9,6 +9,8 @@
 export type MeasuredParagraph = {
   id: string;
   before: number;
+  /** Space occupied by a table’s heading rows when this row starts a new page. */
+  headerHeight?: number;
   after: number;
   lines: readonly number[];
   pageBreakBefore?: boolean | undefined;
@@ -18,7 +20,7 @@ export type MeasuredParagraph = {
  * A piece of a paragraph on one page: from its line `line` (0 for its start), pushed down by
  * `margin` pixels from where it would be, onto page `page` (from 0).
  */
-export type Piece = { line: number; margin: number; page: number };
+export type Piece = { line: number; margin: number; page: number; repeat?: boolean };
 
 export type Layout = {
   /** Each paragraph's pieces, its first from line 0. */
@@ -52,8 +54,10 @@ export function paginate(
     const overflows = !fits(y + paragraph.before + first) && y > pageTop() + SLACK;
     if (breaks || overflows) {
       page += 1;
-      mine.push({ line: 0, margin: pageTop() - y, page });
-      y = pageTop();
+      const header = paragraph.headerHeight ?? 0;
+      const repeat = header > 0 && header + first <= height + SLACK;
+      mine.push({ line: 0, margin: pageTop() - y, page, ...(repeat && { repeat }) });
+      y = pageTop() + (repeat ? header : 0);
     } else {
       mine.push({ line: 0, margin: 0, page });
     }
@@ -84,6 +88,7 @@ export function sameLayout(a: Layout, b: Layout): boolean {
         other === undefined ||
         other.line !== piece.line ||
         other.page !== piece.page ||
+        other.repeat !== piece.repeat ||
         Math.abs(other.margin - piece.margin) > SLACK
       ) {
         return false;

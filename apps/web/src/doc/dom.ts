@@ -41,7 +41,10 @@ export function placeOf(root: HTMLElement, node: Node, offset: number): Place | 
     // Between pieces: at the start of the one after, or the end of the last.
     const pieces = [...root.querySelectorAll<HTMLElement>('p[data-p]')];
     const next = root.childNodes[offset];
-    const piece = next instanceof HTMLElement ? next.closest<HTMLElement>('p[data-p]') : null;
+    const piece =
+      next instanceof HTMLElement
+        ? (next.closest<HTMLElement>('p[data-p]') ?? next.querySelector<HTMLElement>('p[data-p]'))
+        : null;
     if (piece !== null) return { paragraph: piece.dataset['p'] ?? '', at: numberOf(piece, 'from') };
     const last = pieces.at(-1);
     return last === undefined
@@ -159,7 +162,9 @@ export function placeAtPoint(root: HTMLElement, x: number, y: number): Place | u
   let distance = Infinity;
   for (const piece of pieces) {
     const box = piece.getBoundingClientRect();
-    const d = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+    const dy = Math.max(0, box.top - y, y - box.bottom);
+    const dx = Math.max(0, box.left - x, x - box.right);
+    const d = Math.hypot(dx, dy);
     if (d < distance) {
       distance = d;
       best = piece;

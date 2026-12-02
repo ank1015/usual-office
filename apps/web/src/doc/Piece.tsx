@@ -49,10 +49,11 @@ export type PieceProps = {
   last: boolean;
   /** Pixels it is pushed down by, to the top of its page's text. */
   margin: number;
+  replica?: boolean;
 };
 
 export const Piece = memo(
-  function Piece({ paragraph, style, from, to, first, last, margin }: PieceProps) {
+  function Piece({ paragraph, style, from, to, first, last, margin, replica }: PieceProps) {
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
       marginTop: margin === 0 ? undefined : margin,
@@ -79,7 +80,7 @@ export const Piece = memo(
     return (
       <p
         className="doc-p"
-        data-p={paragraph.id}
+        data-p={replica ? undefined : paragraph.id}
         data-from={from}
         data-to={to}
         data-label={first ? paragraph.label : undefined}
@@ -99,6 +100,7 @@ export const Piece = memo(
   },
   (a, b) =>
     a.json === b.json &&
+    a.replica === b.replica &&
     a.style === b.style &&
     a.from === b.from &&
     a.to === b.to &&
@@ -108,7 +110,7 @@ export const Piece = memo(
 );
 
 /** Where each paragraph's pieces start in its text, from the pages' layout. */
-export type PieceAt = { from: number; margin: number; page: number };
+export type PieceAt = { from: number; margin: number; page: number; repeat?: boolean };
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
 export type PageLayout = {
   pieces: Pieces;

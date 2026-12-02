@@ -2,7 +2,7 @@
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
-import { bodyParagraphs } from '@usual-office/core';
+import { readingOrder } from './table/grid.ts';
 import type {
   DocStyle,
   MarkChanges,
@@ -79,6 +79,20 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
       ? [{ type: 'deleteText', sheet, paragraph: start.paragraph, from: start.at, to: end.at }]
       : [];
   }
+  const selected = index.between(start, end);
+  if (
+    selected.some(
+      (p) => index.cells.get(p.id)?.position !== index.cells.get(start.paragraph)?.position,
+    )
+  ) {
+    // A paragraph join cannot cross a cell boundary. Clear the selected text in each list.
+    const ops: Op[] = [];
+    const pieces = index.pieces({ anchor: start, focus: end });
+    for (const { paragraph, from, to } of pieces) {
+      if (to > from) ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, from, to });
+    }
+    return ops;
+  }
   const first = index.paragraph(start.paragraph);
   if (first === undefined) return [];
   const ops: Op[] = [];
@@ -108,6 +122,12 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
   return ops;
 }
 
+/** Replacing a rectangular cell selection starts in its upper left cell. */
+export function replacementStart(index: DocIndex, start: Place, end: Place): Place {
+  const paragraph = index.cellRange(start, end)?.[0]?.cell.paragraphs[0];
+  return paragraph ? { paragraph: paragraph.id, at: 0 } : start;
+}
+
 /** Takes the selection out; nothing when there is none. */
 export function deleteSelection(
   index: DocIndex,
@@ -116,7 +136,10 @@ export function deleteSelection(
 ): Edit | undefined {
   if (collapsed(selection)) return undefined;
   const { start, end } = index.ordered(selection);
-  return { ops: deleteRange(index, sheet, start, end), selection: caretAt(start) };
+  return {
+    ops: deleteRange(index, sheet, start, end),
+    selection: caretAt(replacementStart(index, start, end)),
+  };
 }
 
 /**
@@ -134,15 +157,16 @@ export function typeText(
   if (clean === '') return deleteSelection(index, sheet, selection);
   const { start, end } = index.ordered(selection);
   const ops = deleteRange(index, sheet, start, end);
+  const into = replacementStart(index, start, end);
   ops.push({
     type: 'insertText',
     sheet,
-    paragraph: start.paragraph,
-    at: start.at,
+    paragraph: into.paragraph,
+    at: into.at,
     text: clean,
     ...(marks === undefined ? {} : { marks }),
   });
-  return { ops, selection: caretAt({ paragraph: start.paragraph, at: start.at + clean.length }) };
+  return { ops, selection: caretAt({ paragraph: into.paragraph, at: into.at + clean.length }) };
 }
 
 /** What a list paragraph is after Enter, Backspace or Tab: its list taken out. */
@@ -166,7 +190,8 @@ export function enter(index: DocIndex, sheet: string, selection: DocSelection): 
   }
   const id = newParagraphId(index);
   const ops = deleteRange(index, sheet, start, end);
-  ops.push(...splitParagraphOps(sheet, paragraph, start.at, id));
+  const into = replacementStart(index, start, end);
+  ops.push(...splitParagraphOps(sheet, index.paragraph(into.paragraph) ?? paragraph, into.at, id));
   return { ops, selection: caretAt({ paragraph: id, at: 0 }) };
 }
 
@@ -216,7 +241,11 @@ export function backspace(
   }
   if (paragraph.list !== undefined) return { ops: [outOfList(sheet, paragraph.id)], selection };
   const before = index.paragraphs[index.indexOf(paragraph.id) - 1];
-  if (before === undefined) return undefined;
+  if (
+    before === undefined ||
+    index.cells.get(before.id)?.position !== index.cells.get(paragraph.id)?.position
+  )
+    return undefined;
   return {
     ops: [{ type: 'joinParagraphs', sheet, paragraph: before.id }],
     selection: caretAt({ paragraph: before.id, at: lengthOf(before) }),
@@ -246,7 +275,9 @@ export function deleteForward(
       selection,
     };
   }
-  if (index.indexOf(paragraph.id) === index.paragraphs.length - 1) return undefined;
+  const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
+  if (!next || index.cells.get(next.id)?.position !== index.cells.get(paragraph.id)?.position)
+    return undefined;
   return { ops: [{ type: 'joinParagraphs', sheet, paragraph: paragraph.id }], selection };
 }
 
@@ -745,6 +776,8 @@ export function selectionAfter(
       return { anchor: after.clamp(selection.anchor), focus: after.clamp(selection.focus) };
     }
   }
+  if (!after.has(current.anchor.paragraph) || !after.has(current.focus.paragraph))
+    return caretAt(after.clamp(current.focus));
   return undefined;
 }
 
@@ -775,13 +808,17 @@ function selectionOf(
       return after.has(current.focus.paragraph) && after.has(current.anchor.paragraph)
         ? current
         : caretAt({ paragraph: op.paragraph, at: 0 });
+    case 'insertTable': {
+      const p = op.table.rows[0]?.cells[0]?.paragraphs[0];
+      return p && caretAt({ paragraph: p.id, at: 0 });
+    }
     case 'insertParagraphs': {
-      const paragraphs = bodyParagraphs(op.paragraphs);
+      const paragraphs = readingOrder(op.paragraphs);
       const last = paragraphs.at(-1);
       return last === undefined ? undefined : caretAt({ paragraph: last.id, at: lengthOf(last) });
     }
     case 'setDoc': {
-      const paragraphs = bodyParagraphs('blocks' in op ? op.blocks : op.paragraphs);
+      const paragraphs = readingOrder('blocks' in op ? op.blocks : op.paragraphs);
       const last = paragraphs.at(-1);
       return last === undefined ? undefined : caretAt({ paragraph: last.id, at: lengthOf(last) });
     }
