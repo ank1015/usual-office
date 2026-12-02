@@ -1,0 +1,26 @@
+// A document's Insert tab (spec/docs/insert.md), as Word's: each group in a file of its own.
+
+import { RibbonTab } from '../../sheet/ribbon/controls.tsx';
+import { PagesGroup } from './PagesGroup.tsx';
+import { TablesGroup } from './TablesGroup.tsx';
+import { IllustrationsGroup } from './IllustrationsGroup.tsx';
+import { LinksGroup } from './LinksGroup.tsx';
+import { HeaderFooterGroup } from './HeaderFooterGroup.tsx';
+import { SymbolsGroup } from './SymbolsGroup.tsx';
+import { WorkbookGroup } from './WorkbookGroup.tsx';
+
+export function DocInsert() {
+  return (
+    <div className="doc-ribbon">
+      <RibbonTab label="Insert">
+        <PagesGroup />
+        <TablesGroup />
+        <IllustrationsGroup />
+        <LinksGroup />
+        <HeaderFooterGroup />
+        <SymbolsGroup />
+        <WorkbookGroup />
+      </RibbonTab>
+    </div>
+  );
+}

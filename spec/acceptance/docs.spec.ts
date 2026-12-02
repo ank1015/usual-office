@@ -63,7 +63,14 @@ test('[DOCS-TAB-002] its ribbon is File, Home, Review and View, Home in Word Hom
 }) => {
   await newDocument(page);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible();
-  await expect(ribbon(page).getByRole('tab')).toHaveText(['Home', 'Review', 'View']);
+  await expect(ribbon(page).getByRole('tab')).toHaveText([
+    'Home',
+    'Insert',
+    'Layout',
+    'References',
+    'Review',
+    'View',
+  ]);
   for (const group of ['Undo', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']) {
     await expect(home(page).getByRole('group', { name: group, exact: true })).toBeVisible();
   }
