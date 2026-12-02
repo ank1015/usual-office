@@ -229,17 +229,20 @@ export function SheetEditor({
   // Shared to view: nothing changes it but others' changes, as a version is shown (Version
   // History's `ReadOnly`).
   const readOnly = shared?.readOnly === true;
-  const editor: Editor = readOnly
-    ? {
-        ...changing,
-        apply: () => false,
-        undo: () => undefined,
-        redo: () => undefined,
-        restore: () => undefined,
-        canUndo: false,
-        canRedo: false,
-      }
-    : changing;
+  const { selection: inText, sheet: docSheet, mode } = useDocView();
+  const viewingDoc = docSheet === changing.sheet && mode === 'Viewing';
+  const editor: Editor =
+    readOnly || viewingDoc
+      ? {
+          ...changing,
+          apply: () => false,
+          undo: () => undefined,
+          redo: () => undefined,
+          restore: () => undefined,
+          canUndo: false,
+          canRedo: false,
+        }
+      : changing;
   const shell = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const input = shell.current?.querySelector<HTMLTextAreaElement>('[aria-label="Cell input"]');
@@ -247,7 +250,7 @@ export function SheetEditor({
   });
   const { selected } = usePageView();
   const kind = editor.sheets.find((s) => s.id === editor.sheet)?.kind;
-  const { selection: inText, sheet: docSheet } = useDocView();
+
   useReportPresence(
     sync?.presence,
     editor,

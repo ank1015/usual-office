@@ -13,6 +13,8 @@ import type { DocRibbonProps } from './ribbonState.ts';
 import { TableDesign, TableLayout } from './table/TableRibbon.tsx';
 import { useDocView } from './docState.ts';
 
+import { ModeMenu } from './review/ReviewRibbon.tsx';
+
 const TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: DocHome },
   { name: 'Insert', Commands: DocInsert },
@@ -33,7 +35,14 @@ export function DocRibbon(props: DocRibbonProps) {
   const inside = selection && index?.cells.has(selection.focus.paragraph);
   return (
     <DocRibbonContext value={props}>
-      <Ribbon tabs={inside ? TABLE_TABS : TABS} />
+      <Ribbon
+        end={
+          <div className="doc-mode">
+            <ModeMenu />
+          </div>
+        }
+        tabs={inside ? TABLE_TABS : TABS}
+      />
     </DocRibbonContext>
   );
 }

@@ -7,6 +7,7 @@
 import type { PointerEvent } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { DocumentComments } from '../../doc/review/comments.tsx';
 import { PageComments } from '../page/PageComments.tsx';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -25,8 +26,9 @@ export const CONTROLS = 'button, textarea, input, [role="menu"], [role="dialog"]
 /** The open tab's threads: a sheet's, or a page's. */
 function CommentsPane() {
   const editor = useEditor();
-  const page = editor.sheets.find((s) => s.id === editor.sheet)?.kind === 'html';
-  return page ? <PageComments /> : <SheetComments />;
+  const kind = editor.sheets.find((s) => s.id === editor.sheet)?.kind;
+  if (kind === 'doc') return <DocumentComments />;
+  return kind === 'html' ? <PageComments /> : <SheetComments />;
 }
 
 function SheetComments() {

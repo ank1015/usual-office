@@ -2,9 +2,10 @@
 // one page, a `<p>` with its runs as spans, set as its style and its own settings make it.
 
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
-import { type CSSProperties, memo } from 'react';
+import { type CSSProperties, memo, useContext } from 'react';
 
 import { HYPERLINK_COLOR, textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 import type { CellValues } from './insert/cellValues.ts';
 import { RunLink } from './insert/RunLink.tsx';
@@ -71,6 +72,7 @@ export const Piece = memo(
     replica,
     cellCaret,
   }: PieceProps) {
+    const { markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
       marginTop: margin === 0 ? undefined : margin,
@@ -98,6 +100,7 @@ export const Piece = memo(
       <p
         className="doc-p"
         data-p={replica ? undefined : paragraph.id}
+        data-joined={markup !== 'All Markup' && last && paragraph.joined ? true : undefined}
         data-from={from}
         data-to={to}
         data-label={first ? paragraph.label : undefined}
@@ -109,6 +112,7 @@ export const Piece = memo(
         ) : (
           runs.map((run) => {
             const look = runStyle(style, run.marks);
+            revisionStyle(look, run.marks, markup, person);
             if (run.marks.object !== undefined) {
               return (
                 <InlineObject

@@ -5,6 +5,7 @@
 import {
   type ComponentType,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -47,7 +48,7 @@ export function WorkbookRibbon() {
  * File, then `tabs`: the ribbon of a kind of tab (decision 0020). The tab chosen is kept across
  * kinds; where a kind has no tab of its name, its first is shown.
  */
-export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
+export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: ReactNode }) {
   const editor = useEditor();
   const { tab: chosen, collapsed } = useRibbonTab();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
@@ -148,6 +149,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
             aria-hidden="true"
           />
         </div>
+        {end}
         <ShareButton afterClose={editor.focusGrid} />
       </div>
       <div className="x-ribbon" hidden={collapsed}>

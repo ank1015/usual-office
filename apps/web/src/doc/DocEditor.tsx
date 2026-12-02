@@ -11,6 +11,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../sheet/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
 import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { ReviewLayer } from './review/ReviewLayer.tsx';
+import { ReviewAppearance, reviewPeople } from './review/appearance.ts';
+import { usePeers, usePresenceLink } from '../sheet/presence/presence.tsx';
+import { currentAuthor } from '../sheet/comments/author.ts';
 import { DocPages } from './DocPages.tsx';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
@@ -34,6 +38,13 @@ export function DocEditor() {
   const editor = useEditor();
   const { workbook, sheet, version, onTravel, onReceive, keyboard } = editor;
   const view = useDocView();
+  const link = usePresenceLink();
+  const peers = usePeers();
+  const self = link?.peers.self;
+  const appearance = useMemo(
+    () => ({ markup: view.markup, person: reviewPeople(peers, self) }),
+    [view.markup, peers, self],
+  );
   const zoom = zoomOf(view, sheet);
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
@@ -80,7 +91,13 @@ export function DocEditor() {
     part && 'note' in part ? part.note.id : margin ? marginName(margin, marginPage) : undefined;
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
-    control.update({ editor, liveIndex, styles, page: doc?.page });
+    control.update({
+      author: () => link?.peers.self?.name ?? currentAuthor(),
+      editor,
+      liveIndex,
+      styles,
+      page: doc?.page,
+    });
   });
   useLayoutEffect(() => {
     const target = activeSurface
@@ -98,10 +115,11 @@ export function DocEditor() {
       finder: control.finder,
       pickPicture: control.pickPicture,
       parts: control.parts,
+      body: index,
       index: editingIndex,
       styles: styleList,
     });
-  }, [control, editingIndex, styleList]);
+  }, [control, index, editingIndex, styleList]);
   const paperWidth = doc?.page.width;
   const paperHeight = doc?.page.height;
   useLayoutEffect(() => {
@@ -129,11 +147,12 @@ export function DocEditor() {
         scale,
         layout,
         layoutRefresh,
+        markup: view.markup,
         redrawn,
         flowRoot: flow.current,
         cellValues,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, cellValues],
+    [control, index, styles, scale, layout, layoutRefresh, redrawn, cellValues, view.markup],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
@@ -157,7 +176,7 @@ export function DocEditor() {
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
-    <>
+    <ReviewAppearance value={appearance}>
       <DocPages
         pages={layout.pages}
         zoom={zoom}
@@ -187,6 +206,7 @@ export function DocEditor() {
         <PictureEditing value={control.pictureEditing}>
           <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
         </PictureEditing>
+        <ReviewLayer content={content} index={index} scale={scale} />
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={root} index={index} layout={layout} />
       </DocPages>
@@ -208,6 +228,6 @@ export function DocEditor() {
           }}
         />
       ) : null}
-    </>
+    </ReviewAppearance>
   );
 }

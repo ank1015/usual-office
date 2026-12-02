@@ -8,6 +8,8 @@ import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts'
 import { toggleNavigation, useFind } from './findState.ts';
 import { documentCount } from './words.ts';
 
+import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
+
 const ZOOMS = [50, 75, 100, 150, 200];
 
 export function DocViewRibbon() {
@@ -133,6 +135,8 @@ export function DocReview() {
             />
           </DocGroupBody>
         </Group>
+        <CommentGroup />
+        <TrackingGroup />
         <Group name="Changes">
           <DocGroupBody name="Changes">
             <ChangesAndHistory />
