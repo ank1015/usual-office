@@ -51,7 +51,7 @@ export function measureFlow(
     if (id !== undefined) heights.set(id, row.getBoundingClientRect().height / scale);
   }
   return index.doc.blocks.flatMap((block): MeasuredParagraph[] => {
-    if (block.kind === 'paragraph') return [measure(block)];
+    if (block.kind === 'paragraph') return [measure(index.paragraph(block.id) ?? block)];
     if (block.kind !== 'table') return [];
     return measureRows(block, heights);
   });

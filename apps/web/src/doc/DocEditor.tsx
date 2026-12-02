@@ -120,7 +120,7 @@ export function DocEditor() {
       ));
     }
     const style = styleOf(styles, paragraph);
-    const json = JSON.stringify(paragraph);
+    const json = JSON.stringify(index.paragraph(paragraph.id) ?? paragraph);
     const again = redrawn.get(paragraph.id) ?? 0;
     return piecesOf(paragraph, layout, json).map((piece) => (
       <Piece
