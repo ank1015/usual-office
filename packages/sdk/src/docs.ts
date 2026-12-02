@@ -356,9 +356,17 @@ export function writeBlocks(
   newId: () => string,
   width = 468,
   objectAt?: ObjectMarkdown,
+  reviewEdits?: typeof textEdits,
 ): Written {
   const wanted = blocks.length > 0 ? blocks : [{ style: 'Normal', runs: [] }];
-  const oldKeys = before.map((block) => bodyKey(block, objectAt));
+  const oldKeys = before.map((block) =>
+    bodyKey(
+      reviewEdits === undefined || block.kind === 'table' || block.kind === 'toc'
+        ? block
+        : { ...block, runs: (block.runs ?? []).filter((r) => r.deleted === undefined) },
+      objectAt,
+    ),
+  );
   const newKeys = wanted.map((block) =>
     bodyKey(
       makeBlock(block, width, () => ''),
@@ -394,16 +402,38 @@ export function writeBlocks(
       }
     }
     if (from < oi && lastNew + 1 < ni) {
+      let unpairedOld = from;
+      let unpairedNew = lastNew + 1;
+      const fill = (oldEnd: number, newEnd: number) => {
+        // In review, edit a paragraph in place where possible so its break and ID can stay.
+        if (reviewEdits === undefined) return;
+        while (unpairedOld < oldEnd && unpairedNew < newEnd) {
+          const old = before[unpairedOld++];
+          const next = wanted[unpairedNew];
+          if (
+            old?.kind === 'table' ||
+            old?.kind === 'toc' ||
+            next?.kind === 'table' ||
+            next?.kind === 'toc'
+          )
+            break;
+          pairs.set(unpairedNew++, { old: unpairedOld - 1, same: false });
+        }
+      };
       const byWord = indexWords(before, from, oi);
       for (let n = lastNew + 1; n < ni && from < oi; n++) {
         const next = wanted[n];
         if (next === undefined || next.kind === 'table' || next.kind === 'toc') continue;
         const o = firstSimilar(byWord, wordsOf(next), from, oi);
         if (o < oi) {
+          fill(o, n);
           pairs.set(n, { old: o, same: false });
           from = o + 1;
+          unpairedOld = from;
+          unpairedNew = n + 1;
         }
       }
+      fill(oi, ni);
     }
     if (oi < before.length) pairs.set(ni, { old: oi, same: true });
     lastOld = oi;
@@ -454,7 +484,7 @@ export function writeBlocks(
       ) {
         replaceBody = true;
       } else {
-        ops.push(...textEdits(sheet, old, textOf(block), block.runs));
+        ops.push(...(reviewEdits ?? textEdits)(sheet, old, textOf(block), block.runs));
       }
       const style = styleFor(old, block);
       const settings: ParagraphChanges = {};
@@ -540,17 +570,39 @@ export function findIn(
   );
   for (const p of paragraphs) {
     const body = textOf(p);
-    for (const m of body.matchAll(pattern)) {
-      const from = m.index;
-      const to = from + m[0].length;
-      if (options.wholeWord === true) {
-        const previous =
-          isLow(body.charCodeAt(from - 1)) && isHigh(body.charCodeAt(from - 2))
-            ? from - 2
-            : from - 1;
-        if (wordAt(body, previous) || wordAt(body, to)) continue;
+    const deleted: { from: number; to: number }[] = [];
+    let at = 0;
+    for (const run of p.runs ?? []) {
+      const end = at + run.text.length;
+      if (run.deleted !== undefined) {
+        const last = deleted.at(-1);
+        if (last?.to === at) last.to = end;
+        else deleted.push({ from: at, to: end });
       }
-      found.push({ paragraph: p.id, from, to, text: m[0] });
+      at = end;
+    }
+    pattern.lastIndex = 0;
+    let gap = 0;
+    for (let match = pattern.exec(body); match !== null; match = pattern.exec(body)) {
+      const from = match.index;
+      const to = from + match[0].length;
+      while ((deleted[gap]?.to ?? Infinity) <= from) gap++;
+      const nextGap = deleted[gap];
+      if (nextGap !== undefined && nextGap.from < to) {
+        pattern.lastIndex = nextGap.to;
+        continue;
+      }
+      if (options.wholeWord === true) {
+        const lastGap = deleted[gap - 1];
+        const left = lastGap?.to === from ? lastGap.from : from;
+        const right = nextGap?.from === to ? nextGap.to : to;
+        const previous =
+          isLow(body.charCodeAt(left - 1)) && isHigh(body.charCodeAt(left - 2))
+            ? left - 2
+            : left - 1;
+        if (wordAt(body, previous) || wordAt(body, right)) continue;
+      }
+      found.push({ paragraph: p.id, from, to, text: match[0] });
       if (found.length >= most) return found;
     }
   }

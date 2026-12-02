@@ -73,3 +73,32 @@ return doc.describe();
 - Pictures read as `![alt](picture:…)`. Keep the local reference when editing the same
   document. Use `{page}` and `{pages}` in repeating parts, or escape the opening brace for
   literal text. In the body, Markdown shows page fields counting explicit breaks.
+
+## Review someone's writing
+
+Set `doc.suggesting = true` before revising another person's draft or when asked to review.
+Text edits and paragraph breaks are credited to you for the writer to review. Formatting
+and page setup apply immediately. Changes such as adding a table or a footnote need editing
+mode.
+
+```js
+const wb = await workbooks.open(link);
+const doc = wb.doc('Launch memo');
+doc.suggesting = true;
+const [date] = doc.find('next week');
+if (date) {
+  date.paragraph.comment(date.from, date.to, 'Please confirm the launch date.');
+  date.replace('on Friday');
+}
+return { preview: doc.markdown, suggestions: doc.suggestions, comments: doc.comments };
+```
+
+- `doc.markdown` and `doc.text` preview the result of accepting every suggestion. Paragraph
+  text and offsets include pending deletions. Find and replace skip matches touching them.
+- Each item in `doc.suggestions` names its paragraph ID and UTF-16 offsets. One ID can cover
+  several marked spans, such as both sides of a replacement. To review specific changes,
+  pass an array of IDs to `doc.acceptSuggestions(ids)` or `doc.rejectSuggestions(ids)`.
+  Omit the IDs to decide all suggestions.
+- A comment's `at` holds its current start, end and quoted text, with `deleted: true` when its
+  anchor was removed. Read its first message and replies in `messages`, answer with
+  `reply(text)` and close it with `resolve()`.
