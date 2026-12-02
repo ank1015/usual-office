@@ -17,8 +17,14 @@ It is renamed, moved, coloured, hidden, copied and deleted from its tab as any t
 ### DOCS-TAB-002: Its ribbon
 
 While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-VIEW-001
-(tab list "Workbook commands"). Home is as Word's Home (`spec/reference/word/02-home-ribbon.png`), in its groups: Undo; Clipboard; Font;
-Paragraph; Styles; Editing (DOCS-FIND-001). File is the workbook's.
+(tab list "Workbook commands"). Each tab has one horizontal row of controls in the same card as
+a sheet, with the same height, dividers and space below. At narrower widths, groups that no longer
+fit move into "More options" from the right.
+
+Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order. Redo is in Undo's
+menu. "More options" has Cut and Copy under Clipboard, and Increase Font Size, Decrease Font Size,
+Clear All Formatting, Subscript and Superscript under Font. All six groups fit at 1280 pixels.
+File is the workbook's.
 
 ### DOCS-TAB-003: Its status bar
 
@@ -33,8 +39,9 @@ right, the zoom: "Zoom Out", a slider, "Zoom In" and its percentage, 10% at a ti
 
 The document is shown as Word shows it: white pages, each the document's page size (816 × 1056
 pixels at 100% for Letter), a thin grey border round each, one under the other 16 pixels apart,
-centred on the editor's grey, scrolled up and down. Text is inside its margins (96 pixels at
-100% for an inch).
+centred on the editor's grey, scrolled up and down. The canvas begins 4 pixels below the ribbon
+card. Above the first page it keeps a 16-pixel inset at every document zoom. Text is inside its
+margins (96 pixels at 100% for an inch).
 
 ### DOCS-PAGE-002: Text runs on to the next page
 
@@ -130,8 +137,8 @@ Ctrl+Shift+N Normal.
 
 ### DOCS-FIND-001: The Editing group
 
-Home's last group, Editing, is Word's: Find, Replace and Select, one under the other, each with
-its name; Select's menu has "Select All" (Ctrl+A), which selects the whole document. Ctrl+F does
+Home's last group, Editing, has Find, Replace and Select side by side, each named on hover.
+Select's menu has "Select All" (Ctrl+A), which selects the whole document. Ctrl+F does
 what Find does and Ctrl+H what Replace does (⌘ on a Mac, where ⌘+Shift+H does it too, as ⌘+H
 hides the app), wherever the keyboard is in the editor, never the browser's own find. Opened
 with text selected in one paragraph, each searches for that text; else for what was last

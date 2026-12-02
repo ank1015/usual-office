@@ -42,9 +42,7 @@ test('[DOCS-TAB-001] Add adds a document, Document1, and opens it, its caret in 
   await expect(paragraphs(page)).toHaveText(['Hello']);
 });
 
-test('[DOCS-TAB-002] its ribbon is File, Home, Review and View, Home in Word Home groups', async ({
-  page,
-}) => {
+test('[DOCS-TAB-002] Home keeps its six command groups on the row', async ({ page }) => {
   await newDocument(page);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible();
   await expect(ribbon(page).getByRole('tab')).toHaveText([
@@ -331,7 +329,10 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(marked).toHaveCSS('font-weight', '700');
   await expect(marked).toHaveCSS('font-style', 'italic');
   await expect(marked).toHaveCSS('text-decoration-line', 'underline line-through');
-  await button(page, 'Increase Font Size').click();
+  const more = button(page, 'More options');
+  const options = page.getByRole('menu', { name: 'More options' });
+  await more.click();
+  await options.getByRole('menuitem', { name: 'Increase Font Size' }).click();
   await expect(size).toHaveValue('12');
   await size.fill('20');
   await size.press('Enter');
@@ -342,7 +343,9 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(marked).toHaveCSS('font-weight', '400');
   // Superscript (Ctrl+Shift+=), and the selection mixed: the size box blank.
   await page.keyboard.press('ControlOrMeta+Shift+Equal');
-  await expect(button(page, 'Superscript')).toHaveAttribute('aria-pressed', 'true');
+  await more.click();
+  await expect(options.getByRole('menuitemradio', { name: 'Superscript' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(marked).toHaveCSS('vertical-align', 'super');
   await page.keyboard.press('ControlOrMeta+a');
   await expect(size).toHaveValue('');
@@ -354,7 +357,8 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
     'rgb(255, 0, 0)',
   );
   // Clear All Formatting takes out every mark.
-  await button(page, 'Clear All Formatting').click();
+  await more.click();
+  await options.getByRole('menuitem', { name: 'Clear All Formatting' }).click();
   await expect(text(page).getByText('plain marked', { exact: true })).toHaveCSS(
     'font-weight',
     '400',
@@ -477,7 +481,9 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   await newDocument(page);
   await type(page, 'one two');
   const editing = home(page).getByRole('group', { name: 'Editing', exact: true });
-  await expect(editing.getByRole('button')).toHaveText(['Find', 'Replace', 'Select']);
+  for (const [index, name] of ['Find', 'Replace', 'Select'].entries()) {
+    await expect(editing.getByRole('button').nth(index)).toHaveAccessibleName(name);
+  }
   await button(page, 'Select').click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await expect(text(page)).toBeFocused();
