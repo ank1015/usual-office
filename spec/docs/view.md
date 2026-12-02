@@ -10,7 +10,7 @@ reference (`spec/reference/word/06-review-ribbon.png`, `07-view-ribbon.png`).
 
 While a document is open, the ribbon has File, "Home", "Review" and "View" (tab list "Workbook
 commands"), in that order; Insert, Layout and References come in with phase 3 between Home and
-Review.
+Review. Both Review and View use the single-row ribbon of DOCS-TAB-002.
 
 ## View
 

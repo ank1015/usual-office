@@ -8,6 +8,8 @@ Phase 3 of `docs/plans/docs.md` in the app, over the engine of `spec/docs/engine
 
 While a document is open the ribbon has File, "Home", "Insert", "Layout", "References", "Review"
 and "View", in that order. With the caret in a table, "Table Design" and "Table Layout" follow.
+Each uses the single-row ribbon of DOCS-TAB-002, including the table styles gallery and Layout's
+Indent and Spacing fields.
 
 ## Insert
 
