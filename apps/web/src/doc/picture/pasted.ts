@@ -25,6 +25,18 @@ export async function pastedPictures(
   const extra = await Promise.all(files.slice(images.length).map((file) => read(file)));
   let paragraphs = html ? htmlFragment(html, inline) : [];
   if (!paragraphs.some((p) => p.runs?.length)) paragraphs = textFragment(text ?? '');
+  else if (
+    text?.trim() &&
+    !paragraphs.some((p) => p.runs?.some((r) => !r.object && r.text.trim())) &&
+    !images.some((img) => img.alt === text.trim())
+  ) {
+    // Some clipboards put just the image in HTML and its accompanying caption in plain text.
+    const caption = textFragment(text);
+    const first = paragraphs[0];
+    const end = caption.pop();
+    if (first && end) first.runs = [...(end.runs ?? []), ...(first.runs ?? [])];
+    paragraphs.unshift(...caption);
+  }
   const last = paragraphs.at(-1);
   if (last && extra.length) {
     last.runs = [
