@@ -45,10 +45,10 @@ pub use border::{
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
 pub use doc::{
-    Doc, DocAfter, DocBlock, DocBody, DocCell, DocMargins, DocNote, DocPage, DocPart, DocRow,
-    DocStyle, DocTable, DocxLeftOut, DocxRead, LETTER, MarkChanges, Marks, NoteKind,
-    NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, TextScript,
-    Toc, doc_from_docx, doc_styles,
+    Doc, DocAfter, DocBlock, DocBody, DocBorder, DocBorderStyle, DocCell, DocMargins, DocNote,
+    DocObject, DocPage, DocPageChanges, DocPart, DocRow, DocStyle, DocTable, DocxLeftOut, DocxRead,
+    LETTER, MarkChanges, Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign,
+    ParagraphChanges, ParagraphList, Run, TextScript, Toc, doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;

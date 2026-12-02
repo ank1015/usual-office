@@ -217,6 +217,12 @@ pub enum Op {
         #[serde(flatten)]
         paragraphs: crate::DocBody,
     },
+    /// Sets the supplied page properties.
+    SetDocPage {
+        sheet: String,
+        #[serde(flatten)]
+        settings: crate::DocPageChanges,
+    },
     /// Replaces the header or footer, clearing it when the list is empty.
     SetDocPart {
         sheet: String,

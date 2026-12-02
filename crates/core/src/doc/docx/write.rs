@@ -369,7 +369,14 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle) {
         .find(|(ours, _, _)| *ours == style.name)
         .expect("every style has Word's name");
     let normal = id == "Normal";
-    let mut attributes = vec![("w:type", "paragraph")];
+    let mut attributes = vec![(
+        "w:type",
+        if id == "Hyperlink" {
+            "character"
+        } else {
+            "paragraph"
+        },
+    )];
     if normal {
         attributes.push(("w:default", "1"));
     }
@@ -410,6 +417,9 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle) {
     x.close("w:pPr");
     x.open("w:rPr", &[]);
     fonts(x, &style.font);
+    if style.underline == Some(true) {
+        x.empty("w:u", &[("w:val", "single")]);
+    }
     if style.bold == Some(true) {
         x.empty("w:b", &[]);
         x.empty("w:bCs", &[]);
@@ -973,6 +983,9 @@ mod tests {
                 "Title",
                 "Subtitle",
                 "Quote",
+                "Header",
+                "Footer",
+                "Hyperlink",
                 "DefaultParagraphFont"
             ]
         );

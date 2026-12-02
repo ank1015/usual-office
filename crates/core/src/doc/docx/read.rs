@@ -166,6 +166,7 @@ fn page_of(section: &Element) -> Option<DocPage> {
             bottom: length(margins, "bottom", LETTER.margins.bottom),
             left: length(margins, "left", LETTER.margins.left),
         },
+        ..LETTER
     };
     is_page(&page).then_some(page)
 }
@@ -992,6 +993,7 @@ impl Reader {
             color: unless(look.color.clone(), &our_look.color),
             script: style_run.script.flatten(),
             highlight: style_run.highlight.clone().flatten(),
+            ..Marks::default()
         };
         self.content(p, &base, &mut building);
         text::normalize(&mut building.runs);
@@ -1071,6 +1073,7 @@ impl Reader {
             size: props.size.or(base.size),
             color: props.color.or_else(|| base.color.clone()),
             highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
+            ..Marks::default()
         };
         let mut text = String::new();
         self.run_content(r, &mut text, building);

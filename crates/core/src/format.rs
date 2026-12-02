@@ -256,12 +256,14 @@ impl FormatPatch {
 }
 
 pub(crate) fn normalize_color(color: &mut str) -> Result<(), Error> {
-    if !color
-        .strip_prefix('#')
-        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-    {
+    if !valid_color(color) {
         return Err(Error::InvalidFormat("a colour must be written as #rrggbb"));
     }
     color.make_ascii_lowercase();
     Ok(())
+}
+pub(crate) fn valid_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }

@@ -1159,6 +1159,18 @@ fn a_workbook_is_written_at_version_19_only_while_a_page_has_a_comment() {
     assert_eq!(version(&workbook), u64::from(SITES));
 }
 
+fn upgraded_v21_fixture() -> serde_json::Value {
+    let mut expected: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/v21.json")).unwrap();
+    for tab in expected["sheets"].as_array_mut().unwrap() {
+        if let Some(doc) = tab.get_mut("doc") {
+            doc["page"]["headerDistance"] = serde_json::json!(36.0);
+            doc["page"]["footerDistance"] = serde_json::json!(36.0);
+        }
+    }
+    expected
+}
+
 #[test]
 fn the_v20_fixture_keeps_its_documents() {
     use usual_core::{
@@ -1228,7 +1240,7 @@ fn the_v20_fixture_keeps_its_documents() {
     let saved = file::to_json(&workbook);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
-        serde_json::from_str::<serde_json::Value>(include_str!("fixtures/v21.json")).unwrap()
+        upgraded_v21_fixture()
     );
     assert_eq!(file::from_json(&saved).unwrap(), workbook);
 
@@ -1291,8 +1303,9 @@ fn a_document_opens_with_any_page_it_can_have() {
             bottom: 36.0,
             left: 36.0,
         },
+        ..LETTER
     };
-    let file = with_page(&serde_json::to_value(a4).unwrap());
+    let file = with_page(&serde_json::to_value(&a4).unwrap());
     let opened = file::from_json(&file.to_string()).unwrap();
     assert_eq!(opened.doc("doc-1").unwrap().page, a4);
     assert_eq!(opened.doc("doc-2").unwrap().page, LETTER);

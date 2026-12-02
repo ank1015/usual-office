@@ -20,11 +20,11 @@ pub use component::{
     Component, ComponentFallback, ComponentImage, ComponentPlacement, MAX_COMPONENT_HTML_BYTES,
     MAX_COMPONENT_LIBS, MAX_COMPONENT_TITLE_LEN,
 };
-pub(crate) use drawing::shift_anchor;
 pub use drawing::{
     Drawing, DrawingContent, DrawingPlacement, DrawingStyle, ImageFormat, ShapePreset,
     shape_catalog,
 };
+pub(crate) use drawing::{base64, shift_anchor};
 pub use pivot::{
     PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,
     PivotSource, PivotTable, PivotTopBy, PivotValueCondition, PivotValueFilter, Slicer,

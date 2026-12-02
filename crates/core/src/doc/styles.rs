@@ -50,7 +50,7 @@ const fn heading(name: &'static str, size: f64, color: &'static str, before: f64
 /// The style a paragraph has unless it is given another.
 pub(crate) const NORMAL: &str = "Normal";
 
-const STYLES: [Built; 11] = [
+const STYLES: [Built; 14] = [
     Built {
         after: 8.0,
         ..style(NORMAL, BODY, 11.0, "#000000")
@@ -88,6 +88,15 @@ const STYLES: [Built; 11] = [
         after: 8.0,
         ..style("Quote", BODY, 11.0, "#404040")
     },
+    Built {
+        line: 1.0,
+        ..style("Header", BODY, 11.0, "#000000")
+    },
+    Built {
+        line: 1.0,
+        ..style("Footer", BODY, 11.0, "#000000")
+    },
+    style("Hyperlink", BODY, 11.0, "#0563C1"),
 ];
 
 /// Every style a document has, in the order Word lists them.
@@ -100,6 +109,7 @@ pub(crate) fn all() -> Vec<DocStyle> {
             size: built.size,
             color: built.color.to_owned(),
             bold: None,
+            underline: (built.name == "Hyperlink").then_some(true),
             italic: built.italic.then_some(true),
             align: built.centred.then_some(ParagraphAlign::Center),
             space_before: built.before,
