@@ -78,6 +78,15 @@ with its sheet, as `Data!B2`, and a list of the workbook's sheets) and "Insert".
 cell's value as its sheet shows it, kept up to date as the sheet changes, shaded light grey as
 Word shades fields when the caret is in it.
 
+### DOCS-INSERT-010: A table from the workbook
+
+Insert's Workbook group has "Sheet Table". "Insert Sheet Table" has "Range" (a sheet-qualified
+address), a "Sheet" list, "Use the sheet's formatting" (checked), and "Insert". It puts the
+range after the caret's paragraph. Its rows flow across pages and print as shown. Clicking a
+cell selects the whole table. "Edit in Sheet" selects its source range. "Convert to Table"
+makes its shown cells editable in one change. With sheet formatting off, Table Design sets
+its table style.
+
 ## Layout
 
 ### DOCS-LAYOUT-001: Page setup
