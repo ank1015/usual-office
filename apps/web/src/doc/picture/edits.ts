@@ -87,7 +87,7 @@ export function insertPictures(
   return { ops, selection: caretAt({ ...start, at: start.at + pictures.length }) };
 }
 
-export type PictureChange = { size: DocPictureSize } | { alt: string };
+export type PictureChange = { size: DocPictureSize } | { alt: string } | { replacement: Picture };
 
 export function editPicture(
   index: DocIndex,
@@ -98,8 +98,30 @@ export function editPicture(
 ): Edit | undefined {
   const paragraph = index.paragraph(place.paragraph);
   if (paragraph === undefined) return undefined;
-  const picture = pictureAt(paragraph, place.at);
-  if (picture === undefined) return undefined;
+  const run = runsIn(paragraph, place.at, place.at + 1)[0];
+  const picture = run?.marks.object;
+  if (!run || picture?.kind !== 'picture') return undefined;
+  if ('replacement' in change) {
+    const object = {
+      ...picture,
+      ...change.replacement,
+      ...fit(change.replacement, pictureLimits(index, paragraph, styles, place.at)),
+    };
+    return {
+      ops: [
+        { type: 'deleteText', sheet, paragraph: place.paragraph, from: place.at, to: place.at + 1 },
+        {
+          type: 'insertText',
+          sheet,
+          paragraph: place.paragraph,
+          at: place.at,
+          text: run.text,
+          marks: { ...run.marks, object },
+        },
+      ],
+      selection: pictureSelection(place),
+    };
+  }
   let marks: MarkChanges;
   if ('size' in change) {
     const size = fit(change.size, pictureLimits(index, paragraph, styles, place.at));

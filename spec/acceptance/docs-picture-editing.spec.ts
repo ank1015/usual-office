@@ -3,11 +3,11 @@ import { newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
 
 const image = (page: Page) => text(page).getByRole('img');
 const handles = (page: Page) => text(page).getByRole('button', { name: /^Resize picture/ });
-const file = (width: number, height: number, color = '#185abd') => ({
+const file = (width: number, height: number, twoColors = false) => ({
   name: 'sample.svg',
   mimeType: 'image/svg+xml',
   buffer: Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#185abd"/>${twoColors ? '<rect width="50%" height="100%" fill="red"/>' : ''}</svg>`,
   ),
 });
 
@@ -41,7 +41,8 @@ async function caretHeight(page: Page, x: number, y: number, height: number) {
     const canvas = document.createElement('canvas');
     canvas.width = img.width;
     canvas.height = img.height;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Cannot measure the caret pixels');
     ctx.drawImage(img, 0, 0);
     const pixels = ctx.getImageData(0, 0, img.width, img.height).data;
     const rows = new Set<number>();
@@ -175,6 +176,8 @@ test('[DOCS-PIC-104] the preview anchors the opposite corner and agrees with ind
 test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in place', async ({
   page,
 }) => {
+  await page.keyboard.type('LR');
+  await page.keyboard.press('ArrowLeft');
   await insert(page);
   async function command(name: string) {
     await image(page).dblclick();
@@ -187,22 +190,44 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   await page.getByRole('textbox', { name: 'Alternative text' }).fill('Blue tile');
   const apply = page.getByRole('button', { name: 'Apply', exact: true });
   await apply.click();
+  await expect(text(page)).toBeFocused();
   await command('Size…');
   await page.getByRole('spinbutton', { name: 'Width (pt)' }).fill('60');
   await apply.click();
   expect(await box(image(page))).toMatchObject({ width: 80, height: 80 });
   const chooser = page.waitForEvent('filechooser');
   await command('Replace Picture…');
-  await (await chooser).setFiles(file(20, 40, 'red'));
+  await (await chooser).setFiles(file(20, 40, true));
   const replaced = text(page).getByRole('img', { name: 'Blue tile' });
   await expect.poll(() => replaced.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(20);
   await command('Crop…');
+  await page.getByRole('spinbutton', { name: 'Left (%)' }).fill('100');
+  await expect(apply).toBeDisabled();
   await page.getByRole('spinbutton', { name: 'Left (%)' }).fill('25');
   await apply.click();
   await expect.poll(async () => (await box(replaced)).width).toBe(60);
   await command('Rotate Right');
   await expect.poll(async () => (await box(replaced)).width).toBe(80);
   expect((await box(replaced)).height).toBe(60);
+  expect(
+    await replaced.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Cannot inspect the rotated image');
+      ctx.drawImage(img, 0, 0);
+      const pixel = (y: number) => [...ctx.getImageData(0, y, 1, 1).data];
+      return [canvas.width, canvas.height, pixel(4), pixel(5)];
+    }),
+  ).toEqual([40, 15, [255, 0, 0, 255], [24, 90, 189, 255]]);
   await page.keyboard.press('ControlOrMeta+z');
+  expect(await box(replaced)).toMatchObject({ width: 60, height: 80 });
+  await expect(paragraphs(page)).toHaveText('LR');
+  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await tab(page, 'Document1').click();
+  await expect(replaced).toBeVisible();
   expect(await box(replaced)).toMatchObject({ width: 60, height: 80 });
 });

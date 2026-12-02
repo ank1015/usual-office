@@ -462,7 +462,6 @@ export class DocController {
         );
       };
     },
-    focus: () => this.focusText(),
   };
 
   async #pasteFromClipboard(how: 'keep' | 'text') {

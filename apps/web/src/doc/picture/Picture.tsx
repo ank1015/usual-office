@@ -2,14 +2,13 @@ import type { DocPictureSize as Size } from '@usual-office/core';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
-import { RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
-import { openDialog } from '../../sheet/ribbon/hosts.tsx';
-import { ObjectMenu, useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
+import { useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
 import { useDocView, zoomOf } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
 import { pictureSelection, resized, type PictureChange } from './edits.ts';
 import type { Picture } from './files.ts';
+import { PictureOptions } from './PictureOptions.tsx';
 import './picture.css';
 
 type Commit = (change: PictureChange) => void;
@@ -17,7 +16,6 @@ type Editing = {
   limits: (place: Place) => Size | undefined;
   select: (place: Place) => void;
   begin: (place: Place) => Commit;
-  focus: () => void;
 };
 
 export const PictureEditing = createContext<Editing | undefined>(undefined);
@@ -154,6 +152,12 @@ function EditablePicture({
     }
   }
 
+  function openOptions(event: React.MouseEvent) {
+    event.preventDefault();
+    editing.select(place);
+    menu.open(event.clientX, event.clientY);
+  }
+
   return (
     <span
       ref={frame}
@@ -174,11 +178,8 @@ function EditablePicture({
           return;
         editing.select(place);
       }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        editing.select(place);
-        menu.open(event.clientX, event.clientY);
-      }}
+      onDoubleClick={openOptions}
+      onContextMenu={openOptions}
     >
       {children}
       {preview === undefined ? null : (
@@ -216,48 +217,12 @@ function EditablePicture({
             />
           ))
         : null}
-      <ObjectMenu
+      <PictureOptions
         menu={menu}
-        label="Picture options"
-        entries={() => [
-          {
-            label: 'Edit Alt Text…',
-            run: () => {
-              const commit = editing.begin(place);
-              openDialog((close) => (
-                <AltText
-                  initial={picture.alt ?? ''}
-                  close={close}
-                  apply={(alt) => {
-                    commit({ alt });
-                    close();
-                    queueMicrotask(editing.focus);
-                  }}
-                />
-              ));
-            },
-          },
-        ]}
+        picture={picture}
+        begin={() => editing.begin(place)}
+        limits={limits}
       />
     </span>
-  );
-}
-
-function AltText({
-  initial,
-  close,
-  apply,
-}: {
-  initial: string;
-  close: () => void;
-  apply: (alt: string) => void;
-}) {
-  const [alt, setAlt] = useState(initial);
-  return (
-    <RibbonDialog title="Edit Alt Text" close={close} submit={() => apply(alt)}>
-      <RibbonField label="Alternative text">
-        <textarea value={alt} onChange={(event) => setAlt(event.currentTarget.value)} />
-      </RibbonField>
-    </RibbonDialog>
   );
 }
