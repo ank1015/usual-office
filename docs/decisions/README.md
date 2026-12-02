@@ -31,6 +31,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0024 | [Pages change cells, show their data, take comments, and are seen by agents](0024-pages-change-cells-take-comments-and-are-seen.md) |
 | 0025 | [Agents work by running scripts; a script opens workbooks, changes their tabs and pages](0025-agents-work-by-running-scripts.md)    |
 | 0026 | [Pages and components read cells by their address: no bindings, no `data-bind`](0026-pages-read-cells-by-address.md)                |
+| 0027 | [The scripts' API: Office.js names, one SDK for scripts and pages, run in QuickJS](0027-the-scripts-api.md)                         |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A

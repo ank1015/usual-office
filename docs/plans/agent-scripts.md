@@ -150,18 +150,37 @@ interface Thread {
 - Not in scripts for now: a picture of the page (`render_page` stays as a tool), elements'
   methods, an agent starting a thread on a page's element (it starts one on a cell).
 
+### Sheets, ranges, looks, help, pages' JavaScript — decided (0027)
+
+The whole API, with what each part does, is [`packages/sdk/api.d.ts`](../../packages/sdk/api.d.ts):
+`help()` gives agents that file, a part of it, or a guide. In short:
+
+```js
+const wb = await workbooks.open(link);
+const map = wb.describe(); // tabs; each sheet's blocks of data, tables, charts, errors
+const data = wb.sheet('Data');
+const sales = data.table('Sales').rows; // [{ Region: 'EU', Sales: 1200 }, …]
+const s = wb.addSheet('Summary', { at: 0 });
+s.range('A1').setValues([['Region', 'Sales'], ...rows]); // typed, as a person types
+s.range('C2:C9').setValues('=B2/SUM($B$2:$B$9)'); // one formula, filled down
+s.range('A1:C1').setStyle('Heading 2');
+s.range('C2:C9').setNumberFormat('0.0%');
+s.addTable('A1:C9', { name: 'BySales', style: 'Medium 2' });
+s.addChart({ type: 'bar', data: 'A1:B9', title: 'Sales by region', at: 'E2' });
+s.range('A:C').autofitColumns();
+s.freeze(1);
+return help('Chart'); // the API and guides, by asking
+```
+
+In a page, `workbook` has the cells and tables, every read a promise:
+
+```js
+const rows = await workbook.sheet('Data').table('Sales').rows;
+workbook.onChange(draw);
+```
+
 ## Next
 
-- [ ] The rest of `Workbook`: its name, defined names, allowed sites (with Looks: its theme).
-- [ ] Reading a sheet: ranges, values and formulas, tables, what is in it (the summary agents
-      need first), errors.
-- [ ] Writing a sheet: values, formulas, structure.
-- [ ] Looks: themes and named styles, tables, number formats, charts; good by default.
 - [ ] Seeing what was made: a picture of sheets and pages, or the errors people's views saw.
-- [ ] What knowledge agents are given: the API as TypeScript in `run`'s description, guides on
-      asking (`help("styling")`), examples.
-- [ ] Where scripts run (a sandbox with no network, only `workbooks`; Cloudflare's Worker
-      Loader to be checked), and their limits: time, memory, operations, the size of a result.
-- [ ] What `run` gives back: the returned value, logs, errors with the script's line and the
-      engine's reason, pictures.
+- [ ] The rest of `Workbook`: renaming the file; themes.
 - [ ] Tasks to measure by: real ones, run against today's tools and the new.

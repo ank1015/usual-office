@@ -15,8 +15,12 @@
       "workspace": [],
       "external": []
     },
-    "@usual-office/web": {
+    "@usual-office/sdk": {
       "workspace": ["@usual-office/core"],
+      "external": []
+    },
+    "@usual-office/web": {
+      "workspace": ["@usual-office/core", "@usual-office/sdk"],
       "external": [
         "react",
         "react-dom",
@@ -28,7 +32,7 @@
       ]
     },
     "@usual-office/server": {
-      "workspace": ["@usual-office/core"],
+      "workspace": ["@usual-office/core", "@usual-office/sdk"],
       "external": [
         "wrangler",
         "@cloudflare/workers-types",

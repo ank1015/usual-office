@@ -1,0 +1,9 @@
+{
+  "name": "@usual-office/sdk",
+  "description": "The scripts' API (api.d.ts): its handles, its host over the engine, and its guides; for agents' scripts (the server's run tool) and pages' own JavaScript (the app).",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@usual-office/core": "workspace:*"
+  }
+}
