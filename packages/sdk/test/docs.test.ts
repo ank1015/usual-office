@@ -736,6 +736,23 @@ describe('Phase 3 documents', () => {
     expect(book.doc('doc-1').page.color).toBeUndefined();
   });
 
+  test('the Markdown list follows the engine numbering across blocks and a page break', async () => {
+    const { run, book } = world();
+    const markdown =
+      '1. First\n\n[TOC]\n\n   1. Nested\n\n\\pagebreak\n\n2. Second\n\n| Table |\n| --- |\n\n3. Third';
+    expect(
+      await run(`${open}
+      doc.setMarkdown(${JSON.stringify(markdown)});
+      return doc.markdown;`),
+    ).toBe(markdown);
+    expect(bodyParagraphs(book.doc('doc-1').blocks).map((p) => p.label)).toEqual([
+      '1.',
+      'a.',
+      '2.',
+      '3.',
+    ]);
+  });
+
   test('deleting the last body paragraph still empties it beside a table', async () => {
     const { run } = world([{ id: 'title', style: 'Title', runs: [{ text: 'Review' }] }]);
     expect(

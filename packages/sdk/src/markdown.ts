@@ -581,7 +581,10 @@ export function markdownBlocks(
     blocks.push(block);
   };
   const flushBreak = () => {
-    if (pageBreak) push({ style: 'Normal', runs: [] });
+    if (pageBreak) {
+      push({ style: 'Normal', runs: [] });
+      indents = [];
+    }
   };
   let open: Open | undefined;
   /** The indents of the list items open, outermost first. */
@@ -618,14 +621,12 @@ export function markdownBlocks(
         end();
         flushBreak();
         pageBreak = true;
-        indents = [];
         continue;
       }
       if (line.trim() === '[TOC]') {
         end();
         flushBreak();
         blocks.push({ kind: 'toc' });
-        indents = [];
         continue;
       }
       const table = tableAt(lines, at, options);
@@ -634,7 +635,6 @@ export function markdownBlocks(
         flushBreak();
         blocks.push(table.block);
         at = table.end - 1;
-        indents = [];
         continue;
       }
     }
@@ -887,11 +887,6 @@ export function paragraphKey(
 /** Styles Markdown writes as a plain paragraph. */
 export const PLAIN_STYLES = new Set(['Normal', 'Title', 'Subtitle', 'No Spacing']);
 
-/**
- * Paragraphs as Markdown: one block each, list items on lines next to each other, numbered as
- * the document numbers them (spec/docs/engine.md), each level indented under the one before.
- * Empty paragraphs are left out.
- */
 export function paragraphInline(p: Paragraph, objectAt?: ObjectMarkdown): string {
   return inlineMarkdown(
     p.runs ?? [],
@@ -914,6 +909,11 @@ export function tableMarkdown(table: DocTable, objectAt?: ObjectMarkdown): strin
   return rows.map((cells) => `| ${cells.join(' | ')} |`).join('\n');
 }
 
+/**
+ * Blocks as Markdown: list items are on lines next to each other, numbered as
+ * the document numbers them (spec/docs/engine.md), each level indented under the one before.
+ * Empty paragraphs are left out.
+ */
 export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkdown): string {
   const out: string[] = [];
   /** Each list level's count, and the column its text starts at. */
@@ -925,15 +925,11 @@ export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkd
   for (const p of blocks) {
     if ('kind' in p && (p.kind === 'table' || p.kind === 'toc')) {
       push(p.kind === 'table' ? tableMarkdown(p, objectAt) : '[TOC]');
-      counts = [];
-      columns = [];
       inList = false;
       continue;
     }
     if (p.pageBreakBefore === true) {
       push(PAGE_BREAK);
-      counts = [];
-      columns = [];
       inList = false;
     }
     const body = paragraphInline(p, objectAt);
