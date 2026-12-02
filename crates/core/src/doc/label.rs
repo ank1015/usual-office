@@ -101,7 +101,7 @@ fn letters(n: u64) -> String {
 }
 
 /// In Roman numerals, lower case.
-fn roman(mut n: u64) -> String {
+pub(super) fn roman(mut n: u64) -> String {
     const NUMERALS: [(u64, &str); 13] = [
         (1000, "m"),
         (900, "cm"),

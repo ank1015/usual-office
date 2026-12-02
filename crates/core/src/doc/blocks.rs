@@ -169,9 +169,21 @@ pub struct DocCell {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<TocEntry>>,
     pub id: String,
     #[serde(default = "default_levels")]
     pub levels: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocEntry {
+    pub paragraph: String,
+    pub level: u8,
+    pub text: String,
 }
 
 fn default_levels() -> u8 {
@@ -192,6 +204,8 @@ pub enum NoteKind {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub id: String,
     pub kind: NoteKind,
     pub paragraphs: Vec<Paragraph>,

@@ -49,7 +49,7 @@ pub use doc::{
     DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocRow, DocStyle, DocTable,
     DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER, MarkChanges, Marks, NoteKind,
     NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, SplitCellIds,
-    TextScript, Toc, doc_from_docx, doc_styles,
+    TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
 };
 pub use envelope::{Author, ENGINE_VERSION, Envelope};
 pub use error::Error;

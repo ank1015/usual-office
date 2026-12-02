@@ -12,12 +12,14 @@ pub(crate) use blocks::BlockInput;
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
     DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
+    TocEntry,
 };
 mod docx;
 mod grid;
 pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
+mod references;
 pub use page::{DocBorder, DocBorderStyle, DocObject, DocPageChanges};
 mod label;
 mod model;
@@ -78,6 +80,9 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetTable { sheet, .. }
         | Op::SetTableCell { sheet, .. }
         | Op::RestoreDocTable { sheet, .. }
+        | Op::SetToc { sheet, .. }
+        | Op::InsertNote { sheet, .. }
+        | Op::RestoreDocNote { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
         _ => None,
@@ -105,6 +110,7 @@ impl Workbook {
         for (_, list) in doc.lists_mut() {
             label::label(list);
         }
+        references::labels(&mut doc);
         Ok(doc)
     }
 
@@ -154,14 +160,40 @@ impl Workbook {
     /// worked out before it. `None` when it would be refused.
     pub(crate) fn doc_inverse(&self, op: &Op) -> Option<Vec<Op>> {
         let doc = self.doc_of(sheet_of(op)?).ok()?;
-        inverse(doc, op)
+        inverse_with_notes(doc, op)
     }
 }
 
 /// Makes an edit to a document: whether it changed it, or why it is refused (and then it
 /// changed nothing).
-#[allow(clippy::too_many_lines)] // One arm for each operation.
 pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+    if doc.notes.is_empty() || !can_remove_reference(&op) {
+        return edit_inner(doc, op);
+    }
+    let previous = references::referenced(doc);
+    let changed = edit_inner(doc, op)?;
+    if changed {
+        references::prune(doc, &previous);
+    }
+    Ok(changed)
+}
+
+fn can_remove_reference(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::DeleteText { .. }
+            | Op::RemoveParagraphs { .. }
+            | Op::SetDoc { .. }
+            | Op::SetDocPart { .. }
+            | Op::RemoveTableRows { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::RestoreDocTable { .. }
+            | Op::RestoreDocNote { .. }
+    )
+}
+
+#[allow(clippy::too_many_lines)] // One arm for each operation.
+fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     match op {
         Op::InsertText {
             paragraph,
@@ -329,6 +361,31 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::SetToc { toc, levels, .. } => {
+            if !(1..=9).contains(&levels) {
+                return Err(Error::InvalidDoc(
+                    "a table of contents has 1 to 9 levels".into(),
+                ));
+            }
+            let t = doc
+                .blocks
+                .iter_mut()
+                .find_map(|b| match b {
+                    DocBlock::Toc(t) if t.id == toc => Some(t),
+                    _ => None,
+                })
+                .ok_or_else(|| Error::InvalidDoc(format!("no table of contents {toc:?}")))?;
+            let changed = t.levels != levels;
+            t.levels = levels;
+            Ok(changed)
+        }
+        Op::InsertNote {
+            sheet,
+            paragraph,
+            at,
+            note,
+        } => references::insert(doc, sheet, paragraph, at, note),
+        Op::RestoreDocNote { id, at, note, .. } => references::set_note(doc, &id, at, note),
         _ => table::edit(doc, op),
     }
 }
@@ -539,8 +596,58 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
+        Op::SetToc { toc, .. } => vec![Op::SetToc {
+            sheet,
+            toc: toc.clone(),
+            levels: doc.blocks.iter().find_map(|b| match b {
+                DocBlock::Toc(t) if &t.id == toc => Some(t.levels),
+                _ => None,
+            })?,
+        }],
+        Op::InsertNote { paragraph, at, .. } => vec![Op::DeleteText {
+            sheet,
+            paragraph: paragraph.clone(),
+            from: *at,
+            to: at.checked_add(1)?,
+        }],
+        Op::RestoreDocNote { id, .. } => vec![
+            doc.notes
+                .iter()
+                .enumerate()
+                .find(|(_, n)| &n.id == id)
+                .map_or_else(
+                    || Op::RestoreDocNote {
+                        sheet: sheet.clone(),
+                        id: id.clone(),
+                        at: 0,
+                        note: None,
+                    },
+                    |(i, n)| references::restore(&sheet, i, n),
+                ),
+        ],
         _ => return table::inverse(doc, op),
     })
+}
+
+/// Note bodies live outside the edited text. A reverse also restores any bodies lost
+/// when their last reference disappears, including when undo removes a newly added reference.
+pub(crate) fn inverse_with_notes(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
+    let mut back = inverse(doc, op)?;
+    if doc.notes.is_empty() || !(can_remove_reference(op) || back.iter().any(can_remove_reference))
+    {
+        return Some(back);
+    }
+    let mut after = doc.clone();
+    edit(&mut after, op.clone()).ok()?;
+    for undo in &back {
+        edit(&mut after, undo.clone()).ok()?;
+    }
+    for (at, note) in doc.notes.iter().enumerate() {
+        if !after.notes.iter().any(|n| n.id == note.id) {
+            back.push(references::restore(sheet_of(op)?, at, note));
+        }
+    }
+    Some(back)
 }
 
 /// An edit to one paragraph, made on a copy of it, put in its place when it is taken: whether
@@ -616,8 +723,11 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                 ));
             }
             DocBlock::Table(t) => table::validate(t)?,
-            DocBlock::Toc(_) => {}
+            DocBlock::Toc(t) => t.entries = None,
         }
+    }
+    for n in &mut doc.notes {
+        n.label = None;
     }
     for (index, (key, list)) in doc.lists_mut().enumerate() {
         if index >= 2 && matches!(key, "header" | "footer") {

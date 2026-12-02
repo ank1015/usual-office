@@ -233,6 +233,7 @@ export type {
   DocCell,
   DocNote,
   Toc,
+  TocEntry,
   DocMargins,
   DocTableStyle,
   DocTableChanges,

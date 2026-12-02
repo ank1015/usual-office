@@ -2673,6 +2673,12 @@
         {
           "type": "object",
           "properties": {
+            "entries": {
+              "type": ["array", "null"],
+              "items": {
+                "$ref": "#/$defs/TocEntry"
+              }
+            },
             "id": {
               "type": "string"
             },
@@ -2828,6 +2834,9 @@
         },
         "kind": {
           "$ref": "#/$defs/NoteKind"
+        },
+        "label": {
+          "type": ["string", "null"]
         },
         "paragraphs": {
           "type": "array",
@@ -4730,6 +4739,86 @@
             }
           },
           "required": ["type", "sheet", "table"]
+        },
+        {
+          "description": "Selects the heading levels in a table of contents.",
+          "type": "object",
+          "properties": {
+            "levels": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "toc": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setToc"
+            }
+          },
+          "required": ["type", "sheet", "toc", "levels"]
+        },
+        {
+          "description": "Inserts a note reference and its body as one edit.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "note": {
+              "$ref": "#/$defs/DocNote"
+            },
+            "paragraph": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "insertNote"
+            }
+          },
+          "required": ["type", "sheet", "paragraph", "at", "note"]
+        },
+        {
+          "description": "Puts back a note body removed along with its reference.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DocNote"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "restoreDocNote"
+            }
+          },
+          "required": ["type", "sheet", "id", "at"]
         },
         {
           "description": "Replaces the header or footer, clearing it when the list is empty.",
@@ -8988,6 +9077,25 @@
           "required": ["type", "formula"]
         }
       ]
+    },
+    "TocEntry": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "paragraph": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["paragraph", "level", "text"]
     },
     "Trendline": {
       "description": "A series' trendline, fitted to its points as Sheets fits it.",

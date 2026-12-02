@@ -142,6 +142,7 @@ fn rich() -> Workbook {
         ]}),
     ]);
     ops.push(json!({"type":"insertTable","sheet":"doc","after":"d","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}}));
+    ops.push(json!({"type":"insertParagraphs","sheet":"doc","paragraphs":[{"kind":"toc","id":"toc","levels":3}]}));
     apply_all(&mut workbook, ops);
     workbook
 }
@@ -374,6 +375,9 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type":"setTable","sheet":"doc","table":"grid","settings":{"indent":10}}),
         json!({"type":"setTableCell","sheet":"doc","cell":"a1","settings":{"shading":"#FFCC00"}}),
         json!({"type":"restoreDocTable","sheet":"doc","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}],"indent":15}}),
+        json!({"type":"setToc","sheet":"doc","toc":"toc","levels":2}),
+        json!({"type":"insertNote","sheet":"doc","paragraph":"p-a1","at":0,"note":{"id":"n","kind":"foot","paragraphs":[{"id":"nt","style":"Normal"}]}}),
+        json!({"type":"restoreDocNote","sheet":"doc","id":"old-note","at":0,"note":{"id":"old-note","kind":"end","paragraphs":[{"id":"endp","style":"Normal"}]}}),
         json!({"type":"setDocPart","sheet":"doc","part":"footer","paragraphs":[{"id":"foot","style":"Normal","runs":[]}]}),
         json!({"type": "removeParagraphs", "sheet": "doc", "paragraphs": ["h", "b", "c"]}),
         json!({"type": "setDoc", "sheet": "doc", "paragraphs": [
