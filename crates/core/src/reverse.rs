@@ -357,13 +357,29 @@ impl Workbook {
         let mut reverses: Vec<Vec<Op>> = Vec::with_capacity(ops.len());
         let mut changed = Changed::default();
         for op in ops {
+            let sheet = crate::doc::sheet_of(op).expect("a document's edit");
+            let anchors = |book: &Workbook| {
+                book.sheet(sheet)
+                    .into_iter()
+                    .flat_map(|s| &s.objects.comments)
+                    .filter_map(crate::CommentThread::doc_range)
+                    .collect::<Vec<_>>()
+            };
+            let before = anchors(self);
             let back = self.doc_inverse(op);
             match self.edit_doc(op.clone()) {
                 Ok(true) => {
                     debug_assert!(back.is_some(), "an edit taken has its reverse: {op:?}");
                     reverses.push(back.unwrap_or_default());
-                    let sheet = crate::doc::sheet_of(op).expect("a document's edit");
-                    changed.sheet(sheet).parts = vec!["doc".to_owned()];
+                    let parts = &mut changed.sheet(sheet).parts;
+                    if !matches!(op, Op::SetCommentRange { .. })
+                        && !parts.iter().any(|s| s == "doc")
+                    {
+                        parts.push("doc".into());
+                    }
+                    if before != anchors(self) && !parts.iter().any(|s| s == "comments") {
+                        parts.push("comments".into());
+                    }
                 }
                 Ok(false) => {}
                 Err(error) => {

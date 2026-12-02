@@ -3,7 +3,7 @@ use super::{Doc, DocBlock, DocNote, DocObject, NoteKind, Paragraph, TocEntry};
 use crate::{Error, Op};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn body(doc: &Doc) -> impl Iterator<Item = &Paragraph> {
+pub(super) fn body(doc: &Doc) -> impl DoubleEndedIterator<Item = &Paragraph> {
     doc.blocks.iter().flat_map(|block| {
         block.paragraph().into_iter().chain(
             match block {

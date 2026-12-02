@@ -31,37 +31,112 @@ use crate::{Op, Workbook};
 
 /// `op` moved past `past`, when both are edits to the same document; `None` for any other pair.
 pub(super) fn transform(book: &Workbook, op: &Op, past: &Op, past_first: bool) -> Option<Vec<Op>> {
-    let sheet = comment_range(op).map_or_else(|| doc::sheet_of(op), |(sheet, _)| Some(sheet))?;
-    if doc::sheet_of(past)? != sheet {
+    let sheet = doc::sheet_of(past)?;
+    if let Op::SetCommentRange { thread, .. } = past {
+        if !past_first
+            && matches!(op,Op::SetCommentRange{sheet:target,thread:ours,..} if target==sheet && ours==thread)
+        {
+            return Some(Vec::new());
+        }
         return None;
     }
-    if matches!(past, Op::SetCommentRange { .. }) {
+    if let Op::Restore(restore) = op {
+        let mut moved = restore.clone();
+        let parts = &mut moved.sheets.iter_mut().find(|s| s.sheet == sheet)?.parts;
+        let threads = &mut parts.comments.as_mut()?.items;
+        if parts.doc.is_some() || threads.is_empty() {
+            return None;
+        }
+        let mut ranges: Vec<_> = threads
+            .iter()
+            .map(crate::CommentThread::doc_range)
+            .collect::<Option<_>>()?;
+        doc::review::edit_anchored(
+            &mut book.doc_of(sheet).ok()?.clone(),
+            &mut ranges,
+            past.clone(),
+        )
+        .ok()?;
+        for (t, r) in threads.iter_mut().zip(ranges) {
+            t.set_range(r);
+        }
+        return Some(vec![Op::Restore(moved)]);
+    }
+    if let Some((target, range)) = comment_range(op) {
+        if target != sheet {
+            return None;
+        }
+        let mut range = range.clone();
+        doc::review::edit_anchored(
+            &mut book.doc_of(sheet).ok()?.clone(),
+            std::slice::from_mut(&mut range),
+            past.clone(),
+        )
+        .ok()?;
+        let mut moved = op.clone();
+        *comment_range_mut(&mut moved)? = range;
+        return Some(vec![moved]);
+    }
+    if doc::sheet_of(op)? != sheet {
         return None;
     }
+    let threads = &book.sheet(sheet).ok()?.objects.comments;
+    if threads.is_empty() {
+        return text_transform(book, sheet, op, past, past_first);
+    }
+    // Transform the text first. A collapsed anchor has lost its original extent, so
+    // the optimistic replica may need an explicit anchor correction to reach room order.
+    let mut plain = book.shadow();
+    plain.sheet_mut(sheet).ok()?.objects.comments.clear();
+    let mut direct = text_transform(&plain, sheet, op, past, past_first)?;
+    if !past_first {
+        let later = text_transform(&plain, sheet, past, op, true)?;
+        let anchors = |first: &Op, rest: &[Op]| {
+            let mut doc = book.doc_of(sheet).ok()?.clone();
+            let mut ranges: Vec<_> = threads
+                .iter()
+                .map(crate::CommentThread::doc_range)
+                .collect::<Option<_>>()?;
+            for edit in std::iter::once(first).chain(rest) {
+                doc::review::edit_anchored(&mut doc, &mut ranges, edit.clone()).ok()?;
+            }
+            Some(ranges)
+        };
+        if let (Some(have), Some(want)) = (anchors(past, &direct), anchors(op, &later)) {
+            for ((thread, have), range) in threads.iter().zip(have).zip(want) {
+                if have != range {
+                    direct.push(Op::SetCommentRange {
+                        sheet: sheet.into(),
+                        thread: thread.id.clone(),
+                        range,
+                    });
+                }
+            }
+        }
+    }
+    Some(direct)
+}
+
+fn text_transform(
+    book: &Workbook,
+    sheet: &str,
+    op: &Op,
+    past: &Op,
+    past_first: bool,
+) -> Option<Vec<Op>> {
     if let Ok(base) = book.doc_of(sheet) {
         let ours = doc::review::decision(base, op);
         let theirs = doc::review::decision(base, past);
         if ours.is_some() || theirs.is_some() {
-            // Resolve exactly the suggestions visible at the common base. Both sides then
-            // transform the same primitive edits, including disjoint spans in one paragraph.
-            let (direct, other) = book
-                .transform_sequences(
-                    ours.as_deref().unwrap_or(std::slice::from_ref(op)),
-                    theirs.as_deref().unwrap_or(std::slice::from_ref(past)),
-                    past_first,
-                )
-                .ok()?;
-            if !past_first && comment_range(op).is_none() {
-                return Some(blocks::ordered_review(base, op, past, direct, &other));
+            // Resolve only suggestions visible at the common base, then move their
+            // primitive edits exactly as if each author had made them directly.
+            let ours = ours.as_deref().unwrap_or(std::slice::from_ref(op));
+            let theirs = theirs.as_deref().unwrap_or(std::slice::from_ref(past));
+            if past_first {
+                return Some(book.transform_sequences(ours, theirs, true).ok()?.0);
             }
-            return Some(direct);
-        }
-        if let Some((_, range)) = comment_range(op) {
-            let mut after = base.clone();
-            doc::edit(&mut after, past.clone()).ok()?;
-            let mut moved = op.clone();
-            *comment_range_mut(&mut moved)? = move_range(base, &after, past, range);
-            return Some(vec![moved]);
+            let (later, direct) = book.transform_sequences(theirs, ours, true).ok()?;
+            return Some(blocks::ordered_review(base, op, past, direct, &later));
         }
     }
     let inserted = blocks::insertion(past);
@@ -1018,73 +1093,110 @@ fn comment_range_mut(op: &mut Op) -> Option<&mut crate::DocRange> {
     }
 }
 
-/// Both an existing thread and a concurrently created thread follow these same steps.
-pub(crate) fn move_range(
+/// Both existing threads and incoming anchors follow the same steps.
+pub(crate) fn move_ranges(before: &Doc, after: &Doc, op: &Op, ranges: &mut [crate::DocRange]) {
+    let steps = steps(Some(before), op, Some(after));
+    for r in ranges {
+        *r = moved_range(before, after, &steps, r);
+    }
+}
+
+fn moved_range(
     before: &Doc,
     after: &Doc,
-    op: &Op,
+    steps: &[Step],
     range: &crate::DocRange,
 ) -> crate::DocRange {
     use crate::{DocPlace, DocRange};
-    let steps = steps(Some(before), op, Some(after));
-    let locate = |place: &DocPlace, right: bool| {
-        if let Some((paragraph, at)) = point(
-            &steps,
+    let locate = |place: &DocPlace, right| {
+        let (paragraph, at) = point(
+            steps,
             &place.paragraph,
             place.at,
             Bias {
                 insert: right,
                 split: right,
             },
-        ) && after.paragraph(&paragraph).is_some()
-        {
-            return DocPlace { paragraph, at };
-        }
-        let old = before.all_paragraphs();
-        let index = old
-            .iter()
-            .position(|p| p.id == place.paragraph)
-            .unwrap_or(0);
-        old[index..]
-            .iter()
-            .find_map(|p| after.paragraph(&p.id))
-            .map(|p| DocPlace {
-                paragraph: p.id.clone(),
-                at: 0,
-            })
-            .or_else(|| {
-                old[..index]
-                    .iter()
-                    .rev()
-                    .find_map(|p| after.paragraph(&p.id))
-                    .map(|p| DocPlace {
-                        paragraph: p.id.clone(),
-                        at: text::paragraph_length(p),
-                    })
-            })
-            .or_else(|| {
-                after.all_paragraphs().first().map(|p| DocPlace {
-                    paragraph: p.id.clone(),
-                    at: 0,
-                })
-            })
-            .unwrap_or_else(|| DocPlace {
-                paragraph: place.paragraph.clone(),
-                at: 0,
-            })
+        )?;
+        after
+            .paragraph(&paragraph)
+            .map(|_| DocPlace { paragraph, at })
     };
-    let from = locate(&range.from, true);
     let was_point = range.from == range.to;
-    let mut to = if was_point {
-        from.clone()
+    let mut start = locate(&range.from, true);
+    let mut end = if was_point {
+        start.clone()
     } else {
         locate(&range.to, false)
     };
-    // Replacing the entire selected text can move its inward-biased ends past one another.
-    if from.paragraph == to.paragraph && from.at > to.at {
-        to.clone_from(&from);
+    if start.is_none() || end.is_none() {
+        let old: Vec<_> = before.all_paragraphs().collect();
+        let first = old
+            .iter()
+            .position(|p| p.id == range.from.paragraph)
+            .unwrap_or(0);
+        let last = old
+            .iter()
+            .position(|p| p.id == range.to.paragraph)
+            .unwrap_or(first);
+        let in_range = old.get(first..=last).unwrap_or_default();
+        let edge = |p: &Paragraph, at_end: bool| DocPlace {
+            paragraph: p.id.clone(),
+            at: if at_end { text::paragraph_length(p) } else { 0 },
+        };
+        if start.is_none() {
+            start = in_range
+                .iter()
+                .find_map(|p| after.paragraph(&p.id))
+                .map(|p| edge(p, false));
+        }
+        if end.is_none() {
+            end = in_range
+                .iter()
+                .rev()
+                .find_map(|p| after.paragraph(&p.id))
+                .map(|p| edge(p, true));
+        }
+        if start.is_none() && end.is_none() {
+            // All of the anchor's paragraphs went: the next surviving start, or the previous end.
+            let place = old[first..]
+                .iter()
+                .find_map(|p| after.paragraph(&p.id))
+                .map(|p| edge(p, false))
+                .or_else(|| {
+                    old[..first]
+                        .iter()
+                        .rev()
+                        .find_map(|p| after.paragraph(&p.id))
+                        .map(|p| edge(p, true))
+                })
+                .or_else(|| after.all_paragraphs().next().map(|p| edge(p, false)))
+                .unwrap_or_else(|| DocPlace {
+                    paragraph: range.from.paragraph.clone(),
+                    at: 0,
+                });
+            return DocRange {
+                from: place.clone(),
+                to: place,
+                deleted: true,
+            };
+        }
     }
-    let deleted =
-        range.deleted || (!was_point && from == to) || after.paragraph(&from.paragraph).is_none();
-    DocRange { from, to, deleted }
+    let mut from = start.or_else(|| end.clone()).expect("a surviving endpoint");
+    let mut to = end.unwrap_or_else(|| from.clone());
+    if from.paragraph == to.paragraph {
+        // When a whole selection was rewritten its two inward-biased ends can cross.
+        from.at = from.at.min(to.at);
+    } else if after
+        .all_paragraphs()
+        .find(|p| p.id == from.paragraph || p.id == to.paragraph)
+        .is_some_and(|p| p.id == to.paragraph)
+    {
+        std::mem::swap(&mut from, &mut to);
+    }
+    DocRange {
+        deleted: range.deleted || (!was_point && from == to),
+        from,
+        to,
+    }
 }

@@ -171,19 +171,9 @@ impl Workbook {
             .objects
             .comments
             .iter()
-            .filter_map(|t| t.doc_range())
+            .filter_map(crate::CommentThread::doc_range)
             .collect();
-        let edits = review::decision(doc, &op).unwrap_or_else(|| vec![op]);
-        let mut changed = false;
-        for edit_op in edits {
-            let before = cursor.clone();
-            if edit(&mut cursor, edit_op.clone())? {
-                for r in &mut ranges {
-                    *r = crate::transform::move_doc_range(&before, &cursor, &edit_op, r);
-                }
-                changed = true;
-            }
-        }
+        let changed = review::edit_anchored(&mut cursor, &mut ranges, op)?;
         if changed {
             *self.doc_mut(&sheet)? = cursor;
             for (thread, range) in self.sheets[index].objects.comments.iter_mut().zip(ranges) {
@@ -233,18 +223,27 @@ impl Workbook {
         if !tab.objects.comments.is_empty() {
             // A collapse loses information. Save only those anchors that reversing the
             // text itself cannot recover, leaving messages and concurrent replies alone.
-            let mut copy = self.clone();
-            copy.edit_doc(op.clone()).ok()?;
+            let mut cursor = tab.doc.clone()?;
+            let mut ranges: Vec<_> = tab
+                .objects
+                .comments
+                .iter()
+                .filter_map(crate::CommentThread::doc_range)
+                .collect();
+            review::edit_anchored(&mut cursor, &mut ranges, op.clone()).ok()?;
             for undo in &back {
-                copy.edit_doc(undo.clone()).ok()?;
+                review::edit_anchored(&mut cursor, &mut ranges, undo.clone()).ok()?;
             }
-            let restored = &copy.sheet(sheet).ok()?.objects.comments;
             back.extend(
                 tab.objects
                     .comments
                     .iter()
-                    .zip(restored)
-                    .filter(|(a, b)| a != b)
+                    .zip(ranges)
+                    .filter(|(t, r)| {
+                        t.from.as_ref() != Some(&r.from)
+                            || t.to.as_ref() != Some(&r.to)
+                            || t.deleted != r.deleted
+                    })
                     .filter_map(|(t, _)| restore(t)),
             );
         }
@@ -965,7 +964,7 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
 /// Marks as they are kept: colours as `#RRGGBB`.
 fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
-    review::check_suggestions([&marks.inserted, &marks.deleted])?;
+    review::check_suggestions([marks.inserted.as_deref(), marks.deleted.as_deref()])?;
     if let Some(link) = &marks.link {
         page::check_link(link)?;
     }
@@ -997,7 +996,7 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
-    review::check_suggestions([&paragraph.inserted, &paragraph.joined])?;
+    review::check_suggestions([paragraph.inserted.as_deref(), paragraph.joined.as_deref()])?;
     let invalid = |why: String| Err(Error::InvalidDoc(why));
     for (name, value) in [
         ("indentLeft", paragraph.indent_left),

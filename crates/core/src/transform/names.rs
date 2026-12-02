@@ -332,9 +332,9 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::RestoreDocNote { sheet, .. }
         | Op::AcceptSuggestions { sheet, .. }
         | Op::RejectSuggestions { sheet, .. }
-        | Op::SetCommentRange { sheet, .. }
         | Op::RestoreDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
+        | Op::AddComment { sheet, anchor: crate::CommentAnchor::Text(_), .. }
         | Op::SetDoc { sheet, .. } => m.sheet(sheet)?,
         // An element of a page, and those it goes in or before: one it goes before that is gone,
         // it goes at the end of where it goes instead.
@@ -396,7 +396,6 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
             cell_at(m, On::Sheet(sheet), row, col)?;
             m.formula(On::Sheet(sheet), input);
         }
-        Op::AddComment {sheet, anchor: crate::CommentAnchor::Text(_),..} => m.sheet(sheet)?,
         Op::SetNote {
             sheet, row, col, ..
         }
@@ -783,6 +782,10 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         } => {
             m.sheet(sheet)?;
             m.deletion(On::Sheet(sheet), axis_of_delete(*shift), false, range)?;
+        }
+        Op::SetCommentRange { sheet, thread, .. } => {
+            m.sheet(sheet)?;
+            m.object(Kind::Comment, Some(sheet), thread)?;
         }
         Op::ReplyComment { thread: id, .. }
         | Op::EditComment { id, .. }
