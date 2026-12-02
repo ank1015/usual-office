@@ -57,7 +57,15 @@ test('Claude comments on an element of a page, and the owner sees it, replies, a
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
   /** The page's threads, as Claude's script reads them. */
   const threads = async () =>
-    (await runOk(claude, inFile(file, "return wb.page('Report').comments;"))).result as Thread[];
+    (
+      await runOk(
+        claude,
+        inFile(
+          file,
+          "return wb.page('Report').comments.map((t) => ({ id: t.id, resolved: t.resolved, messages: t.messages }));",
+        ),
+      )
+    ).result as Thread[];
   await runOk(
     claude,
     inFile(
