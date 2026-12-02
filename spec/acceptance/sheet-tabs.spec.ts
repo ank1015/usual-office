@@ -73,12 +73,9 @@ test('[SHEETS-TABS-003] each sheet shows its own cells, and takes the keyboard w
 
   await tab(page, 'Sheet1').click();
   await expect(cell(page, 'A1')).toHaveText('one');
-  await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(cell(page, 'A2')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.type('uno\n');
-  await expect(cell(page, 'A1')).toHaveText('uno');
+  await expect(cell(page, 'A2')).toHaveText('uno');
 
   await tab(page, 'Sheet2').click();
   await expect(cell(page, 'A1')).toHaveText('two');
@@ -127,4 +124,21 @@ test('[SHEETS-TABS-005] sheets, names and cells are there when it is opened agai
   await expect(cell(page, 'A1')).toHaveText('first');
   await tab(page, 'Sheet1').click();
   await expect(cell(page, 'A1')).toHaveText('second');
+});
+
+test('[SHEETS-TABS-006] a sheet keeps its selection and scroll on both axes', async ({ page }) => {
+  await newSpreadsheet(page);
+  const grid = page.getByRole('grid', { name: 'Sheet' });
+  const box = page.getByRole('textbox', { name: 'Name box' });
+  await box.fill('Z80');
+  await box.press('Enter');
+  await expect(cell(page, 'Z80')).toHaveAttribute('aria-selected', 'true');
+  await grid.evaluate((el) => el.scrollTo(850, 900));
+  const position = () => grid.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  await expect.poll(position).toEqual([850, 900]);
+  await addSheet(page);
+  await expect(box).toHaveValue('A1');
+  await tab(page, 'Sheet1').click();
+  await expect.poll(position).toEqual([850, 900]);
+  await expect(box).toHaveValue('Z80');
 });

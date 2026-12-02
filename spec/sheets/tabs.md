@@ -22,9 +22,8 @@ its name: a grid for a sheet.
 
 ### SHEETS-TABS-003: Opening a sheet
 
-Clicking a tab opens its sheet: the grid shows that sheet's cells, and no other's. A sheet opens
-as a spreadsheet does: its cell A1 selected, and the keyboard going to its cells, so that typing
-goes into A1.
+Clicking a tab opens its sheet: the grid shows that sheet's cells, and no other's. The keyboard goes
+to its cells. The first time a sheet opens, A1 is selected.
 
 ### SHEETS-TABS-004: Renaming a sheet
 
@@ -40,3 +39,11 @@ had, and why the name was refused is shown as an alert.
 
 Sheets, their names and their cells are saved as any other change is. When a spreadsheet is
 opened again, it has the same tabs, and its first sheet is open.
+
+### SHEETS-TABS-006: Returning to a tab
+
+While the workbook is open, returning to a sheet or document restores its scroll position and
+selection. The four most recently shown HTML pages keep their scroll, scripts and controls as
+they were. Showing a fifth drops the least recently shown page, which starts again on its next
+visit. Changes to a kept page and its workbook reach it as they do while it is shown.
+Only the open tab takes the keyboard, is read by a screen reader or appears in print.

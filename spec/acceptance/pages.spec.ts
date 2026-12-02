@@ -270,3 +270,70 @@ test('[PAGES-TAB-008] Full Screen shows the page alone, until Exit full screen o
   await expect(page.getByRole('button', { name: 'Exit full screen' })).toHaveCount(0);
   await expect(shown(page, 'Page1').getByRole('button', { name: 'Clicked' })).toBeVisible();
 });
+
+const counter =
+  '<button onclick="this.textContent = ++count">0</button><script>let count = 0</script>';
+
+test('[SHEETS-TABS-006] a page keeps its running script after visiting two other tabs', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await addPage(page);
+  await writeHtml(page, counter);
+  const button = shown(page, 'Page1').getByRole('button');
+  await button.click();
+  await expect(button).toHaveText('1');
+  await addPage(page);
+  await tab(page, 'Sheet1').click();
+  await expect(page.getByRole('region', { name: 'Page Page1' })).toHaveCount(0);
+  await tab(page, 'Page1').click();
+  await button.click();
+  await expect(button).toHaveText('2');
+});
+
+test('[SHEETS-TABS-006] the fifth page evicts the least recently shown of four', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  for (let n = 1; n <= 4; n++) {
+    await addPage(page);
+    await writeHtml(page, counter);
+    await shown(page, 'Page' + n)
+      .getByRole('button')
+      .click();
+  }
+  await tab(page, 'Page1').click();
+  await expect(shown(page, 'Page1').getByRole('button')).toHaveText('1');
+  await addPage(page);
+  await writeHtml(page, counter);
+  await expect(shown(page, 'Page5').getByRole('button')).toBeVisible();
+  // Page1 was shown again, so Page2 is the oldest.
+  await expect(page.getByTitle('Page2', { exact: true })).toHaveCount(0);
+  for (const name of ['Page3', 'Page4', 'Page1']) {
+    await tab(page, name).click();
+    await expect(shown(page, name).getByRole('button')).toHaveText('1');
+  }
+  await tab(page, 'Page2').click();
+  await expect(shown(page, 'Page2').getByRole('button')).toHaveText('0');
+});
+
+test('[SHEETS-TABS-006] HTML edited in another window updates the hidden page', async ({
+  page,
+  context,
+}) => {
+  await newSpreadsheet(page);
+  await addPage(page);
+  await writeHtml(page, '<h1>Before</h1>' + counter);
+  await shown(page, 'Page1').getByRole('button').click();
+  await saved(page);
+  await tab(page, 'Sheet1').click();
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await tab(other, 'Page1').click();
+  await ribbon(other).getByRole('tab', { name: 'Code' }).click();
+  await writeHtml(other, '<h1>After</h1>' + counter);
+  await saved(other);
+  await tab(page, 'Page1').click();
+  await expect(shown(page, 'Page1').getByRole('heading')).toHaveText('After');
+  await expect(shown(page, 'Page1').getByRole('button')).toHaveText('1');
+});
