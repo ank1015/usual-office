@@ -1,6 +1,6 @@
 // render_page (decision 0024, spec/pages/data.md, PAGES-RENDER-001 and 002): a picture of a page
 // as a person sees it, and what went wrong as it ran. Once the agent is found to be allowed to read
-// the file (as read_page), a key good for a minute for that page alone is made, and the server's
+// the file (as opening it in a script), a key good for a minute for that page alone is made, and the server's
 // browser opens the app's render view with it (src/render).
 
 import type { SheetInfo } from '@usual-office/core';
@@ -23,9 +23,9 @@ const WIDTH = `width is in CSS pixels, from ${MIN_WIDTH} to ${MAX_WIDTH}`;
 
 export const RENDER_PAGE = {
   title: 'See a page',
-  description: `A picture (PNG) of an HTML page of the workbook as a person sees it, with its data, and what went wrong as it ran: its scripts' errors and unhandled rejections, usual.reportError calls, requests its policy refused (a site the workbook does not allow: allowDomain), and what failed to load. Use it after write_page or apply_operations change a page, to see what you made and fix what is wrong. The page is shown at the width asked (${DEFAULT_WIDTH} if not given; 390 is a phone's, 768 a tablet's), as tall as it is (at most 4000 pixels), once it has loaded and settled (at most 15 seconds: timedOut says it had to stop waiting). Nothing is changed, and nobody sees it. Gives the picture, and {width, height, errors: [{source, message, url?}], timedOut}.`,
+  description: `A picture (PNG) of an HTML page of the workbook as a person sees it, with its data, and what went wrong as it ran: its scripts' errors and unhandled rejections, usual.reportError calls, requests its policy refused (a site the workbook does not allow: wb.allowSite), and what failed to load. Use it after a script you ran with the run tool changes a page (page.setHtml, page.editHtml), to see what you made and fix what is wrong. The page is shown at the width asked (${DEFAULT_WIDTH} if not given; 390 is a phone's, 768 a tablet's), as tall as it is (at most 4000 pixels), once it has loaded and settled (at most 15 seconds: timedOut says it had to stop waiting). Nothing is changed, and nobody sees it. Gives the picture, and {width, height, errors: [{source, message, url?}], timedOut}.`,
   inputSchema: z.object({
-    file: z.string().describe("The file's ID, from list_files."),
+    file: z.string().describe("The file's ID, as workbooks.list() gives it in a script."),
     page: z.string().min(1).describe('The page, by its name or ID.'),
     width: z
       .number()
@@ -52,7 +52,7 @@ export type RenderDeps = {
   /** The app's address: where the browser opens the page. */
   origin: string;
   renderer: Renderer | undefined;
-  /** The page, if the agent may read its file: refused (`Refusal`) as read_page refuses. */
+  /** The page, if the agent may read its file: else refused (`Refusal`), saying why. */
   find: (file: string, page: string) => Promise<{ file: FileEntry; tab: SheetInfo }>;
 };
 
@@ -61,7 +61,7 @@ export function renderPage(deps: RenderDeps): (args: Args) => Promise<RenderResu
     const { file, tab } = await deps.find(args.file, args.page);
     if (deps.renderer === undefined) {
       throw new Refusal(
-        "Seeing pages isn't available on this server: its browser (Cloudflare's Browser Rendering) is not set up. read_page gives the page's HTML.",
+        "Seeing pages isn't available on this server: its browser (Cloudflare's Browser Rendering) is not set up. A script gives the page's HTML (page.html).",
       );
     }
     const wait = await overLimit(

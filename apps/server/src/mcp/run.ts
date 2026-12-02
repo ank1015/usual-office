@@ -14,7 +14,7 @@ import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
 import { newQuickJS } from './quickjs.ts';
 import { runScript } from './sandbox.ts';
-import { clientSource, ScriptHost, type WorkbookMeta } from './sdk.ts';
+import { clientSource, ScriptHost, type WorkbookMeta } from '@usual-office/sdk';
 
 /** The most workbooks one run opens, makes or copies. */
 export const MAX_WORKBOOKS = 5;

@@ -190,9 +190,6 @@ importers:
 
   apps/server:
     dependencies:
-      '@cfworker/json-schema':
-        specifier: ~4.1.6
-        version: 4.1.6
       '@cloudflare/puppeteer':
         specifier: ^2.0.1
         version: 2.0.1
@@ -208,6 +205,9 @@ importers:
       '@usual-office/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@usual-office/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       quickjs-emscripten-core:
         specifier: ~0.32.0
         version: 0.32.0

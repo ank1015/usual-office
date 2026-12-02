@@ -221,7 +221,7 @@ describe('files', () => {
       `const wb = await workbooks.open(${JSON.stringify(shared)});\nwb.sheet('Sheet1').range('A1').setValues([['changed']]);`,
     );
     expect(error).toEqual({
-      message: 'Error: This agent may only view "Report": it cannot change it.',
+      message: 'Error: You may only view "Report": it cannot be changed.',
       line: 2,
     });
     expect(await placed(shared)).toHaveLength(1);
@@ -448,4 +448,97 @@ test("without the test hook, scripts work on the server's workbooks, in their ro
   } finally {
     await rooms.dispose();
   }
+});
+
+// The SDK's client (packages/sdk/src/client.js) as it runs for agents: in QuickJS, not Node.
+describe("the SDK's client, in QuickJS", () => {
+  const SALES = [
+    ['Region', 'Q1', 'Q2'],
+    ['EU', 1200, 1500],
+    ['US', 2000, 1800],
+  ];
+
+  test('handles, setters, classes, toJSON, help, describe, tables, charts and formats', async () => {
+    const sales = await makeFile(agent, 'Sales', SALES);
+    const { result, logs, workbooks } = await script(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(sales)});
+       const data = wb.sheet('Sheet1');
+       const tries = {};
+       try { data.range('A1').getValues(); } catch (e) { tries.method = e.message; }
+       try { data.rnage('A1'); } catch (e) { tries.typo = e.message; }
+       try { const r = data.range('A1'); r.valeus = [[1]]; } catch (e) { tries.set = e.message; }
+       data.range('D1').values = [['Total']];
+       data.range('D2:D3').formulas = '=B2+C2';
+       data.range('B2:D3').numberFormat = '#,##0';
+       data.range('A1:D1').setFormat({ bold: true, fill: '#DDEBF7' });
+       const table = data.addTable('A1:D3', { name: 'Sales', style: 'Medium 2' });
+       const chart = data.addChart({ type: 'column', data: 'A1:C3', title: 'By quarter', at: 'F2' });
+       class Report {
+         #rows;
+         constructor(rows) { this.#rows = rows; }
+         get best() { return this.#rows.reduce((a, b) => (b.Total > a.Total ? b : a)); }
+       }
+       const report = new Report(table.rows);
+       console.log(data.range('D2'));
+       return {
+         tries,
+         best: report.best,
+         range: data.range('D2:D3'),
+         text: data.range('D2:D3').text,
+         formats: data.range('A1').formats,
+         table,
+         chart,
+         headers: table.headers,
+         help: help().length > 100 && help('Range.setFormat').includes('setFormat'),
+         map: wb.describe().tabs[0],
+       };`,
+    );
+    const r = result as Record<string, unknown>;
+    expect(r['tries']).toEqual({
+      method: 'Range has no getValues. Did you mean values (a property)?',
+      typo: expect.stringContaining('Sheet has no rnage. Did you mean range(…)?'),
+      set: expect.stringContaining('Range has no valeus to set. Did you mean values'),
+    });
+    expect(r['best']).toEqual({ Region: 'US', Q1: 2000, Q2: 1800, Total: 3800 });
+    expect(r['range']).toMatchObject({ address: 'Sheet1!D2:D3' });
+    expect(r['text']).toEqual([['2,700'], ['3,800']]);
+    expect(r['formats']).toEqual([[expect.objectContaining({ bold: true, fill: '#ddebf7' })]]);
+    expect(r['table']).toMatchObject({ name: 'Sales' });
+    expect(r['chart']).toMatchObject({ type: 'column', title: 'By quarter', at: 'F2' });
+    expect(r['headers']).toEqual(['Region', 'Q1', 'Q2', 'Total']);
+    expect(r['help']).toBe(true);
+    expect(r['map']).toMatchObject({
+      name: 'Sheet1',
+      used: 'A1:D3',
+      tables: [{ name: 'Sales', address: 'A1:D3' }],
+      charts: [{ type: 'column', title: 'By quarter' }],
+    });
+    expect(logs).toEqual([expect.stringContaining('Sheet1!D2')]);
+    expect(workbooks).toEqual([
+      { name: 'Sales', link: expect.any(String), change: { placed: true, version: 2 } },
+    ]);
+  });
+
+  test("an error of the API's, or the engine's, is at the script's line, and sends nothing", async () => {
+    const sales = await makeFile(agent, 'Sales', SALES);
+    const answer = await run(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(sales)});
+       wb.sheet('Sheet1').range('A5').values = [['kept?']];
+
+       wb.sheet('Nope');`,
+    );
+    expect(answer).toMatchObject({
+      isError: true,
+      error: { message: expect.stringMatching(/^Error: .*Nope/), line: 4 },
+    });
+    const engine = await run(
+      agent,
+      `const wb = await workbooks.open(${JSON.stringify(sales)});
+       wb.sheet('Sheet1').delete();`,
+    );
+    expect(engine).toMatchObject({ isError: true, error: { line: 2 } });
+    expect(await placed(sales)).toHaveLength(1);
+  });
 });
