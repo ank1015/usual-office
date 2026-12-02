@@ -48,8 +48,8 @@ test('[DOCS-INSERT-007] page fields follow pagination and can be removed and res
   await tab(page, 'Insert');
   await button(page, 'Page Numbers').click();
   await item(page, 'Page X of Y').click();
-  const first = page.getByLabel('Footer, page 1', { exact: true });
-  const second = page.getByLabel('Footer, page 2', { exact: true });
+  const first = page.getByRole('group', { name: 'Footer, page 1', exact: true });
+  const second = page.getByRole('group', { name: 'Footer, page 2', exact: true });
   await expect(first).toHaveText('Page 1 of 2');
   await expect(second).toHaveText('Page 2 of 2');
   await expect(second.getByRole('paragraph')).toHaveCSS('text-align', 'center');
@@ -115,4 +115,25 @@ test('[DOCS-REF-002] note shortcuts, numbering, and navigation in both direction
   await expect(foot).toBeFocused();
   await button(page, 'Show Endnotes').click();
   await expect(end).toBeFocused();
+});
+
+test('[DOCS-REF-002] a long footnote continues on a new page and repaginates when shortened', async ({
+  page,
+}) => {
+  await page.keyboard.type('Reference');
+  await page.keyboard.press('ControlOrMeta+Alt+f');
+  const foot = page.getByRole('textbox', { name: 'Footnote 1', exact: true });
+  await expect(foot).toBeFocused();
+  await page.keyboard.insertText('A long footnote with several lines of text. '.repeat(160));
+  const status = page.getByRole('group', { name: 'Document status' });
+  await expect(status).toContainText('Page 2 of 2');
+  await expect(foot.getByRole('paragraph')).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('Short note');
+  await expect(status).toContainText('Page 1 of 1');
+  await expect(body(page)).toContainText('Reference');
+  const reference = await body(page).boundingBox();
+  const note = await foot.boundingBox();
+  if (!note || !reference) throw new Error('Expected a visible note and reference');
+  expect(note.y).toBeGreaterThan(reference.y + reference.height);
 });

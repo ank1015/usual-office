@@ -1,4 +1,4 @@
-import type { DocTable, Paragraph } from '@usual-office/core';
+import type { DocTable } from '@usual-office/core';
 import type { DocIndex } from '../model.ts';
 import type { MeasuredParagraph } from '../layout.ts';
 import type { PieceAt, Pieces } from '../Piece.tsx';
@@ -38,23 +38,13 @@ export function measureRows(
 }
 
 /** Measure actual table rows once, ignoring the copies at the top of later pages. */
-export function measureFlow(
-  index: DocIndex,
-  root: HTMLElement,
-  scale: number,
-  measure: (p: Paragraph) => MeasuredParagraph,
-) {
-  if (!index.tables.size) return index.paragraphs.map(measure);
+export function tableRowHeights(root: HTMLElement, scale: number) {
   const heights = new Map<string, number>();
   for (const row of root.querySelectorAll<HTMLElement>('tr[data-doc-row]')) {
     const id = row.dataset['docRow'];
     if (id !== undefined) heights.set(id, row.getBoundingClientRect().height / scale);
   }
-  return index.doc.blocks.flatMap((block): MeasuredParagraph[] => {
-    if (block.kind === 'paragraph') return [measure(index.paragraph(block.id) ?? block)];
-    if (block.kind !== 'table') return [];
-    return measureRows(block, heights);
-  });
+  return heights;
 }
 
 export function locateCellParagraphs(index: DocIndex, pieces: Map<string, PieceAt[]>) {

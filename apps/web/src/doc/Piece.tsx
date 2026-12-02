@@ -149,7 +149,13 @@ export const Piece = memo(
 );
 
 /** Where each paragraph's pieces start in its text, from the pages' layout. */
-export type PieceAt = { from: number; margin: number; page: number; repeat?: boolean };
+export type PieceAt = {
+  from: number;
+  margin: number;
+  page: number;
+  repeat?: boolean;
+  noteTop?: number;
+};
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
 export type PageLayout = {
   pieces: Pieces;

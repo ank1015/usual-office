@@ -1,10 +1,11 @@
 import type { DocObject, Marks } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
+import { Field } from './parts/Fields.tsx';
 import { CellValue } from './insert/CellValue.tsx';
 import type { CellValues } from './insert/cellValues.ts';
 import { PictureObject } from './picture/Picture.tsx';
-import { type Place, OBJECT_CHARACTER } from './model.ts';
+import type { Place } from './model.ts';
 
 export function InlineObject({
   object,
@@ -40,11 +41,9 @@ export function InlineObject({
           link={marks.link}
         />
       );
-    default:
-      return (
-        <span data-at={at} data-doc-object={object.kind} contentEditable={false} style={style}>
-          {OBJECT_CHARACTER}
-        </span>
-      );
+    case 'note':
+    case 'page':
+    case 'pages':
+      return <Field object={object} at={at} style={style} />;
   }
 }

@@ -43,9 +43,9 @@ export class DocIndex {
   readonly cells = new Map<string, LocatedCell>();
   readonly tables = new Map<string, TableGrid>();
 
-  constructor(doc: Doc) {
+  constructor(doc: Doc, paragraphs = readingOrder(doc.blocks)) {
     this.doc = doc;
-    this.paragraphs = readingOrder(doc.blocks);
+    this.paragraphs = paragraphs;
     for (const block of doc.blocks) {
       if (block.kind !== 'table') continue;
       const { kind: _kind, ...table } = block;

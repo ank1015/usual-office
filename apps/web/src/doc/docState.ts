@@ -6,6 +6,7 @@
 import type { DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
+import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
 import type { DocTextActions } from './ribbonState.ts';
 import { DocIndex, type DocSelection, type Place } from './model.ts';
@@ -13,6 +14,8 @@ import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
 export type DocView = {
+  parts: PartCommands | undefined;
+  marginPage: number;
   sheet: string | undefined;
   index: DocIndex | undefined;
   styles: readonly DocStyle[];
@@ -46,6 +49,8 @@ export type DocFinder = {
 };
 
 const DEFAULTS: DocView = {
+  parts: undefined,
+  marginPage: 1,
   sheet: undefined,
   index: undefined,
   styles: [],
