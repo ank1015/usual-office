@@ -2,6 +2,8 @@
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
+import type { Indent } from './ruler.ts';
+
 import type {
   DocStyle,
   MarkChanges,
@@ -622,6 +624,19 @@ export function setSpace(
  * Increase Indent (1) and Decrease Indent (-1), and Tab and Shift+Tab in a list
  * (DOCS-PARA-001, 002): a list paragraph a level in or out, another by half an inch.
  */
+export function setRulerIndent(
+  index: DocIndex,
+  styles: Styles,
+  sheet: string,
+  selection: DocSelection,
+  name: Indent,
+  value: number,
+): Edit | undefined {
+  return setParagraphs(index, styles, sheet, selection, (paragraph, style) =>
+    shownParagraph(style, paragraph)[name] === value ? undefined : { [name]: value },
+  );
+}
+
 export function indent(
   index: DocIndex,
   styles: Styles,

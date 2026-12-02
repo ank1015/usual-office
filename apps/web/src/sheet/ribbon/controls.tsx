@@ -837,6 +837,7 @@ export function RibbonDialog({
   className,
   buttons,
   modeless = false,
+  closeLabel,
 }: {
   title: string;
   children: ReactNode;
@@ -852,6 +853,8 @@ export function RibbonDialog({
    * boxes take ranges picked on the grid.
    */
   modeless?: boolean | undefined;
+  /** The only footer action for an informational dialog. */
+  closeLabel?: string | undefined;
 }) {
   const { cellInput, focusGrid, error } = useEditor();
   const [previousError] = useState(error);
@@ -934,8 +937,12 @@ export function RibbonDialog({
               {action}
             </button>
           )}
-          <button type="button" onClick={dismiss}>
-            {submit === undefined ? 'Close' : 'Cancel'}
+          <button
+            type="button"
+            className={closeLabel === undefined ? undefined : 'primary'}
+            onClick={dismiss}
+          >
+            {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
           </button>
         </div>
       </form>

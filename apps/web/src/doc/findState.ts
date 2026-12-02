@@ -11,6 +11,7 @@ import { textOf } from './model.ts';
 export type FindState = {
   /** The Find pane: shown beside the pages while open. */
   pane: boolean;
+  tab: 'Headings' | 'Results';
   /** Counts openings: opening it again gives the keyboard back to its box. */
   opened: number;
   query: string;
@@ -23,6 +24,7 @@ export type FindState = {
 
 const CLOSED: FindState = {
   pane: false,
+  tab: 'Results',
   opened: 0,
   query: '',
   replacement: '',
@@ -81,5 +83,9 @@ export function startFinding(next: Partial<FindState>) {
 
 /** Find (Ctrl+F): the Find pane, the keyboard in its box. */
 export function openFindPane() {
-  startFinding({ pane: true, opened: state.opened + 1 });
+  startFinding({ pane: true, tab: 'Results', opened: state.opened + 1 });
+}
+
+export function toggleNavigation() {
+  setFind(state.pane ? { pane: false } : { pane: true, tab: 'Headings' });
 }

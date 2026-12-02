@@ -23,3 +23,8 @@ export function stepZoom(percent: number, direction: 1 | -1): number {
       : Math.ceil(percent / ZOOM_STEP - 1e-9) * ZOOM_STEP - ZOOM_STEP;
   return clampZoom(next);
 }
+
+// Fit commands round down so the far edge stays inside the viewport, even below 50%.
+export function fitZoom(available: number, page: number): number {
+  return Math.max(1, Math.min(MAX_ZOOM, Math.floor((available / page) * 100)));
+}

@@ -7,14 +7,16 @@ import './doc.css';
 import type { ParagraphList } from '@usual-office/core';
 import { useEffect, useMemo } from 'react';
 
+import { TaskPaneHost } from '../sheet/ribbon/hosts.tsx';
 import { useEditor } from '../sheet/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import { setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { openFindPane, useFind } from './findState.ts';
+import { printDocument } from './print.ts';
 import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
@@ -120,12 +122,17 @@ export function DocTabRibbon() {
  * Ctrl+F and Ctrl+H (⌘+Shift+H too, as ⌘+H hides the app on a Mac) wherever the keyboard is
  * in the editor, as the browser would find in the page itself (DOCS-FIND-001).
  */
-function useFindKeys() {
+function useDocKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'f' && !e.shiftKey) {
+      if (key === 'p' && !e.shiftKey) {
+        e.preventDefault();
+        printDocument();
+      } else if (docView().reader) {
+        return;
+      } else if (key === 'f' && !e.shiftKey) {
         e.preventDefault();
         openFindPane();
       } else if (key === 'h') {
@@ -141,12 +148,13 @@ function useFindKeys() {
 export function DocTabBody() {
   const editor = useEditor();
   const { pane } = useFind();
-  useFindKeys();
+  useDocKeys();
   return (
     <div className="doc-body">
       {pane ? <FindPane /> : null}
       {/* Each document starts afresh as it is opened, as a sheet's grid does. */}
       <DocEditor key={`${editor.sheet}:${editor.opening}`} />
+      <TaskPaneHost />
     </div>
   );
 }

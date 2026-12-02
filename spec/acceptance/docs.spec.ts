@@ -58,10 +58,12 @@ test('[DOCS-TAB-001] Add adds a document, Document1, and opens it, its caret in 
   await expect(paragraphs(page)).toHaveText(['Hello']);
 });
 
-test('[DOCS-TAB-002] its ribbon is File and Home, in Word Home groups', async ({ page }) => {
+test('[DOCS-TAB-002] its ribbon is File, Home, Review and View, Home in Word Home groups', async ({
+  page,
+}) => {
   await newDocument(page);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible();
-  await expect(ribbon(page).getByRole('tab')).toHaveText(['Home']);
+  await expect(ribbon(page).getByRole('tab')).toHaveText(['Home', 'Review', 'View']);
   for (const group of ['Undo', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']) {
     await expect(home(page).getByRole('group', { name: group, exact: true })).toBeVisible();
   }

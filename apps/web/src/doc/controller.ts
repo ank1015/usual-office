@@ -4,6 +4,8 @@
 // pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
+import type { Indent } from './ruler.ts';
+
 import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
 import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -42,6 +44,7 @@ import {
   indent,
   type MarkEdit,
   selectionAfter,
+  setRulerIndent,
   setAlign,
   setLineSpacing,
   setList,
@@ -384,6 +387,12 @@ export class DocController {
     },
   };
 
+  readonly rulerIndent = (name: Indent, value: number) => {
+    this.#on((index, at, sheet, styles) => {
+      this.#perform(setRulerIndent(index, styles, sheet, at, name, value));
+    });
+  };
+
   /** Gives the keyboard to the text, the selection where it was. */
   readonly focusText = () => {
     const root = this.#root;
@@ -408,6 +417,8 @@ export class DocController {
       sheet,
       selection: first === undefined ? undefined : caretAt(first),
       pending: undefined,
+      ruler: false,
+      reader: false,
     });
     this.#typing = { id: this.#typing.id + 1, caret: undefined };
     this.#root?.focus({ preventScroll: true });
@@ -418,6 +429,7 @@ export class DocController {
         pending: undefined,
         actions: undefined,
         finder: undefined,
+        fit: undefined,
       });
   }
 
@@ -904,7 +916,11 @@ export class DocController {
   ) {
     const root = this.#root;
     if (root === null || selection === undefined || index === undefined) return;
-    setDocView({ page: pageOf(layout.pieces, selection.focus) + 1, pages: layout.pages });
+    setDocView({
+      page: pageOf(layout.pieces, selection.focus) + 1,
+      pages: layout.pages,
+      pieces: layout.pieces,
+    });
     const relaid = layout !== this.#laidOut;
     this.#laidOut = layout;
     if (this.#composing !== undefined) return;
@@ -965,7 +981,9 @@ function showCaret(root: HTMLElement, place: Place) {
   const rect = range.getClientRects()[0] ?? holder?.getBoundingClientRect();
   if (rect === undefined) return;
   const view = canvas.getBoundingClientRect();
+  const ruler = canvas.querySelector('.doc-ruler-bar');
+  const top = view.top + (ruler?.getBoundingClientRect().height ?? 0);
   const margin = 24;
   if (rect.bottom > view.bottom - margin) canvas.scrollTop += rect.bottom - view.bottom + margin;
-  else if (rect.top < view.top + margin) canvas.scrollTop -= view.top + margin - rect.top;
+  else if (rect.top < top + margin) canvas.scrollTop -= top + margin - rect.top;
 }

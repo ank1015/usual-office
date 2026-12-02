@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react';
 import type { Edit } from './edits.ts';
 import type { DocTextActions } from './ribbonState.ts';
 import { DocIndex, type DocSelection, type Place } from './model.ts';
+import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
 export type DocView = {
@@ -21,6 +22,10 @@ export type DocView = {
   /** The page the caret is on, from 1, of all of them. */
   page: number;
   pages: number;
+  pieces: Pieces;
+  ruler: boolean;
+  reader: boolean;
+  fit: ((axis: 'width' | 'height') => void) | undefined;
   /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
   zooms: ReadonlyMap<string, number>;
   /** What the ribbon's controls do, while a document is drawn. */
@@ -47,6 +52,10 @@ const DEFAULTS: DocView = {
   pending: undefined,
   page: 1,
   pages: 1,
+  pieces: new Map(),
+  ruler: false,
+  reader: false,
+  fit: undefined,
   zooms: new Map(),
   actions: undefined,
   finder: undefined,

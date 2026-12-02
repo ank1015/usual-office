@@ -6,7 +6,7 @@ import './doc.css';
 import { Icon } from '../sheet/ribbon/Icon.tsx';
 import { pageStatus } from './pages.ts';
 import { wordStatus } from './words.ts';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, stepZoom, ZOOM_STEP } from './zoom.ts';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from './zoom.ts';
 
 export type DocStatusProps = {
   /** The page the caret is on, from 1. */
@@ -50,10 +50,22 @@ export function DocStatus({ page, pages, words, selectedWords, zoom, onZoom }: D
           className="doc-zoom-slider"
           aria-label="Zoom"
           aria-valuetext={`${zoom}%`}
-          min={MIN_ZOOM}
+          min={Math.min(MIN_ZOOM, zoom)}
           max={MAX_ZOOM}
-          step={ZOOM_STEP}
+          step="any"
           value={zoom}
+          onKeyDown={(e) => {
+            const direction =
+              e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+                ? -1
+                : e.key === 'ArrowRight' || e.key === 'ArrowUp'
+                  ? 1
+                  : undefined;
+            if (direction === undefined) return;
+            e.preventDefault();
+            if (direction < 0 && zoom <= MIN_ZOOM) return;
+            onZoom(stepZoom(zoom, direction));
+          }}
           onChange={(e) => onZoom(clampZoom(Number(e.currentTarget.value)))}
         />
         <button

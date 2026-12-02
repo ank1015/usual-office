@@ -45,7 +45,7 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
 ];
 
 /** A group's controls, over its name. In the ⋯ menu only the controls show (`doc.css`). */
-function Body({ name, children }: { name: string; children: ReactNode }) {
+export function DocGroupBody({ name, children }: { name: string; children: ReactNode }) {
   return (
     <>
       <div className="doc-group-body">{children}</div>
@@ -74,11 +74,11 @@ export function DocHome() {
   const list = state.list;
 
   return (
-    // `doc-home` gives the ribbon's card Word's height (`doc.css`).
-    <div className="doc-home">
+    // `doc-ribbon` gives the ribbon's card Word's height (`doc.css`).
+    <div className="doc-ribbon">
       <RibbonTab label="Document formatting">
         <Group name="Undo">
-          <Body name="Undo">
+          <DocGroupBody name="Undo">
             <Rows>
               <Button
                 label="Undo"
@@ -95,10 +95,10 @@ export function DocHome() {
                 onClick={actions.redo}
               />
             </Rows>
-          </Body>
+          </DocGroupBody>
         </Group>
         <Group name="Clipboard">
-          <Body name="Clipboard">
+          <DocGroupBody name="Clipboard">
             <div className="doc-large">
               <SplitButton
                 label="Paste"
@@ -133,10 +133,10 @@ export function DocHome() {
                 />
               )}
             </Rows>
-          </Body>
+          </DocGroupBody>
         </Group>
         <Group name="Font">
-          <Body name="Font">
+          <DocGroupBody name="Font">
             <Rows>
               <Row>
                 <ComboBox
@@ -256,10 +256,10 @@ export function DocHome() {
                 />
               </Row>
             </Rows>
-          </Body>
+          </DocGroupBody>
         </Group>
         <Group name="Paragraph">
-          <Body name="Paragraph">
+          <DocGroupBody name="Paragraph">
             <Rows>
               <Row>
                 <SplitButton
@@ -309,10 +309,10 @@ export function DocHome() {
                 />
               </Row>
             </Rows>
-          </Body>
+          </DocGroupBody>
         </Group>
         <Group name="Styles">
-          <Body name="Styles">
+          <DocGroupBody name="Styles">
             <div className="doc-styles">
               <MenuButton
                 label="Styles"
@@ -333,10 +333,10 @@ export function DocHome() {
                 menu={() => styleEntries(state, actions)}
               />
             </div>
-          </Body>
+          </DocGroupBody>
         </Group>
         <Group name="Editing">
-          <Body name="Editing">
+          <DocGroupBody name="Editing">
             <Rows>
               <Button label="Find" icon="find" text shortcut="mod+f" onClick={actions.find} />
               <Button
@@ -360,7 +360,7 @@ export function DocHome() {
                 ]}
               />
             </Rows>
-          </Body>
+          </DocGroupBody>
         </Group>
       </RibbonTab>
     </div>
