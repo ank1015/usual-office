@@ -61,3 +61,13 @@
 [contenteditable='true']:focus p:has(.doc-picture[data-caret]) {
   caret-color: transparent;
 }
+
+.doc-crop-preview {
+  display: grid;
+  place-items: center;
+  background: #eee;
+}
+.doc-crop-preview img {
+  max-width: 100%;
+  max-height: 160px;
+}

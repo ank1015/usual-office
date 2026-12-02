@@ -1,6 +1,6 @@
 import type { DocObject } from '@usual-office/core';
 
-import { base64, IMAGE_MIME } from '../../image.ts';
+import { base64, dataUrlForImage, IMAGE_MIME } from '../../image.ts';
 
 export type Picture = Extract<DocObject, { kind: 'picture' }>;
 
@@ -93,4 +93,55 @@ export function choosePicture(onFile: (file: File) => void) {
   input.addEventListener('cancel', () => input.remove());
   document.body.append(input);
   input.click();
+}
+
+export type Crop = { left: number; top: number; right: number; bottom: number };
+
+export async function transformPicture(
+  picture: Picture,
+  transform: Crop | 'rotateRight',
+): Promise<Picture> {
+  const image = new Image();
+  image.src = dataUrlForImage(picture);
+  await image.decode();
+  const { naturalWidth: w, naturalHeight: h } = image;
+  const canvas = document.createElement('canvas');
+  const rotate = transform === 'rotateRight';
+  const left = rotate ? 0 : transform.left / 100;
+  const top = rotate ? 0 : transform.top / 100;
+  const width = rotate ? 1 : 1 - left - transform.right / 100;
+  const height = rotate ? 1 : 1 - top - transform.bottom / 100;
+  canvas.width = Math.max(1, Math.round(rotate ? h : w * width));
+  canvas.height = Math.max(1, Math.round(rotate ? w : h * height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This browser cannot draw the picture.');
+  if (rotate) {
+    ctx.translate(h, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(image, 0, 0);
+  } else {
+    ctx.drawImage(
+      image,
+      left * w,
+      top * h,
+      width * w,
+      height * h,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+  }
+  const format = picture.format === 'jpeg' || picture.format === 'webp' ? picture.format : 'png';
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, IMAGE_MIME[format], 0.95),
+  );
+  if (!blob || blob.size > MAX_BYTES) throw new Error('The edited picture must fit in 4 MB.');
+  return {
+    ...picture,
+    format: blob.type === IMAGE_MIME[format] ? format : 'png',
+    bytes: base64(new Uint8Array(await blob.arrayBuffer())),
+    width: rotate ? picture.height : picture.width * width,
+    height: rotate ? picture.width : picture.height * height,
+  };
 }
