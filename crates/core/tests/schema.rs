@@ -51,5 +51,5 @@ fn every_kind_of_operation_is_in_the_schema() {
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 147);
+    assert_eq!(kinds.len(), 148);
 }

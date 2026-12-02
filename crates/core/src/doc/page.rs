@@ -30,8 +30,15 @@ pub enum DocObject {
     },
 }
 
-pub(super) fn check_object(text: &str, object: Option<&DocObject>) -> Result<(), Error> {
-    if (object.is_some() && text != "\u{fffc}") || (object.is_none() && text.contains('\u{fffc}')) {
+pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error> {
+    let object = marks.object.as_ref();
+    if marks.legacy_literal && object.is_none() && text == "\u{fffc}" {
+        return Ok(());
+    }
+    if marks.legacy_literal
+        || (object.is_some() && text != "\u{fffc}")
+        || (object.is_none() && text.contains('\u{fffc}'))
+    {
         return Err(Error::InvalidDoc(
             "an object occupies exactly one U+FFFC character".into(),
         ));
@@ -176,7 +183,7 @@ pub struct DocPageChanges {
 }
 
 impl DocPageChanges {
-    pub(super) fn edit(self, page: &mut DocPage) -> Result<bool, Error> {
+    pub(super) fn edit(self, page: &mut DocPage, restoring: bool) -> Result<bool, Error> {
         let mut p = page.clone();
         if let Some(value) = self.width {
             p.width = value;
@@ -195,9 +202,9 @@ impl DocPageChanges {
         }
         self.color.apply_to(&mut p.color);
         self.border.apply_to(&mut p.border);
-        if !valid_decoration(&p)
-            || !super::is_page(&p)
-            || ((self.width.is_some() || self.height.is_some() || self.margins.is_some())
+        if !super::is_page(&p)
+            || (!restoring
+                && (self.width.is_some() || self.height.is_some() || self.margins.is_some())
                 && (!(72.0..=1584.0).contains(&p.width)
                     || !(72.0..=1584.0).contains(&p.height)
                     || p.width - p.margins.left - p.margins.right < 72.0

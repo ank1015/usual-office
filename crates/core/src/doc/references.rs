@@ -84,8 +84,8 @@ pub(super) fn insert(
 ) -> Result<bool, Error> {
     super::structural(doc, |d| {
         let id = note.id.clone();
-        d.notes.push(note);
         let mut marks = super::text::marks_at(super::paragraph_of(d, &p)?, at);
+        d.notes.push(note);
         marks.object = Some(DocObject::Note { note: id.clone() });
         super::edit_inner(
             d,

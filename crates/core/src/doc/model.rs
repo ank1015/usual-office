@@ -181,6 +181,9 @@ macro_rules! marks {
         pub struct Marks {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub object: Option<super::DocObject>,
+            /// A literal U+FFFC from a version 20 paragraph, before the character denoted an object.
+            #[serde(default, skip_serializing_if="std::ops::Not::not")]
+            pub(crate) legacy_literal:bool,
             $($(#[doc = $doc])*
             #[serde(default, skip_serializing_if = "Option::is_none")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -235,7 +238,7 @@ macro_rules! marks {
             /// Each mark given a value, checked as marks are.
             pub(crate) fn given(&self) -> Marks {
                 Marks {
-                    object: None,
+                    object: None, legacy_literal:false,
                     $($field: match &self.$field {
                         Change::Set(value) => Some(value.clone()),
                         _ => None,

@@ -15,7 +15,7 @@ pub use blocks::{
     TocEntry,
 };
 mod docx;
-mod grid;
+pub(crate) mod grid;
 pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
@@ -83,6 +83,7 @@ pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
         | Op::SetToc { sheet, .. }
         | Op::InsertNote { sheet, .. }
         | Op::RestoreDocNote { sheet, .. }
+        | Op::RestoreDocPage { sheet, .. }
         | Op::SetDocPart { sheet, .. }
         | Op::SetDoc { sheet, .. } => Some(sheet),
         _ => None,
@@ -167,7 +168,7 @@ impl Workbook {
 /// Makes an edit to a document: whether it changed it, or why it is refused (and then it
 /// changed nothing).
 pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
-    if doc.notes.is_empty() || !can_remove_reference(&op) {
+    if doc.notes.is_empty() || !deletes_note_text(doc, &op) {
         return edit_inner(doc, op);
     }
     let previous = references::referenced(doc);
@@ -176,6 +177,26 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         references::prune(doc, &previous);
     }
     Ok(changed)
+}
+
+fn deletes_note_text(doc: &Doc, op: &Op) -> bool {
+    let Op::DeleteText {
+        paragraph,
+        from,
+        to,
+        ..
+    } = op
+    else {
+        return false;
+    };
+    doc.paragraph(paragraph).is_some_and(|p| {
+        let mut offset = 0;
+        p.runs.iter().any(|run| {
+            let at = offset;
+            offset += text::length(&run.text);
+            at >= *from && at < *to && matches!(run.marks.object, Some(DocObject::Note { .. }))
+        })
+    })
 }
 
 fn can_remove_reference(op: &Op) -> bool {
@@ -207,7 +228,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 text::check_offset(p, at)?;
                 text::check_text(&text)?;
                 let marks = marks.unwrap_or_else(|| text::marks_at(p, at));
-                page::check_object(&text, marks.object.as_ref())?;
+                page::check_object(&text, &marks)?;
                 let at = text::cut(&mut p.runs, at);
                 p.runs.insert(at, Run { text, marks });
                 text::normalize(&mut p.runs);
@@ -335,10 +356,10 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             }
             structural(doc, |d| {
                 d.blocks.retain(|b| !ids.contains(b.id()));
-                for (_, list) in d.lists_mut() {
+                for (key, list) in d.lists_mut() {
                     let occupied = !list.is_empty();
                     list.retain(|p| !ids.contains(p.id.as_str()));
-                    if occupied && list.is_empty() {
+                    if occupied && list.is_empty() && matches!(key, "header" | "footer") {
                         return Err(Error::InvalidDoc(
                             "a list keeps at least one paragraph".into(),
                         ));
@@ -347,7 +368,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 Ok(())
             })
         }
-        Op::SetDocPage { settings, .. } => settings.edit(&mut doc.page),
+        Op::SetDocPage { settings, .. } => settings.edit(&mut doc.page, false),
+        Op::RestoreDocPage { settings, .. } => settings.edit(&mut doc.page, true),
         Op::SetDocPart {
             part, paragraphs, ..
         } => structural(doc, |d| {
@@ -410,7 +432,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 sheet,
                 paragraph: paragraph.clone(),
                 from: *at,
-                to: at + text::length(text),
+                to: at.checked_add(text::length(text))?,
             }]
         }
         Op::DeleteText {
@@ -508,10 +530,14 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings,
             }]
         }
-        Op::SetDocPage { settings, .. } => vec![Op::SetDocPage {
-            sheet,
-            settings: settings.undoing(&doc.page),
-        }],
+        Op::SetDocPage { settings, .. } | Op::RestoreDocPage { settings, .. } => {
+            let settings = settings.undoing(&doc.page);
+            if settings.clone().edit(&mut doc.page.clone(), false).is_ok() {
+                vec![Op::SetDocPage { sheet, settings }]
+            } else {
+                vec![Op::RestoreDocPage { sheet, settings }]
+            }
+        }
         Op::SetDocPart { part, .. } => vec![Op::SetDocPart {
             sheet,
             part: *part,
@@ -604,12 +630,29 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 _ => None,
             })?,
         }],
-        Op::InsertNote { paragraph, at, .. } => vec![Op::DeleteText {
-            sheet,
-            paragraph: paragraph.clone(),
-            from: *at,
-            to: at.checked_add(1)?,
-        }],
+        Op::InsertNote {
+            paragraph,
+            at,
+            note,
+            ..
+        } => {
+            let mut undo = vec![Op::DeleteText {
+                sheet: sheet.clone(),
+                paragraph: paragraph.clone(),
+                from: *at,
+                to: at.checked_add(1)?,
+            }];
+            // An older standalone reference would otherwise keep the newly supplied body alive.
+            if references::referenced(doc).contains(&note.id) {
+                undo.push(Op::RestoreDocNote {
+                    sheet,
+                    id: note.id.clone(),
+                    at: 0,
+                    note: None,
+                });
+            }
+            undo
+        }
         Op::RestoreDocNote { id, .. } => vec![
             doc.notes
                 .iter()
@@ -637,8 +680,42 @@ pub(crate) fn inverse_with_notes(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     {
         return Some(back);
     }
+    match op {
+        Op::InsertText { marks, .. }
+            if !matches!(
+                marks.as_ref().and_then(|m| m.object.as_ref()),
+                Some(DocObject::Note { .. })
+            ) =>
+        {
+            return Some(back);
+        }
+        Op::DeleteText { .. } if !deletes_note_text(doc, op) => return Some(back),
+        _ => {}
+    }
     let mut after = doc.clone();
     edit(&mut after, op.clone()).ok()?;
+    if matches!(op, Op::RemoveParagraphs { .. }) {
+        // A removed note is restored with all its paragraphs, including any named
+        // explicitly in the same removal. Its paragraph list no longer exists here.
+        back.retain(|undo| {
+            let Op::InsertParagraphs {
+                after: anchor,
+                container,
+                ..
+            } = undo
+            else {
+                return true;
+            };
+            let key = match anchor {
+                Some(DocAfter::Id(id)) => doc.location(id).ok().and_then(|(key, _)| key),
+                Some(DocAfter::Start { container }) => Some(container.clone()),
+                None => container.clone(),
+            };
+            !key.is_some_and(|key| {
+                doc.notes.iter().any(|n| n.id == key) && !after.notes.iter().any(|n| n.id == key)
+            })
+        });
+    }
     for undo in &back {
         edit(&mut after, undo.clone()).ok()?;
     }
@@ -679,6 +756,9 @@ fn structural(
 ) -> Result<bool, Error> {
     let mut next = doc.clone();
     change(&mut next)?;
+    if !doc.notes.is_empty() {
+        references::prune(&mut next, &references::referenced(doc));
+    }
     normalize_doc(&mut next)?;
     if *doc == next {
         return Ok(false);
@@ -752,7 +832,7 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     check_settings(p)?;
     for run in &mut p.runs {
         text::check_text(&run.text)?;
-        page::check_object(&run.text, run.marks.object.as_ref())?;
+        page::check_object(&run.text, &run.marks)?;
         run.marks = checked_marks(std::mem::take(&mut run.marks))?;
     }
     text::normalize(&mut p.runs);

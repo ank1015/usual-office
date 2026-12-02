@@ -20,7 +20,7 @@ impl Placed {
 }
 
 /// The first row free in each column accounts for vertical spans without expanding rectangles.
-pub(super) fn walk(
+pub(crate) fn walk(
     table: &DocTable,
     mut visit: impl FnMut(usize, usize, &DocCell),
 ) -> Result<(), Error> {
@@ -76,7 +76,7 @@ fn put(table: &mut DocTable, mut cells: Vec<Placed>) {
     }
 }
 
-pub(super) fn insert_rows(t: &mut DocTable, at: usize, rows: Vec<DocRow>) -> Result<(), Error> {
+pub(crate) fn insert_rows(t: &mut DocTable, at: usize, rows: Vec<DocRow>) -> Result<(), Error> {
     if at > t.rows.len() {
         return Err(invalid("row insertion is outside the table"));
     }
@@ -94,7 +94,7 @@ pub(super) fn insert_rows(t: &mut DocTable, at: usize, rows: Vec<DocRow>) -> Res
     Ok(())
 }
 
-pub(super) fn remove_rows(t: &mut DocTable, ids: &[String]) -> Result<(), Error> {
+pub(crate) fn remove_rows(t: &mut DocTable, ids: &[String]) -> Result<(), Error> {
     let gone: std::collections::BTreeSet<_> = ids.iter().map(String::as_str).collect();
     let mut kept = vec![0];
     for row in &t.rows {
@@ -125,7 +125,7 @@ pub(super) fn remove_rows(t: &mut DocTable, ids: &[String]) -> Result<(), Error>
     Ok(())
 }
 
-pub(super) fn insert_columns(
+pub(crate) fn insert_columns(
     t: &mut DocTable,
     at: usize,
     widths: Vec<f64>,
@@ -185,7 +185,7 @@ pub(super) fn insert_columns(
     Ok(())
 }
 
-pub(super) fn remove_columns(t: &mut DocTable, at: usize, count: usize) -> Result<(), Error> {
+pub(crate) fn remove_columns(t: &mut DocTable, at: usize, count: usize) -> Result<(), Error> {
     let end = at
         .checked_add(count)
         .filter(|&end| end <= t.columns.len() && count < t.columns.len())
@@ -210,7 +210,7 @@ pub(super) fn remove_columns(t: &mut DocTable, at: usize, count: usize) -> Resul
     Ok(())
 }
 
-pub(super) fn merge(t: &mut DocTable, from: &str, to: &str) -> Result<(), Error> {
+pub(crate) fn merge(t: &mut DocTable, from: &str, to: &str) -> Result<(), Error> {
     let placed = positions(t)?;
     let find = |id: &str| {
         placed
@@ -249,7 +249,7 @@ pub(super) fn merge(t: &mut DocTable, from: &str, to: &str) -> Result<(), Error>
     Ok(())
 }
 
-pub(super) fn split(t: &mut DocTable, id: &str, ids: Vec<SplitCellIds>) -> Result<(), Error> {
+pub(crate) fn split(t: &mut DocTable, id: &str, ids: Vec<SplitCellIds>) -> Result<(), Error> {
     let mut placed = positions(t)?;
     let index = placed
         .iter()

@@ -229,6 +229,12 @@ pub enum Op {
         #[serde(default)]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "string | null"))]
         after: Option<String>,
+        #[serde(deserialize_with = "crate::doc::table::read_table")]
+        #[cfg_attr(feature = "schema", schemars(with = "crate::doc::table::TableInput"))]
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(type = "DocTable | Extract<DocBlock, { kind: 'table' }>")
+        )]
         table: crate::DocTable,
     },
     /// Inserts a band of rows at a zero-based row boundary.
@@ -308,6 +314,12 @@ pub enum Op {
         id: String,
         at: usize,
         note: Option<crate::DocNote>,
+    },
+    /// Restores page properties from a file predating the current page setup limits.
+    RestoreDocPage {
+        sheet: String,
+        #[serde(flatten)]
+        settings: crate::DocPageChanges,
     },
     /// Replaces the header or footer, clearing it when the list is empty.
     SetDocPart {

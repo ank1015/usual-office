@@ -1,7 +1,7 @@
 // Phase 3 documents through the same engine boundary as the editor.
 import { expect, test } from 'vitest';
 
-import { Workbook } from '../../packages/core/src/index.ts';
+import { Workbook, engineVersion, type Op, type Envelope } from '../../packages/core/src/index.ts';
 
 test('[DOCS-BLOCK-001] a new document has a paragraph block and empty parts', () => {
   using book = Workbook.create();
@@ -191,7 +191,7 @@ test('[DOCS-TABLE-001] table cells cover a rectangle and have editable paragraph
   ]);
   const insert = { type: 'insertTable', sheet: 'memo', after: 'p1' } as const;
   expect(() => book.apply({ ...insert, table: { ...grid, rows: [row('r', 'only')] } })).toThrow();
-  book.apply({ ...insert, table: grid });
+  book.apply({ ...insert, table: { kind: 'table', ...grid } });
   book.apply({ type: 'insertText', sheet: 'memo', paragraph: 'text-b', at: 0, text: '!' });
   expect(tableOf(book).rows[0]?.cells[1]?.paragraphs[0]?.runs).toEqual([{ text: '!text-b' }]);
   expect(() =>
@@ -301,4 +301,267 @@ test('[DOCS-OBJECT-002] note labels follow reference order and deleting their te
   expect(labels()).toEqual({ a: '1', b: 'i' });
   book.apply({ type: 'setDoc', sheet: 'memo', blocks: [{ kind: 'paragraph', ...p('new') }] });
   expect(book.doc('memo').notes).toEqual([]);
+});
+function change(ops: Op[]): Envelope {
+  return {
+    id: 'edit',
+    device: 'test',
+    count: 1,
+    time: { unixMs: 1, utcOffsetMinutes: 0 },
+    author: { id: 'ann', name: 'Ann' },
+    engine: engineVersion(),
+    ops,
+  };
+}
+
+test('[DOCS-BLOCK-004] removing a table restores every span, paragraph, reference and note on undo', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  book.apply({
+    type: 'insertNote',
+    sheet: 'memo',
+    paragraph: 'text-b',
+    at: 0,
+    note: { id: 'fn', kind: 'foot', paragraphs: [p('note-text')] },
+  });
+  book.apply({ type: 'mergeTableCells', sheet: 'memo', table: 'grid', from: 'a', to: 'd' });
+  const before = book.toJson();
+  const gone = book.applyEnvelope(
+    change([{ type: 'removeParagraphs', sheet: 'memo', paragraphs: ['grid'] }]),
+  );
+  expect(book.doc('memo').notes).toEqual([]);
+  const redo = book.applyEnvelope(change(gone.reverse));
+  expect(book.toJson()).toBe(before);
+  book.applyEnvelope(change(redo.reverse));
+  expect(book.doc('memo').notes).toEqual([]);
+});
+
+function together(base: Workbook, first: Op, later: Op) {
+  using a = Workbook.fromJson(base.toJson());
+  using b = Workbook.fromJson(base.toJson());
+  const moved = base.transform(later, first);
+  a.apply(first);
+  for (const edit of moved) a.apply(edit);
+  b.apply(later);
+  for (const edit of base.transform(first, later, false)) b.apply(edit);
+  expect(a.toJson()).toBe(b.toJson());
+  return a.doc('memo');
+}
+
+test('[DOCS-BLOCK-005] simultaneous row and column insertions keep both in placement order', () => {
+  using book = memo();
+  const args = { sheet: 'memo', table: 'grid', at: 1 };
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  const rows = (id: string): Op => ({
+    type: 'insertTableRows',
+    ...args,
+    rows: [row(id, id + 'a', id + 'b')],
+  });
+  const cols = (id: string, w: number): Op => ({
+    type: 'insertTableColumns',
+    ...args,
+    widths: [w],
+    cells: [[cell(id + 'a')], [cell(id + 'b')]],
+  });
+  const table = (a: Op, b: Op) => {
+    const found = together(book, a, b).blocks.find((v) => v.kind === 'table');
+    if (!found || found.kind !== 'table') throw new Error('missing grid');
+    return found;
+  };
+  expect(table(rows('x'), rows('y')).rows.map((r) => r.id)).toEqual(['r1', 'x', 'y', 'r2']);
+  expect(table(cols('x', 55), cols('y', 70)).columns).toEqual([90, 55, 70, 110]);
+  for (const [a, b] of [
+    [rows('x'), cols('y', 70)],
+    [cols('y', 70), rows('x')],
+  ] as const) {
+    const result = table(a, b);
+    expect(result.columns).toEqual([90, 70, 110]);
+    expect(result.rows.map((r) => r.id)).toEqual(['r1', 'x', 'r2']);
+    expect(result.rows[1]?.cells).toHaveLength(3);
+  }
+});
+
+test('[DOCS-BLOCK-005] merged paragraphs keep typing, removed cells drop it, and page settings merge by field', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  const typed: Op = { type: 'insertText', sheet: 'memo', paragraph: 'text-b', at: 0, text: '!' };
+  const merged = together(book, typed, {
+    type: 'mergeTableCells',
+    sheet: 'memo',
+    table: 'grid',
+    from: 'a',
+    to: 'd',
+  });
+  const table = merged.blocks.find((v) => v.kind === 'table');
+  expect(table?.kind === 'table' && table.rows[0]?.cells[0]?.paragraphs[1]?.runs).toEqual([
+    { text: '!text-b' },
+  ]);
+  const remove: Op = { type: 'removeTableColumns', sheet: 'memo', table: 'grid', at: 1, count: 1 };
+  expect(book.transform(typed, remove)).toEqual([]);
+  together(book, typed, remove);
+  expect(
+    together(
+      book,
+      { type: 'setDocPage', sheet: 'memo', color: '#000000', headerDistance: 20 },
+      { type: 'setDocPage', sheet: 'memo', color: '#AA0000', footerDistance: 22 },
+    ).page,
+  ).toMatchObject({ color: '#AA0000', headerDistance: 20, footerDistance: 22 });
+});
+
+test('[DOCS-BLOCK-006] all document parts round trip at v21 and derived content is recomputed', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  book.apply({
+    type: 'setDocPage',
+    sheet: 'memo',
+    border: { style: 'dashed', width: 1, color: '#CCCCCC', offset: 12 },
+  });
+  book.apply({
+    type: 'setDocPart',
+    sheet: 'memo',
+    part: 'header',
+    paragraphs: [
+      { id: 'h', style: 'Header', runs: [{ text: '\uFFFC', object: { kind: 'pages' } }] },
+    ],
+  });
+  book.apply({
+    type: 'insertNote',
+    sheet: 'memo',
+    at: 0,
+    paragraph: 'text-c',
+    note: { id: 'note', kind: 'end', paragraphs: [p('end')] },
+  });
+  book.apply({
+    type: 'setParagraph',
+    sheet: 'memo',
+    paragraph: 'p1',
+    style: 'Heading 1',
+    settings: { pageBreakBefore: true },
+  });
+  book.apply({
+    type: 'insertParagraphs',
+    sheet: 'memo',
+    paragraphs: [{ kind: 'toc', id: 'contents' }],
+  });
+  const json = book.toJson();
+  expect(JSON.parse(json)).toMatchObject({ version: 21 });
+  expect(json).not.toContain('"entries"');
+  expect(json).not.toContain('"label"');
+  using copy = Workbook.fromJson(json);
+  expect(copy.doc('memo')).toEqual(book.doc('memo'));
+  expect(copy.toJson()).toBe(json);
+});
+
+test('[DOCS-BLOCK-004] deleting an anchor and a paragraph of its note restores the note exactly once', () => {
+  using book = memo();
+  book.apply({ type: 'insertParagraphs', sheet: 'memo', paragraphs: [p('other')] });
+  book.apply({
+    type: 'insertNote',
+    sheet: 'memo',
+    paragraph: 'p1',
+    at: 0,
+    note: { id: 'fn', kind: 'foot', paragraphs: [p('first'), p('second')] },
+  });
+  const before = book.toJson();
+  const edit = book.applyEnvelope(
+    change([{ type: 'removeParagraphs', sheet: 'memo', paragraphs: ['p1', 'second'] }]),
+  );
+  expect(book.doc('memo').notes).toEqual([]);
+  book.applyEnvelope(change(edit.reverse));
+  expect(book.toJson()).toBe(before);
+});
+
+test('[DOCS-BLOCK-005] undoing a merge preserves a concurrent edit to a paragraph it moved', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  const undo = book.applyEnvelope(
+    change([{ type: 'mergeTableCells', sheet: 'memo', table: 'grid', from: 'a', to: 'd' }]),
+  ).reverse;
+  const typed: Op = { type: 'insertText', sheet: 'memo', paragraph: 'text-d', at: 0, text: '!' };
+  const moved = undo.flatMap((op) => book.transform(op, typed));
+  book.apply(typed);
+  book.applyEnvelope(change(moved));
+  expect(tableOf(book).rows[1]?.cells[1]?.paragraphs[0]?.runs).toEqual([{ text: '!text-d' }]);
+});
+
+test('[DOCS-OBJECT-001] pictures, fields and note references round trip as marked single characters', () => {
+  using book = memo();
+  const insert = { type: 'insertText', sheet: 'memo', paragraph: 'p1', text: '\uFFFC' } as const;
+  const picture = {
+    kind: 'picture',
+    format: 'gif',
+    bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+    width: 12,
+    height: 8,
+    alt: 'Pixel',
+  } as const;
+  const objects = [
+    picture,
+    { kind: 'page' },
+    { kind: 'pages' },
+    { kind: 'cell', ref: 'Sheet1!B2' },
+    { kind: 'note', note: 'foot' },
+  ] as const;
+  for (const [at, object] of objects.entries()) book.apply({ ...insert, at, marks: { object } });
+  book.apply({
+    type: 'formatText',
+    sheet: 'memo',
+    paragraph: 'p1',
+    from: 0,
+    to: 5,
+    marks: { bold: true, link: '#p1' },
+  });
+  const expected = objects.map((object) => ({ text: '\uFFFC', object, bold: true, link: '#p1' }));
+  using copy = Workbook.fromJson(book.toJson());
+  expect(copy.doc('memo').blocks[0]).toMatchObject({ runs: expected });
+  const before = book.toJson();
+  expect(() =>
+    book.apply({ ...insert, at: 0, marks: { object: { ...picture, bytes: 'AAAA' } } }),
+  ).toThrow();
+  expect(() =>
+    book.apply({ ...insert, at: 0, marks: { object: { kind: 'cell', ref: 'B2' } } }),
+  ).toThrow();
+  expect(book.toJson()).toBe(before);
+});
+
+test('[DOCS-BLOCK-005] a new table survives deletion of the preceding table', () => {
+  using book = memo();
+  book.apply({ type: 'insertTable', sheet: 'memo', after: 'p1', table: grid });
+  const result = together(
+    book,
+    { type: 'removeParagraphs', sheet: 'memo', paragraphs: ['grid'] },
+    {
+      type: 'insertTable',
+      sheet: 'memo',
+      after: 'grid',
+      table: { id: 'new', columns: [95], rows: [row('new-row', 'new-cell')] },
+    },
+  );
+  expect(result.blocks.map((v) => v.id)).toEqual(['p1', 'new']);
+});
+
+test('[DOCS-BLOCK-004] undoing a note also restores an older standalone reference', () => {
+  using book = memo();
+  book.apply({
+    type: 'insertText',
+    sheet: 'memo',
+    paragraph: 'p1',
+    at: 0,
+    text: '\uFFFC',
+    marks: { object: { kind: 'note', note: 'n' } },
+  });
+  const before = book.toJson();
+  const undo = book.applyEnvelope(
+    change([
+      {
+        type: 'insertNote',
+        sheet: 'memo',
+        paragraph: 'p1',
+        at: 1,
+        note: { id: 'n', kind: 'foot', paragraphs: [p('n-text')] },
+      },
+    ]),
+  );
+  book.applyEnvelope(change(undo.reverse));
+  expect(book.toJson()).toBe(before);
 });

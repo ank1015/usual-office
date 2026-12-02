@@ -93,9 +93,49 @@ pub(crate) fn read_blocks<'de, D: serde::Deserializer<'de>>(
         .into_iter()
         .map(|item| match item {
             BlockInput::Block(block) => block,
-            BlockInput::Paragraph(p) => DocBlock::Paragraph(p),
+            BlockInput::Paragraph(mut p) => {
+                upgrade_literal_runs(&mut p);
+                DocBlock::Paragraph(p)
+            }
         })
         .collect())
+}
+
+/// Before version 21 a replacement character was ordinary text. Keep it distinct
+/// from an inline object, including when a delete is undone from serialized history.
+fn upgrade_literal_runs(p: &mut Paragraph) {
+    if !p
+        .runs
+        .iter()
+        .any(|r| r.marks.object.is_none() && r.text.contains('\u{fffc}'))
+    {
+        return;
+    }
+    let mut runs = Vec::new();
+    for run in p.runs.drain(..) {
+        if run.marks.object.is_some() || !run.text.contains('\u{fffc}') {
+            runs.push(run);
+            continue;
+        }
+        for (index, part) in run.text.split('\u{fffc}').enumerate() {
+            if index > 0 {
+                runs.push(super::Run {
+                    text: "\u{fffc}".into(),
+                    marks: super::Marks {
+                        legacy_literal: true,
+                        ..run.marks.clone()
+                    },
+                });
+            }
+            if !part.is_empty() {
+                runs.push(super::Run {
+                    text: part.into(),
+                    marks: run.marks.clone(),
+                });
+            }
+        }
+    }
+    p.runs = runs;
 }
 
 impl DocBlock {
