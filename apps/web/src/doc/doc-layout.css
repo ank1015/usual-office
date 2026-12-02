@@ -5,9 +5,13 @@
   margin: 0 4px;
 }
 
-.doc-layout-paragraph > span {
+.doc-layout-icon {
+  display: flex;
   color: var(--x-text-2);
-  font-size: 12px;
+}
+
+.doc-layout-icon[data-mirrored] {
+  transform: scaleX(-1);
 }
 
 .doc-layout-measure {

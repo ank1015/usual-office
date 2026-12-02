@@ -2,6 +2,7 @@ import type { DocStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 
 import { Group } from '../sheet/ribbon/controls.tsx';
+import { Icon } from '../sheet/ribbon/Icon.tsx';
 import { docView } from './docState.ts';
 import { setParagraphMeasure } from './edits.ts';
 import {
@@ -14,13 +15,14 @@ import {
 import { inchText } from './pageSetup.ts';
 import { POINTS_PER_INCH } from './pages.ts';
 
+// On the one-row ribbon, an icon names each field, as Word's simplified ribbon does.
 const INDENT = [
-  { label: 'Left', key: 'indentLeft' },
-  { label: 'Right', key: 'indentRight' },
+  { label: 'Left', title: 'Indent Left', icon: 'indent-increase', key: 'indentLeft' },
+  { label: 'Right', title: 'Indent Right', icon: 'indent-increase', key: 'indentRight' },
 ] as const;
 const SPACING = [
-  { label: 'Before', key: 'spaceBefore' },
-  { label: 'After', key: 'spaceAfter' },
+  { label: 'Before', title: 'Spacing Before', icon: 'doc:space-before', key: 'spaceBefore' },
+  { label: 'After', title: 'Spacing After', icon: 'doc:space-after', key: 'spaceAfter' },
 ] as const;
 
 type Field = (typeof INDENT)[number] | (typeof SPACING)[number];
@@ -56,12 +58,15 @@ export function LayoutParagraph({
     if (edit !== undefined) finder.perform(edit);
   }
 
-  function box({ label, key }: Field, unit: 'in' | 'pt') {
+  function box({ label, title, icon, key }: Field, unit: 'in' | 'pt') {
     const value = shown[0]?.[key];
     return (
       <ParagraphSpinBox
         key={key}
         label={label}
+        title={title}
+        icon={icon}
+        mirrored={key === 'indentRight'}
         unit={unit}
         points={shown.every((paragraph) => paragraph[key] === value) ? value : undefined}
         onCommit={(points) => commit(key, points)}
@@ -75,11 +80,9 @@ export function LayoutParagraph({
   return (
     <Group name="Paragraph">
       <div className="doc-layout-paragraph" role="group" aria-label="Indent">
-        <span>Indent</span>
         {INDENT.map((field) => box(field, 'in'))}
       </div>
       <div className="doc-layout-paragraph" role="group" aria-label="Spacing">
-        <span>Spacing</span>
         {SPACING.map((field) => box(field, 'pt'))}
       </div>
     </Group>
@@ -88,6 +91,9 @@ export function LayoutParagraph({
 
 function ParagraphSpinBox({
   label,
+  title,
+  icon,
+  mirrored,
   unit,
   points,
   disabled,
@@ -96,6 +102,9 @@ function ParagraphSpinBox({
   focusGrid,
 }: {
   label: string;
+  title: string;
+  icon: string;
+  mirrored: boolean;
   unit: 'in' | 'pt';
   points: number | undefined;
   disabled: boolean;
@@ -124,9 +133,11 @@ function ParagraphSpinBox({
   }
 
   return (
-    <div className="doc-layout-measure">
+    <div className="doc-layout-measure" title={title}>
       <label>
-        {label}
+        <span className="doc-layout-icon" data-mirrored={mirrored || undefined}>
+          <Icon icon={icon} size={16} />
+        </span>
         <span className="doc-layout-number">
           <input
             aria-label={label}
