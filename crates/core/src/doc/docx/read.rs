@@ -1090,6 +1090,15 @@ impl Reader {
                 .map(str::to_owned),
             direct.contextual.or(style_para.contextual).unwrap_or(false),
         );
+        self.finish_paragraph(&paragraph, building, &context);
+    }
+
+    fn finish_paragraph(
+        &mut self,
+        paragraph: &Paragraph,
+        mut building: Building<'_>,
+        context: &(Option<String>, bool),
+    ) {
         self.last_place = Some(building.place.clone());
         building.preceding.push((
             building.place.paragraph,
@@ -1306,19 +1315,7 @@ impl Reader {
                 "br" if shown => match e.attr(W, "type") {
                     Some("column") => {
                         building.flush(text, marks);
-                        if building.place.at > 0 || building.column_break {
-                            let id = std::mem::replace(
-                                &mut building.place.paragraph,
-                                self.paragraph_id(),
-                            );
-                            building.preceding.push((
-                                id,
-                                std::mem::take(&mut building.runs),
-                                building.column_break,
-                            ));
-                            building.place.at = 0;
-                        }
-                        building.column_break = true;
+                        building.break_column(|| self.paragraph_id());
                     }
                     Some("page") => self.left_out.breaks += 1,
                     _ => text.push(' '),
@@ -1389,6 +1386,16 @@ impl Reader {
 }
 
 impl Building<'_> {
+    fn break_column(&mut self, next_id: impl FnOnce() -> String) {
+        if self.place.at > 0 || self.column_break {
+            let id = std::mem::replace(&mut self.place.paragraph, next_id());
+            self.preceding
+                .push((id, std::mem::take(&mut self.runs), self.column_break));
+            self.place.at = 0;
+        }
+        self.column_break = true;
+    }
+
     fn flush(&mut self, text: &mut String, marks: &Marks) {
         if !text.is_empty() {
             self.place.at += text::length(text);
