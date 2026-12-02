@@ -4,6 +4,7 @@ import { type Edit, typeText } from '../edits.ts';
 import {
   type DocIndex,
   type DocSelection,
+  caretAt,
   collapsed,
   lengthOf,
   marksAt,
@@ -86,7 +87,7 @@ export function changeLink(
         ]
       : [],
   );
-  return { ops, selection: target.selection };
+  return { ops, selection: caretAt(index.ordered(target.selection).end) };
 }
 
 /** At a link's end, text typed next goes outside it. Within the link it keeps the mark. */
