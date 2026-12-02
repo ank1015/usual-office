@@ -28,7 +28,7 @@ mod paste;
 mod restore;
 
 use crate::data::moving_parts;
-use crate::doc::sheet_table::{SourceChange, follow};
+use crate::doc::sheet_table::SourceChange;
 use crate::formula::{moved_input, removed_sheet, renamed_qualifiers};
 use crate::insert::{field_map, reindex, shift_anchor};
 use crate::objects::Table;
@@ -159,24 +159,19 @@ impl Workbook {
         };
         let mut first = op.clone();
         let source = match (&mover.effect, past) {
-            (
-                Effect::Move {
-                    sheet,
-                    name,
-                    change,
-                },
-                _,
-            ) => Some((sheet, name, SourceChange::Move(*change))),
-            (Effect::RemoveSheet { sheet, name, .. }, _) => {
-                Some((sheet, name, SourceChange::Remove))
-            }
-            (Effect::RenameSheet { old, new }, Op::RenameSheet { sheet, .. }) => {
-                Some((sheet, old, SourceChange::Rename(new)))
+            (Effect::Move { sheet, change, .. }, _) => Some((sheet, SourceChange::Move(*change))),
+            (Effect::RemoveSheet { sheet, .. }, _) => Some((sheet, SourceChange::Remove)),
+            (Effect::RenameSheet { new, .. }, Op::RenameSheet { sheet, .. }) => {
+                Some((sheet, SourceChange::Rename(new)))
             }
             _ => None,
         };
-        if let Some((id, name, change)) = source {
-            crate::doc::sheet_table::references_mut(&mut first, |r| follow(r, id, name, change));
+        if let Some((id, change)) = source {
+            crate::doc::sheet_table::references_mut(&mut first, |r| {
+                if let Some(moved) = self.followed_table_ref(r, id, change) {
+                    *r = moved;
+                }
+            });
         }
         if visit(&mut first, &mut mover).is_err() {
             return Vec::new();

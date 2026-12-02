@@ -162,11 +162,11 @@ pub fn theme_colors() -> Vec<ThemeColor> {
         .collect()
 }
 
-pub(super) fn rgb(color: &str) -> [u8; 3] {
+pub(crate) fn rgb(color: &str) -> [u8; 3] {
     [1, 3, 5].map(|i| u8::from_str_radix(&color[i..i + 2], 16).expect("normalized color"))
 }
 
-pub(super) fn mix_color(from: [u8; 3], to: [u8; 3], amount: f64) -> String {
+pub(crate) fn mix_color(from: [u8; 3], to: [u8; 3], amount: f64) -> String {
     let [r, g, b] = std::array::from_fn(|i| {
         let channel = (f64::from(from[i]) * (1.0 - amount) + f64::from(to[i]) * amount).round();
         u8::try_from(channel as i32).expect("an interpolation between two RGB channels")

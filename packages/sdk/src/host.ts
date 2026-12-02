@@ -2509,9 +2509,7 @@ const METHODS: Record<string, Method> = {
       .map(({ id }) => ({ id })),
   'doc.insertSheetTable': (h, args) => {
     const { open, tab, doc } = docRef(h, args);
-    const address = str(args[1], 'The range');
-    if (!splitSheet(address).sheet) fail('Give a sheet-qualified range, such as "Data!A1:D12".');
-    const resolved = h.resolve({ wb: open.meta.id, address });
+    const ref = str(args[1], 'The range').trim();
     const options = optionsOf(args[2], 'insertSheetTable');
     const formatting = options['formatting'] ?? true;
     if (typeof formatting !== 'boolean') fail('formatting must be true or false.');
@@ -2520,7 +2518,6 @@ const METHODS: Record<string, Method> = {
       typeof anchor === 'string' && doc.blocks.some((b) => b.id === anchor)
         ? anchor
         : anchorOf(doc, options);
-    const ref = `${sheetPrefix(resolved.sheet.name)}!${rangeA1(resolved.range)}`;
     h.changeDocument(open, tab.id, [
       {
         type: 'insertParagraphs',

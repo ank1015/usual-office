@@ -303,7 +303,7 @@ impl Workbook {
         }
         let (restore, changed) = self.since(&before);
         let applied = Applied {
-            reverse: reverse_of(restore),
+            reverse: self.restore_ops(restore),
             changed,
         };
         observe(self, &applied);
@@ -463,10 +463,10 @@ impl Workbook {
         let reverse = if copy.apply_op(back.clone()).is_ok() {
             let (rest, _) = copy.since(&before);
             let mut reverse = vec![back];
-            reverse.extend(reverse_of(rest));
+            reverse.extend(copy.restore_ops(rest));
             reverse
         } else {
-            reverse_of(self.since(&before).0)
+            self.restore_ops(self.since(&before).0)
         };
         // Moving cells rewrites formulas on any sheet, and moves everything on its own.
         let mut changed = Changed::default();
@@ -475,6 +475,23 @@ impl Workbook {
         }
         changed.workbook = before.names != self.defined_names();
         Ok(Applied { reverse, changed })
+    }
+
+    fn restore_ops(&self, mut restore: Restore) -> Vec<Op> {
+        let mut links = Vec::new();
+        for s in &mut restore.sheets {
+            if let Some(before) = &s.parts.doc
+                && let Ok(doc) = self.doc_of(&s.sheet)
+                && let Some(edits) = doc.restore_sheet_references(&s.sheet, before)
+            {
+                links.extend(edits);
+                s.parts.doc = None;
+            }
+        }
+        restore.sheets.retain(|s| !s.parts.is_empty());
+        let mut ops = reverse_of(restore);
+        ops.extend(links);
+        ops
     }
 
     /// A copy of the workbook's sheets and names that works nothing out: to try an operation
