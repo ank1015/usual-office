@@ -7,22 +7,22 @@ Accounts, sessions, codes, files, who may open them and links are in D1; each fi
 is in its room, a Durable Object running the engine (`docs/decisions/0013-rooms-and-sharing.md`);
 the OAuth provider's clients, grants and tokens in KV.
 
-| File               | What it is                                                                      |
-| ------------------ | ------------------------------------------------------------------------------- |
-| `src/index.ts`     | The Worker: the API's routes.                                                   |
-| `src/auth.ts`      | Signing in with a code, sessions, signing out; the limits.                      |
-| `src/mail.ts`      | Sending a code (Cloudflare's Email Service), and the test hook.                 |
-| `src/rateLimit.ts` | Counts per key in fixed windows, in D1.                                         |
-| `src/files/`       | Files on the server, sharing and links: their routes, and who may do what.      |
-| `src/rooms/`       | A file's room (`WorkbookRoom`): the engine, the order of changes, presence.     |
-| `src/oauth/`       | OAuth for MCP clients: the provider, its routes, the sign-in and consent page.  |
-| `src/mcp/`         | The MCP endpoint: `run` and its sandbox, render_page, agent links, `access.ts`. |
-| `src/render/`      | render_page's browser, its picture, and the keys its view is opened with.       |
-| `migrations/`      | The database's tables, applied in order by wrangler. The users' data.           |
-| `wrangler.jsonc`   | The Worker, for local runs and tests: a local database, no email.               |
-| `deploy-config.ts` | Makes the deploy's config from it, with what is set up on Cloudflare.           |
-| `test/`            | The routes' tests: the Worker in workerd, through wrangler's test harness.      |
-| `e2e/`             | Browser tests of the app served by `wrangler dev` with the API.                 |
+| File               | What it is                                                                     |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `src/index.ts`     | The Worker: the API's routes.                                                  |
+| `src/auth.ts`      | Signing in with a code, sessions, signing out; the limits.                     |
+| `src/mail.ts`      | Sending a code (Cloudflare's Email Service), and the test hook.                |
+| `src/rateLimit.ts` | Counts per key in fixed windows, in D1.                                        |
+| `src/files/`       | Files on the server, sharing and links: their routes, and who may do what.     |
+| `src/rooms/`       | A file's room (`WorkbookRoom`): the engine, the order of changes, presence.    |
+| `src/oauth/`       | OAuth for MCP clients: the provider, its routes, the sign-in and consent page. |
+| `src/mcp/`         | The MCP endpoint: `run` and its sandbox, agent links, `access.ts`.             |
+| `src/render/`      | Preview links' keys (`page.preview()`), and `GET /api/render/:key`.            |
+| `migrations/`      | The database's tables, applied in order by wrangler. The users' data.          |
+| `wrangler.jsonc`   | The Worker, for local runs and tests: a local database, no email.              |
+| `deploy-config.ts` | Makes the deploy's config from it, with what is set up on Cloudflare.          |
+| `test/`            | The routes' tests: the Worker in workerd, through wrangler's test harness.     |
+| `e2e/`             | Browser tests of the app served by `wrangler dev` with the API.                |
 
 ## The API
 
@@ -40,7 +40,7 @@ a code the app matches on (`src/http.ts`), which never changes once shipped.
 | `GET /api/agent-links`         | `?file=`               | `{links}` of a file of the account's own. 404.         |
 | `POST /api/agent-links/create` | `{file, role, label?}` | `{link, token, endpoint}`, 201. 400, 404.              |
 | `POST /api/agent-links/revoke` | `{id}`                 | `{ok}`. 404.                                           |
-| `GET /api/render/:key`         | the key; no cookie     | `{page, version, file}`, for render_page's view. 404.  |
+| `GET /api/render/:key`         | the key; no cookie     | `{page, version, file}`: a preview link's view. 404.   |
 
 Agents' addresses (`src/oauth/route.ts`), outside `/api`, each also in `run_worker_first`:
 `/mcp` (MCP's streamable HTTP; a bearer token: OAuth's, or an agent link's `uoa_…`), its
@@ -133,10 +133,11 @@ device is there to be told).
 **Add a table or column**: a new file in `migrations/`, `NNNN_what.sql`; the tests apply it.
 
 **Add to what agents can do**: a method of the scripts' API, in `packages/sdk` (`api.d.ts`, its
-handle and its host); the MCP keeps its two tools, `run` and `render_page` (decision 0027). What
-only the Worker can do (as `workbooks.*`, which reach D1 and the rooms) is an async method in
-`src/mcp/run.ts`. Its tests are scripts, in `test/mcp.test.ts` (`script()` in `test/agents.ts`);
-the sandbox's own are `test/sandbox.test.ts`, in Node, with small limits.
+handle and its host); the MCP keeps its one tool, `run` (decision 0027). What only the Worker
+can do (as `workbooks.*`, which reach D1 and the rooms, and `page.preview`, which keeps a key in
+D1) is an async method in `src/mcp/run.ts`. Its tests are scripts, in `test/mcp.test.ts`
+(`script()` in `test/agents.ts`; preview links' in `test/render.test.ts`); the sandbox's own are
+`test/sandbox.test.ts`, in Node, with small limits.
 
 **Test a room**: `test/rooms.ts` has a `Device`, a WebSocket to the Worker that speaks the
 protocol, and `server.hibernate(file)` puts a room away as Cloudflare does; see
