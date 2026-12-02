@@ -62,9 +62,9 @@ async function sharedToView(): Promise<string> {
   return shared;
 }
 
-test('its tools are run and render_page, described, with their arguments', async () => {
+test('its one tool is run, described, with its argument', async () => {
   const { tools } = await agent.listTools();
-  expect(tools.map((tool) => tool.name)).toEqual(['run', 'render_page']);
+  expect(tools.map((tool) => tool.name)).toEqual(['run']);
   for (const tool of tools) {
     expect(tool.description?.length).toBeGreaterThan(20);
     expect(tool.inputSchema.type).toBe('object');

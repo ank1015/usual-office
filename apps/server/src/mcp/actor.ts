@@ -42,28 +42,32 @@ export function isLinkToken(token: string): boolean {
 /** `last_used_at` is moved on at most this often, not at every request. */
 const TOUCH_EVERY = 60_000;
 
-export async function actorOfLink(db: D1Database, token: string): Promise<Actor | undefined> {
-  const row = await db
+type LinkRow = {
+  id: string;
+  file_id: string;
+  role: Role;
+  label: string;
+  last_used_at: number | null;
+  owner_id: string;
+  email: string;
+};
+
+/** An agent link, by its token's hash or its ID, while its file is still its maker's. */
+function linkRow(db: D1Database, by: 'token_hash' | 'id', value: string): Promise<LinkRow | null> {
+  return db
     .prepare(
       `SELECT agent_links.id, agent_links.file_id, agent_links.role, agent_links.label,
               agent_links.last_used_at, accounts.id AS owner_id, accounts.email
        FROM agent_links
        JOIN files ON files.id = agent_links.file_id AND files.owner_id = agent_links.created_by
        JOIN accounts ON accounts.id = agent_links.created_by
-       WHERE agent_links.token_hash = ?1`,
+       WHERE agent_links.${by} = ?1`,
     )
-    .bind(await sha256Hex(token))
-    .first<{
-      id: string;
-      file_id: string;
-      role: Role;
-      label: string;
-      last_used_at: number | null;
-      owner_id: string;
-      email: string;
-    }>();
-  if (row === null) return undefined;
-  await touch(db, 'agent_links', row.id, row.last_used_at);
+    .bind(value)
+    .first<LinkRow>();
+}
+
+function linkActor(row: LinkRow): Actor {
   return {
     kind: 'link',
     link: row.id,
@@ -74,8 +78,17 @@ export async function actorOfLink(db: D1Database, token: string): Promise<Actor 
   };
 }
 
-export async function actorOfConnection(db: D1Database, id: string): Promise<Actor | undefined> {
-  const row = await db
+type ConnectionRow = {
+  id: string;
+  client_name: string;
+  brand: AgentBrand | null;
+  last_used_at: number | null;
+  account_id: string;
+  email: string;
+};
+
+function connectionRow(db: D1Database, id: string): Promise<ConnectionRow | null> {
+  return db
     .prepare(
       `SELECT agent_connections.id, agent_connections.client_name, agent_connections.brand,
               agent_connections.last_used_at, accounts.id AS account_id, accounts.email
@@ -83,16 +96,10 @@ export async function actorOfConnection(db: D1Database, id: string): Promise<Act
        WHERE agent_connections.id = ?1`,
     )
     .bind(id)
-    .first<{
-      id: string;
-      client_name: string;
-      brand: AgentBrand | null;
-      last_used_at: number | null;
-      account_id: string;
-      email: string;
-    }>();
-  if (row === null) return undefined;
-  await touch(db, 'agent_connections', row.id, row.last_used_at);
+    .first<ConnectionRow>();
+}
+
+function connectionActor(row: ConnectionRow): Actor {
   return {
     kind: 'person',
     connection: row.id,
@@ -100,6 +107,36 @@ export async function actorOfConnection(db: D1Database, id: string): Promise<Act
     ...(row.brand === null ? {} : { brand: row.brand }),
     account: { id: row.account_id, email: row.email },
   };
+}
+
+export async function actorOfLink(db: D1Database, token: string): Promise<Actor | undefined> {
+  const row = await linkRow(db, 'token_hash', await sha256Hex(token));
+  if (row === null) return undefined;
+  await touch(db, 'agent_links', row.id, row.last_used_at);
+  return linkActor(row);
+}
+
+export async function actorOfConnection(db: D1Database, id: string): Promise<Actor | undefined> {
+  const row = await connectionRow(db, id);
+  if (row === null) return undefined;
+  await touch(db, 'agent_connections', row.id, row.last_used_at);
+  return connectionActor(row);
+}
+
+/**
+ * The agent a device names (`deviceOf`'s `agent:<connection>` or `link:<agent link>`), while it
+ * is still allowed: its connection not revoked, its link not deleted. Not counted as the agent's
+ * use (`last_used_at`): what asks is a browser with its preview link, not the agent.
+ */
+export async function actorOfDevice(db: D1Database, device: string): Promise<Actor | undefined> {
+  const [, kind, id] = /^(agent|link):(.+)$/.exec(device) ?? [];
+  if (id === undefined) return undefined;
+  if (kind === 'link') {
+    const row = await linkRow(db, 'id', id);
+    return row === null ? undefined : linkActor(row);
+  }
+  const row = await connectionRow(db, id);
+  return row === null ? undefined : connectionActor(row);
 }
 
 async function touch(
