@@ -154,6 +154,22 @@
   outline: none;
 }
 
+/* Chromium can leave the caret unpainted on the empty line after a trailing manual break. */
+.doc-break-end {
+  position: relative;
+}
+[contenteditable='true']:focus .doc-break-end[data-caret]::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: currentColor;
+  pointer-events: none;
+}
+[contenteditable='true']:focus .doc-p:has(.doc-break-end[data-caret]) {
+  caret-color: transparent;
+}
+
 /* Spacing is padding so that it is measured with the paragraph and never collapses. */
 .doc-p {
   margin: 0;

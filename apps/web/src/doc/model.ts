@@ -25,6 +25,9 @@ export const collapsed = (selection: DocSelection) =>
 
 export const caretAt = (place: Place): DocSelection => ({ anchor: place, focus: place });
 
+// A manual break occupies one UTF-16 offset in a run. LF is reserved for paragraph boundaries.
+export const LINE_SEPARATOR = '\u2028';
+
 export function textOf(paragraph: Paragraph): string {
   return (paragraph.runs ?? []).map((run) => run.text).join('');
 }
