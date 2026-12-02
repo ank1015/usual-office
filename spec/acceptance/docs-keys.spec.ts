@@ -390,3 +390,19 @@ test('[DOCS-KEY-009] inserting contents splits the paragraph at the writing posi
   await expect(paragraphs(page)).toHaveText(['abcdef']);
   await expect(toc).toHaveCount(0);
 });
+
+test('[DOCS-KEY-009] contents at the start of an empty document leaves its paragraph for typing', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await ribbon(page, 'References').click();
+  await button(page, 'Insert Table of Contents').click();
+  await page.keyboard.type('After');
+  await expect(paragraphs(page)).toHaveText(['After']);
+  const contents = await text(page)
+    .getByRole('navigation', { name: 'Table of Contents' })
+    .boundingBox();
+  const paragraph = await paragraphs(page).first().boundingBox();
+  if (!contents || !paragraph) throw new Error('Expected contents followed by a writing position');
+  expect(paragraph.y).toBeGreaterThan(contents.y);
+});

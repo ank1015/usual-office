@@ -10,6 +10,17 @@ export function insertBlocks(
   sheet: string,
   blocks: Insertable[],
 ) {
+  return blockInsertion(index, selection, sheet, blocks, 'before')?.ops;
+}
+
+/** Insert at the range and leave a writing position immediately after the blocks. */
+export function blockInsertion(
+  index: DocIndex,
+  selection: DocSelection,
+  sheet: string,
+  blocks: Insertable[],
+  emptyParagraph: 'before' | 'after',
+): Edit | undefined {
   const { start, end } = index.ordered(selection);
   const body = index.doc.blocks;
   const pos = body.findIndex((b) => b.id === start.paragraph);
@@ -21,15 +32,20 @@ export function insertBlocks(
   const next = body[last + 1];
   const suffix = end.at < lengthOf(endParagraph);
   let after: string | undefined = paragraph.id;
-  if (start.at === 0 && suffix) {
+  let following = paragraph.id;
+  if (start.at === 0 && (suffix || emptyParagraph === 'after')) {
     after = body[pos - 1]?.id;
   } else if (suffix) {
-    ops.push(...splitParagraphOps(sheet, paragraph, start.at, crypto.randomUUID()));
-  } else if (next?.kind !== 'paragraph') {
-    blocks = [...blocks, { id: crypto.randomUUID(), style: 'Normal' }];
+    following = crypto.randomUUID();
+    ops.push(...splitParagraphOps(sheet, paragraph, start.at, following));
+  } else if (next?.kind === 'paragraph') {
+    following = next.id;
+  } else {
+    following = crypto.randomUUID();
+    blocks = [...blocks, { id: following, style: 'Normal' }];
   }
   ops.push({ type: 'insertParagraphs', sheet, ...(after && { after }), paragraphs: blocks });
-  return ops;
+  return { ops, selection: caretAt({ paragraph: following, at: 0 }) };
 }
 
 export function besideBlock(index: DocIndex, id: string, back: boolean) {

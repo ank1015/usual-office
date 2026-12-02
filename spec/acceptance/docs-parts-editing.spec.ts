@@ -69,6 +69,7 @@ async function twoContents(page: Page) {
   await page.keyboard.press('ControlOrMeta+Alt+1');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('Tail');
+  await page.keyboard.press('Home');
   await tab(page, 'References');
   await button(page, 'Insert Table of Contents').click();
   await page.keyboard.press('Control+Home');
