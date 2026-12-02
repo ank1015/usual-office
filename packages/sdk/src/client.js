@@ -588,12 +588,7 @@
     }
     get comments() {
       return then(callOf(this, 'tab.comments'), (threads) =>
-        threads.map((t) =>
-          wrap(
-            'Thread',
-            new Thread(this[CX], { wb: this[REF].wb, tab: this[REF].tab, thread: t.id }),
-          ),
-        ),
+        threads.map((t) => threadHandle(this, t.id)),
       );
     }
     toJSON() {
@@ -721,12 +716,7 @@
       );
     }
     addComment(cell, text) {
-      return then(callOf(this, 'sheet.addComment', [cell, text]), (t) =>
-        wrap(
-          'Thread',
-          new Thread(this[CX], { wb: this[REF].wb, tab: this[REF].tab, thread: t.id }),
-        ),
-      );
+      return then(callOf(this, 'sheet.addComment', [cell, text]), (t) => threadHandle(this, t.id));
     }
   }
 
@@ -800,6 +790,21 @@
     }
     get markdown() {
       return callOf(this, 'doc.markdown');
+    }
+    get suggesting() {
+      return callOf(this, 'doc.suggesting');
+    }
+    set suggesting(on) {
+      callOf(this, 'doc.setSuggesting', [on]);
+    }
+    get suggestions() {
+      return callOf(this, 'doc.suggestions');
+    }
+    acceptSuggestions(ids) {
+      return callOf(this, 'doc.acceptSuggestions', [ids]);
+    }
+    rejectSuggestions(ids) {
+      return callOf(this, 'doc.rejectSuggestions', [ids]);
     }
     setMarkdown(markdown) {
       return callOf(this, 'doc.setMarkdown', [markdown]);
@@ -974,6 +979,10 @@
         this[REF],
         Object.assign({ paragraph: this[REF].paragraph }, found),
       );
+    }
+    comment(from, to, text) {
+      const made = callOf(this, 'paragraph.comment', [from, to, text]);
+      return threadHandle(this, made.id);
     }
     toJSON() {
       return safely(() => callOf(this, 'paragraph.info'), { id: this[REF].paragraph });
@@ -1280,6 +1289,11 @@
         range: safely(() => this.range.address, undefined),
       };
     }
+  }
+
+  function threadHandle(handle, id) {
+    const { wb, tab } = handle[REF];
+    return wrap('Thread', new Thread(handle[CX], { wb, tab, thread: id }));
   }
 
   class Thread extends Handle {

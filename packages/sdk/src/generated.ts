@@ -560,15 +560,19 @@ interface Problems {
   sites: { site: string; used: string }[];
 }
 
-/** A comment thread, on a sheet's cell or a page's element. */
-interface Thread {
+/** A comment and its replies, in order. */
+interface CommentThread {
   readonly id: string;
-  /** A sheet: its cell ("B2"). A page: its element's start tag and text. */
-  readonly at: string;
   readonly resolved: boolean;
   readonly messages: { author: string; text: string; time: string }[];
   reply(text: string): void;
   resolve(): void;
+}
+
+/** A comment thread on a sheet's cell or a page's element. */
+interface Thread extends CommentThread {
+  /** A sheet's cell ("B2"), or a page element's start tag and text. */
+  readonly at: string;
 }
 
 // ─── Documents ──────────────────────────────────────────────────────────────────────────────
@@ -583,10 +587,20 @@ interface Doc extends Tab {
   readonly paragraphs: Paragraph[];
   /** By its ID, or its index (from 0). Throws if there is none. */
   paragraph(idOrIndex: string | number): Paragraph;
-  /** Its paragraphs' text, joined by "\\n". */
+  /** Its body paragraphs joined by "\\n", as if all suggestions were accepted. */
   readonly text: string;
-  /** The body as Markdown (help("docs")), with tables, links, notes, contents and page breaks. */
+  /** The body as Markdown (help("docs")), as if all suggestions were accepted. */
   readonly markdown: string;
+  /** Whether this script is suggesting edits to this document. Starts false. */
+  suggesting: boolean;
+  /** Pending spans in document order. A change ID can occur in several spans. */
+  readonly suggestions: DocSuggestion[];
+  /** Accepts the given change IDs, or all suggestions when omitted. */
+  acceptSuggestions(ids?: string[]): void;
+  /** Rejects the given change IDs, or all suggestions when omitted. */
+  rejectSuggestions(ids?: string[]): void;
+  /** All comment threads, including resolved ones. */
+  readonly comments: DocComment[];
   /**
    * Writes the body from Markdown. Blocks written as they were keep their IDs (and what
    * Markdown cannot say: alignment, colours); one whose text changed keeps its ID too.
@@ -627,6 +641,37 @@ interface Doc extends Tab {
   readonly styles: DocStyle[];
   /** What is in it, in short: its words, headings and first paragraphs. */
   describe(): DocDescription;
+}
+
+/** One marked span, in UTF-16 offsets in a stored paragraph. */
+interface DocSuggestion {
+  id: string;
+  kind: 'insert' | 'delete';
+  /** A paragraph break has text "\\n" and equal offsets. */
+  text: string;
+  author: string;
+  /** The paragraph ID. */
+  paragraph: string;
+  from: number;
+  to: number;
+}
+
+/** A comment thread on a document's text. */
+interface DocComment extends CommentThread {
+  /** Its current text range and quote. The quote is empty when the anchor was deleted. */
+  readonly at: {
+    from: DocPosition;
+    to: DocPosition;
+    text: string;
+    deleted: boolean;
+  };
+}
+
+interface DocPosition {
+  /** The paragraph ID. */
+  paragraph: string;
+  /** The UTF-16 offset in the stored paragraph. */
+  at: number;
 }
 
 interface DocPlacement {
@@ -736,6 +781,8 @@ interface Paragraph {
   delete(): void;
   /** Its text from \`from\` (0 if not given) to \`to\` (its end if not given). */
   range(from?: number, to?: number): TextRange;
+  /** Starts a comment on offsets in the stored text. */
+  comment(from: number, to: number, text: string): DocComment;
 }
 
 /** A piece of a paragraph's text, as found or as asked for. */
@@ -756,6 +803,15 @@ interface Run extends TextMarks {
   text: string;
   /** Inline objects occupy one U+FFFC unit in text and offsets. */
   object?: DocInlineObject;
+  inserted?: DocReviewMark;
+  deleted?: DocReviewMark;
+}
+
+/** The change that marked text for review. Time is milliseconds since 1970. */
+interface DocReviewMark {
+  id: string;
+  author: string;
+  time: number;
 }
 
 type DocInlineObject =
@@ -1026,6 +1082,35 @@ return doc.describe();
 - Pictures read as \`![alt](picture:…)\`. Keep the local reference when editing the same
   document. Use \`{page}\` and \`{pages}\` in repeating parts, or escape the opening brace for
   literal text. In the body, Markdown shows page fields counting explicit breaks.
+
+## Review someone's writing
+
+Set \`doc.suggesting = true\` before revising another person's draft or when asked to review.
+Text edits and paragraph breaks are credited to you for the writer to review. Formatting
+and page setup apply immediately. Changes such as adding a table or a footnote need editing
+mode.
+
+\`\`\`js
+const wb = await workbooks.open(link);
+const doc = wb.doc('Launch memo');
+doc.suggesting = true;
+const [date] = doc.find('next week');
+if (date) {
+  date.paragraph.comment(date.from, date.to, 'Please confirm the launch date.');
+  date.replace('on Friday');
+}
+return { preview: doc.markdown, suggestions: doc.suggestions, comments: doc.comments };
+\`\`\`
+
+- \`doc.markdown\` and \`doc.text\` preview the result of accepting every suggestion. Paragraph
+  text and offsets include pending deletions. Find and replace skip matches touching them.
+- Each item in \`doc.suggestions\` names its paragraph ID and UTF-16 offsets. One ID can cover
+  several marked spans, such as both sides of a replacement. To review specific changes,
+  pass an array of IDs to \`doc.acceptSuggestions(ids)\` or \`doc.rejectSuggestions(ids)\`.
+  Omit the IDs to decide all suggestions.
+- A comment's \`at\` holds its current start, end and quoted text, with \`deleted: true\` when its
+  anchor was removed. Read its first message and replies in \`messages\`, answer with
+  \`reply(text)\` and close it with \`resolve()\`.
 `,
   pages: `# Building a page
 
@@ -1740,12 +1825,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     get comments() {
       return then(callOf(this, 'tab.comments'), (threads) =>
-        threads.map((t) =>
-          wrap(
-            'Thread',
-            new Thread(this[CX], { wb: this[REF].wb, tab: this[REF].tab, thread: t.id }),
-          ),
-        ),
+        threads.map((t) => threadHandle(this, t.id)),
       );
     }
     toJSON() {
@@ -1873,12 +1953,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
       );
     }
     addComment(cell, text) {
-      return then(callOf(this, 'sheet.addComment', [cell, text]), (t) =>
-        wrap(
-          'Thread',
-          new Thread(this[CX], { wb: this[REF].wb, tab: this[REF].tab, thread: t.id }),
-        ),
-      );
+      return then(callOf(this, 'sheet.addComment', [cell, text]), (t) => threadHandle(this, t.id));
     }
   }
 
@@ -1952,6 +2027,21 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     get markdown() {
       return callOf(this, 'doc.markdown');
+    }
+    get suggesting() {
+      return callOf(this, 'doc.suggesting');
+    }
+    set suggesting(on) {
+      callOf(this, 'doc.setSuggesting', [on]);
+    }
+    get suggestions() {
+      return callOf(this, 'doc.suggestions');
+    }
+    acceptSuggestions(ids) {
+      return callOf(this, 'doc.acceptSuggestions', [ids]);
+    }
+    rejectSuggestions(ids) {
+      return callOf(this, 'doc.rejectSuggestions', [ids]);
     }
     setMarkdown(markdown) {
       return callOf(this, 'doc.setMarkdown', [markdown]);
@@ -2126,6 +2216,10 @@ export const CLIENT = `// The client: the objects a script or a page works with 
         this[REF],
         Object.assign({ paragraph: this[REF].paragraph }, found),
       );
+    }
+    comment(from, to, text) {
+      const made = callOf(this, 'paragraph.comment', [from, to, text]);
+      return threadHandle(this, made.id);
     }
     toJSON() {
       return safely(() => callOf(this, 'paragraph.info'), { id: this[REF].paragraph });
@@ -2432,6 +2526,11 @@ export const CLIENT = `// The client: the objects a script or a page works with 
         range: safely(() => this.range.address, undefined),
       };
     }
+  }
+
+  function threadHandle(handle, id) {
+    const { wb, tab } = handle[REF];
+    return wrap('Thread', new Thread(handle[CX], { wb, tab, thread: id }));
   }
 
   class Thread extends Handle {

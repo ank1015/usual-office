@@ -30,6 +30,7 @@ import {
   type ParagraphChanges,
   type Range,
   type SheetInfo,
+  type Suggestion,
   type TableView,
   translateFormula,
   type Value as EngineValue,
@@ -66,6 +67,15 @@ import {
 import { checkOperation } from './ops.ts';
 import { documentMarkdown, noteWriter, readMarkdown } from './doc-markdown.ts';
 import { pageChanges, pageOf, textWidth } from './doc-page.ts';
+import {
+  acceptedDoc,
+  commentAt,
+  suggestDocumentEdits,
+  suggestWorkbookEdits,
+  suggestionsOf,
+  typeParagraph,
+  visibleTextEdits,
+} from './doc-review.ts';
 import { newCell, newTableColumns, newTableRows, placedCells, tableGrid } from './doc-tables.ts';
 import {
   bodyKey,
@@ -123,6 +133,7 @@ type Open = {
   /** The formulas showing an error when it was attached. */
   start: ErrorCell[];
   count: number;
+  suggesting: Set<string>;
 };
 
 /** The ref of a handle, as the client sends it. */
@@ -238,7 +249,14 @@ export class ScriptHost {
 
   /** Gives the host a workbook (the server: one a script opened; the app: the page's own). */
   attach(meta: WorkbookMeta, workbook: Workbook): void {
-    const open: Open = { meta, book: workbook, ops: [], start: [], count: 0 };
+    const open: Open = {
+      meta,
+      book: workbook,
+      ops: [],
+      start: [],
+      count: 0,
+      suggesting: new Set(),
+    };
     if (this.#options.mode === 'script') open.start = errorCells(open);
     this.#open.set(meta.id, open);
   }
@@ -566,6 +584,18 @@ export class ScriptHost {
     return reverse;
   }
 
+  changeDocument(open: Open, sheet: string, ops: Op[]): Map<string, string> | undefined {
+    if (!open.suggesting.has(sheet) || ops.length === 0 || open.meta.access !== 'edit') {
+      this.change(open, ops);
+      return undefined;
+    }
+    const suggested = suggestDocumentEdits(open.book, sheet, ops, this.suggestion(), () =>
+      this.newId(),
+    );
+    this.change(open, suggested.ops);
+    return suggested.ids;
+  }
+
   /** Applies operations to the host's copy, not kept: one envelope, all or none. */
   applyNow(open: Open, ops: Op[]): Op[] {
     open.count++;
@@ -605,6 +635,10 @@ export class ScriptHost {
 
   newId(): string {
     return this.#options.newId();
+  }
+
+  suggestion(): Suggestion {
+    return { id: this.newId(), author: this.author.name, time: this.now() };
   }
 
   get author(): { id: string; name: string } {
@@ -1423,10 +1457,14 @@ const MAX_FOUND_TEXT = 1000;
 const FIRST_PARAGRAPHS = 5;
 const MAX_OUTLINE = 50;
 
-function docRef(h: ScriptHost, args: unknown[]) {
+function docTabRef(h: ScriptHost, args: unknown[]) {
   const ref = args[0] as Ref;
   const open = h.open(ref.wb);
-  const tab = h.docOf(open, ref.tab);
+  return { open, tab: h.docOf(open, ref.tab) };
+}
+
+function docRef(h: ScriptHost, args: unknown[]) {
+  const { open, tab } = docTabRef(h, args);
   const doc = open.book.doc(tab.id);
   return { open, tab, doc: { ...doc, paragraphs: bodyParagraphs(doc.blocks) } };
 }
@@ -1579,11 +1617,32 @@ function anchorOf(
 }
 
 function writeDoc(h: ScriptHost, open: Open, tab: SheetInfo, doc: Doc, markdown: string): void {
-  const view = documentMarkdown(open.book, tab.id, doc);
-  if (markdown === view.render(doc.blocks)) return;
+  const suggesting = open.suggesting.has(tab.id);
+  const preview = acceptedDoc(tab.id, doc);
+  const previewView = documentMarkdown(open.book, tab.id, preview);
+  if (markdown === previewView.render(preview.blocks)) return;
+  const view =
+    suggesting || preview === doc ? previewView : documentMarkdown(open.book, tab.id, doc);
+  if (view !== previewView) view.render(doc.blocks);
   const newId = () => h.newId();
   const { blocks, added, updated } = readMarkdown(tab.id, markdown, newId, view);
-  const written = writeBlocks(tab.id, doc.blocks, blocks, newId, textWidth(doc.page), view.key);
+  const written = writeBlocks(
+    tab.id,
+    doc.blocks,
+    blocks,
+    newId,
+    textWidth(doc.page),
+    view.key,
+    suggesting ? visibleTextEdits : undefined,
+  );
+  if (suggesting) {
+    if (written.replaceBody || added.length > 0)
+      fail(
+        'Suggesting supports text and paragraph breaks. This Markdown write changes inline objects.',
+      );
+    h.changeDocument(open, tab.id, [...updated, ...written.ops]);
+    return;
+  }
   if (!written.replaceBody) {
     const notes = noteWriter(tab.id, added);
     const bodyOps = written.ops.map((op) =>
@@ -1635,6 +1694,33 @@ function partMarkdown(h: ScriptHost, args: unknown[], part: DocPart, write: bool
       },
     ];
   });
+  if (open.suggesting.has(tab.id)) {
+    if (previous.length === 0 || paragraphs.length === 0 || added.length > 0) {
+      fail(
+        `Suggesting supports text and paragraph breaks. Creating or clearing the ${part} needs editing mode.`,
+      );
+    }
+    const written = writeBlocks(
+      tab.id,
+      previous,
+      paragraphs,
+      newId,
+      textWidth(doc.page),
+      view.key,
+      visibleTextEdits,
+    );
+    if (written.replaceBody)
+      fail(
+        'Suggesting supports text and paragraph breaks. This Markdown write changes inline objects.',
+      );
+    h.changeDocument(open, tab.id, [
+      ...updated,
+      ...written.ops.map((op) =>
+        op.type === 'insertParagraphs' && op.after === undefined ? { ...op, in: part } : op,
+      ),
+    ]);
+    return null;
+  }
   const next =
     paragraphs.length === 0
       ? []
@@ -1668,6 +1754,39 @@ function insertBody(
   added: DocNote[] = [],
 ): { id: string }[] {
   if (blocks.length === 0) return [];
+  const first = blocks[0];
+  const blank = doc.blocks[0];
+  if (
+    open.suggesting.has(tab.id) &&
+    isBlank(doc.blocks) &&
+    blank?.kind === 'paragraph' &&
+    first !== undefined &&
+    first.kind !== 'table' &&
+    first.kind !== 'toc'
+  ) {
+    const rest = blocks.slice(1);
+    const notes = noteWriter(tab.id, added);
+    const ids = h.changeDocument(open, tab.id, [
+      ...typeParagraph(tab.id, blank.id, first),
+      ...(rest.length === 0
+        ? []
+        : [
+            {
+              type: 'insertParagraphs' as const,
+              sheet: tab.id,
+              after: blank.id,
+              paragraphs: notes.body(rest),
+            },
+          ]),
+      ...notes.ops,
+    ]);
+    return [
+      { id: blank.id },
+      ...rest.flatMap((p) =>
+        p.kind === 'table' || p.kind === 'toc' ? [] : [{ id: ids?.get(p.id) ?? p.id }],
+      ),
+    ];
+  }
   const notes = noteWriter(tab.id, added);
   const body = notes.body(blocks);
   const block = body[0];
@@ -1675,7 +1794,7 @@ function insertBody(
     body.length === 1 && block?.kind === 'table'
       ? { type: 'insertTable', sheet: tab.id, after, table: block }
       : { type: 'insertParagraphs', sheet: tab.id, after: after ?? undefined, paragraphs: body };
-  h.change(open, [
+  const ids = h.changeDocument(open, tab.id, [
     insert,
     ...notes.ops,
     ...(isBlank(doc.blocks)
@@ -1688,7 +1807,9 @@ function insertBody(
         ]
       : []),
   ]);
-  return blocks.filter((p) => p.kind !== 'table' && p.kind !== 'toc').map((p) => ({ id: p.id }));
+  return blocks
+    .filter((p) => p.kind !== 'table' && p.kind !== 'toc')
+    .map((p) => ({ id: ids?.get(p.id) ?? p.id }));
 }
 
 function tableRef(h: ScriptHost, args: unknown[]) {
@@ -1739,7 +1860,7 @@ function changeTableGrid(h: ScriptHost, args: unknown[], axis: 'row' | 'column',
   const sheet = tab.id;
   const newId = () => h.newId();
   if (!insert && count === size) {
-    h.change(open, [
+    h.changeDocument(open, tab.id, [
       ...(doc.blocks.length === 1
         ? [
             {
@@ -1784,7 +1905,20 @@ function changeTableGrid(h: ScriptHost, args: unknown[], axis: 'row' | 'column',
         }
       : { type: 'removeTableColumns', sheet, table: table.id, at, count };
   }
-  h.change(open, [op]);
+  h.changeDocument(open, tab.id, [op]);
+  return null;
+}
+
+function decideSuggestions(
+  h: ScriptHost,
+  args: unknown[],
+  type: 'acceptSuggestions' | 'rejectSuggestions',
+) {
+  const { open, tab } = docRef(h, args);
+  const ids = args[1];
+  if (ids !== undefined && (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')))
+    fail('Give an array of suggestion IDs, or omit it to decide all suggestions.');
+  h.change(open, [{ type, sheet: tab.id, ...(ids === undefined ? {} : { ids }) }]);
   return null;
 }
 
@@ -1941,7 +2075,19 @@ const METHODS: Record<string, Method> = {
   },
   'workbook.ops': (h, [ref, list]) => {
     const open = h.open((ref as Ref).wb);
-    h.change(open, givenOps(h, open, list));
+    const ops = givenOps(h, open, list);
+    h.change(
+      open,
+      open.meta.access !== 'edit'
+        ? ops
+        : suggestWorkbookEdits(
+            open.book,
+            ops,
+            open.suggesting,
+            () => h.suggestion(),
+            () => h.newId(),
+          ),
+    );
     return null;
   },
 
@@ -2298,11 +2444,29 @@ const METHODS: Record<string, Method> = {
     }
     return { id: p.id };
   },
-  'doc.text': (h, args) => docRef(h, args).doc.paragraphs.map(textOf).join('\n'),
+  'doc.text': (h, args) => {
+    const { tab, doc } = docRef(h, args);
+    return bodyParagraphs(acceptedDoc(tab.id, doc).blocks).map(textOf).join('\n');
+  },
   'doc.markdown': (h, args) => {
     const { open, tab, doc } = docRef(h, args);
-    return documentMarkdown(open.book, tab.id, doc).render(doc.blocks);
+    const preview = acceptedDoc(tab.id, doc);
+    return documentMarkdown(open.book, tab.id, preview).render(preview.blocks);
   },
+  'doc.suggesting': (h, args) => {
+    const { open, tab } = docTabRef(h, args);
+    return open.suggesting.has(tab.id);
+  },
+  'doc.setSuggesting': (h, args) => {
+    const { open, tab } = docTabRef(h, args);
+    if (typeof args[1] !== 'boolean') fail('Set doc.suggesting to true or false.');
+    if (args[1]) open.suggesting.add(tab.id);
+    else open.suggesting.delete(tab.id);
+    return null;
+  },
+  'doc.suggestions': (h, args) => suggestionsOf(docRef(h, args).doc),
+  'doc.acceptSuggestions': (h, args) => decideSuggestions(h, args, 'acceptSuggestions'),
+  'doc.rejectSuggestions': (h, args) => decideSuggestions(h, args, 'rejectSuggestions'),
   'doc.setMarkdown': (h, args) => {
     const { open, tab, doc } = docRef(h, args);
     writeDoc(h, open, tab, doc, str(args[1], 'The markdown'));
@@ -2414,7 +2578,7 @@ const METHODS: Record<string, Method> = {
         paragraphs: previous.slice(next.length).map((p) => p.id),
       });
     }
-    h.change(open, ops);
+    h.changeDocument(open, tab.id, ops);
     return null;
   },
   'docTable.insertRows': (h, args) => changeTableGrid(h, args, 'row', true),
@@ -2439,7 +2603,7 @@ const METHODS: Record<string, Method> = {
         `"${clip(text)}" is in the document ${found.length} times: give more of it, so that it is there once, or { all: true } to replace each.`,
       );
     }
-    h.change(open, replaceEdits(tab.id, doc.paragraphs, found, replacement));
+    h.changeDocument(open, tab.id, replaceEdits(tab.id, doc.paragraphs, found, replacement));
     return found.length;
   },
   'doc.styles': (h, args) => {
@@ -2488,7 +2652,8 @@ const METHODS: Record<string, Method> = {
   ),
   'paragraph.setText': (h, args) => {
     const { open, tab, p } = paragraphRef(h, args);
-    h.change(open, textEdits(tab.id, p, lineOf(args[1], "The paragraph's text")));
+    const edit = open.suggesting.has(tab.id) ? visibleTextEdits : textEdits;
+    h.changeDocument(open, tab.id, edit(tab.id, p, lineOf(args[1], "The paragraph's text")));
     return null;
   },
   'paragraph.insertText': (h, args) => {
@@ -2497,7 +2662,7 @@ const METHODS: Record<string, Method> = {
     const text = lineOf(args[2], 'The text');
     if (text === '') return null;
     const marks = args[3] === undefined ? undefined : marksArg(args[3], 'insertText', false);
-    h.change(open, [
+    h.changeDocument(open, tab.id, [
       {
         type: 'insertText',
         sheet: tab.id,
@@ -2514,7 +2679,7 @@ const METHODS: Record<string, Method> = {
     const text = lineOf(args[1], 'The text');
     if (text === '') return null;
     const marks = args[2] === undefined ? undefined : marksArg(args[2], 'appendText', false);
-    h.change(open, [
+    h.changeDocument(open, tab.id, [
       {
         type: 'insertText',
         sheet: tab.id,
@@ -2530,14 +2695,18 @@ const METHODS: Record<string, Method> = {
     const { open, tab, p } = paragraphRef(h, args);
     const style = styleNamed(open, args[1]);
     if (style !== p.style)
-      h.change(open, [{ type: 'setParagraph', sheet: tab.id, paragraph: p.id, style }]);
+      h.changeDocument(open, tab.id, [
+        { type: 'setParagraph', sheet: tab.id, paragraph: p.id, style },
+      ]);
     return null;
   },
   'paragraph.setFormat': (h, args) => {
     const { open, tab, p } = paragraphRef(h, args);
     const settings = settingsArg(args[1]);
     if (Object.keys(settings).length > 0) {
-      h.change(open, [{ type: 'setParagraph', sheet: tab.id, paragraph: p.id, settings }]);
+      h.changeDocument(open, tab.id, [
+        { type: 'setParagraph', sheet: tab.id, paragraph: p.id, settings },
+      ]);
     }
     return null;
   },
@@ -2549,7 +2718,9 @@ const METHODS: Record<string, Method> = {
     if (to < from) fail(`to (${to}) is before from (${from}).`);
     const marks = marksArg(args[3], 'formatText', true) as MarkChanges;
     if (to > from && Object.keys(marks).length > 0) {
-      h.change(open, [{ type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks }]);
+      h.changeDocument(open, tab.id, [
+        { type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks },
+      ]);
     }
     return null;
   },
@@ -2561,7 +2732,7 @@ const METHODS: Record<string, Method> = {
     if (to < from) fail(`to (${to}) is before from (${from}).`);
     const link = args[3] === null ? null : str(args[3], 'The link');
     if (to > from)
-      h.change(open, [
+      h.changeDocument(open, tab.id, [
         { type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks: { link } },
       ]);
     return null;
@@ -2575,7 +2746,7 @@ const METHODS: Record<string, Method> = {
       fail('Give one cell with its sheet, such as "Data!B2".');
     const resolved = h.resolve({ wb: open.meta.id, address });
     const ref = `${sheetPrefix(resolved.sheet.name)}!${rangeA1(resolved.range)}`;
-    h.change(open, [
+    h.changeDocument(open, tab.id, [
       {
         type: 'insertText',
         sheet: tab.id,
@@ -2594,7 +2765,7 @@ const METHODS: Record<string, Method> = {
     const id = h.newId();
     if (o['style'] !== undefined) {
       const style = styleNamed(open, o['style']);
-      h.change(open, [
+      h.changeDocument(open, tab.id, [
         {
           type: 'insertParagraphs',
           sheet: tab.id,
@@ -2605,7 +2776,7 @@ const METHODS: Record<string, Method> = {
       return { id };
     }
     // As Enter at its end, then typing: its style (or the one after it) and its list.
-    h.change(open, [
+    h.changeDocument(open, tab.id, [
       { type: 'splitParagraph', sheet: tab.id, paragraph: p.id, at: textOf(p).length, id },
       ...(text === ''
         ? []
@@ -2616,15 +2787,17 @@ const METHODS: Record<string, Method> = {
   'paragraph.delete': (h, args) => {
     const { open, tab, doc, p } = paragraphRef(h, args);
     if (doc.paragraphs.length > 1) {
-      h.change(open, [{ type: 'removeParagraphs', sheet: tab.id, paragraphs: [p.id] }]);
+      h.changeDocument(open, tab.id, [
+        { type: 'removeParagraphs', sheet: tab.id, paragraphs: [p.id] },
+      ]);
       return null;
     }
     // A document keeps one paragraph: the last is emptied, Normal.
     const clear: ParagraphChanges = {};
     for (const key of SETTINGS) if (p[key] !== undefined) clear[key] = null;
     if (p.pageBreakBefore === true) clear.pageBreakBefore = null;
-    h.change(open, [
-      ...textEdits(tab.id, p, ''),
+    h.changeDocument(open, tab.id, [
+      ...(open.suggesting.has(tab.id) ? visibleTextEdits : textEdits)(tab.id, p, ''),
       ...(p.style === 'Normal' && Object.keys(clear).length === 0
         ? []
         : [
@@ -2638,6 +2811,27 @@ const METHODS: Record<string, Method> = {
           ]),
     ]);
     return null;
+  },
+  'paragraph.comment': (h, args) => {
+    const { open, tab, p } = paragraphRef(h, args);
+    const length = textOf(p).length;
+    const from = offset(args[1], 'from', length);
+    const to = offset(args[2], 'to', length);
+    if (to < from) fail(`to (${to}) is before from (${from}).`);
+    const id = h.newId();
+    h.change(open, [
+      {
+        type: 'addComment',
+        sheet: tab.id,
+        id,
+        author: h.author.name,
+        at: h.now(),
+        text: str(args[3], "The comment's text"),
+        from: { paragraph: p.id, at: from },
+        to: { paragraph: p.id, at: to },
+      },
+    ]);
+    return { id };
   },
   'paragraph.range': (h, args) => {
     const { p } = paragraphRef(h, args);
@@ -2658,21 +2852,24 @@ const METHODS: Record<string, Method> = {
     const { open, tab, p, from, to } = rangeRef(h, args);
     const marks = marksArg(args[1], 'setFormat', true) as MarkChanges;
     if (to > from && Object.keys(marks).length > 0) {
-      h.change(open, [{ type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks }]);
+      h.changeDocument(open, tab.id, [
+        { type: 'formatText', sheet: tab.id, paragraph: p.id, from, to, marks },
+      ]);
     }
     return null;
   },
   'textRange.replace': (h, args) => {
     const { open, tab, p, from, to } = rangeRef(h, args);
-    h.change(
+    h.changeDocument(
       open,
+      tab.id,
       replaceEdits(tab.id, [p], [{ paragraph: p.id, from, to }], lineOf(args[1], 'The text')),
     );
     return null;
   },
   'textRange.delete': (h, args) => {
     const { open, tab, p, from, to } = rangeRef(h, args);
-    h.change(open, replaceEdits(tab.id, [p], [{ paragraph: p.id, from, to }], ''));
+    h.changeDocument(open, tab.id, replaceEdits(tab.id, [p], [{ paragraph: p.id, from, to }], ''));
     return null;
   },
 
@@ -3028,6 +3225,7 @@ const METHODS: Record<string, Method> = {
   'thread.at': (h, args) => {
     const { open, tab, thread } = threadArgs(h, args);
     if (tab.kind === 'html') return elementAt(open.book.page(tab.id).html, thread.element);
+    if (tab.kind === 'doc') return commentAt(open.book.doc(tab.id), thread);
     return cellText(thread.row, thread.col);
   },
   'thread.resolved': (h, args) => threadArgs(h, args).thread.resolved,

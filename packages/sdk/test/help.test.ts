@@ -79,6 +79,8 @@ const HANDLES = [
   'NamedRange',
   'Page',
   'Thread',
+  'DocComment',
+  'CommentThread',
   'ConditionalFormat',
   'PageWorkbook',
   'PageSheet',

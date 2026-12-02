@@ -927,3 +927,257 @@ describe('Phase 3 documents', () => {
     expect(copy.doc('doc-1')).toEqual(before);
   });
 });
+
+function reviewParagraph(id: string, text: string): Paragraph {
+  return { id, style: 'Normal', runs: text === '' ? [] : [{ text }] };
+}
+
+describe('document review in scripts', () => {
+  test('suggests successive Markdown and paragraph edits without changing earlier marks', async () => {
+    const { run, book } = world([reviewParagraph('p', 'Send a draft on Monday.')]);
+    expect(
+      await run(`${open}
+      const p = doc.paragraph(0);
+      doc.suggesting = true;
+      doc.setMarkdown('Send a **report** on Monday.');
+      const first = doc.suggestions.map(s => s.id);
+      doc.setMarkdown(doc.markdown);
+      doc.setMarkdown(doc.markdown.replace('Monday', 'Tuesday'));
+      p.setText(p.text.replace('draft', '').replace('Monday', '').replace('Tuesday', 'Friday'));
+      return [doc.text, doc.markdown, first.every(id => doc.suggestions.some(s => s.id === id))];
+    `),
+    ).toEqual(['Send a report on Friday.', 'Send a **report** on Friday.', true]);
+    expect(book.doc('doc-1').blocks).toMatchObject([
+      {
+        id: 'p',
+        runs: expect.arrayContaining([
+          expect.objectContaining({
+            text: 'draft',
+            deleted: expect.objectContaining({ author: 'Agent', time: NOW }),
+          }),
+          expect.objectContaining({
+            text: 'Friday',
+            inserted: expect.objectContaining({ author: 'Agent', time: NOW }),
+          }),
+        ]),
+      },
+    ]);
+  });
+
+  test('ordinary edits resume when suggesting is off, and find skips text already marked deleted', async () => {
+    const { run } = world([reviewParagraph('p', '🚀 old old')]);
+    expect(
+      await run(`${open}
+      doc.suggesting = true;
+      doc.replace('old', 'new', { all: true });
+      const spans = doc.suggestions;
+      const count = doc.find('old').length;
+      doc.suggesting = false;
+      doc.paragraph(0).insertText(0, 'Go ', {});
+      doc.acceptSuggestions([]);
+      const afterEmpty = doc.suggestions.length;
+      doc.rejectSuggestions();
+      return [spans.map(s => [s.kind, s.text, s.from, s.to]), count, afterEmpty, doc.text];
+    `),
+    ).toEqual([
+      [
+        ['insert', 'new', 3, 6],
+        ['delete', 'old', 6, 9],
+        ['insert', 'new', 10, 13],
+        ['delete', 'old', 13, 16],
+      ],
+      0,
+      4,
+      'Go 🚀 old old',
+    ]);
+  });
+
+  test('suggests paragraph insertion and deletion, including breaks in the accepted view', async () => {
+    const { run } = world([
+      reviewParagraph('a', 'Alpha'),
+      reviewParagraph('b', 'Beta'),
+      reviewParagraph('c', 'Gamma'),
+    ]);
+    expect(
+      await run(`${open}
+      doc.suggesting = true;
+      const [prefix] = doc.insertMarkdown('**Start**', { before: 0 });
+      const tail = doc.appendParagraph('End');
+      const inner = doc.paragraph(1).insertParagraphAfter('Between', { style: 'Quote' });
+      const first = [prefix.text, tail.text, inner.style, doc.text];
+      doc.rejectSuggestions();
+      const restored = doc.text;
+      doc.paragraph(1).delete();
+      doc.paragraph(2).delete();
+      const removed = [doc.text, doc.suggestions.filter(s => s.text === '\\n').length];
+      doc.acceptSuggestions();
+      return [first, restored, removed, doc.text];
+    `),
+    ).toEqual([
+      ['Start', 'End', 'Quote', 'Start\nAlpha\nBetween\nBeta\nGamma\nEnd'],
+      'Alpha\nBeta\nGamma',
+      ['Alpha', 2],
+      'Alpha',
+    ]);
+  });
+
+  test('suggests multi-paragraph Markdown on a blank document and can reject it whole', async () => {
+    const { run } = world([reviewParagraph('p', '')]);
+    expect(
+      await run(`${open}
+      doc.suggesting = true;
+      doc.setMarkdown('First\\n\\n## Second');
+      const preview = [doc.text, doc.markdown, new Set(doc.suggestions.map(s => s.id)).size];
+      doc.rejectSuggestions();
+      return [preview, doc.text, doc.paragraphs.length];
+    `),
+    ).toEqual([['First\nSecond', 'First\n\n## Second', 1], '', 1]);
+  });
+
+  test('a structural Markdown write is refused without retaining preceding edits', async () => {
+    const { run, ops } = world([reviewParagraph('p', 'Before')]);
+    await expect(
+      run(`${open}
+      doc.suggesting = true;
+      doc.setMarkdown('After\\n\\n[TOC]');
+    `),
+    ).rejects.toThrow('cannot be suggested');
+    expect(ops('book-1')).toEqual([]);
+    expect(await run(`${open} return doc.text;`)).toBe('Before');
+  });
+
+  test('comment anchors follow editing and report a deleted range after review', async () => {
+    const { run, ops } = world([reviewParagraph('p', '🚀 Draft')]);
+    expect(
+      await run(`${open}
+      const p = doc.paragraph(0);
+      doc.suggesting = true;
+      const thread = p.comment(3, 8, 'Check this wording');
+      p.range(3, 8).delete();
+      const pending = thread.at;
+      doc.acceptSuggestions();
+      thread.reply('Removed it');
+      thread.resolve();
+      return [pending, doc.comments[0]];
+    `),
+    ).toMatchObject([
+      {
+        from: { paragraph: 'p', at: 3 },
+        to: { paragraph: 'p', at: 8 },
+        text: 'Draft',
+        deleted: false,
+      },
+      {
+        at: {
+          from: { paragraph: 'p', at: 3 },
+          to: { paragraph: 'p', at: 3 },
+          text: '',
+          deleted: true,
+        },
+        resolved: true,
+        messages: [
+          { author: 'Agent', text: 'Check this wording', time: new Date(NOW).toISOString() },
+          { author: 'Agent', text: 'Removed it', time: new Date(NOW).toISOString() },
+        ],
+      },
+    ]);
+    expect(ops('book-1').map((op) => op.type)).toEqual([
+      'addComment',
+      'formatText',
+      'acceptSuggestions',
+      'replyComment',
+      'resolveThread',
+    ]);
+  });
+
+  test('quotes an existing cross-paragraph comment and checks new offsets in UTF-16', async () => {
+    const { book, run } = world([reviewParagraph('a', '🚀 Alpha'), reviewParagraph('b', 'Beta')]);
+    book.apply({
+      type: 'addComment',
+      sheet: 'doc-1',
+      id: 'existing',
+      author: 'Ada',
+      text: 'Check',
+      at: NOW,
+      from: { paragraph: 'a', at: 3 },
+      to: { paragraph: 'b', at: 2 },
+    });
+    expect(await run(`${open} return doc.comments[0].at.text;`)).toBe('Alpha\nBe');
+    await expect(run(`${open} doc.paragraph(0).comment(1, 3, 'Split');`)).rejects.toThrow(/UTF-16/);
+    await expect(run(`${open} doc.paragraph(0).comment(5, 3, 'Backward');`)).rejects.toThrow(
+      'before from',
+    );
+  });
+});
+
+test('workbook.ops suggests document edits in a batch with sheet edits', async () => {
+  const { run, ops } = world([{ id: 'p', style: 'Normal', runs: [{ text: 'old' }] }]);
+  expect(
+    await run(`${open}
+    doc.suggesting = true;
+    wb.ops([
+      { type: 'setCell', sheet: 'Data', row: 1, col: 0, input: 'US' },
+      { type: 'deleteText', sheet: 'Memo', paragraph: 'p', from: 0, to: 3 },
+      { type: 'insertText', sheet: 'Memo', paragraph: 'p', at: 0, text: 'new' },
+    ]);
+    const preview = doc.text;
+    doc.rejectSuggestions();
+    return [preview, doc.text, wb.range('Data!A2').values];
+  `),
+  ).toEqual(['new', 'old', [['US']]]);
+  expect(ops('book-1').map((op) => op.type)).toEqual([
+    'setCell',
+    'formatText',
+    'insertText',
+    'rejectSuggestions',
+  ]);
+});
+
+test('suggests text in an existing header and table cell', async () => {
+  const { run } = world();
+  expect(
+    await run(`${open}
+    doc.setHeader('Header');
+    const table = doc.insertTable([['Draft']]);
+    doc.suggesting = true;
+    doc.setHeader('Revised header');
+    table.setCellText(0, 0, 'Final');
+    const tracked = doc.suggestions.map(s => [s.kind, s.text]);
+    const preview = doc.markdown;
+    doc.rejectSuggestions();
+    return [preview.includes('Final'), preview.includes('Draft'), tracked, doc.header, table.rows];
+  `),
+  ).toEqual([
+    true,
+    false,
+    [
+      ['insert', 'Final'],
+      ['delete', 'Draft'],
+      ['insert', 'Revised header'],
+      ['delete', 'Header'],
+    ],
+    'Header',
+    [['Draft']],
+  ]);
+});
+
+test('the accepted preview still resolves live cells and applies formatting immediately', async () => {
+  const { run } = world([reviewParagraph('p', 'draft ')]);
+  expect(
+    await run(`${open}
+    const p = doc.paragraph(0);
+    p.insertCellValue(p.text.length, 'Data!A2');
+    doc.suggesting = true;
+    p.formatText(0, 5, { bold: true });
+    const before = doc.suggestions.length;
+    doc.replace('draft', 'final', { wholeWord: true });
+    p.appendText(' now');
+    const preview = doc.markdown;
+    doc.suggesting = false;
+    p.appendText('!');
+    const direct = doc.markdown;
+    doc.rejectSuggestions();
+    return [before, preview, direct, doc.markdown];
+  `),
+  ).toEqual([0, '**final** EU now', '**final** EU now!', '**draft** EU!']);
+});
