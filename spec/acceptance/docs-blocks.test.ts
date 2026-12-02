@@ -172,3 +172,86 @@ test('[DOCS-BLOCK-003] header and footer styles are single spaced and their part
     expect(book.doc('memo')[part]).toEqual([]);
   }
 });
+const cell = (id: string) => ({ id, paragraphs: [p('text-' + id)] });
+const row = (id: string, ...ids: string[]) => ({ id, cells: ids.map(cell) });
+const grid = { id: 'grid', columns: [90, 110], rows: [row('r1', 'a', 'b'), row('r2', 'c', 'd')] };
+function tableOf(book: Workbook) {
+  const table = book.doc('memo').blocks.find((b) => b.kind === 'table');
+  if (!table || table.kind !== 'table') throw new Error('no table');
+  return table;
+}
+test('[DOCS-TABLE-001] table cells cover a rectangle and have editable paragraphs', () => {
+  using book = memo();
+  expect(book.docTableStyles().map((s) => s.name)).toEqual([
+    'Table Grid',
+    'Plain Table 1',
+    'Grid Table 1 Light',
+    'Grid Table 4 - Accent 1',
+    'List Table 3 - Accent 1',
+  ]);
+  const insert = { type: 'insertTable', sheet: 'memo', after: 'p1' } as const;
+  expect(() => book.apply({ ...insert, table: { ...grid, rows: [row('r', 'only')] } })).toThrow();
+  book.apply({ ...insert, table: grid });
+  book.apply({ type: 'insertText', sheet: 'memo', paragraph: 'text-b', at: 0, text: '!' });
+  expect(tableOf(book).rows[0]?.cells[1]?.paragraphs[0]?.runs).toEqual([{ text: '!text-b' }]);
+  expect(() =>
+    book.apply({ ...insert, after: 'text-b', table: { ...grid, id: 'nested' } }),
+  ).toThrow();
+});
+
+test('[DOCS-TABLE-002] insert and remove bands, set properties, merge and split a rectangle', () => {
+  using book = memo();
+  const args = { sheet: 'memo', table: 'grid' };
+  book.apply({ type: 'insertTable', sheet: 'memo', table: grid });
+  book.apply({ type: 'insertTableRows', ...args, at: 1, rows: [row('mid', 'x', 'y')] });
+  book.apply({
+    type: 'insertTableColumns',
+    ...args,
+    at: 1,
+    widths: [80],
+    cells: [[cell('u')], [cell('v')], [cell('w')]],
+  });
+  book.apply({ type: 'removeTableRows', ...args, rows: ['mid'] });
+  book.apply({ type: 'removeTableColumns', ...args, at: 1, count: 1 });
+  book.apply({
+    type: 'setTable',
+    ...args,
+    settings: { style: 'Plain Table 1', align: 'center', indent: 4 },
+  });
+  book.apply({
+    type: 'setTableCell',
+    sheet: 'memo',
+    cell: 'a',
+    settings: { shading: '#FFCC00', vAlign: 'top' },
+  });
+  book.apply({ type: 'mergeTableCells', ...args, from: 'd', to: 'a' });
+  const merged = tableOf(book);
+  expect(merged.rows[0]?.cells[0]).toMatchObject({
+    id: 'a',
+    span: 2,
+    rowSpan: 2,
+    shading: '#FFCC00',
+    vAlign: 'top',
+  });
+  expect(merged.rows[0]?.cells[0]?.paragraphs.map((paragraph) => paragraph.id)).toEqual([
+    'text-a',
+    'text-b',
+    'text-c',
+    'text-d',
+  ]);
+  expect(merged.rows[1]?.cells).toEqual([]);
+  book.apply({
+    type: 'splitTableCell',
+    sheet: 'memo',
+    cell: 'a',
+    ids: ['b', 'c', 'd'].map((id) => ({ cell: id, paragraph: 'empty-' + id })),
+  });
+  expect(tableOf(book).rows.map((r) => r.cells.map((c) => c.id))).toEqual([
+    ['a', 'b'],
+    ['c', 'd'],
+  ]);
+  const before = book.toJson();
+  expect(() => book.apply({ type: 'removeTableRows', ...args, rows: ['r1', 'r2'] })).toThrow();
+  expect(() => book.apply({ type: 'removeTableColumns', ...args, at: 0, count: 2 })).toThrow();
+  expect(book.toJson()).toBe(before);
+});

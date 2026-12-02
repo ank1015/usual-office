@@ -235,6 +235,16 @@ impl Workbook {
             | Op::InsertParagraphs { .. }
             | Op::RemoveParagraphs { .. }
             | Op::SetDocPage { .. }
+            | Op::InsertTable { .. }
+            | Op::InsertTableRows { .. }
+            | Op::RemoveTableRows { .. }
+            | Op::InsertTableColumns { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::MergeTableCells { .. }
+            | Op::SplitTableCell { .. }
+            | Op::SetTable { .. }
+            | Op::SetTableCell { .. }
+            | Op::RestoreDocTable { .. }
             | Op::SetDocPart { .. }
             | Op::SetDoc { .. }) => self.edit_doc(op).map(|_| ()),
             // Made before decision 0026: it changes nothing.

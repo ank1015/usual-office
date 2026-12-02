@@ -517,6 +517,15 @@ impl Workbook {
         self.inner.doc_text(sheet, reference).map_err(error)
     }
 
+    /// The built-in table styles.
+    ///
+    /// # Errors
+    /// When the styles cannot be serialized.
+    #[wasm_bindgen(js_name = docTableStyles, unchecked_return_type = "DocTableStyle[]")]
+    pub fn doc_table_styles(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.doc_table_styles())
+    }
+
     /// The styles every document has, as Word's built-in ones.
     ///
     /// # Errors
