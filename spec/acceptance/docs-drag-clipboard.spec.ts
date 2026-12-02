@@ -393,3 +393,11 @@ test('[DOCS-DRAG-007] undoing a multiline insertion resumes typing at the origin
   await page.keyboard.insertText('!');
   await expect(p).toHaveText('alpha !charlie');
 });
+
+test('[DOCS-DRAG-006] a plain caption can accompany an image-only HTML representation', async ({
+  page,
+}) => {
+  await paste(page, imageHtml, 'Plain caption');
+  await expect(text(page).getByRole('img')).toBeVisible();
+  await expect(paragraphs(page)).toHaveText(['Plain caption']);
+});
