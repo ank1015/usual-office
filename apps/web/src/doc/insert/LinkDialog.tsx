@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useEditor } from '../../sheet/editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
+import { caretAt } from '../model.ts';
 import type { DocFinder } from '../docState.ts';
 import { insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
@@ -48,7 +49,7 @@ function LinkDialog({
         url,
       );
       if (edit === undefined || !editor.perform(edit)) return;
-    }
+    } else editor.select(caretAt(current.index.ordered(target.selection).end));
     close();
     queueMicrotask(focusGrid);
   }
