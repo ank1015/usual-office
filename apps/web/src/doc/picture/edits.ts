@@ -23,6 +23,15 @@ export function pictureAt(paragraph: Paragraph, at: number): Picture | undefined
   return object?.kind === 'picture' ? object : undefined;
 }
 
+/** Only the exact one-character range is an object selection, in either direction. */
+export function selectedPictureEnd(index: DocIndex, at: DocSelection): Place | undefined {
+  if (at.anchor.paragraph !== at.focus.paragraph || Math.abs(at.anchor.at - at.focus.at) !== 1)
+    return undefined;
+  const { start, end } = index.ordered(at);
+  const paragraph = index.paragraph(start.paragraph);
+  return paragraph && pictureAt(paragraph, start.at) ? end : undefined;
+}
+
 /** An inline picture fits within the paragraph and a whole line fits on a page. */
 function fit(
   size: DocPictureSize,

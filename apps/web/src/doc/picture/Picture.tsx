@@ -27,7 +27,6 @@ export function PictureObject({ picture, place }: { picture: Picture; place: Pla
       src={dataUrlForImage(picture)}
       alt={picture.alt ?? ''}
       aria-label={picture.alt || 'Picture'}
-      draggable={false}
       style={{ aspectRatio: picture.width / picture.height }}
     />
   );
@@ -138,9 +137,18 @@ function EditablePicture({
       className="doc-picture"
       style={{ width: `${picture.width}pt` }}
       data-selected={selected || undefined}
-      onPointerDown={(event) => {
-        if (event.button !== 0 || event.shiftKey) return;
-        event.preventDefault();
+      data-caret={
+        at && samePlace(at.anchor, at.focus)
+          ? samePlace(at.focus, anchor)
+            ? 'before'
+            : samePlace(at.focus, focus)
+              ? 'after'
+              : undefined
+          : undefined
+      }
+      onClick={(event) => {
+        if (event.shiftKey || (event.target instanceof Element && event.target.closest('button')))
+          return;
         editing.select(place);
       }}
       onContextMenu={(event) => {
