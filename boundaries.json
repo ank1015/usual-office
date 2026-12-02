@@ -17,7 +17,7 @@
     },
     "@usual-office/sdk": {
       "workspace": ["@usual-office/core"],
-      "external": []
+      "external": ["@cfworker/json-schema"]
     },
     "@usual-office/web": {
       "workspace": ["@usual-office/core", "@usual-office/sdk"],

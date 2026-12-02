@@ -251,6 +251,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@cfworker/json-schema':
+        specifier: ~4.1.6
+        version: 4.1.6
       '@usual-office/core':
         specifier: workspace:*
         version: link:../core
