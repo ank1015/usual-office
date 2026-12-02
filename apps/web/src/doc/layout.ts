@@ -15,6 +15,7 @@ export type MeasuredParagraph = {
   headerHeight?: number;
   /** Rows joined by a merged cell or heading should move together if they fit. */
   keepHeight?: number;
+  keepNotes?: MeasuredNote[];
   after: number;
   lines: readonly number[];
   pageBreakBefore?: boolean | undefined;
@@ -63,9 +64,12 @@ export function paginate(
       const attached = paragraph.footnotes?.get(i);
       const occupied = line + (i === 0 ? paragraph.before : 0);
       const previous = y;
+      const previousPage = page;
       const header = i === 0 ? (paragraph.headerHeight ?? 0) : 0;
       const keep = i === 0 ? (paragraph.keepHeight ?? line) : line;
-      const needed = keep + header <= height + SLACK ? occupied + keep - line : occupied;
+      const together = keep + header <= height + SLACK;
+      const needed = together ? occupied + keep - line : occupied;
+      const neededNotes = together ? (paragraph.keepNotes ?? attached) : attached;
       const explicit = i === 0 && paragraph.pageBreakBefore && pieces.size > 0;
       if (explicit) {
         page++;
@@ -73,14 +77,17 @@ export function paginate(
       }
       let repeat = false;
       while (true) {
-        repeat = y !== previous && header > 0 && header + line <= height + SLACK;
+        repeat = page !== previousPage && header > 0 && header + line <= height + SLACK;
         const bottom = y - pageTop() + needed + (repeat ? header : 0);
-        if (notes.fits(page, bottom, attached) || (y <= pageTop() + SLACK && !notes.reserved(page)))
+        if (
+          notes.fits(page, bottom, neededNotes) ||
+          (y <= pageTop() + SLACK && !notes.reserved(page))
+        )
           break;
         page++;
         y = pageTop();
       }
-      if (i === 0 || y !== previous)
+      if (i === 0 || page !== previousPage)
         mine.push({ line: i, page, margin: y - previous, ...(repeat && { repeat }) });
       if (repeat) y += header;
       y += occupied;

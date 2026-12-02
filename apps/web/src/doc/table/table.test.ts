@@ -153,3 +153,25 @@ test('inserting a band through a merge extends its span and keeps the other cell
   expect(index().cells.get('text-a')?.position.cell.rowSpan).toBe(3);
   expect(index().tables.get('t')?.cells).toHaveLength(8);
 });
+
+test('a repeated heading stays with a row whose footnote needs a fresh page', () => {
+  const table: DocTable = {
+    id: 't',
+    columns: [90],
+    rows: [
+      { id: 'head', header: true, cells: [] },
+      { id: 'row', cells: [] },
+    ],
+  };
+  const note = { id: 'note', paragraphs: [{ id: 'foot', before: 0, after: 0, lines: [20] }] };
+  const rows = measureRows(
+    table,
+    new Map([
+      ['head', 20],
+      ['row', 25],
+    ]),
+    new Map([['row', [note]]]),
+  );
+  const layout = paginate([{ id: 'body', before: 0, after: 0, lines: [35] }, ...rows], 100, 120);
+  for (const id of ['head', 'row', 'foot']) expect(layout.pieces.get(id)?.[0]?.page).toBe(1);
+});

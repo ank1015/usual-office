@@ -48,15 +48,17 @@ export function documentFlow(
         flow.push({ id, lines: [rows.get(id) ?? 0], before: 0, after: 0 });
       }
     } else if (block.kind === 'table') {
-      const measured = measureRows(block, heights);
-      for (const [i, row] of block.rows.entries()) {
-        const metric = measured[i];
-        if (!metric) continue;
-        const footnotes = new Map<number, MeasuredNote[]>();
-        for (const cell of row.cells)
-          for (const p of cell.paragraphs) attach(footnotes, p, () => 0);
-        flow.push({ ...metric, footnotes });
+      const notesByRow = new Map<string, MeasuredNote[]>();
+      if (parts.notes.size) {
+        for (const row of block.rows) {
+          const footnotes = new Map<number, MeasuredNote[]>();
+          for (const cell of row.cells)
+            for (const p of cell.paragraphs) attach(footnotes, p, () => 0);
+          const notes = footnotes.get(0);
+          if (notes) notesByRow.set(row.id, notes);
+        }
       }
+      flow.push(...measureRows(block, heights, notesByRow));
     } else {
       const measured = measure(body.paragraph(block.id) ?? block);
       const footnotes = new Map<number, MeasuredNote[]>();
