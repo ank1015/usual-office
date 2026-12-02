@@ -15,6 +15,7 @@ import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, reviewPeople } from './review/appearance.ts';
 import { usePeers, usePresenceLink } from '../sheet/presence/presence.tsx';
 import { reviewAuthor } from './review/author.ts';
+import { TextMenu } from './TextMenu.tsx';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
@@ -251,6 +252,7 @@ export function DocEditor() {
         <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />
       </DocPages>
+      <TextMenu content={content} actions={control.actions} />
       <DocPrintPages
         tableStyles={tableStyles}
         index={index}

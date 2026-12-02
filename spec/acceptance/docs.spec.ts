@@ -271,7 +271,7 @@ test.describe('the clipboard', () => {
     await expect(text(page).getByText('strong', { exact: true })).toHaveCSS('font-weight', '700');
     await expect(text(page).getByText('word', { exact: true })).toHaveCSS('font-style', 'italic');
     await expect(paragraphs(page).nth(2)).toHaveAttribute('data-label', '•');
-    await expect(text(page).getByText(' red', { exact: true })).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await expect(text(page).getByText('red', { exact: true })).toHaveCSS('color', 'rgb(255, 0, 0)');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');
     await page.evaluate(() => navigator.clipboard.writeText('first\nsecond'));

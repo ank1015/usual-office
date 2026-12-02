@@ -23,32 +23,19 @@ export function pictureFiles(data: DataTransfer): File[] {
   return [...data.files].filter((file) => formatOf(file) !== undefined);
 }
 
-/** Image-only HTML can carry embedded pictures even without an image clipboard flavor. */
-export function embeddedPictures(html: string): File[] {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  if (template.content.textContent?.trim()) return [];
-  const files: File[] = [];
-  for (const image of template.content.querySelectorAll('img')) {
-    const src = image.getAttribute('src') ?? '';
-    const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(src);
-    const type = match?.[1]?.toLowerCase();
-    const bytes = match?.[2];
-    if (
-      type === undefined ||
-      !isPictureMime(type) ||
-      bytes === undefined ||
-      bytes.length > Math.ceil(MAX_BYTES / 3) * 4
-    )
-      continue;
-    try {
-      const decoded = Uint8Array.from(atob(bytes), (byte) => byte.charCodeAt(0));
-      files.push(new File([decoded], '', { type }));
-    } catch {
-      // A malformed data URL cannot supply a picture.
-    }
+/** A clipboard image may be embedded in HTML or supplied as a separate file. */
+export function embeddedPicture(src: string): File | undefined {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(src);
+  const type = match?.[1]?.toLowerCase(),
+    bytes = match?.[2];
+  if (!type || !isPictureMime(type) || !bytes || bytes.length > Math.ceil(MAX_BYTES / 3) * 4)
+    return;
+  try {
+    return new File([Uint8Array.from(atob(bytes), (byte) => byte.charCodeAt(0))], '', { type });
+  } catch {
+    // A malformed data URL may still have a usable file representation.
+    return undefined;
   }
-  return files;
 }
 
 /** Decode as an image, including for SVG, so image scripts and external resources stay inert. */
