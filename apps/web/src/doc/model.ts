@@ -119,8 +119,25 @@ export class DocIndex {
   }
 
   /** The place in the document nearest `place`: its paragraph's or, gone, the first's. */
-  clamp(place: Place): Place {
-    const paragraph = this.paragraph(place.paragraph) ?? this.paragraphs[0];
+  clamp(place: Place, before?: DocIndex): Place {
+    let paragraph = this.paragraph(place.paragraph);
+    if (!paragraph && before) {
+      const old = before.cells.get(place.paragraph);
+      const grid = old && this.tables.get(old.grid.table.id);
+      if (grid && old) {
+        const row = Math.min(old.position.row, grid.table.rows.length - 1);
+        const col = Math.min(old.position.col, grid.table.columns.length - 1);
+        paragraph = grid.at(row, col)?.cell.paragraphs[0];
+      }
+      if (!paragraph) {
+        const at = before.indexOf(place.paragraph);
+        paragraph =
+          before.paragraphs.slice(at + 1).find((p) => this.has(p.id)) ??
+          before.paragraphs.slice(0, at).findLast((p) => this.has(p.id));
+        if (paragraph) paragraph = this.paragraph(paragraph.id);
+      }
+    }
+    paragraph ??= this.paragraphs[0];
     if (paragraph === undefined) return place;
     return { paragraph: paragraph.id, at: Math.min(Math.max(0, place.at), lengthOf(paragraph)) };
   }

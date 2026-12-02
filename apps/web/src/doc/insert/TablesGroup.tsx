@@ -32,6 +32,15 @@ function TablePicker({ pick }: { pick: (cols: number, rows: number) => void }) {
           };
           const delta = step[event.key];
           if (!delta) return;
+          if (event.key === 'ArrowDown' && rows === 8) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget
+              .closest('[role="menu"]')
+              ?.querySelector<HTMLElement>('[role="menuitem"]')
+              ?.focus();
+            return;
+          }
           event.preventDefault();
           event.stopPropagation();
           const c = Math.max(1, Math.min(10, cols + delta[0])),
@@ -47,6 +56,7 @@ function TablePicker({ pick }: { pick: (cols: number, rows: number) => void }) {
                 key={c}
                 type="button"
                 role="gridcell"
+                data-focusable={(r === 0 && c === 0) || undefined}
                 aria-label={sizeName(c + 1, r + 1)}
                 tabIndex={
                   (cols === 0 ? c === 0 && r === 0 : c + 1 === cols && r + 1 === rows) ? 0 : -1

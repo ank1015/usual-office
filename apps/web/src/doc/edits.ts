@@ -2,6 +2,7 @@
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
+import { deleteAcrossCells } from './table/deleteRange.ts';
 import { readingOrder } from './table/grid.ts';
 import type {
   DocStyle,
@@ -79,20 +80,8 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
       ? [{ type: 'deleteText', sheet, paragraph: start.paragraph, from: start.at, to: end.at }]
       : [];
   }
-  const selected = index.between(start, end);
-  if (
-    selected.some(
-      (p) => index.cells.get(p.id)?.position !== index.cells.get(start.paragraph)?.position,
-    )
-  ) {
-    // A paragraph join cannot cross a cell boundary. Clear the selected text in each list.
-    const ops: Op[] = [];
-    const pieces = index.pieces({ anchor: start, focus: end });
-    for (const { paragraph, from, to } of pieces) {
-      if (to > from) ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, from, to });
-    }
-    return ops;
-  }
+  const across = deleteAcrossCells(index, sheet, start, end);
+  if (across) return across;
   const first = index.paragraph(start.paragraph);
   if (first === undefined) return [];
   const ops: Op[] = [];
@@ -103,9 +92,13 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
   if (start.at < length) {
     ops.push({ type: 'deleteText', sheet, paragraph: first.id, from: start.at, to: length });
   }
-  const middle = index
-    .between(start, end)
-    .slice(1, -1)
+  const cell = index.cells.get(start.paragraph);
+  const list = cell ? cell.position.cell.paragraphs : index.doc.blocks;
+  const middle = list
+    .slice(
+      list.findIndex((p) => p.id === start.paragraph) + 1,
+      list.findIndex((p) => p.id === end.paragraph),
+    )
     .map((p) => p.id);
   if (middle.length > 0) ops.push({ type: 'removeParagraphs', sheet, paragraphs: middle });
   ops.push({ type: 'joinParagraphs', sheet, paragraph: first.id });
@@ -777,7 +770,10 @@ export function selectionAfter(
     }
   }
   if (!after.has(current.anchor.paragraph) || !after.has(current.focus.paragraph))
-    return caretAt(after.clamp(current.focus));
+    return {
+      anchor: after.clamp(current.anchor, before),
+      focus: after.clamp(current.focus, before),
+    };
   return undefined;
 }
 

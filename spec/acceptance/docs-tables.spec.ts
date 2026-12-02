@@ -195,3 +195,16 @@ test('[DOCS-INSERT-003] repeated header rows follow changes on continuation page
   await page.keyboard.type('End');
   await expect(tables.last().getByRole('cell').last()).toHaveText('End');
 });
+
+test('[DOCS-INSERT-002] replacing the body selection includes its table, undone in one step', async ({
+  page,
+}) => {
+  await pick(page, 2, 2);
+  await page.keyboard.type('Cell contents');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('X');
+  await expect(body(page).getByRole('paragraph')).toHaveText(['X']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(body(page).getByRole('cell')).toHaveCount(4);
+  await expect(body(page).getByRole('cell').first()).toHaveText('Cell contents');
+});

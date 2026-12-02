@@ -106,7 +106,7 @@ export function TableDesign() {
           />
           <MenuButton
             label="Borders"
-            icon="borders"
+            icon="border-all"
             text
             menu={() =>
               borders.map((mode) => ({ label: mode, run: () => runTable(setBorders(mode)) }))

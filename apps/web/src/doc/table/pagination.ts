@@ -8,6 +8,35 @@ export function headerCount(table: DocTable) {
   return first < 0 ? table.rows.length : first;
 }
 
+export function measureRows(
+  table: DocTable,
+  heights: ReadonlyMap<string, number>,
+): MeasuredParagraph[] {
+  const heads = headerCount(table);
+  const headerHeight = table.rows.slice(0, heads).reduce((h, r) => h + (heights.get(r.id) ?? 0), 0);
+  const measured: MeasuredParagraph[] = table.rows.map((row, i) => ({
+    id: row.id,
+    before: 0,
+    after: 0,
+    lines: [heights.get(row.id) ?? 0],
+    headerHeight: i >= heads ? headerHeight : 0,
+  }));
+  let start = 0;
+  let until = Math.min(heads + 1, table.rows.length);
+  let height = 0;
+  for (const [i, row] of table.rows.entries()) {
+    height += heights.get(row.id) ?? 0;
+    for (const cell of row.cells) until = Math.max(until, i + (cell.rowSpan ?? 1));
+    if (i + 1 >= until) {
+      const first = measured[start];
+      if (first && start < i) first.keepHeight = height;
+      start = i + 1;
+      height = 0;
+    }
+  }
+  return measured;
+}
+
 /** Measure actual table rows once, ignoring the copies at the top of later pages. */
 export function measureFlow(
   index: DocIndex,
@@ -24,17 +53,7 @@ export function measureFlow(
   return index.doc.blocks.flatMap((block): MeasuredParagraph[] => {
     if (block.kind === 'paragraph') return [measure(block)];
     if (block.kind !== 'table') return [];
-    const heads = headerCount(block);
-    const headerHeight = block.rows
-      .slice(0, heads)
-      .reduce((h, r) => h + (heights.get(r.id) ?? 0), 0);
-    return block.rows.map((row, i) => ({
-      id: row.id,
-      before: 0,
-      after: 0,
-      lines: [heights.get(row.id) ?? 0],
-      headerHeight: i >= heads ? headerHeight : 0,
-    }));
+    return measureRows(block, heights);
   });
 }
 
