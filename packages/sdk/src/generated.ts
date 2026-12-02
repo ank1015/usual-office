@@ -624,6 +624,11 @@ interface Doc extends Tab {
   readonly tables: DocTable[];
   /** Inserts a nonempty rectangular grid of text. Newlines separate paragraphs in a cell. */
   insertTable(rows: string[][], options?: DocTableOptions): DocTable;
+  /** Insert a live range, optionally keeping its source formatting (default true). */
+  insertSheetTable(
+    address: string,
+    options?: { after?: Paragraph | string | number; formatting?: boolean },
+  ): void;
   /** A paragraph at the end (Normal unless \`style\` is given); in a document as made, its first. */
   appendParagraph(text: string, options?: { style?: string }): Paragraph;
   /** Where \`text\` is, in any case unless \`matchCase\`; at most 1000. Text is found in one paragraph. */
@@ -1122,6 +1127,9 @@ return { preview: doc.markdown, suggestions: doc.suggestions, comments: doc.comm
 - A comment's \`at\` holds its current start, end and quoted text, with \`deleted: true\` when its
   anchor was removed. Read its first message and replies in \`messages\`, answer with
   \`reply(text)\` and close it with \`resolve()\`.
+
+Use \`doc.insertSheetTable('Data!A1:D12', { after: paragraph, formatting: true })\` for a table
+that follows its sheet. Reading \`doc.markdown\` gives its current displayed values.
 `,
   pages: `# Building a page
 
@@ -2082,6 +2090,9 @@ export const CLIENT = `// The client: the objects a script or a page works with 
     }
     get tables() {
       return callOf(this, 'doc.tables').map((t) => docTableHandle(this[CX], this[REF], t.id));
+    }
+    insertSheetTable(address, options) {
+      callOf(this, 'doc.insertSheetTable', [address, bodyOptions(options)]);
     }
     insertTable(rows, options) {
       const made = callOf(this, 'doc.insertTable', [rows, bodyOptions(options)]);

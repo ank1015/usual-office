@@ -15,6 +15,7 @@ import { MARKS, marksOf, textEdits, textOf } from './docs.ts';
 
 import {
   docMarkdown,
+  tableMarkdown,
   escaped,
   inlineOf,
   markdownBlocks,
@@ -26,7 +27,7 @@ import {
 } from './markdown.ts';
 
 function paragraphsOf(block: BodyBlock): Paragraph[] {
-  if (block.kind === 'toc') return [];
+  if (block.kind === 'toc' || block.kind === 'sheetTable') return [];
   if (block.kind === 'table')
     return block.rows.flatMap((row) => row.cells.flatMap((cell) => cell.paragraphs));
   return [block];
@@ -102,10 +103,27 @@ export function documentMarkdown(book: Workbook, sheet: string, doc: Doc, part?:
     return project(object, p, i, note === undefined ? undefined : noteLabel(note));
   }
 
+  const linked = new Map<string, string>();
+  function sheetTable(id: string): string {
+    const cached = linked.get(id);
+    if (cached !== undefined) return cached;
+    const table = book.docSheetTable(sheet, id);
+    // Markdown describes the shown values. Source font marks and alignment belong to the sheet.
+    for (const row of table.rows)
+      for (const cell of row.cells)
+        for (const p of cell.paragraphs) {
+          delete p.align;
+          p.runs = [{ text: textOf(p) }];
+        }
+    const markdown = tableMarkdown(table);
+    linked.set(id, markdown);
+    return markdown;
+  }
+
   function render(blocks: readonly BodyBlock[]): string {
     const referenced = new Set<DocNote>();
     const includeNotes: ObjectMarkdown = (object, p, i) => inline(object, p, i, referenced);
-    const body = docMarkdown(blocks, includeNotes);
+    const body = docMarkdown(blocks, includeNotes, sheetTable);
     const definitions: string[] = [];
     for (const note of referenced) {
       const label = noteLabel(note);
@@ -117,7 +135,7 @@ export function documentMarkdown(book: Workbook, sheet: string, doc: Doc, part?:
     return [body, ...definitions].filter((text) => text !== '').join('\n\n');
   }
 
-  return { render, key, pictures, inline, shownNotes };
+  return { render, sheetTable, key, pictures, inline, shownNotes };
 }
 
 const hasObject = (line: Run[]) => line.some((run) => run.object !== undefined);
@@ -245,7 +263,7 @@ export function noteWriter(sheet: string, added: DocNote[]) {
   function body(blocks: BodyBlock[]): BodyBlock[] {
     if (notes.size === 0) return blocks;
     return blocks.map((block) => {
-      if (block.kind === 'toc') return block;
+      if (block.kind === 'toc' || block.kind === 'sheetTable') return block;
       if (block.kind !== 'table') return stripParagraph(block);
       return {
         ...block,

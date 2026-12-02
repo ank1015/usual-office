@@ -36,6 +36,9 @@ export type MarkdownTable = {
 export type MarkdownBlock = Block | MarkdownTable | { kind: 'toc' };
 export type BodyBlock =
   (Paragraph & { kind?: 'paragraph' }) | Exclude<DocBlock, { kind: 'paragraph' }>;
+export function isBodyParagraph(block: BodyBlock): block is Paragraph & { kind?: 'paragraph' } {
+  return block.kind === undefined || block.kind === 'paragraph';
+}
 export type ObjectMarkdown = (object: DocObject, paragraph: Paragraph, index: number) => string;
 
 type InlineOptions = {
@@ -918,7 +921,11 @@ export function tableMarkdown(table: DocTable, objectAt?: ObjectMarkdown): strin
  * the document numbers them (spec/docs/engine.md), each level indented under the one before.
  * Empty paragraphs are left out.
  */
-export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkdown): string {
+export function docMarkdown(
+  blocks: readonly BodyBlock[],
+  objectAt?: ObjectMarkdown,
+  sheetTable?: (id: string) => string,
+): string {
   const out: string[] = [];
   /** Each list level's count, and the column its text starts at. */
   let counts: number[] = [];
@@ -927,6 +934,11 @@ export function docMarkdown(blocks: readonly BodyBlock[], objectAt?: ObjectMarkd
   const push = (line: string, tight = false) =>
     out.push(out.length === 0 ? line : (tight ? '\n' : '\n\n') + line);
   for (const p of blocks) {
+    if (p.kind === 'sheetTable') {
+      if (sheetTable) push(sheetTable(p.id));
+      inList = false;
+      continue;
+    }
     if ('kind' in p && (p.kind === 'table' || p.kind === 'toc')) {
       push(p.kind === 'table' ? tableMarkdown(p, objectAt) : '[TOC]');
       inList = false;

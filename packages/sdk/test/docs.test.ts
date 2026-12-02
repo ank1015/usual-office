@@ -833,6 +833,18 @@ describe('Phase 3 documents', () => {
     ).rejects.toThrow('The table is not in the document any more');
   });
 
+  test('[AGENTS-DOCS-021] sheet tables read as current Markdown and survive a surrounding edit', async () => {
+    const { run, book } = world([{ id: 'title', style: 'Normal', runs: [{ text: 'Summary' }] }]);
+    const result = await run(`${open}
+      doc.insertSheetTable('Data!A1:A2', {after:doc.paragraph(0), formatting:false});
+      wb.range('Data!A1').setValues('Region');
+      doc.setMarkdown(doc.markdown.replace('Summary','Report'));
+      wb.range('Data!A2').setValues('West');
+      return doc.markdown;`);
+    expect(result).toBe('Report\n\n| Region |\n| --- |\n| West |');
+    expect(book.doc('doc-1').blocks[1]).toMatchObject({ kind: 'sheetTable', formatting: false });
+  });
+
   test('live values keep their fields in an unchanged paragraph and a link can be cleared', async () => {
     const { run, book } = world([{ id: 'title', style: 'Normal', runs: [{ text: 'Region: ' }] }]);
     expect(

@@ -620,6 +620,11 @@ interface Doc extends Tab {
   readonly tables: DocTable[];
   /** Inserts a nonempty rectangular grid of text. Newlines separate paragraphs in a cell. */
   insertTable(rows: string[][], options?: DocTableOptions): DocTable;
+  /** Insert a live range, optionally keeping its source formatting (default true). */
+  insertSheetTable(
+    address: string,
+    options?: { after?: Paragraph | string | number; formatting?: boolean },
+  ): void;
   /** A paragraph at the end (Normal unless `style` is given); in a document as made, its first. */
   appendParagraph(text: string, options?: { style?: string }): Paragraph;
   /** Where `text` is, in any case unless `matchCase`; at most 1000. Text is found in one paragraph. */
