@@ -1589,6 +1589,7 @@ function writeDoc(
   before: Paragraph[],
   blocks: Block[],
 ): void {
+  const original = open.book.doc(tab.id).blocks;
   const written = writeBlocks(tab.id, before, blocks, () => h.newId());
   if (written.ops.length === 0) return;
   if (h.mode === 'script' && open.meta.access === 'edit') {

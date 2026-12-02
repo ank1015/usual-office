@@ -11,10 +11,10 @@ import { countText, documentCount } from './words.ts';
 const document = () =>
   new DocIndex({
     page: LETTER,
-    paragraphs: [
-      { id: 'a', style: 'Heading 1', runs: [{ text: 'one two' }] },
-      { id: 'b', style: 'Normal', runs: [{ text: 'three' }] },
-      { id: 'c', style: 'Heading 3' },
+    blocks: [
+      { kind: 'paragraph', id: 'a', style: 'Heading 1', runs: [{ text: 'one two' }] },
+      { kind: 'paragraph', id: 'b', style: 'Normal', runs: [{ text: 'three' }] },
+      { kind: 'paragraph', id: 'c', style: 'Heading 3' },
     ],
   });
 

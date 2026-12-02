@@ -1,4 +1,4 @@
-import { type Op, Workbook } from '@usual-office/core';
+import { bodyParagraphs, type Op, Workbook } from '@usual-office/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { ApplyOptions } from '../sheet/editor.tsx';
@@ -76,7 +76,7 @@ function open(texts = ['cat']) {
   const event = (type: string, data: object = {}) =>
     root.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), data));
   const type = (data: string) => event('beforeinput', { inputType: 'insertText', data });
-  const text = () => workbook.doc(sheet).paragraphs.map(textOf);
+  const text = () => bodyParagraphs(workbook.doc(sheet).blocks).map(textOf);
   return {
     control,
     workbook,
@@ -179,7 +179,7 @@ test('image-only paste preserves selected text, and copied empty paragraphs stil
   );
   doc.event('paste', { clipboardData: transfer({ 'text/html': html, 'text/plain': '\n' }) });
   expect(doc.text()).toEqual(['', '']);
-  expect(doc.workbook.doc(sheet).paragraphs[0]?.style).toBe('Title');
+  expect(bodyParagraphs(doc.workbook.doc(sheet).blocks)[0]?.style).toBe('Title');
 });
 
 test.each(['closed', 'moved', 'current'])(

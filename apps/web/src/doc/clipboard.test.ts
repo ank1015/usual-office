@@ -142,5 +142,5 @@ test('an external bold run ends at its closing tag', () => {
     exact: false,
   });
   for (const op of edit?.ops ?? []) workbook.apply(op);
-  expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual(runs);
+  expect(bodyParagraphs(workbook.doc(DOC).blocks)[0]?.runs).toEqual(runs);
 });

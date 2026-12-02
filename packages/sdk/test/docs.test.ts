@@ -278,10 +278,10 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
       { id: 'empty', style: 'Quote', runs: [], align: 'right' },
       { id: 'world', style: 'Normal', runs: [{ text: 'world' }] },
     ]);
-    const before = book.doc('doc-1').paragraphs;
+    const before = bodyParagraphs(book.doc('doc-1').blocks);
     await run(`${open} doc.setMarkdown(doc.markdown);`);
     expect(ops('book-1')).toEqual([]);
-    expect(book.doc('doc-1').paragraphs).toEqual(before);
+    expect(bodyParagraphs(book.doc('doc-1').blocks)).toEqual(before);
   });
 
   test('editing Markdown elsewhere preserves empty paragraphs between unchanged paragraphs', async () => {
@@ -292,9 +292,9 @@ describe('[AGENTS-DOCS-004] writing it whole as Markdown', () => {
       { id: 'world', style: 'Normal', runs: [{ text: 'world' }] },
       { id: 'end', style: 'Normal', runs: [{ text: 'The end.' }] },
     ]);
-    const before = book.doc('doc-1').paragraphs;
+    const before = bodyParagraphs(book.doc('doc-1').blocks);
     await run(`${open} doc.setMarkdown(doc.markdown.replace('The end.', 'The end is near.'));`);
-    expect(book.doc('doc-1').paragraphs.slice(0, 4)).toEqual(before.slice(0, 4));
+    expect(bodyParagraphs(book.doc('doc-1').blocks).slice(0, 4)).toEqual(before.slice(0, 4));
     expect(texts(book).at(-1)).toBe('The end is near.');
     expect(ops('book-1').map((op) => op.type)).toEqual(['insertText']);
   });
@@ -390,7 +390,7 @@ describe('[AGENTS-DOCS-006] editing a paragraph', () => {
   test('setText can replace a marked word with 200,000 characters', async () => {
     const { run, book } = world();
     await run(`${open} doc.paragraph('intro').setText('We ship in ' + 'x'.repeat(200_000) + '.');`);
-    expect(book.doc('doc-1').paragraphs[1]?.runs).toEqual([
+    expect(bodyParagraphs(book.doc('doc-1').blocks)[1]?.runs).toEqual([
       { text: 'We ship in ' },
       { text: 'x'.repeat(200_000), bold: true },
       { text: '.' },
@@ -539,7 +539,7 @@ describe('[AGENTS-DOCS-007] finding and replacing', () => {
       { id: 'second', style: 'Normal', runs: [{ text: 'x', underline: true }] },
     ]);
     const doc = book.doc(sheet);
-    const firstRun = doc.paragraphs[0]?.runs?.[0];
+    const firstRun = bodyParagraphs(doc.blocks)[0]?.runs?.[0];
     if (firstRun === undefined) throw new Error('Missing marked run');
     let markReads = 0;
     Object.defineProperty(firstRun, 'bold', {
