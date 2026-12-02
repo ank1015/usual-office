@@ -42,9 +42,9 @@ export async function tidy(id: string) {
     for (const cell of found) cell.setNote('Left to do');
   }
   const page = wb.page('Live');
-  const { sites } = page.editHtml('<h1>Old</h1>', '<h1>New</h1>');
+  const problems = page.editHtml('<h1>Old</h1>', '<h1>New</h1>');
   for (const thread of page.comments) if (!thread.resolved) thread.reply('Done');
-  return sites;
+  return problems?.sites ?? [];
 }
 
 export async function copyAcross(from: string, to: string) {

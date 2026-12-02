@@ -220,7 +220,8 @@ interface SheetDescription {
   frozen: { rows: number; columns: number };
   /**
    * Its blocks of data: cells next to each other, apart from the rest by an empty row or
-   * column. Each with its headers (its first row, when that is text over other values), how
+   * column. Each with its headers (its first row, when that is text over other values, its empty
+   * cells as ""), how
    * many rows of data, and its first rows: each value as it is, or as it is shown where a
    * format shows it otherwise ("$1,200", "2026-03-01", "31.4%").
    */
@@ -517,9 +518,13 @@ interface Page extends Tab {
   readonly kind: 'page';
   /** Its HTML as written: a whole document, its CSS and scripts in it. help("pages") says how. */
   readonly html: string;
-  setHtml(html: string): Problems;
-  /** Changes one exact piece: refused if `oldText` is not there, or is there twice without `all`. */
-  editHtml(oldText: string, newText: string, options?: { all?: boolean }): Problems;
+  /** Writes it whole. Gives back what is wrong with it (`Problems`), or nothing when nothing is. */
+  setHtml(html: string): Problems | undefined;
+  /**
+   * Changes one exact piece: refused if `oldText` is not there, or is there twice without `all`.
+   * Gives back what is wrong with the page (`Problems`), or nothing when nothing is.
+   */
+  editHtml(oldText: string, newText: string, options?: { all?: boolean }): Problems | undefined;
   /**
    * A link to this page alone, as people see it, read only, good for an hour: open it in a
    * browser to look at and try the page. Each load shows the workbook as it is then (this

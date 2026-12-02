@@ -19,7 +19,8 @@ with the globals `workbooks`, `help` and `console`, and nothing else: no network
 ### AGENTS-RUN-003: What run gives back
 
 One JSON text: `result`, what the script returned (left out when nothing); `logs`, what it
-logged; and `workbooks`, for each workbook it opened and changed: its name and link, its change
+logged; and `workbooks`, for each workbook it made or changed, or left errors in (one it only read is
+left out, and `workbooks` too when none is left): its name and link, its change
 (`{ placed: true, version }`, or `{ refused }` saying why), and `errorsAdded`, the formulas
 showing an error that did not before the script. A script that throws gives `isError`, the
 error's message and the script's line, and its logs.
