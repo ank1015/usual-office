@@ -2,9 +2,9 @@
 
 A document saved as a Word file (`.docx`, Office Open XML), and a `.docx` opened as a document.
 Phase 4 of `docs/plans/docs.md`; decision 0020 ("each other kind is exported by itself: a
-document as .docx"). What a document is: `spec/docs/engine.md`. A `.docx` written here opens in
-Word, Google Docs and LibreOffice looking as it does in the app; one written by them opens here
-with what a document can hold.
+document as .docx"). The document model is in `spec/docs/engine.md` and `spec/docs/engine-blocks.md`.
+A `.docx` written here opens in Word, Google Docs and LibreOffice looking as it does in the app.
+One written by them opens here with what a document can hold.
 
 ## Saving a document as a .docx
 
@@ -84,8 +84,8 @@ in another list, whose level starts at its number.
 ### DOCS-FILE-005: Reading it
 
 `docFromDocx(bytes)` reads a Word file into `{ doc, leftOut }`: `doc` is a document's content,
-`{ page, paragraphs }`, as `Workbook.doc` gives it, its paragraphs' IDs `p1`, `p2`, … in order,
-each as `setDoc` and `insertParagraphs` take them; `leftOut` counts what it had that a document
+`{ page, blocks, header, footer, notes }`, as `Workbook.doc` gives it. Its paragraphs have IDs
+`p1`, `p2`, … in order, each as `setDoc` and `insertParagraphs` take them; `leftOut` counts what it had that a document
 does not (DOCS-FILE-008). `Workbook.fromDoc(id, name, doc)` makes a new workbook whose one tab is
 that document, of that ID and name, on its page.
 
@@ -99,9 +99,9 @@ as the others are.
 
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
   by row; a text box's, after the paragraph it is in; and those in content controls.
-- **Text**: a field's shown text (not its code); a tab, or a line break, as a space; tracked
-  insertions as text, tracked deletions not; hidden text not; a symbol (`w:sym`) as its
-  character.
+- **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A tab or a line
+  break becomes a space. Tracked insertions are kept, tracked deletions and hidden text omitted,
+  and a symbol (`w:sym`) kept as its character.
 - **Styles**: a paragraph's style is the document's of the same name or ID (Word's names, any
   case: `heading 1` is Heading 1; "List Paragraph" is Normal); a style that is none of them is
   the nearest it is based on that is one, else Normal. Then, so that it looks as it did, the
@@ -137,17 +137,18 @@ as the others are.
 
 ### DOCS-FILE-008: What is left out, counted
 
-`leftOut` has, each a count: `pictures` (pictures, shapes and charts), `tables` (their text
-kept), `textBoxes` (their text kept), `equations`, `notes` (footnotes and endnotes), `comments`,
-`headersAndFooters`, `links` (their text kept), `trackedChanges` (read as accepted), `breaks`
-(page, column and section breaks), `styles` (paragraphs of a style none of the document's,
-DOCS-FILE-006).
+`leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
+(unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
+`equations`, `notes` (unresolved references), `comments`, `headersAndFooters` (unused or
+unresolved references), `links` (unsupported links, text kept), `trackedChanges` (read as
+accepted), `breaks` (run-level page and column breaks, section breaks), and `styles`
+(paragraphs of an unknown style, DOCS-FILE-006).
 
 ### DOCS-FILE-009: The same, there and back
 
-A document written as a .docx and read again is the same: every paragraph (with the IDs a
-.docx is read with), run, mark, setting, style and list, every label, and its page; nothing is
-left out. Values between Word's units come back as the nearest (DOCS-FILE-003).
+A document written as a .docx and read again keeps its blocks and parts, with the IDs assigned
+on import, every run, mark, setting, style and list, every label, and its page. Cell values
+come back as their shown text (DOCS-FILE-016). Values between Word's units come back as the nearest (DOCS-FILE-003).
 
 ## In the app
 
@@ -200,20 +201,23 @@ default references. Paragraphs there keep their formatting, lists, links and obj
 
 Page and pages objects are Word fields `PAGE` and `NUMPAGES`. A simple or complex field of
 either kind reads as one marked object. A cell object is written as the cell's current display
-text and reads as ordinary formatted text.
+text and reads as ordinary formatted text. A reference to a missing sheet shows `#REF!`.
 
 ### DOCS-FILE-017: Footnotes and endnotes
 
 A note reference names a note in `word/footnotes.xml` or `word/endnotes.xml` by its Word ID.
 Reading joins each reference to its note's paragraphs; separator entries are omitted. Footnotes
 are numbered in decimal, endnotes in lower-case Roman, in reference order as DOCS-OBJECT-002.
+Other Word numbering formats take these formats on import. Saving a reference with no note
+is refused with `invalid_doc`.
 
 ### DOCS-FILE-018: Page setup and page breaks
 
 A paragraph's page break is `w:pageBreakBefore`. The last section's `w:pgSz` and `w:pgMar` keep
 the page size, orientation, margins and header and footer distances. A page border is four equal
 edges in `w:pgBorders`, measured from the page, its width in eighths of a point and offset in
-points. Page colour is `w:background` on the document, with `w:displayBackgroundShape` in settings.
+points, limited to 0.25–12 points wide and 0–31 points from the edge. Page colour is
+`w:background` on the document, with `w:displayBackgroundShape` in settings.
 
 ### DOCS-FILE-019: Table of contents
 
@@ -226,6 +230,6 @@ level limit. Its entries are derived from the headings, including after an edit.
 DOCS-FILE-005 to 009 now read blocks, header, footer and notes as DOCS-BLOCK-001. IDs are
 assigned on import and references follow the new IDs. Supported tables, pictures, links,
 notes, headers, footers and paragraph page breaks do not count in `leftOut`. A table where only
-paragraphs fit keeps its cell text and counts once. Floating or unsupported drawings, unresolved
-note references, unsupported links (text kept), and unused first-page, even-page or section
+paragraphs fit, or whose rows do not fit its grid, keeps its cell text and counts once. Floating or unsupported
+drawings, unresolved note references, unsupported links (text kept), and unused first-page, even-page or section
 headers and footers count in their existing categories. Other omissions count as DOCS-FILE-008.
