@@ -49,6 +49,18 @@ function SheetOver() {
   );
 }
 
+function DocBody() {
+  return (
+    <div className="page-tab" role="region" aria-label="Document">
+      <div className="page-stage">
+        <div className="page-empty">
+          <p>Documents are coming soon.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Each is looked up as it is drawn, not as this module loads: the ribbon's modules come back
 // here (Version History shows a tab too).
 export const TAB_VIEWS: Record<SheetKind, TabView> = {
@@ -63,6 +75,13 @@ export const TAB_VIEWS: Record<SheetKind, TabView> = {
     Ribbon: () => <PageRibbon />,
     Body: () => <PageBody />,
     Status: () => <PageStatus />,
+    Over: () => null,
+  },
+  // A document: its editor is still to come.
+  doc: {
+    Ribbon: () => null,
+    Body: DocBody,
+    Status: () => null,
     Over: () => null,
   },
 };

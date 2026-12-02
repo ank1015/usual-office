@@ -42,7 +42,7 @@ export interface AgentRoom {
     content: string,
     changes: Envelope[],
   ): Promise<{ ok: true } | { ok: false; code: string; message: string }>;
-  tabs(): Promise<{ name: string; kind: 'sheet' | 'html' }[]>;
+  tabs(): Promise<{ name: string; kind: 'sheet' | 'html' | 'doc' }[]>;
   agentPresence(agent: AgentPresence): Promise<void>;
 }
 
@@ -74,7 +74,7 @@ export function roomStore(env: Env): WorkbookStore {
     },
     async tabs(file) {
       const tabs = await room(file).tabs();
-      return tabs.map((tab) => ({ name: tab.name, kind: tab.kind === 'sheet' ? 'sheet' : 'page' }));
+      return tabs.map((tab) => ({ name: tab.name, kind: tab.kind === 'html' ? 'page' : tab.kind }));
     },
     async read(file, look) {
       const { file: content, seq } = await room(file).snapshot();

@@ -78,6 +78,21 @@ pub enum Error {
     InvalidPage(&'static str),
     /// No element of the page has the ID.
     UnknownElement(String),
+    /// A document's content is read or edited on a tab that is not a document: the tab's name.
+    NotADoc(String),
+    /// No paragraph of the document has the ID.
+    UnknownParagraph(String),
+    /// An offset in a paragraph's text (UTF-16 code units) is past its end, or between the two
+    /// halves of one of its characters: the paragraph, the offset, and its text's length.
+    InvalidOffset {
+        paragraph: String,
+        at: u32,
+        len: u32,
+    },
+    /// A document has no style of this name.
+    UnknownStyle(String),
+    /// A document, a paragraph or text is not valid: why is said.
+    InvalidDoc(String),
     /// A site that pages may not be allowed to reach: it, and why.
     InvalidDomain(String, &'static str),
     /// What undo would put back does not fit the workbook as it is: why is said.
@@ -125,6 +140,11 @@ impl Error {
             Self::NotAPage(_) => "not_a_page",
             Self::InvalidPage(_) => "invalid_page",
             Self::UnknownElement(_) => "unknown_element",
+            Self::NotADoc(_) => "not_a_doc",
+            Self::UnknownParagraph(_) => "unknown_paragraph",
+            Self::InvalidOffset { .. } => "invalid_offset",
+            Self::UnknownStyle(_) => "unknown_style",
+            Self::InvalidDoc(_) => "invalid_doc",
             Self::InvalidDomain(..) => "invalid_domain",
             Self::InvalidRestore(_) => "invalid_restore",
             Self::InvalidEnvelope(_) => "invalid_envelope",
@@ -149,6 +169,23 @@ impl fmt::Display for Error {
             Self::NotAPage(name) => write!(f, "{name:?} is not an HTML page"),
             Self::UnknownElement(id) => write!(f, "no element of the page has the ID {id:?}"),
             Self::InvalidDomain(domain, why) => write!(f, "{domain:?} cannot be allowed: {why}"),
+            Self::NotADoc(name) => write!(f, "{name:?} is not a document"),
+            Self::UnknownParagraph(id) => {
+                write!(f, "no paragraph of the document has the ID {id:?}")
+            }
+            Self::InvalidOffset { paragraph, at, len } if at > len => write!(
+                f,
+                "offset {at} is past the end of the paragraph {paragraph:?}, whose text is {len} long"
+            ),
+            Self::InvalidOffset { paragraph, at, .. } => write!(
+                f,
+                "offset {at} of the paragraph {paragraph:?} is inside a character (between the two halves of a pair of UTF-16 code units)"
+            ),
+            Self::UnknownStyle(name) => write!(
+                f,
+                "a document has no style {name:?}: its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle and Quote"
+            ),
+            Self::InvalidDoc(why) => f.write_str(why),
             Self::InvalidFormat(why)
             | Self::Bounds(why)
             | Self::InvalidLink(why)

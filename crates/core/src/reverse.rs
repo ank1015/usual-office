@@ -270,6 +270,10 @@ impl Workbook {
             observe(self, &applied);
             return Ok(vec![applied]);
         }
+        if let Some(applied) = self.apply_doc_edits(&ops)? {
+            observe(self, &applied);
+            return Ok(vec![applied]);
+        }
         if let Some(applied) = self.apply_domains(&ops)? {
             observe(self, &applied);
             return Ok(vec![applied]);
@@ -339,6 +343,39 @@ impl Workbook {
             }
         }
         reverse.reverse();
+        Ok(Some(Applied { reverse, changed }))
+    }
+
+    /// Edits to documents, each reversed by the edits that put back exactly what it changed
+    /// (DOCS-MODEL-006), not by its document put back whole: undoing it then changes only that,
+    /// whatever else changed in the document since. An edit that changed nothing has no
+    /// reverse. `None`, having changed nothing, when they are not all such edits.
+    fn apply_doc_edits(&mut self, ops: &[Op]) -> Result<Option<Applied>, Error> {
+        if ops.is_empty() || !ops.iter().all(|op| crate::doc::sheet_of(op).is_some()) {
+            return Ok(None);
+        }
+        let mut reverses: Vec<Vec<Op>> = Vec::with_capacity(ops.len());
+        let mut changed = Changed::default();
+        for op in ops {
+            let back = self.doc_inverse(op);
+            match self.edit_doc(op.clone()) {
+                Ok(true) => {
+                    debug_assert!(back.is_some(), "an edit taken has its reverse: {op:?}");
+                    reverses.push(back.unwrap_or_default());
+                    let sheet = crate::doc::sheet_of(op).expect("a document's edit");
+                    changed.sheet(sheet).parts = vec!["doc".to_owned()];
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    for op in reverses.into_iter().rev().flatten() {
+                        let undone = self.edit_doc(op);
+                        debug_assert!(undone.is_ok(), "undoing a refused change: {undone:?}");
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let reverse = reverses.into_iter().rev().flatten().collect();
         Ok(Some(Applied { reverse, changed }))
     }
 
@@ -679,6 +716,7 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
     kind(parts.slicers.is_some(), "slicers");
     kind(parts.components.is_some(), "components");
     kind(parts.page.is_some(), "page");
+    kind(parts.doc.is_some(), "doc");
     changed.merge(Changed {
         on: vec![SheetChange {
             sheet: sheet.to_owned(),
@@ -729,6 +767,7 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
         name: sheet.name.clone(),
         kind: sheet.kind,
         page: sheet.page.clone(),
+        doc: sheet.doc.clone(),
         color: sheet.color.clone(),
         hidden: sheet.hidden,
         cells: within(&sheet.cells, area),
@@ -927,9 +966,10 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
         pivots: list_diff(&a.insert.pivots, &b.insert.pivots),
         slicers: list_diff(&a.insert.slicers, &b.insert.slicers),
         components: list_diff(&a.insert.components, &b.insert.components),
-        // A tab's kind does not change; a page's content does.
+        // A tab's kind does not change; a page's or a document's content does.
         kind: None,
         page: (was.page != now.page).then(|| was.page.clone()).flatten(),
+        doc: (was.doc != now.doc).then(|| was.doc.clone()).flatten(),
     }
 }
 
@@ -941,5 +981,6 @@ fn whole(sheet: &Sheet) -> SheetParts {
     parts.hidden = Some(sheet.hidden);
     parts.kind = (sheet.kind != crate::SheetKind::Sheet).then_some(sheet.kind);
     parts.page.clone_from(&sheet.page);
+    parts.doc.clone_from(&sheet.doc);
     parts
 }

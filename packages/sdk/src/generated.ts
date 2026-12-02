@@ -61,7 +61,7 @@ interface WorkbookInfo {
   link: string;
   /** When it last changed: ISO 8601, UTC. */
   changed: string;
-  tabs: { name: string; kind: 'sheet' | 'page' }[];
+  tabs: { name: string; kind: 'sheet' | 'page' | 'doc' }[];
   /** What the agent may do in it. */
   access: 'edit' | 'view';
 }
@@ -115,7 +115,7 @@ interface Workbook {
 
 interface WorkbookDescription {
   name: string;
-  tabs: (SheetDescription | PageDescription)[];
+  tabs: (SheetDescription | PageDescription | DocDescription)[];
 }
 
 interface PageDescription {
@@ -124,6 +124,13 @@ interface PageDescription {
   hidden: boolean;
   /** The length of its HTML, in characters. */
   size: number;
+}
+
+/** A document: this API reads and writes no more of it than its tab. */
+interface DocDescription {
+  name: string;
+  kind: 'doc';
+  hidden: boolean;
 }
 
 /** What a change broke: formulas that now show an error because of it. */
@@ -137,7 +144,7 @@ interface Broken {
 interface Tab {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'sheet' | 'page';
+  readonly kind: 'sheet' | 'page' | 'doc';
   /** Its place among the tabs, from 0. */
   readonly index: number;
   readonly hidden: boolean;
@@ -1123,6 +1130,7 @@ export const CLIENT = `// The client: the objects a script or a page works with 
 
   function tabHandle(cx, wb, info) {
     if (info.kind === 'page') return wrap('Page', new Page(cx, { wb: wb, tab: info.id }, info));
+    if (info.kind === 'doc') return wrap('Tab', new Tab(cx, { wb: wb, tab: info.id }, info));
     return wrap('Sheet', new Sheet(cx, { wb: wb, tab: info.id }, info));
   }
 

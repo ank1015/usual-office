@@ -145,6 +145,9 @@ enum Piece {
     NewSheet { id: String, from: Option<String> },
     /// Restoring a version: every sheet before it and after.
     Restored { before: Vec<String> },
+    /// An edit to a document, said once for a change however many of its operations say it
+    /// (an edit across paragraphs is several).
+    Document { sheet: String, text: String },
 }
 
 /// What an item was said from, while the items are merged.
@@ -491,6 +494,7 @@ impl Workbook {
         // What a tab is called, by its kind.
         let noun = |sheet: &str| match self.sheet(sheet).map(|s| s.kind) {
             Ok(crate::SheetKind::Html) => "page",
+            Ok(crate::SheetKind::Doc) => "document",
             _ => "sheet",
         };
         let at = |sheet: &str, range: Range| format!("{} {}", name(sheet), range_a1(range));
@@ -535,6 +539,7 @@ impl Workbook {
                 match kind {
                     crate::SheetKind::Sheet => format!("Inserted the sheet {}", clip(name)),
                     crate::SheetKind::Html => format!("Inserted the page {}", clip(name)),
+                    crate::SheetKind::Doc => format!("Inserted the document {}", clip(name)),
                 },
                 Some(WHOLE),
             )],
@@ -543,6 +548,31 @@ impl Workbook {
                 format!("Changed the page {}", name(sheet)),
                 None,
             )],
+            Op::InsertText { sheet, .. }
+            | Op::DeleteText { sheet, .. }
+            | Op::FormatText { sheet, .. }
+            | Op::SplitParagraph { sheet, .. }
+            | Op::JoinParagraphs { sheet, .. }
+            | Op::SetParagraph { sheet, .. }
+            | Op::InsertParagraphs { sheet, .. }
+            | Op::RemoveParagraphs { sheet, .. }
+            | Op::SetDoc { sheet, .. } => {
+                let what = match op {
+                    Op::InsertText { .. } => "Typed in",
+                    Op::DeleteText { .. } => "Deleted text in",
+                    Op::FormatText { .. } => "Formatted text in",
+                    Op::SplitParagraph { .. } => "Started a paragraph in",
+                    Op::JoinParagraphs { .. } => "Joined paragraphs in",
+                    Op::SetParagraph { .. } => "Formatted a paragraph in",
+                    Op::InsertParagraphs { .. } => "Inserted paragraphs in",
+                    Op::RemoveParagraphs { .. } => "Deleted paragraphs from",
+                    _ => "Changed",
+                };
+                vec![Piece::Document {
+                    sheet: sheet.clone(),
+                    text: format!("{what} the document {}", name(sheet)),
+                }]
+            }
             Op::SetElementStyle { sheet, element, .. } => vec![words(
                 sheet,
                 format!(
@@ -1738,6 +1768,7 @@ impl Workbook {
                 (parts.slicers.is_some(), "slicers"),
                 (parts.components.is_some(), "components"),
                 (parts.page.is_some(), "the page"),
+                (parts.doc.is_some(), "the document"),
             ];
             let kinds: Vec<&str> = others
                 .iter()
@@ -1881,6 +1912,19 @@ impl Workbook {
                     text,
                     touched,
                 } => said.push(words(sheet.as_deref(), text, touched)),
+                Piece::Document { sheet, text } => {
+                    let again = said.iter().any(|s| {
+                        matches!(&s.item, SummaryItem::Other { sheet: Some(on), text: was, .. }
+                            if *on == sheet && *was == text)
+                    });
+                    if !again {
+                        let touched = vec![Touched {
+                            sheet: sheet.clone(),
+                            range: None,
+                        }];
+                        said.push(words(Some(&sheet), text, touched));
+                    }
+                }
                 Piece::Formatted { sheet, range } | Piece::Validation { sheet, range } => {
                     let (group, differs) = if matches!(piece_kind, Group::Validation) {
                         (Group::Validation, changes.validation.contains(&sheet))

@@ -128,7 +128,8 @@ const MAX_ERRORS = 20;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const quoted = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
-const kindOf = (tab: SheetInfo): 'sheet' | 'page' => (tab.kind === 'html' ? 'page' : 'sheet');
+const kindOf = (tab: SheetInfo): 'sheet' | 'page' | 'doc' =>
+  tab.kind === 'html' ? 'page' : tab.kind;
 
 function plain(value: EngineValue): Value {
   switch (value.type) {
@@ -284,7 +285,9 @@ export class ScriptHost {
     }
     if (found.kind !== 'sheet') {
       fail(
-        `"${found.name}" is a page, not a sheet: it has no cells. workbook.page("${found.name}") gives it.`,
+        found.kind === 'doc'
+          ? `"${found.name}" is a document, not a sheet: it has no cells.`
+          : `"${found.name}" is a page, not a sheet: it has no cells. workbook.page("${found.name}") gives it.`,
       );
     }
     return found;
@@ -293,7 +296,11 @@ export class ScriptHost {
   pageOf(open: Open, nameOrId: unknown): SheetInfo {
     const found = this.tabOf(open, nameOrId);
     if (found.kind !== 'html') {
-      fail(`"${found.name}" is a sheet, not a page. workbook.sheet("${found.name}") gives it.`);
+      fail(
+        found.kind === 'doc'
+          ? `"${found.name}" is a document, not a page.`
+          : `"${found.name}" is a sheet, not a page. workbook.sheet("${found.name}") gives it.`,
+      );
     }
     return found;
   }
@@ -720,6 +727,7 @@ function describeTab(open: Open, tab: SheetInfo) {
       size: withoutIds(open.book.page(tab.id).html).length,
     };
   }
+  if (tab.kind === 'doc') return { name: tab.name, kind: 'doc' as const, hidden: tab.hidden };
   return describeSheet(open, tab);
 }
 

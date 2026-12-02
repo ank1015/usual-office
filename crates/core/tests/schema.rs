@@ -46,8 +46,10 @@ fn every_kind_of_operation_is_in_the_schema() {
         "calculateWorkbook",
         "addTab",
         "setPage",
+        "insertText",
+        "setDoc",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 123);
+    assert_eq!(kinds.len(), 132);
 }

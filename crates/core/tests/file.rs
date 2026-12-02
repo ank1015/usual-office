@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use usual_core::file::{self, LATEST, PAGES, SITES, VALUE_FILTERS, VERSION};
+use usual_core::file::{self, LATEST, PAGE_COMMENTS, PAGES, SITES, VALUE_FILTERS, VERSION};
 use usual_core::{Error, Op, Value, Workbook};
 
 /// A file as the current version writes it back: every sheet at Excel's size, whatever size the
@@ -1130,7 +1130,7 @@ fn the_v19_fixture_keeps_comments_on_a_page_s_elements() {
     assert_eq!(threads[0].element.as_deref(), Some("u1"));
     assert_eq!(threads[0].messages.len(), 2);
     let written: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
-    assert_eq!(written["version"], LATEST);
+    assert_eq!(written["version"], PAGE_COMMENTS);
 
     // An earlier version could not hold them, nor may a page's comment be on a cell.
     let mut earlier: serde_json::Value = serde_json::from_str(fixture).unwrap();
@@ -1152,9 +1152,156 @@ fn a_workbook_is_written_at_version_19_only_while_a_page_has_a_comment() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!(version(&workbook), u64::from(LATEST));
+    assert_eq!(version(&workbook), u64::from(PAGE_COMMENTS));
     workbook
         .apply(Op::DeleteComment { id: "pc1".into() })
         .unwrap();
     assert_eq!(version(&workbook), u64::from(SITES));
+}
+
+#[test]
+fn the_v20_fixture_keeps_its_documents() {
+    use usual_core::{
+        LETTER, NumberingFormat, ParagraphAlign, ParagraphList, SheetKind, TextScript,
+    };
+
+    let fixture = include_str!("fixtures/v20.json");
+    let workbook = file::from_json(fixture).unwrap();
+    let tabs = workbook.sheets();
+    let kinds: Vec<_> = tabs
+        .iter()
+        .map(|t| (t.name.as_str(), t.kind, t.hidden))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Sheet1", SheetKind::Sheet, false),
+            ("Report", SheetKind::Doc, false),
+            ("Draft", SheetKind::Doc, true)
+        ]
+    );
+    assert_eq!(tabs[1].color.as_deref(), Some("#2f5496"));
+    let doc = workbook.doc("doc-1").unwrap();
+    assert_eq!(doc.page, LETTER);
+    let ids: Vec<_> = doc.paragraphs.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]);
+    let p3 = &doc.paragraphs[2];
+    assert_eq!(p3.align, Some(ParagraphAlign::Justify));
+    assert_eq!((p3.space_after, p3.line_spacing), (Some(12.0), Some(1.15)));
+    assert_eq!(p3.runs[1].text, "12%");
+    assert_eq!(p3.runs[1].marks.color.as_deref(), Some("#C00000"));
+    assert_eq!(p3.runs[4].text, " shows. Naïve café 😀.");
+    let p5 = &doc.paragraphs[4];
+    assert_eq!(
+        p5.list,
+        Some(ParagraphList::Number {
+            level: 1,
+            format: Some(NumberingFormat::LowerParen)
+        })
+    );
+    assert_eq!(p5.runs[0].marks.size, Some(14.5));
+    assert_eq!(p5.runs[1].marks.script, Some(TextScript::Super));
+    assert_eq!(doc.paragraphs[5].runs[0].marks.bold, Some(false));
+    assert_eq!(doc.paragraphs[6].indent_first, Some(-18.0));
+    assert!(doc.paragraphs[7].runs.is_empty());
+    // Labels are worked out as it is read, never written.
+    let labels: Vec<_> = doc.paragraphs.iter().map(|p| p.label.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [
+            None,
+            None,
+            None,
+            Some("1."),
+            Some("a)"),
+            Some("–"),
+            None,
+            None
+        ]
+    );
+    assert!(!fixture.contains("\"label\""));
+    assert_eq!(workbook.doc("doc-2").unwrap().paragraphs.len(), 1);
+
+    // Saved as it was, and read again the same.
+    let saved = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+    assert_eq!(file::from_json(&saved).unwrap(), workbook);
+
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut file: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        change(&mut file);
+        let shown = file.to_string();
+        assert!(
+            matches!(file::from_json(&shown), Err(Error::InvalidFile(_))),
+            "{shown}"
+        );
+    };
+    // A version 19 file cannot hold a document.
+    refused(&|file| file["version"] = serde_json::json!(19));
+    // Nor a document cells, a page's content or comments; nor a sheet a document's content.
+    refused(&|file| {
+        file["sheets"][1]["cells"] = serde_json::json!([{ "row": 0, "col": 0, "input": "x" }]);
+    });
+    refused(&|file| file["sheets"][1]["page"] = serde_json::json!({ "html": "" }));
+    refused(&|file| {
+        file["sheets"][1]["comments"] = serde_json::json!([{ "id": "c1", "row": 0, "col": 0,
+            "resolved": false, "messages": [{ "id": "c1", "author": "A", "text": "x", "at": 1 }] }]);
+    });
+    refused(&|file| file["sheets"][0]["doc"] = file["sheets"][1]["doc"].clone());
+    refused(&|file| {
+        file["sheets"][1].as_object_mut().unwrap().remove("doc");
+    });
+    // Nor what operations could not make: another page, a paragraph ID twice, an unknown
+    // style, a line break in a paragraph, no paragraph.
+    refused(&|file| file["sheets"][1]["doc"]["page"]["width"] = serde_json::json!(595.0));
+    refused(&|file| file["sheets"][1]["doc"]["paragraphs"][1]["id"] = serde_json::json!("p1"));
+    refused(&|file| {
+        file["sheets"][1]["doc"]["paragraphs"][1]["style"] = serde_json::json!("Heading 9");
+    });
+    refused(&|file| {
+        file["sheets"][1]["doc"]["paragraphs"][1]["runs"][0]["text"] = serde_json::json!("a\nb");
+    });
+    refused(&|file| file["sheets"][1]["doc"]["paragraphs"] = serde_json::json!([]));
+}
+
+#[test]
+fn a_workbook_is_written_at_version_20_only_while_it_has_a_document() {
+    let mut workbook = file::from_json(include_str!("fixtures/v20.json")).unwrap();
+    let version = |workbook: &Workbook| {
+        serde_json::from_str::<serde_json::Value>(&file::to_json(workbook)).unwrap()["version"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(version(&workbook), u64::from(LATEST));
+    for doc in ["doc-1", "doc-2"] {
+        workbook
+            .apply(Op::RemoveSheet { sheet: doc.into() })
+            .unwrap();
+    }
+    // Written as before: an app that knows no documents opens it.
+    let written = file::to_json(&workbook);
+    assert_eq!(version(&workbook), u64::from(VERSION));
+    assert!(!written.contains("\"doc\""));
+}
+
+#[test]
+fn every_earlier_version_opens_and_is_written_again_without_a_document() {
+    for (version, json) in fixtures() {
+        if version == LATEST {
+            continue;
+        }
+        let workbook = file::from_json(&json).unwrap_or_else(|e| panic!("v{version}: {e}"));
+        let written: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
+        assert!(
+            written["version"].as_u64().unwrap() < u64::from(LATEST),
+            "v{version}"
+        );
+        assert_eq!(
+            file::from_json(&file::to_json(&workbook)).unwrap(),
+            workbook
+        );
+    }
 }

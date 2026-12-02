@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::v2::{self, SheetV2};
 use super::{
-    CellV1 as Cell, FORMAT, LATEST, PAGES, SITES, VALUE_FILTERS, VERSION, empty_workbook, invalid,
+    CellV1 as Cell, FORMAT, LATEST, PAGE_COMMENTS, PAGES, SITES, VALUE_FILTERS, VERSION,
+    empty_workbook, invalid,
 };
 use crate::insert::InsertObjects;
 use crate::objects::Table;
@@ -16,8 +17,8 @@ use crate::range::Region;
 use crate::sheet::Sheet;
 use crate::{
     Border, CalculationMode, CellFormat, CellLink, CellNote, CellRef, Chart, CommentThread,
-    ConditionalRule, DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup,
-    Page, PageLayout, PrintTitles, Range, SheetKind, SheetLayout, Workbook,
+    ConditionalRule, DataValidation, DefinedName, Doc, Error, Filter, HeaderFooter, Op,
+    OutlineGroup, Page, PageLayout, PrintTitles, Range, SheetKind, SheetLayout, Workbook,
 };
 
 #[derive(Serialize)]
@@ -108,6 +109,8 @@ struct SheetRef<'a> {
     kind: SheetKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     page: &'a Option<Page>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doc: &'a Option<Doc>,
     color: &'a Option<String>,
     hidden: bool,
     layout: SheetLayout,
@@ -147,12 +150,14 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             // The version that holds it: a later one only for what only it holds.
-            version: if workbook
+            version: if workbook.sheets.iter().any(|s| s.kind == SheetKind::Doc) {
+                LATEST
+            } else if workbook
                 .sheets
                 .iter()
                 .any(|s| s.kind != SheetKind::Sheet && !s.objects.comments.is_empty())
             {
-                LATEST
+                PAGE_COMMENTS
             } else if !workbook.domains.is_empty() {
                 SITES
             } else if workbook.sheets.iter().any(|s| s.kind != SheetKind::Sheet) {
@@ -179,6 +184,7 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
             name: &sheet.name,
             kind: sheet.kind,
             page: &sheet.page,
+            doc: &sheet.doc,
             color: &sheet.color,
             hidden: sheet.hidden,
             layout: sheet.manual_layout(),
@@ -230,6 +236,8 @@ struct SheetV3 {
     kind: SheetKind,
     #[serde(default)]
     page: Option<Page>,
+    #[serde(default)]
+    doc: Option<Doc>,
     color: Option<String>,
     hidden: bool,
     layout: SheetLayout,
@@ -384,6 +392,9 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
         if sheet.page.is_some() {
             return Err(invalid("a sheet has a page's content"));
         }
+        if sheet.doc.is_some() {
+            return Err(invalid("a sheet has a document's content"));
+        }
         if file.version < 6 && sheet.has_home_state() {
             return Err(invalid(format!(
                 "a version {} file cannot hold Home formatting",
@@ -417,7 +428,14 @@ pub(super) fn read_sheets(json: &str, charts: Charts) -> Result<Workbook, Error>
     }
     read_insert(&mut workbook, insert)?;
     // With every sheet in, as a page reads from any.
-    for (sheet, page, comments) in pages {
+    for (sheet, content, comments) in pages {
+        let page = match content {
+            Content::Page(page) => page,
+            Content::Doc(doc) => {
+                read_doc(&mut workbook, sheet, doc)?;
+                continue;
+            }
+        };
         workbook
             .apply(Op::SetPage {
                 sheet: sheet.clone(),
@@ -518,6 +536,29 @@ fn is_sheet(kind: &SheetKind) -> bool {
     *kind == SheetKind::Sheet
 }
 
+/// The content of a tab of another kind than a sheet.
+enum Content {
+    Page(Page),
+    Doc(Doc),
+}
+
+/// A document's paragraphs, as the operations that make them; its page is the one every
+/// document has (no operation changes it yet).
+fn read_doc(workbook: &mut Workbook, sheet: String, doc: Doc) -> Result<(), Error> {
+    if doc.page != crate::LETTER {
+        return Err(invalid(
+            "a document's page is Letter, with 1 inch margins, in this version",
+        ));
+    }
+    workbook
+        .apply(Op::SetDoc {
+            sheet,
+            paragraphs: doc.paragraphs,
+        })
+        .map_err(invalid)?;
+    Ok(())
+}
+
 /// A tab of another kind than a sheet: added, with its colour, and its content to be set once
 /// every sheet it may read is in. What a sheet holds must be empty in it.
 fn read_tab(
@@ -525,10 +566,15 @@ fn read_tab(
     version: u32,
     tab: SheetV3,
     hidden: &mut Vec<String>,
-) -> Result<(String, Page, Vec<CommentThread>), Error> {
+) -> Result<(String, Content, Vec<CommentThread>), Error> {
     if version < 17 {
         return Err(invalid(format!(
             "a version {version} file cannot hold a tab that is not a sheet"
+        )));
+    }
+    if tab.kind == SheetKind::Doc && version < 20 {
+        return Err(invalid(format!(
+            "a version {version} file cannot hold a document"
         )));
     }
     let empty = tab.cells.is_empty()
@@ -557,9 +603,22 @@ fn read_tab(
             "a version {version} file cannot hold comments on a page"
         )));
     }
-    let page = tab
-        .page
-        .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?;
+    let content = match tab.kind {
+        SheetKind::Html if tab.doc.is_none() => Content::Page(
+            tab.page
+                .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?,
+        ),
+        SheetKind::Doc if tab.page.is_none() && tab.comments.is_empty() => Content::Doc(
+            tab.doc
+                .ok_or_else(|| invalid(format!("the document {:?} has no content", tab.name)))?,
+        ),
+        _ => {
+            return Err(invalid(format!(
+                "{:?} holds what its kind of tab does not",
+                tab.name
+            )));
+        }
+    };
     workbook
         .apply(Op::AddTab {
             id: tab.id.clone(),
@@ -576,7 +635,7 @@ fn read_tab(
     if tab.hidden {
         hidden.push(tab.id.clone());
     }
-    Ok((tab.id, page, tab.comments))
+    Ok((tab.id, content, tab.comments))
 }
 
 /// Refuses a file that holds what only a later version than its own writes.

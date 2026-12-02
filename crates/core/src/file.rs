@@ -8,8 +8,8 @@
 //! - A change to what is written is a new version: [`LATEST`] goes up, the old version's
 //!   reader stays, and a fixture of the new version is added. A workbook is written at
 //!   [`VERSION`] unless it holds what only a later version holds (version 16: a pivot table's
-//!   value filters; 17: a page; 18: sites its pages may reach; 19: comments on a page's elements), so that an app of that version
-//!   still opens what it could hold.
+//!   value filters; 17: a page; 18: sites its pages may reach; 19: comments on a page's
+//!   elements; 20: a document), so that an app of that version still opens what it could hold.
 //! - A file of a newer version than this app reads is refused, never opened and overwritten.
 //!
 //! A file is read by applying operations to a new workbook, so a file, however it was made,
@@ -32,6 +32,7 @@ mod v17;
 mod v18;
 mod v19;
 mod v2;
+mod v20;
 mod v3;
 mod v4;
 mod v5;
@@ -51,9 +52,12 @@ pub const PAGES: u32 = 17;
 /// What a workbook allowing a site its pages may reach (decision 0023), with no comment on a
 /// page, is written at.
 pub const SITES: u32 = 18;
-/// The latest version this app reads and writes: what a workbook with a comment on an element of
-/// a page is written at (decision 0024).
-pub const LATEST: u32 = 19;
+/// What a workbook with a comment on an element of a page (decision 0024), and no document, is
+/// written at.
+pub const PAGE_COMMENTS: u32 = 19;
+/// The latest version this app reads and writes: what a workbook with a document (decision
+/// 0029) is written at.
+pub const LATEST: u32 = 20;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
 #[derive(Deserialize)]
@@ -96,7 +100,7 @@ struct CellV1 {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&v19::FileRef::from(workbook)).expect("a workbook's file is always JSON")
+    serde_json::to_string(&v20::FileRef::from(workbook)).expect("a workbook's file is always JSON")
 }
 
 /// The workbook a file holds, of this version or any earlier one.
@@ -135,6 +139,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         17 => v17::read(json),
         18 => v18::read(json),
         19 => v19::read(json),
+        20 => v20::read(json),
         v if v > LATEST => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
