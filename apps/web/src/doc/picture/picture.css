@@ -36,3 +36,29 @@
   outline: 1px dashed #185abd;
   pointer-events: none;
 }
+
+/* Chromium can give a noneditable image boundary a live selection but paint no caret. */
+[contenteditable='true']:focus .doc-picture[data-caret]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  height: 1em;
+  width: 1px;
+  background: currentColor;
+  pointer-events: none;
+}
+.doc-picture[data-caret='before']::after {
+  left: 0;
+}
+.doc-picture[data-caret='after']::after {
+  left: 100%;
+}
+
+/* Paint just one insertion point between consecutive pictures, including at a line wrap. */
+[data-doc-object='picture']:has(+ [data-doc-object='picture'])
+  .doc-picture[data-caret='after']::after {
+  display: none;
+}
+[contenteditable='true']:focus p:has(.doc-picture[data-caret]) {
+  caret-color: transparent;
+}

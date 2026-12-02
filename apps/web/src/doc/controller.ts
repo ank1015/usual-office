@@ -101,6 +101,7 @@ import {
   editPicture,
   insertPictures,
   pictureSelection,
+  selectedPictureEnd,
   type PictureChange,
 } from './picture/edits.ts';
 import { choosePicture, embeddedPictures, pictureFiles, readPicture } from './picture/files.ts';
@@ -807,9 +808,11 @@ export class DocController {
         );
         return;
       case 'insertParagraph':
-      case 'insertLineBreak':
-        this.#perform(enter(index, sheet, at));
+      case 'insertLineBreak': {
+        const afterPicture = selectedPictureEnd(index, at);
+        this.#perform(enter(index, sheet, afterPicture ? caretAt(afterPicture) : at));
         return;
+      }
       case 'deleteContentBackward':
         this.#perform(backspace(index, sheet, at));
         return;
@@ -925,6 +928,14 @@ export class DocController {
         this.focusText();
       } else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
       return;
+    }
+    if (e.key === 'Escape') {
+      const afterPicture = selectedPictureEnd(index, at);
+      if (afterPicture) {
+        done();
+        this.#moveTo(afterPicture, false);
+        return;
+      }
     }
     if (e.key === 'Escape' && surfaceAt(this.#body(), at.focus.paragraph)) {
       done();
