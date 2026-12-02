@@ -565,3 +565,27 @@ test('[DOCS-BLOCK-004] undoing a note also restores an older standalone referenc
   book.applyEnvelope(change(undo.reverse));
   expect(book.toJson()).toBe(before);
 });
+
+test('[DOCS-PAGE-103] column setup and paragraph breaks survive saving and reject invalid gaps', () => {
+  using book = Workbook.create();
+  book.apply({ type: 'addTab', id: 'memo', name: 'Memo', kind: 'doc' });
+  const columns = { count: 2, spacing: 36, widths: [144, 288], line: true };
+  book.apply({ type: 'setDocPage', sheet: 'memo', columns });
+  book.apply({
+    type: 'setParagraph',
+    sheet: 'memo',
+    paragraph: 'p1',
+    settings: { columnBreakBefore: true },
+  });
+  const saved = book.toJson();
+  expect(JSON.parse(saved).version).toBe(23);
+  using opened = Workbook.fromJson(saved);
+  expect(opened.doc('memo')).toMatchObject({
+    page: { columns },
+    blocks: [{ columnBreakBefore: true }],
+  });
+  expect(() =>
+    book.apply({ type: 'setDocPage', sheet: 'memo', columns: { count: 3, spacing: 234 } }),
+  ).toThrow(expect.objectContaining({ code: 'invalid_doc' }));
+  expect(book.toJson()).toBe(saved);
+});

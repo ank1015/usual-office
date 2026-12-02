@@ -881,3 +881,17 @@ test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main
     to: { paragraph: read.doc.header?.[0]?.id, at: 3 },
   });
 });
+
+test('[DOCS-FILE-025] Word column widths, separator and a column break round-trip', () => {
+  using source = book([everything[0]!, { ...everything[1]!, columnBreakBefore: true }]);
+  const columns = { count: 2, spacing: 36, widths: [144, 288], line: true };
+  source.apply({ type: 'setDocPage', sheet: DOC, columns });
+  const bytes = source.docx(DOC);
+  const xml = parts(bytes).get('word/document.xml');
+  expect(xml).toContain('w:equalWidth="0"');
+  expect(xml).toContain('w:w="2880"');
+  expect(xml).toContain('w:type="column"');
+  const { doc } = docFromDocx(bytes);
+  expect(doc.page.columns).toEqual(columns);
+  expect(doc.blocks[1]).toMatchObject({ columnBreakBefore: true });
+});

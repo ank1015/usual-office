@@ -263,3 +263,10 @@ and objects, with the author and time read as for a comment. A suggestion spanni
 An inserted or joined break is `w:ins` or `w:del` in the preceding paragraph mark's
 `w:pPr/w:rPr`. Reading attaches the insertion to the paragraph begun by the break and the join
 to the one before it. Supported comments and revisions do not count as left out.
+
+### DOCS-FILE-025: Text columns and column breaks
+
+The last section’s `w:cols` keeps the count, spacing, equal or individual column widths
+(`w:col`) and separator. Widths and spacing are in twips. A paragraph’s column break
+writes a leading `w:br w:type="column"`. A break within imported text starts a new
+paragraph with the same formatting in the next column.
