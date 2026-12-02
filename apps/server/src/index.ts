@@ -33,7 +33,7 @@ export async function api(request: Request, env: Env): Promise<Response> {
   if (isFilesPath(pathname)) {
     return env.DB === undefined ? failure(503, 'unavailable') : files(request, env, env.DB);
   }
-  // What render_page's browser opens a page with (src/render/route.ts).
+  // What a preview link opens its page with (src/render/route.ts).
   if (isRenderPath(pathname)) {
     return env.DB === undefined ? failure(503, 'unavailable') : renderFile(request, env, env.DB);
   }

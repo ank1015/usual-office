@@ -4,11 +4,13 @@
 // when the script ends, as one envelope per workbook credited to the agent (decision 0009); a
 // script that throws, or stops at a limit, sends nothing, and makes no file.
 //
-// `workbooks.*` are done here: who may open what is `WorkbookAccess`'s, as for every tool.
+// `workbooks.*` and `page.preview` are done here: who may open what is `WorkbookAccess`'s, as
+// for every tool.
 
 import { engineVersion, type Envelope, type Range, Workbook } from '@usual-office/core';
 
 import { sha256Hex } from '../crypto.ts';
+import { makeRenderKey } from '../render/keys.ts';
 import { MAX_CHANGE_BYTES } from '../rooms/limits.ts';
 import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
@@ -232,6 +234,40 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
           made: { name, content },
         };
       });
+    },
+
+    // A preview link: a key to the page alone, for an hour, which the app's render view opens
+    // (src/render). Kept with the agent, whose access is checked again at every load.
+    async 'page.preview'([ref]) {
+      const { wb, tab } = (ref ?? {}) as { wb?: unknown; tab?: unknown };
+      if (typeof wb !== 'string' || typeof tab !== 'string') throw new Error('Give a page.');
+      const one = await held.get(wb);
+      if (one === undefined) {
+        throw new Error(
+          `The workbook "${wb}" is not open here: open it with workbooks.open first.`,
+        );
+      }
+      if (one.made !== undefined) {
+        throw new Error(
+          `The file "${one.meta.name}" is made when this script ends: make its preview in the next run.`,
+        );
+      }
+      // Still allowed to read it, as when it was opened.
+      if ((await access.open(actor, wb)) === undefined) throw notFound(wb);
+      // A page in the script's copy: one it added is there once the script ends.
+      const page = one.workbook.sheets().find((t) => t.id === tab);
+      if (page?.kind !== 'html') {
+        throw new Error(
+          page === undefined
+            ? 'The page is not in the workbook any more.'
+            : `"${page.name}" is a sheet, not an HTML page.`,
+        );
+      }
+      const { key, expires } = await makeRenderKey(db, { file: wb, page: tab }, deviceOf(actor));
+      return {
+        url: `${origin}/#/render/${encodeURIComponent(key)}`,
+        expires: new Date(expires).toISOString(),
+      };
     },
   };
 

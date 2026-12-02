@@ -11,7 +11,6 @@ import type { Env } from '../env.ts';
 import { failure } from '../http.ts';
 import { accessFor } from './access.ts';
 import type { Actor } from './actor.ts';
-import { rendererFor } from '../render/browser.ts';
 import { loadEngine } from './engine.ts';
 import { mcpServer } from './tools.ts';
 
@@ -31,9 +30,9 @@ export async function mcp(
   if (origin !== null && origin !== new URL(request.url).origin) return failure(403, 'forbidden');
   loadEngine();
   const access = accessFor(env, db);
-  // render_page's browser opens the app at the address the agent reached.
-  const render = { origin: new URL(request.url).origin, renderer: rendererFor(env) };
-  const handler = createMcpHandler(() => mcpServer(db, access, ctx.props, render));
+  // Links to files and previews are on the address the agent reached.
+  const app = new URL(request.url).origin;
+  const handler = createMcpHandler(() => mcpServer(db, access, ctx.props, app));
   return handler.fetch(request, {
     authInfo: { token: ctx.auth.token, clientId: ctx.auth.clientId ?? '', scopes: ctx.auth.scope },
   });
