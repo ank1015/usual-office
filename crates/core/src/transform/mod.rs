@@ -22,7 +22,7 @@
 //! places are a paragraph and an offset in its text, is moved in `doc.rs`.
 
 mod doc;
-pub(crate) use doc::move_range as move_doc_range;
+pub(crate) use doc::move_ranges as move_doc_ranges;
 pub(crate) mod names;
 mod paste;
 mod restore;

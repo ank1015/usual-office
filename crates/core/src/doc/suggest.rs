@@ -39,7 +39,7 @@ impl Workbook {
         ops: &[Op],
         mark: &Suggestion,
     ) -> Result<Vec<Op>, Error> {
-        super::review::check_suggestions([&Some(mark.clone()), &None])?;
+        super::review::check_suggestions([Some(mark), None])?;
         let mut ordinary = self.doc_of(sheet)?.clone();
         let mut state = Suggesting {
             sheet,
@@ -95,39 +95,10 @@ impl Suggesting<'_> {
             Op::InsertText {
                 paragraph,
                 at,
-                text: value,
+                text,
                 marks,
                 ..
-            } => {
-                let mut spans = self.take(ordinary, paragraph)?;
-                let (i, physical) = locate(&spans, *at);
-                let target = spans[i].paragraph.clone();
-                let mut marks = marks.clone().unwrap_or_else(|| {
-                    text::marks_at(
-                        ordinary.paragraph(paragraph).expect("validated insertion"),
-                        *at,
-                    )
-                });
-                marks.inserted = Some(self.mark.clone());
-                marks.deleted = None;
-                self.emit(Op::InsertText {
-                    sheet: self.sheet.into(),
-                    paragraph: target.clone(),
-                    at: physical,
-                    text: value.clone(),
-                    marks: Some(marks),
-                })?;
-                let len = text::length(value);
-                spans[i].to += len;
-                for s in &mut spans[i + 1..] {
-                    if s.paragraph == target {
-                        s.from += len;
-                        s.to += len;
-                    }
-                }
-                self.spans.insert(paragraph.clone(), spans);
-                Ok(())
-            }
+            } => self.insert(ordinary, paragraph, *at, text, marks.as_ref()),
             Op::DeleteText {
                 paragraph,
                 from,
@@ -186,7 +157,7 @@ impl Suggesting<'_> {
                 self.set(
                     id,
                     ParagraphChanges {
-                        inserted: Change::Set(self.mark.clone()),
+                        inserted: Change::Set(Box::new(self.mark.clone())),
                         ..Default::default()
                     },
                 )
@@ -203,24 +174,7 @@ impl Suggesting<'_> {
             Op::RemoveParagraphs { paragraphs, .. }
                 if paragraphs.iter().all(|id| ordinary.paragraph(id).is_some()) =>
             {
-                for id in paragraphs {
-                    let spans = self.take(ordinary, id)?;
-                    self.delete(&spans, &mut [])?;
-                    let first = &spans[0].paragraph;
-                    let last = &spans.last().expect("paragraph endpoint").paragraph;
-                    if self.doc.following(last).is_some() {
-                        self.join(last)?;
-                    } else if let Some(previous) = self
-                        .doc
-                        .all_paragraphs()
-                        .into_iter()
-                        .find(|p| self.doc.following(&p.id).is_some_and(|q| q.id == *first))
-                        .map(|p| p.id.clone())
-                    {
-                        self.join(&previous)?;
-                    }
-                }
-                Ok(())
+                self.remove_paragraphs(ordinary, paragraphs)
             }
             Op::SetParagraph { .. } => self.emit(op.clone()),
             _ => Err(Error::InvalidDoc(
@@ -230,11 +184,70 @@ impl Suggesting<'_> {
         }
     }
 
+    fn insert(
+        &mut self,
+        ordinary: &Doc,
+        paragraph: &str,
+        at: u32,
+        value: &str,
+        marks: Option<&super::Marks>,
+    ) -> Result<(), Error> {
+        let mut spans = self.take(ordinary, paragraph)?;
+        let (i, physical) = locate(&spans, at);
+        let target = spans[i].paragraph.clone();
+        let mut marks = marks.cloned().unwrap_or_else(|| {
+            text::marks_at(
+                ordinary.paragraph(paragraph).expect("validated insertion"),
+                at,
+            )
+        });
+        marks.inserted = Some(Box::new(self.mark.clone()));
+        marks.deleted = None;
+        self.emit(Op::InsertText {
+            sheet: self.sheet.into(),
+            paragraph: target.clone(),
+            at: physical,
+            text: value.to_owned(),
+            marks: Some(marks),
+        })?;
+        let len = text::length(value);
+        spans[i].to += len;
+        for s in &mut spans[i + 1..] {
+            if s.paragraph == target {
+                s.from += len;
+                s.to += len;
+            }
+        }
+        self.spans.insert(paragraph.into(), spans);
+        Ok(())
+    }
+
+    fn remove_paragraphs(&mut self, ordinary: &Doc, paragraphs: &[String]) -> Result<(), Error> {
+        for id in paragraphs {
+            let spans = self.take(ordinary, id)?;
+            self.delete(&spans, &mut [])?;
+            let first = &spans[0].paragraph;
+            let last = &spans.last().expect("paragraph endpoint").paragraph;
+            let join = if self.doc.following(last).is_some() {
+                Some(last.clone())
+            } else {
+                self.doc
+                    .all_paragraphs()
+                    .find(|p| self.doc.following(&p.id).is_some_and(|q| q.id == *first))
+                    .map(|p| p.id.clone())
+            };
+            if let Some(join) = join {
+                self.join(&join)?;
+            }
+        }
+        Ok(())
+    }
+
     fn join(&mut self, id: &str) -> Result<(), Error> {
         self.set(
             id,
             ParagraphChanges {
-                joined: Change::Set(self.mark.clone()),
+                joined: Change::Set(Box::new(self.mark.clone())),
                 ..Default::default()
             },
         )
@@ -274,7 +287,7 @@ impl Suggesting<'_> {
                         from,
                         to,
                         marks: MarkChanges {
-                            deleted: Change::Set(self.mark.clone()),
+                            deleted: Change::Set(Box::new(self.mark.clone())),
                             ..Default::default()
                         },
                     })?;

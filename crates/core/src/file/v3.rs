@@ -157,7 +157,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             }) {
                 LATEST
             } else if workbook.sheets.iter().any(|s| s.kind == SheetKind::Doc) {
-                21
+                super::DOC_BLOCKS
             } else if workbook
                 .sheets
                 .iter()

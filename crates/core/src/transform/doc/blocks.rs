@@ -214,7 +214,6 @@ pub(super) fn note(m: &Mover<'_>, op: &Op) -> Vec<Op> {
 
 pub(super) fn steps(old: &Doc, new: &Doc) -> Vec<Step> {
     old.all_paragraphs()
-        .into_iter()
         .flat_map(|p| match new.paragraph(&p.id) {
             None => vec![Step::Gone { p: p.id.clone() }],
             Some(q) if p.runs != q.runs => super::rewritten(p, q),

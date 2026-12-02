@@ -9,7 +9,7 @@
 //!   reader stays, and a fixture of the new version is added. A workbook is written at
 //!   [`VERSION`] unless it holds what only a later version holds (version 16: a pivot table's
 //!   value filters; 17: a page; 18: sites its pages may reach; 19: comments on a page's
-//!   elements; 20: a document), so that an app of that version still opens what it could hold.
+//!   elements; 20: a document; 21: its blocks; 22: review), so that an app of that version still opens what it could hold.
 //! - A file of a newer version than this app reads is refused, never opened and overwritten.
 //!
 //! A file is read by applying operations to a new workbook, so a file, however it was made,
@@ -57,8 +57,9 @@ pub const SITES: u32 = 18;
 /// What a workbook with a comment on an element of a page (decision 0024), and no document, is
 /// written at.
 pub const PAGE_COMMENTS: u32 = 19;
-/// The latest version this app reads and writes: what a workbook with a document (decision
-/// 0029) is written at.
+/// The version of a document with blocks and no review data (decision 0030).
+pub const DOC_BLOCKS: u32 = 21;
+/// The latest version this app reads and writes, for document comments and suggestions.
 pub const LATEST: u32 = 22;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.

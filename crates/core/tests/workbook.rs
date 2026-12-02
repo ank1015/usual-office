@@ -68,6 +68,14 @@ fn a_refused_operation_changes_nothing() {
     let before = workbook.clone();
 
     let refused = [
+        Op::AcceptSuggestions {
+            sheet: sheet.clone(),
+            ids: None,
+        },
+        Op::RejectSuggestions {
+            sheet: sheet.clone(),
+            ids: None,
+        },
         set("no-such-sheet", 0, 0, "x"),
         set(&sheet, usual_core::MAX_ROWS, 0, "x"),
         set(&sheet, 0, usual_core::MAX_COLS, "x"),

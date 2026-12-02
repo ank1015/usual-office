@@ -143,6 +143,12 @@ fn rich() -> Workbook {
     ]);
     ops.push(json!({"type":"insertTable","sheet":"doc","after":"d","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}}));
     ops.push(json!({"type":"insertParagraphs","sheet":"doc","paragraphs":[{"kind":"toc","id":"toc","levels":3}]}));
+    ops.push(json!({"type":"addComment","sheet":"doc","id":"review-thread","from":{"paragraph":"a","at":1},
+        "to":{"paragraph":"a","at":4},"author":"Ana","text":"Which?","at":42}));
+    ops.push(
+        json!({"type":"formatText","sheet":"doc","paragraph":"a","from":0,"to":2,
+        "marks":{"deleted":{"id":"suggestion","author":"Ana","time":42}}}),
+    );
     apply_all(&mut workbook, ops);
     workbook
 }
@@ -380,7 +386,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type":"restoreDocNote","sheet":"doc","id":"old-note","at":0,"note":{"id":"old-note","kind":"end","paragraphs":[{"id":"endp","style":"Normal"}]}}),
         json!({"type":"acceptSuggestions","sheet":"doc"}),
         json!({"type":"rejectSuggestions","sheet":"doc"}),
-        json!({"type":"setCommentRange","sheet":"doc","thread":"review-thread","from":{"paragraph":"p1","at":0},"to":{"paragraph":"p1","at":0}}),
+        json!({"type":"setCommentRange","sheet":"doc","thread":"review-thread","from":{"paragraph":"h","at":0},"to":{"paragraph":"h","at":0}}),
         json!({"type":"restoreDocPage","sheet":"doc","width":1000}),
         json!({"type":"setDocPart","sheet":"doc","part":"footer","paragraphs":[{"id":"foot","style":"Normal","runs":[]}]}),
         json!({"type": "removeParagraphs", "sheet": "doc", "paragraphs": ["h", "b", "c"]}),

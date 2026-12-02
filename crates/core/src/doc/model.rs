@@ -290,8 +290,8 @@ pub struct DocRange {
 }
 
 marks! {
-    inserted: Suggestion,
-    deleted: Suggestion,
+    inserted: Box<Suggestion>,
+    deleted: Box<Suggestion>,
     bold: bool,
     italic: bool,
     underline: bool,
@@ -420,8 +420,8 @@ macro_rules! paragraph {
 }
 
 paragraph! {
-    inserted: Suggestion,
-    joined: Suggestion,
+    inserted: Box<Suggestion>,
+    joined: Box<Suggestion>,
     align: ParagraphAlign,
     /// Points.
     indent_left: f64,
