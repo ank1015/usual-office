@@ -10,7 +10,7 @@ Stored data: file format
 
 ### PAGES-TAB-001: Adding a page
 
-"Add", after the tabs, opens a menu named "Add" with "Sheet" and "HTML artifact", each with its
+"Add", after the tabs, opens a menu named "Add" with "Sheet", "HTML artifact" and "Document" (DOCS-TAB-001), each with its
 kind's icon. "Sheet" adds a sheet (SHEETS-TABS-002). "HTML artifact" adds a page after the last
 tab, named `Page<N>` with the smallest N no tab's name has (compared without case), and opens
 it. A page's tab is named as a sheet's is, and shows a page's icon before its name, where a sheet's
