@@ -264,6 +264,7 @@ export class DocController {
     setDocView({
       activeThread: undefined,
       activeRevision: undefined,
+      sheetTable: undefined,
       selection: next,
       // Marks chosen at the caret go when it moves away.
       pending:
@@ -595,6 +596,7 @@ export class DocController {
         : caretAt(index.start()));
     setDocView({
       sheet,
+      sheetTable: undefined,
       selection,
       pending: undefined,
       marginPage: saved?.marginPage ?? 1,

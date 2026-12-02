@@ -143,8 +143,8 @@ export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
       const pos = index.doc.blocks.findIndex((b) => b.id === table.id);
       const body = index.doc.blocks.filter((b) => b.id !== table.id);
       const neighbor =
-        body.slice(pos).find((b) => b.kind !== 'toc') ??
-        body.slice(0, pos).findLast((b) => b.kind !== 'toc');
+        body.slice(pos).find((b) => b.kind === 'table' || b.kind === 'paragraph') ??
+        body.slice(0, pos).findLast((b) => b.kind === 'table' || b.kind === 'paragraph');
       const ops: Op[] = [{ type: 'removeParagraphs', sheet, paragraphs: [table.id] }];
       const p =
         neighbor?.kind === 'paragraph' ? neighbor : neighbor?.rows[0]?.cells[0]?.paragraphs[0];

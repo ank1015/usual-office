@@ -45,11 +45,11 @@ export function DocPrintPages({
           );
         continue;
       }
-      if (block.kind === 'table') {
+      if (block.kind === 'table' || block.kind === 'sheetTable') {
         const grid = index.tables.get(block.id);
         if (!grid) continue;
-        const look = tableStyles.find((s) => s.name === (block.style ?? 'Table Grid'));
-        for (const part of tablePages(block, layout.pieces))
+        const look = tableStyles.find((s) => s.name === (grid.table.style ?? 'Table Grid'));
+        for (const part of tablePages(grid.table, layout.pieces))
           byPage[part.page]?.push(
             <TableBlock
               key={block.id + part.start}
