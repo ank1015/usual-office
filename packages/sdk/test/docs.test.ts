@@ -89,7 +89,7 @@ describe('[AGENTS-DOCS-001] documents in a workbook', () => {
 
 describe('[AGENTS-DOCS-002] reading a document', () => {
   test('its paragraphs, each with its ID, text, style, list, label, runs and Markdown', async () => {
-    const { run } = world();
+    const { host, run } = world();
     const result = await run(`${open}
       const [title, intro] = doc.paragraphs;
       const g2 = doc.paragraph('g2');
@@ -101,6 +101,17 @@ describe('[AGENTS-DOCS-002] reading a document', () => {
         sub: [doc.paragraph(5).label, doc.paragraph(5).markdown],
         text: doc.text,
       };`);
+    expect(host.call('doc.paragraphs', [{ wb: 'book-1', tab: 'doc-1' }])).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'title',
+          index: 0,
+          text: 'Launch plan',
+          style: 'Title',
+          markdown: 'Launch plan',
+        }),
+      ]),
+    );
     expect(result).toEqual({
       count: 7,
       title: ['title', 0, 'Title', 'Launch plan', null, null],

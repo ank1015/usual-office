@@ -2282,7 +2282,6 @@ const METHODS: Record<string, Method> = {
   // Doc
   'doc.paragraphs': (h, args) => {
     const { open, tab, doc } = docRef(h, args);
-    if (h.mode === 'script') return doc.paragraphs.map(({ id }) => ({ id }));
     const view = documentMarkdown(open.book, tab.id, doc);
     return doc.paragraphs.map((p, i) => paragraphData(p, i, paragraphMarkdown(p, view.inline)));
   },
