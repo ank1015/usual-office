@@ -167,3 +167,65 @@ app says what, after "Uploaded <name>" in the workspace, or as a note when it op
 2 pictures, 1 comment." and "Kept as text: 1 table." for what kept only its text. A `.docx` the
 app cannot read is added as it is, as a file that cannot be opened (WORKSPACE-FILES-006): not
 lost.
+
+## Blocks, objects and the other parts of a document
+
+### DOCS-FILE-012: Tables
+
+A body table stays a table, in place. Its grid and cell widths are in twips (`w:tblGrid`,
+`w:gridCol`, `w:tcW`). Its alignment, indent, row heights and repeated header rows (`w:tblHeader`)
+are kept. A cell spanning columns has `w:gridSpan`; one spanning rows has `w:vMerge` restarted
+then continued across the same columns. Cells keep their paragraphs, shading, borders and
+vertical alignment. The five built-in table styles of DOCS-TABLE-001 are Word table styles by name.
+
+### DOCS-FILE-013: Pictures
+
+An inline picture is a `w:drawing` with its size in EMUs (12,700 per point) and its alternative
+text in `wp:docPr`'s `descr`. Its bytes are in `word/media/`, of their image content type, linked
+from the part containing the drawing. Reading it restores its format, bytes, size and alt text.
+
+### DOCS-FILE-014: Links
+
+Linked runs are in a `w:hyperlink` with their marks. A web or mail address is an external
+relationship of the part containing the link; a place in the document is a bookmark and anchor.
+Reading restores the link, with an anchor naming the imported paragraph.
+
+### DOCS-FILE-015: Headers and footers
+
+A header or footer has its own part (`word/header1.xml`, `word/footer1.xml`) and a default
+`w:headerReference` or `w:footerReference` in the section. Reading follows the last section's
+default references. Paragraphs there keep their formatting, lists, links and objects as in the body.
+
+### DOCS-FILE-016: Page numbers and cell values
+
+Page and pages objects are Word fields `PAGE` and `NUMPAGES`. A simple or complex field of
+either kind reads as one marked object. A cell object is written as the cell's current display
+text and reads as ordinary formatted text.
+
+### DOCS-FILE-017: Footnotes and endnotes
+
+A note reference names a note in `word/footnotes.xml` or `word/endnotes.xml` by its Word ID.
+Reading joins each reference to its note's paragraphs; separator entries are omitted. Footnotes
+are numbered in decimal, endnotes in lower-case Roman, in reference order as DOCS-OBJECT-002.
+
+### DOCS-FILE-018: Page setup and page breaks
+
+A paragraph's page break is `w:pageBreakBefore`. The last section's `w:pgSz` and `w:pgMar` keep
+the page size, orientation, margins and header and footer distances. A page border is four equal
+edges in `w:pgBorders`, measured from the page, its width in eighths of a point and offset in
+points. Page colour is `w:background` on the document, with `w:displayBackgroundShape` in settings.
+
+### DOCS-FILE-019: Table of contents
+
+A table of contents is a Word field (`TOC \o "1-3"` for three levels), with the headings it
+lists as its cached text. Reading the field restores one toc block at that position with its
+level limit. Its entries are derived from the headings, including after an edit.
+
+### DOCS-FILE-020: What is kept and what is counted
+
+DOCS-FILE-005 to 009 now read blocks, header, footer and notes as DOCS-BLOCK-001. IDs are
+assigned on import and references follow the new IDs. Supported tables, pictures, links,
+notes, headers, footers and paragraph page breaks do not count in `leftOut`. A table where only
+paragraphs fit keeps its cell text and counts once. Floating or unsupported drawings, unresolved
+note references, unsupported links (text kept), and unused first-page, even-page or section
+headers and footers count in their existing categories. Other omissions count as DOCS-FILE-008.
