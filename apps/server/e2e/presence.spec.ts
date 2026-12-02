@@ -1,15 +1,15 @@
 // Presence through the real Worker (`wrangler dev`), its rooms passing it on (decision 0018): two
-// browsers with one file of the server's open see where the other is, and Claude, an agent with
-// an agent link, is seen where its tools read and write.
+// browsers with one file of the server's open see where the other is, and Claude, an agent
+// connected with OAuth, is seen where its scripts open the file and where they write.
 //
 // The marks are a picture of where the others are, kept out of the accessibility tree on purpose
 // (`aria-hidden`: a screen reader would read them out at every move), so they cannot be found by
 // role: the names by their text, the outlines, the pointer and the dots by the app's classes.
 
-import type { Client } from '@modelcontextprotocol/client';
 import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+import { inFile, runOk } from './run.ts';
 
 const VIEW = { width: 1512, height: 806 };
 
@@ -75,15 +75,6 @@ async function around(mark: Locator, from: Locator, to: Locator) {
     near(box.x + box.width, last.x + last.width) &&
     near(box.y + box.height, last.y + last.height)
   );
-}
-
-function text(result: Awaited<ReturnType<Client['callTool']>>): string {
-  return (result.content as { text: string }[]).map((part) => part.text).join('');
-}
-
-async function call(client: Client, name: string, args: Record<string, unknown>) {
-  const result = await client.callTool({ name, arguments: args });
-  expect(result.isError, text(result)).toBeFalsy();
 }
 
 test.use({ viewport: VIEW });
@@ -192,26 +183,22 @@ test('people and Claude on one file see where each other is', async ({
   await expect(robin).toHaveCount(1);
 
   // Claude, signed in with OAuth as claude.ai's connector is, its code going back to claude.ai:
-  // Claude's for sure, so drawn with its mark. Where it reads, outlined dashed; where it writes,
-  // solid, on the cells it changed; on another sheet, only a dot on its tab.
+  // Claude's for sure, so drawn with its mark. Where its script opened the file (the first tab's
+  // top-left), outlined dashed; where it writes, solid, on the cells it changed; on another
+  // sheet, only a dot on its tab.
   const files = await page.request.get('/api/files');
   const { files: list } = (await files.json()) as { files: { id: string; name: string }[] };
-  const file = list.find((f) => f.name === 'Untitled spreadsheet')?.id;
+  const file = list.find((f) => f.name === 'Untitled spreadsheet')?.id ?? '';
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
-  await call(claude, 'read_range', { file, sheet: 'Sheet1', range: 'B2:D4' });
+  await runOk(claude, inFile(file, "return wb.range('Sheet1!B2:D4').values;"));
   const read = outlines(page, 'read');
   await expect(read).toHaveCount(1);
-  await expect.poll(() => around(read, cell(page, 'B2'), cell(page, 'D4'))).toBe(true);
+  await expect.poll(() => around(read, cell(page, 'A1'), cell(page, 'A1'))).toBe(true);
   await expect(grid(page).getByText('Claude', { exact: true })).toBeVisible();
   await expect(grid(page).locator('.presence-pointer-name[data-brand="claude"] svg')).toBeVisible();
   await expect(outlines(guest.page, 'read')).toHaveCount(1);
 
-  await call(claude, 'set_values', {
-    file,
-    sheet: 'Sheet1',
-    anchor: 'E1',
-    values: [['Q4'], [170]],
-  });
+  await runOk(claude, inFile(file, "wb.range('Sheet1!E1').setValues([['Q4'], [170]]);"));
   await expect(cell(page, 'E2')).toHaveText('170');
   const write = outlines(page, 'write');
   await expect(write).toHaveCount(1);
@@ -221,7 +208,7 @@ test('people and Claude on one file see where each other is', async ({
   await expect(write).toHaveCSS('opacity', '0');
   await expect(grid(page).getByText('Claude', { exact: true })).toBeVisible();
 
-  await call(claude, 'read_range', { file, sheet: 'Sheet2', range: 'A1:B2' });
+  await runOk(claude, inFile(file, "wb.range('Sheet2!A1:B2').setValues([[1, 2], [3, 4]]);"));
   await expect(dots(page, 'Sheet2')).toHaveCount(1);
   await expect(grid(page).locator('.presence-outline:not([data-kind="person"])')).toHaveCount(0);
   await expect(grid(page).getByText('Claude', { exact: true })).toHaveCount(0);

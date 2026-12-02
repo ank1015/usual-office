@@ -1,7 +1,8 @@
 // A STAND-IN for `@usual-office/sdk` (packages/sdk), which is being built beside this: the same
 // exports, as the SDK's contract with the server gives them, doing a small part of the API
 // (`packages/sdk/api.d.ts`): workbooks' tabs, a range's values and formulas, writing values,
-// adding sheets and pages, a page's HTML, and `workbook.ops`. Enough for `run` and its tests.
+// adding sheets and pages, a page's HTML (with its elements' IDs, which the SDK's leaves out) and
+// comments, and `workbook.ops`. Enough for `run` and its tests.
 // When the SDK is merged, its importers import '@usual-office/sdk' instead, and this file goes
 // (with src/mcp/ops.ts, whose checking the SDK does).
 
@@ -94,6 +95,15 @@ export const clientSource = String.raw`globalThis.__usual = {
       ...tab,
       get html() { return call('page.html', [wb.id, tab.id]); },
       setHtml: (html) => call('page.setHtml', [wb.id, tab.id, html]),
+      editHtml: (oldText, newText, options = {}) =>
+        call('page.editHtml', [wb.id, tab.id, oldText, newText, options.all === true]),
+      get comments() {
+        return call('page.comments', [wb.id, tab.id]).map((thread) => ({
+          ...thread,
+          reply: (text) => call('thread.reply', [wb.id, thread.id, text]),
+          resolve: () => call('thread.resolve', [wb.id, thread.id]),
+        }));
+      },
       toJSON: () => ({ name: tab.name, kind: 'page' }),
     });
     const tabOf = (wb, tab) => (tab.kind === 'sheet' ? sheetOf(wb, tab) : pageOf(wb, tab));
@@ -116,6 +126,9 @@ export const clientSource = String.raw`globalThis.__usual = {
           return rangeOf(wb, at.tab, at.address);
         },
         describe: () => call('workbook.describe', [id]),
+        get allowedSites() { return call('workbook.allowedSites', [id]); },
+        allowSite: (site) => call('workbook.ops', [id, [{ type: 'allowDomain', domain: site }]]),
+        removeSite: (site) => call('workbook.ops', [id, [{ type: 'removeDomain', domain: site }]]),
         ops: (operations) => call('workbook.ops', [id, operations]),
         toJSON: () => meta,
       };
@@ -264,6 +277,8 @@ export class ScriptHost {
           .replaceAll("''", "'");
         return { tab: tab(name, 'sheet'), address: address.slice(bang + 1) };
       }
+      case 'workbook.allowedSites':
+        return workbook.allowedDomains();
       case 'workbook.describe':
         return {
           name: opened.meta.name,
@@ -351,6 +366,46 @@ export class ScriptHost {
           { type: 'setPage', sheet: tab(String(args[1]), 'page').id, html: String(args[2]) },
         ]);
         return { sites: [] };
+      case 'page.editHtml': {
+        const page = tab(String(args[1]), 'page');
+        const html = workbook.page(page.id).html;
+        const [oldText, newText] = [String(args[2]), String(args[3])];
+        const count = html.split(oldText).length - 1;
+        if (count === 0) throw new Error('That text is not in the page.');
+        if (count > 1 && args[4] !== true) {
+          throw new Error(
+            `That text is in the page ${count} times: give more of it, or { all: true }.`,
+          );
+        }
+        change([{ type: 'setPage', sheet: page.id, html: html.replaceAll(oldText, newText) }]);
+        return { sites: [] };
+      }
+      case 'page.comments':
+        return workbook.comments(tab(String(args[1]), 'page').id).map((thread) => ({
+          id: thread.id,
+          at: thread.element ?? '',
+          resolved: thread.resolved,
+          messages: thread.messages.map((message) => ({
+            author: message.author,
+            text: message.text,
+            time: new Date(message.at).toISOString(),
+          })),
+        }));
+      case 'thread.reply':
+        change([
+          {
+            type: 'replyComment',
+            thread: String(args[1]),
+            id: this.#newId(),
+            author: this.#author.name,
+            text: String(args[2]),
+            at: this.#now(),
+          },
+        ]);
+        return undefined;
+      case 'thread.resolve':
+        change([{ type: 'resolveThread', thread: String(args[1]), resolved: true }]);
+        return undefined;
       default:
         throw new Error(`The API has no "${method}" (yet).`);
     }

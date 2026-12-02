@@ -1,11 +1,12 @@
 // Editing a page as it is shown, with others (spec/pages/editing.md, PAGES-EDIT-006 and 007),
-// through the real Worker (`wrangler dev`): the owner makes a heading bold in Edit mode while
-// Claude, which read the page before, writes it again; both stay. A second browser sees which
-// element the owner has selected.
+// through the real Worker (`wrangler dev`): the owner makes a heading bold in Edit mode, and
+// Claude, which read the page before, changes a piece of it (`editHtml`, by a script); both stay.
+// A second browser sees which element the owner has selected.
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+import { inFile, runOk } from './run.ts';
 
 const VIEW = { width: 1512, height: 806 };
 test.use({ viewport: VIEW });
@@ -53,7 +54,7 @@ const frameOf = (page: Page) => page.frameLocator('iframe[title="Report"]');
 const button = (page: Page, name: string) =>
   page.getByRole('tabpanel').getByRole('button', { name, exact: true });
 
-test("a person's edit and Claude's page written at the same time both stay; others see what is selected", async ({
+test("a person's edit and Claude's change to a page both stay; others see what is selected", async ({
   page,
   browser,
   baseURL,
@@ -62,22 +63,21 @@ test("a person's edit and Claude's page written at the same time both stay; othe
   await serverFile(page, email);
   const files = await page.request.get('/api/files');
   const { files: list } = (await files.json()) as { files: { id: string }[] };
-  const file = list[0]?.id;
+  const file = list[0]?.id ?? '';
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const result = await claude.callTool({ name, arguments: { file, ...args } });
-    expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
-    const [content] = result.content as { text: string }[];
-    return JSON.parse(content?.text ?? '{}') as Record<string, unknown>;
-  };
-  await call('write_page', { page: 'Report', html: '<h1>Revenue</h1><p>Figures</p>' });
+  await runOk(
+    claude,
+    inFile(file, "wb.addPage('Report', { html: '<h1>Revenue</h1><p>Figures</p>' });"),
+  );
 
   await tabOf(page, 'Report').click({ position: { x: 24, y: 8 } });
   const heading = frameOf(page).getByRole('heading', { name: 'Revenue' });
   await expect(heading).toBeVisible();
 
-  // Claude reads the page; the owner makes its heading bold before Claude writes it again.
-  const read = await call('read_page', { page: 'Report' });
+  // Claude reads the page; the owner makes its heading bold before Claude changes it.
+  expect(await runOk(claude, inFile(file, "return wb.page('Report').html;"))).toMatchObject({
+    result: expect.stringContaining('<p'),
+  });
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await button(page, 'Edit Page').click();
   await heading.click();
@@ -106,11 +106,8 @@ test("a person's edit and Claude's page written at the same time both stay; othe
   await tabOf(other.page, 'Report').click({ position: { x: 24, y: 8 } });
   await expect(frameOf(other.page).getByText(email.slice(0, email.indexOf('@')))).toBeVisible();
 
-  await call('write_page', {
-    page: 'Report',
-    version: read['version'],
-    html: '<h1 data-uid="u1">Revenue</h1><p data-uid="u2">New figures</p>',
-  });
+  // Claude changes one piece of the page: the rest, the owner's bold among it, stays.
+  await runOk(claude, inFile(file, "wb.page('Report').editHtml('Figures', 'New figures');"));
   await expect(frameOf(page).getByText('New figures')).toBeVisible();
   await expect(heading).toHaveCSS('font-weight', bolded);
   await expect(frameOf(other.page).getByText('New figures')).toBeVisible();

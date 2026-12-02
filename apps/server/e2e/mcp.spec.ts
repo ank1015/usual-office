@@ -1,7 +1,11 @@
-// An agent on the real Worker (`wrangler dev`, a fresh local D1, workbooks in memory): the MCP
-// SDK's client connects to /mcp as Claude would, is sent to sign in, and the person signs in with
-// their code and allows it in the browser; the agent then works on a workbook, and the person
-// stops it from Connected agents in the account menu. And an agent with an agent link.
+// An agent on the real Worker (`wrangler dev`, a fresh local D1, workbooks in their rooms): the
+// MCP SDK's client connects to /mcp as Claude would, is sent to sign in, and the person signs in
+// with their code and allows it in the browser; the agent then works on a workbook by running
+// scripts, and the person stops it from Connected agents in the account menu. An agent with an
+// agent link. And an agent's change, made by a script, seen at once in the file a person has open.
+//
+// The scripts use the scripts' API (packages/sdk/api.d.ts); until the SDK is merged, the server
+// runs them with its stand-in (src/mcp/sdk.ts), which has the part of the API they use.
 
 import {
   Client,
@@ -12,6 +16,9 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { expect, type Page, test } from '@playwright/test';
+
+import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
+import { inFile, run, runOk } from './run.ts';
 
 /** Where the agent's sign-in comes back: the browser's request there is caught, not served. */
 const REDIRECT = 'http://127.0.0.1:43219/callback';
@@ -66,16 +73,6 @@ class Agent implements OAuthClientProvider {
   }
 }
 
-function text(result: Awaited<ReturnType<Client['callTool']>>): string {
-  return (result.content as { text: string }[]).map((part) => part.text).join('');
-}
-
-async function json(client: Client, name: string, args: Record<string, unknown> = {}) {
-  const result = await client.callTool({ name, arguments: args });
-  expect(result.isError, text(result)).toBeFalsy();
-  return JSON.parse(text(result)) as Record<string, unknown>;
-}
-
 /** Signs in on the page shown, with the code the test hook gives back. */
 async function signIn(page: Page, email: string) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
@@ -125,48 +122,66 @@ test('an agent signs in for a person, works on a workbook, and is stopped by the
   // Signed in, it works on a workbook of the person's.
   const client = new Client({ name: 'test-agent', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { authProvider: agent }));
-  const { file } = (await json(client, 'create_file', { name: 'Budget' })) as {
-    file: { id: string };
-  };
-  await json(client, 'set_values', {
-    file: file.id,
-    anchor: 'A1',
-    values: [
-      ['Rent', 1200],
-      ['Food', 300],
-      ['Total', '=SUM(B1:B2)'],
-    ],
+  const made = await runOk(
+    client,
+    `const wb = await workbooks.create({ name: 'Budget' });
+     wb.sheet('Sheet1').range('A1').setValues([['Rent', 1200], ['Food', 300], ['Total', '=SUM(B1:B2)']]);
+     return wb.id;`,
+  );
+  const file = made.result as string;
+  expect(made.workbooks).toEqual([
+    {
+      name: 'Budget',
+      link: `${new URL(baseURL ?? '').origin}/#/sheet/${file}`,
+      change: { placed: true, version: 1 },
+    },
+  ]);
+  expect(
+    await runOk(
+      client,
+      inFile(
+        file,
+        "const total = wb.sheet('Sheet1').range('A3:B3');\nreturn [total.values, total.formulas];",
+      ),
+    ),
+  ).toMatchObject({ result: [[['Total', 1500]], [['Total', '=SUM(B1:B2)']]] });
+  // A script that throws sends nothing.
+  const thrown = await run(
+    client,
+    inFile(
+      file,
+      "wb.sheet('Sheet1').range('B1').setValues([[0]]);\nthrow new Error('Changed my mind');",
+    ),
+  );
+  expect(thrown).toMatchObject({
+    isError: true,
+    error: { message: 'Error: Changed my mind', line: 3 },
   });
-  expect(await json(client, 'read_range', { file: file.id, range: 'A3:B3' })).toEqual({
-    sheet: 'Sheet1',
-    range: 'A3:B3',
-    values: [['Total', 1500]],
-    formulas: [[null, '=SUM(B1:B2)']],
+  expect(
+    await runOk(client, inFile(file, "return wb.sheet('Sheet1').range('B1').values;")),
+  ).toMatchObject({
+    result: [[1200]],
   });
-  const refused = await client.callTool({
-    name: 'apply_operations',
-    arguments: { file: file.id, operations: [{ type: 'removeSheet', sheet: 'Sheet1' }] },
-  });
-  expect(refused.isError).toBe(true);
-  expect(text(refused)).toMatch(/^The change was refused, and nothing was changed: /);
 
   // An agent link the owner makes works in any client, as its bearer token; to view, it only reads.
-  const made = await page.request.post('/api/agent-links/create', {
-    data: { file: file.id, role: 'view', label: 'Reader' },
+  const link = await page.request.post('/api/agent-links/create', {
+    data: { file, role: 'view', label: 'Reader' },
   });
-  const { token } = (await made.json()) as { token: string };
+  const { token } = (await link.json()) as { token: string };
   const reader = new Client({ name: 'reader', version: '1.0.0' });
   await reader.connect(
     new StreamableHTTPClientTransport(endpoint, { authProvider: { token: async () => token } }),
   );
-  expect(await json(reader, 'list_files')).toMatchObject({
-    files: [{ id: file.id, role: 'view' }],
+  expect(
+    await runOk(reader, 'return (await workbooks.list()).map((f) => [f.id, f.access]);'),
+  ).toMatchObject({
+    result: [[file, 'view']],
   });
-  const write = await reader.callTool({
-    name: 'set_values',
-    arguments: { file: file.id, anchor: 'B1', values: [[0]] },
+  const write = await run(reader, inFile(file, "wb.sheet('Sheet1').range('B1').setValues([[0]]);"));
+  expect(write).toMatchObject({
+    isError: true,
+    error: { message: 'Error: This agent may only view "Budget": it cannot change it.', line: 2 },
   });
-  expect(text(write)).toBe('This agent may only view "Budget": it cannot change it.');
 
   // The person stops it, from the account menu.
   await page.goto('/');
@@ -181,7 +196,7 @@ test('an agent signs in for a person, works on a workbook, and is stopped by the
   await expect(list.getByRole('listitem')).toContainText('Test agent');
   await dialog.getByRole('button', { name: 'Revoke Test agent' }).click();
   await expect(dialog.getByText('No agents are connected.')).toBeVisible();
-  await expect(json(client, 'list_files')).rejects.toThrow();
+  await expect(run(client, 'return 1;')).rejects.toThrow();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 });
@@ -204,4 +219,58 @@ test('Deny sends the agent back with nothing', async ({ page, baseURL }) => {
   const query = new URL(back.url()).searchParams;
   expect(query.get('error')).toBe('access_denied');
   expect(query.get('code')).toBeNull();
+});
+
+/** Signs in through the app's dialog, with the code the test hook gives. */
+async function signInHere(page: Page, email: string) {
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in' });
+  await dialog.getByRole('textbox', { name: 'Email' }).fill(email);
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/auth/start')),
+    dialog.getByRole('button', { name: 'Next' }).click(),
+  ]);
+  const { code } = (await response.json()) as { code: string };
+  const enter = page.getByRole('dialog', { name: 'Enter code' });
+  await enter.getByRole('textbox', { name: /^Code sent to/ }).fill(code);
+  await enter.getByRole('button', { name: 'Sign in' }).click();
+  await expect(enter).toBeHidden();
+}
+
+test("an agent's script changes a file a person has open, seen at once", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  const email = `run-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await page.keyboard.type('Rent');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('1200\n');
+  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await signInHere(page, email);
+  const backup = page.getByRole('dialog', { name: 'Back up your files' });
+  await backup.getByRole('button', { name: 'Back up' }).click();
+  await expect(backup).toBeHidden();
+  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  const cell = (address: string) => page.getByRole('gridcell', { name: address, exact: true });
+  await expect(cell('B1')).toHaveText('1200');
+
+  const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
+  const answer = await runOk(
+    claude,
+    `const [file] = await workbooks.list({ query: 'untitled' });
+     const wb = await workbooks.open(file.id);
+     const sheet = wb.sheet('Sheet1');
+     const rent = sheet.range('B1').values[0][0];
+     sheet.range('A2').setValues([['Rent, a year', '=B1*12']]);
+     return rent;`,
+  );
+  expect(answer).toMatchObject({ result: 1200, workbooks: [{ change: { placed: true } }] });
+  await expect(cell('A2')).toHaveText('Rent, a year');
+  await expect(cell('B2')).toHaveText('14400');
+  await claude.close();
 });
