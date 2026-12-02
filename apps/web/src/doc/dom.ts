@@ -224,32 +224,29 @@ export function lineBounds(piece: HTMLElement, scale: number): number[] {
   return bounds;
 }
 
-/** Each line's height of a paragraph drawn in these pieces, in CSS pixels. */
-export function lineHeights(pieces: readonly HTMLElement[], scale: number): number[] {
+/** Screen bounds are valid for this drawing only. Index the pieces by their cumulative
+ * line counts so each page break searches only the piece containing that line. */
+export function measureLines(pieces: readonly HTMLElement[], scale: number) {
   const heights: number[] = [];
-  for (const piece of pieces) {
+  const measured = pieces.map((piece) => {
+    const first = heights.length;
     const bounds = lineBounds(piece, scale);
     for (let i = 1; i < bounds.length; i++) {
       heights.push(((bounds[i] ?? 0) - (bounds[i - 1] ?? 0)) / scale);
     }
-  }
-  return heights;
-}
-
-/** The offset in its paragraph's text where line `line` (from 0) of these pieces starts. */
-export function lineStart(
-  pieces: readonly HTMLElement[],
-  line: number,
-  scale: number,
-): number | undefined {
-  let first = 0;
-  for (const piece of pieces) {
-    const bounds = lineBounds(piece, scale);
-    const count = bounds.length - 1;
-    if (line >= first + count) {
-      first += count;
-      continue;
+    return { first, piece, bounds };
+  });
+  function start(line: number): number | undefined {
+    let left = 0;
+    let right = measured.length;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      if ((measured[mid]?.first ?? 0) <= line) left = mid + 1;
+      else right = mid;
     }
+    const found = measured[left - 1];
+    if (found === undefined || line >= heights.length) return undefined;
+    const { piece, first, bounds } = found;
     const local = line - first;
     if (local === 0) return numberOf(piece, 'from');
     const below = bounds[local] ?? 0;
@@ -282,7 +279,7 @@ export function lineStart(
     }
     return undefined;
   }
-  return undefined;
+  return { heights, start };
 }
 
 /** The boxes of the text from one place to another, or its caret's, on screen. */

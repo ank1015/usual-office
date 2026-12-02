@@ -4,7 +4,8 @@
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
 import { type CSSProperties, memo } from 'react';
 
-import { lengthOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { textOf, type Place, runsIn, shownParagraph } from './model.ts';
+import { cssFontName } from './font.ts';
 import { pixels } from './pages.ts';
 
 /** A line's height in Calibri, of its size: Word's single line spacing. */
@@ -12,7 +13,7 @@ const LINE = 1.22;
 
 /** A font as CSS names it, with what has its metrics where it is not installed. */
 export function fontFamily(font: string): string {
-  const name = `"${font.replace(/["\\]/g, '')}"`;
+  const name = cssFontName(font);
   return font.startsWith('Calibri') ? `${name}, Carlito, sans-serif` : `${name}, sans-serif`;
 }
 
@@ -107,16 +108,25 @@ export const Piece = memo(
 /** Where each paragraph's pieces start in its text, from the pages' layout. */
 export type PieceAt = { from: number; margin: number; page: number };
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
-export type PageLayout = { pieces: Pieces; pages: number };
+export type PageLayout = { pieces: Pieces; pages: number; splitText: ReadonlyMap<string, string> };
 
 const ONE_PIECE: readonly PieceAt[] = [{ from: 0, margin: 0, page: 0 }];
 
 /** The pieces of each paragraph as drawn: its text between where each starts. */
-export function piecesOf(paragraph: Paragraph, pieces: Pieces) {
-  const at = pieces.get(paragraph.id) ?? ONE_PIECE;
-  const length = lengthOf(paragraph);
-  // A piece starting past the text (it got shorter) is dropped until laid out again.
-  const kept = at.filter((p, i) => i === 0 || (p.from > 0 && p.from < length));
+export function piecesOf(paragraph: Paragraph, layout: PageLayout) {
+  const at = layout.pieces.get(paragraph.id) ?? ONE_PIECE;
+  const text = textOf(paragraph);
+  const length = text.length;
+  // A changed paragraph must wrap as a whole before the browser measures its new lines.
+  const current = layout.splitText.get(paragraph.id) === text;
+  const kept = at.filter(
+    (p, i) =>
+      i === 0 ||
+      (current &&
+        p.from > 0 &&
+        p.from < length &&
+        !(text.charCodeAt(p.from) >= 0xdc00 && text.charCodeAt(p.from) <= 0xdfff)),
+  );
   return kept.map((piece, i) => ({
     ...piece,
     from: i === 0 ? 0 : piece.from,

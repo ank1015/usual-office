@@ -7,6 +7,7 @@
 
 import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
+import { cssFontName } from './font.ts';
 import { deleteRange, type Edit, settingsOf } from './edits.ts';
 import {
   caretAt,
@@ -52,13 +53,12 @@ const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;
 function runHtml(run: Run, style: DocStyle): string {
   let html = escapeText(run.text);
   const css: string[] = [];
-  if (run.font !== undefined)
-    css.push(`font-family:${JSON.stringify(run.font).replace(/"/g, "'")}`);
+  if (run.font !== undefined) css.push(`font-family:${cssFontName(run.font)}`);
   css.push(`font-size:${run.size ?? style.size}pt`);
   const color = run.color ?? style.color;
   if (color.toUpperCase() !== '#000000') css.push(`color:${color}`);
   if (run.highlight !== undefined) css.push(`background-color:${run.highlight}`);
-  html = `<span style="${css.join(';')}">${html}</span>`;
+  html = `<span style="${escapeAttribute(css.join(';'))}">${html}</span>`;
   if (run.script === 'sub') html = `<sub>${html}</sub>`;
   if (run.script === 'super') html = `<sup>${html}</sup>`;
   if (run.strike ?? false) html = `<s>${html}</s>`;
@@ -176,18 +176,13 @@ export function paste(
       const { text: raw, ...marks } = run;
       const text = cleanText(raw);
       if (text === '') continue;
-      const own = exact
-        ? marks
-        : Object.keys(marks).length > 0
-          ? { ...caretMarks, ...marks }
-          : undefined;
       ops.push({
         type: 'insertText',
         sheet,
         paragraph,
         at: place,
         text,
-        ...(own === undefined ? {} : { marks: own }),
+        marks: exact ? marks : { ...caretMarks, ...marks },
       });
       place += text.length;
     }

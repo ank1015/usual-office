@@ -8,7 +8,6 @@ import type { Indent } from './ruler.ts';
 
 import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
 import type { RefObject } from 'react';
-import { flushSync } from 'react-dom';
 
 import type { Editor } from '../sheet/editor.tsx';
 import { IS_MAC } from '../sheet/ribbon/menu.tsx';
@@ -25,8 +24,7 @@ import {
 import { type DocFinder, docView, setDocView } from './docState.ts';
 import {
   domOf,
-  lineHeights,
-  lineStart,
+  measureLines,
   piecesById,
   placeAtPoint,
   readSelection,
@@ -86,7 +84,7 @@ const MOST_LAYOUTS = 6;
 export type Host = {
   setLayout: (layout: PageLayout) => void;
   /** While a keyboard composes, what is drawn stays as it was: the browser draws in it. */
-  setFrozen: (doc: Doc | undefined) => void;
+  setFrozen: (index: DocIndex | undefined) => void;
   /** Draws a paragraph again from scratch (after a keyboard composed in it). */
   redraw: (paragraph: string) => void;
   /** Lays the pages out again. */
@@ -95,11 +93,9 @@ export type Host = {
 
 /** What the component draws with, as it last drew it. */
 export type Drawn = {
-  editor: Editor;
-  index: DocIndex | undefined;
+  editor: Pick<Editor, 'sheet' | 'workbook' | 'apply' | 'undo' | 'redo'>;
+  liveIndex: DocIndex | undefined;
   styles: Styles;
-  layout: PageLayout;
-  scale: number;
   page: DocPage | undefined;
 };
 
@@ -120,6 +116,9 @@ const pendingAt = (at: DocSelection): MarkChanges | undefined => {
   return pending !== undefined && samePlace(pending.place, at.focus) ? pending.marks : undefined;
 };
 
+const sameSelection = (a: DocSelection | undefined, b: DocSelection) =>
+  a !== undefined && samePlace(a.anchor, b.anchor) && samePlace(a.focus, b.focus);
+
 const keptSelection = () => docView().selection;
 
 export class DocController {
@@ -130,7 +129,8 @@ export class DocController {
   #stale = false;
   #composing: { selection: DocSelection; paragraph: string } | undefined;
   /** The undo group typing goes in: a word at a time (DOCS-EDIT-005). */
-  #typing: { id: number; caret: Place | undefined } = { id: 0, caret: undefined };
+  #typing: { id: string; caret: Place } | undefined;
+  #clipboardVersion = 0;
   /** Asked to show the caret, after a change or a move by the keys. */
   #reveal = false;
   /**
@@ -151,26 +151,33 @@ export class DocController {
     const wrapped: Record<string, unknown> = {};
     for (const key of Object.keys(actions) as (keyof DocTextActions)[]) {
       wrapped[key] = (...args: unknown[]) => {
-        (actions[key] as (...a: unknown[]) => void)(...args);
+        const result = (actions[key] as (...a: unknown[]) => void | Promise<void>)(...args);
         if (key !== 'paste') this.focusText();
+        return result;
       };
     }
     this.actions = wrapped as DocTextActions;
   }
 
-  get #editor(): Editor | undefined {
+  get #editor(): Drawn['editor'] | undefined {
     return this.#drawn?.editor;
   }
 
   /** What was drawn, after each drawing. */
   update(drawn: Drawn) {
+    if (drawn.liveIndex !== this.#drawn?.liveIndex) {
+      this.#clipboardVersion++;
+      for (const id of this.#measures.keys()) {
+        if (!drawn.liveIndex?.has(id)) this.#measures.delete(id);
+      }
+    }
     this.#drawn = drawn;
     this.#stale = false;
   }
 
   /** The document as it is now. */
   #current(): DocIndex | undefined {
-    if (!this.#stale) return this.#drawn?.index;
+    if (!this.#stale) return this.#drawn?.liveIndex;
     const editor = this.#editor;
     const read = editor === undefined ? undefined : readDoc(editor);
     return read === undefined ? undefined : new DocIndex(read);
@@ -184,6 +191,8 @@ export class DocController {
     if (root !== null && !this.#stale && document.activeElement === root) {
       const dom = readSelection(root);
       if (dom !== undefined && index.has(dom.anchor.paragraph) && index.has(dom.focus.paragraph)) {
+        // Native selectionchange may coalesce two moves. Record the position seen by each key.
+        if (!sameSelection(keptSelection(), dom)) this.#keep(dom);
         return dom;
       }
     }
@@ -195,6 +204,10 @@ export class DocController {
   }
 
   #keep(next: DocSelection, reveal = false) {
+    if (!sameSelection(keptSelection(), next)) {
+      this.#typing = undefined;
+      this.#clipboardVersion++;
+    }
     const { pending } = docView();
     setDocView({
       selection: next,
@@ -216,7 +229,8 @@ export class DocController {
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
     if (!editor.apply(edit.ops, group === undefined ? undefined : { group })) return false;
     this.#stale = true;
-    if (group === undefined) this.#typing = { id: this.#typing.id + 1, caret: undefined };
+    this.#clipboardVersion++;
+    this.#typing = undefined;
     this.#keep(edit.selection, true);
     return true;
   }
@@ -244,63 +258,101 @@ export class DocController {
     const pending = collapsed(at) ? pendingAt(at) : undefined;
     const chosen =
       pending === undefined ? undefined : withPending(marksAt(paragraph, start.at), pending);
-    const group = this.#typing;
-    if (!collapsed(at) || group.caret === undefined || !samePlace(group.caret, start)) {
-      group.id += 1;
-    }
+    const group =
+      collapsed(at) && this.#typing !== undefined && samePlace(this.#typing.caret, start)
+        ? this.#typing.id
+        : `type:${crypto.randomUUID()}`;
     const edit = typeText(index, sheet, at, text, chosen);
-    if (edit === undefined || !this.#perform(edit, `type:${group.id}`)) return;
-    group.caret = edit.selection.focus;
+    if (edit === undefined || !this.#perform(edit, group)) return;
     setDocView({ pending: undefined });
-    if (/\s$/.test(text)) {
-      // A space ends the word: what is typed after it is undone apart from it.
-      group.id += 1;
+    if (!/\s$/.test(text)) {
+      this.#typing = { id: group, caret: edit.selection.focus };
+    } else {
       const after = this.#current();
       const list = after === undefined ? undefined : autoList(after, sheet, edit.selection.focus);
       if (list !== undefined) this.#perform(list);
     }
   }
 
-  #copy(cut: boolean) {
-    this.#on((index, at, sheet, styles) => {
-      if (collapsed(at)) return;
-      const paragraphs = copied(index, at);
+  /** A clipboard result belongs to the open document and the selection that requested it. */
+  #bookmark(at: DocSelection) {
+    const version = this.#clipboardVersion;
+    const editor = this.#editor;
+    return () => {
+      if (
+        version !== this.#clipboardVersion ||
+        editor?.workbook !== this.#editor?.workbook ||
+        editor?.sheet !== docView().sheet ||
+        this.#root === null
+      )
+        return false;
+      return sameSelection(this.#selection(), at);
+    };
+  }
+
+  async #copy(cut: boolean) {
+    const drawn = this.#drawn;
+    const index = this.#current();
+    const at = this.#selection();
+    if (drawn === undefined || index === undefined || at === undefined || collapsed(at)) return;
+    const current = this.#bookmark(at);
+    const paragraphs = copied(index, at);
+    try {
       const item = new ClipboardItem({
         'text/plain': new Blob([fragmentText(paragraphs)], { type: 'text/plain' }),
-        'text/html': new Blob([fragmentHtml(paragraphs, styles)], { type: 'text/html' }),
+        'text/html': new Blob([fragmentHtml(paragraphs, drawn.styles)], { type: 'text/html' }),
       });
-      void navigator.clipboard?.write([item]).catch(() => undefined);
-      if (cut) this.#perform(deleteSelection(index, sheet, at));
-    });
+      await navigator.clipboard.write([item]);
+    } catch {
+      // The browser did not copy the text, so a cut must leave it in place.
+      return;
+    }
+    if (cut && current()) this.#perform(deleteSelection(index, drawn.editor.sheet, at));
   }
 
   async #pasteFromClipboard(how: 'keep' | 'text') {
-    let html = '';
-    let text = '';
+    const at = this.#selection();
+    if (at === undefined) return;
+    const current = this.#bookmark(at);
+    let html: string | undefined;
+    let text: string | undefined;
     try {
       for (const item of await navigator.clipboard.read()) {
-        if (item.types.includes('text/html')) html = await (await item.getType('text/html')).text();
-        if (item.types.includes('text/plain')) {
+        if (how === 'keep' && item.types.includes('text/html'))
+          html = await (await item.getType('text/html')).text();
+        if (item.types.includes('text/plain'))
           text = await (await item.getType('text/plain')).text();
-        }
       }
     } catch {
       // The clipboard was not given: nothing to paste.
       return;
     }
-    this.#paste(how === 'text' ? '' : html, text);
+    if (!current()) return;
+    this.#paste(html, text);
     this.focusText();
   }
 
-  #paste(html: string, text: string) {
-    const ours = html === '' ? undefined : documentFragment(html);
+  #pasteTransfer(data: DataTransfer, plain = false) {
+    this.#paste(
+      !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined,
+      data.types.includes('text/plain') ? data.getData('text/plain') : undefined,
+    );
+  }
+
+  #paste(html: string | undefined, text: string | undefined) {
+    if (!html && text === undefined) return;
+    const ours = html ? documentFragment(html) : undefined;
     let fragment: Fragment =
       ours !== undefined
         ? { paragraphs: ours, exact: true }
-        : html !== ''
+        : html
           ? { paragraphs: htmlFragment(html), exact: false }
-          : { paragraphs: textFragment(text), exact: false };
-    if (fragment.paragraphs.every((p) => (p.runs ?? []).length === 0) && text !== '') {
+          : { paragraphs: textFragment(text ?? ''), exact: false };
+    if (
+      ours === undefined &&
+      fragment.paragraphs.every((p) => (p.runs ?? []).length === 0) &&
+      text
+    ) {
       fragment = { paragraphs: textFragment(text), exact: false };
     }
     this.#on((index, at, sheet) => this.#perform(paste(index, sheet, at, fragment)));
@@ -316,7 +368,7 @@ export class DocController {
     return {
       undo: () => this.#editor?.undo(),
       redo: () => this.#editor?.redo(),
-      paste: (how) => void this.#pasteFromClipboard(how),
+      paste: (how) => this.#pasteFromClipboard(how),
       cut: () => this.#copy(true),
       copy: () => this.#copy(false),
       setFont: (font) =>
@@ -374,15 +426,7 @@ export class DocController {
     // `selectionchange` comes after the key that opened the pane.
     selection: () => {
       const at = this.#selection();
-      const kept = keptSelection();
-      if (
-        at !== undefined &&
-        (kept === undefined ||
-          !samePlace(kept.anchor, at.anchor) ||
-          !samePlace(kept.focus, at.focus))
-      ) {
-        this.#keep(at);
-      }
+      if (at !== undefined && !sameSelection(keptSelection(), at)) this.#keep(at);
       return at;
     },
   };
@@ -412,7 +456,7 @@ export class DocController {
 
   /** Opened, the caret in its first paragraph (DOCS-TAB-001), the keyboard in the text. */
   open(sheet: string): () => void {
-    const first = this.#drawn?.index?.start();
+    const first = this.#drawn?.liveIndex?.start();
     setDocView({
       sheet,
       selection: first === undefined ? undefined : caretAt(first),
@@ -420,9 +464,11 @@ export class DocController {
       ruler: false,
       reader: false,
     });
-    this.#typing = { id: this.#typing.id + 1, caret: undefined };
+    this.#typing = undefined;
+    this.#clipboardVersion++;
     this.#root?.focus({ preventScroll: true });
-    return () =>
+    return () => {
+      this.#clipboardVersion++;
       setDocView({
         sheet: undefined,
         selection: undefined,
@@ -431,6 +477,7 @@ export class DocController {
         finder: undefined,
         fit: undefined,
       });
+    };
   }
 
   /** Undo and redo put the caret where the change was (DOCS-EDIT-005). */
@@ -438,11 +485,12 @@ export class DocController {
     const editor = this.#editor;
     if (editor === undefined || !ops.some((op) => 'sheet' in op && op.sheet === editor.sheet))
       return;
-    const before = this.#drawn?.index;
+    const before = this.#drawn?.liveIndex;
     const read = readDoc(editor);
     const at = keptSelection();
     this.#stale = true;
-    this.#typing = { id: this.#typing.id + 1, caret: undefined };
+    this.#typing = undefined;
+    this.#clipboardVersion++;
     if (before === undefined || read === undefined || at === undefined) return;
     const next = selectionAfter(before, new DocIndex(read), ops, at);
     if (next !== undefined) this.#keep(next, true);
@@ -455,6 +503,7 @@ export class DocController {
     if (index === undefined || sheet === undefined) return;
     if (!past.some((op) => 'sheet' in op && op.sheet === sheet)) return;
     this.#stale = true;
+    this.#clipboardVersion++;
     this.#restore = true;
     const move = (at: DocSelection) => moveSelection(index, sheet, at, past);
     const at = keptSelection();
@@ -468,8 +517,7 @@ export class DocController {
             : { ...pending, place: move(caretAt(pending.place)).focus },
       });
     }
-    const { caret } = this.#typing;
-    if (caret !== undefined) this.#typing.caret = move(caretAt(caret)).focus;
+    if (this.#typing !== undefined) this.#typing.caret = move(caretAt(this.#typing.caret)).focus;
     const making = this.#composing;
     if (making !== undefined) making.selection = move(making.selection);
   };
@@ -490,6 +538,7 @@ export class DocController {
       [root, 'compositionstart', this.#compositionStart],
       [root, 'compositionend', this.#compositionEnd],
       [root, 'mousedown', this.#tripleClick],
+      [root, 'mouseup', this.#selectionChanged],
       [root, 'dragstart', (e: Event) => e.preventDefault()],
       [root, 'drop', (e: Event) => e.preventDefault()],
       [content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
@@ -501,6 +550,7 @@ export class DocController {
       for (const [target, type, run] of listen)
         target.removeEventListener(type, run as EventListener);
       this.#root = null;
+      this.#clipboardVersion++;
     };
   }
 
@@ -509,9 +559,7 @@ export class DocController {
     if (root === null || this.#composing !== undefined || this.#stale) return;
     const at = readSelection(root);
     if (at === undefined) return;
-    const kept = keptSelection();
-    if (kept !== undefined && samePlace(kept.anchor, at.anchor) && samePlace(kept.focus, at.focus))
-      return;
+    if (sameSelection(keptSelection(), at)) return;
     this.#keep(at);
   };
 
@@ -593,7 +641,7 @@ export class DocController {
         const data = e.dataTransfer;
         if (data === null) return;
         const plain = e.inputType === 'insertFromPasteAsQuotation';
-        this.#paste(plain ? '' : data.getData('text/html'), data.getData('text/plain'));
+        this.#pasteTransfer(data, plain);
         return;
       }
       default:
@@ -625,12 +673,6 @@ export class DocController {
       e.stopPropagation();
     };
 
-    // A keyboard about to compose over a selection: it is taken out first, so that what is
-    // composed goes in its place, in one paragraph.
-    if ((e.key === 'Process' || e.keyCode === 229) && !collapsed(at)) {
-      flushSync(() => this.#perform(deleteSelection(index, sheet, at)));
-      return;
-    }
     if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
       done();
       act.setStyle(`Heading ${e.code.slice(5)}`);
@@ -778,14 +820,19 @@ export class DocController {
   readonly #onPaste = (e: ClipboardEvent) => {
     e.preventDefault();
     const data = e.clipboardData;
-    if (data !== null) this.#paste(data.getData('text/html'), data.getData('text/plain'));
+    if (data !== null) this.#pasteTransfer(data);
   };
 
   readonly #compositionStart = () => {
     const at = this.#selection();
     if (at === undefined) return;
-    this.#composing = { selection: at, paragraph: at.focus.paragraph };
-    this.#host.setFrozen(this.#drawn?.index?.doc);
+    this.#clipboardVersion++;
+    const start = this.#current()?.ordered(at).start;
+    if (start === undefined) return;
+    this.#composing = { selection: at, paragraph: start.paragraph };
+    // Give the IME one insertion point so its transient DOM edits stay in one piece.
+    if (!collapsed(at) && this.#root !== null) writeSelection(this.#root, caretAt(start));
+    this.#host.setFrozen(this.#current());
   };
 
   readonly #compositionEnd = (e: CompositionEvent) => {
@@ -797,6 +844,7 @@ export class DocController {
     this.#host.redraw(making.paragraph);
     this.#stale = true;
     if (e.data !== '') this.#type(e.data, making.selection);
+    else this.#keep(making.selection, true);
   };
 
   /** A triple click selects the paragraph (DOCS-EDIT-002), not only its piece on this page. */
@@ -864,11 +912,20 @@ export class DocController {
     // Print hides the editor. Keep its last layout until the text can be measured again.
     if (root.getClientRects().length === 0) return;
     const pieces = piecesById(root);
+    const geometry = new Map<string, ReturnType<typeof measureLines>>();
+    function linesOf(id: string) {
+      let lines = geometry.get(id);
+      if (lines === undefined) {
+        lines = measureLines(pieces.get(id) ?? [], scale);
+        geometry.set(id, lines);
+      }
+      return lines;
+    }
     const measured = index.paragraphs.map((paragraph) => {
       const json = JSON.stringify(paragraph);
       let measure = this.#measures.get(paragraph.id);
       if (measure === undefined || measure.json !== json) {
-        const lines = lineHeights(pieces.get(paragraph.id) ?? [], scale);
+        const lines = linesOf(paragraph.id).heights;
         measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
         this.#measures.set(paragraph.id, measure);
       }
@@ -885,6 +942,7 @@ export class DocController {
     const laid = paginate(measured, height, pixels(page.height) + PAGE_GAP);
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
+    const splitText = new Map<string, string>();
     for (const [id, at] of laid.pieces) {
       const measure = this.#measures.get(id);
       const mine: PieceAt[] = [];
@@ -895,15 +953,17 @@ export class DocController {
         }
         let from = measure?.starts.get(piece.line);
         if (from === undefined && measure?.starts.has(piece.line) !== true) {
-          from = lineStart(pieces.get(id) ?? [], piece.line, scale);
+          from = linesOf(id).start(piece.line);
           measure?.starts.set(piece.line, from);
         }
         if (from !== undefined && from > 0)
           mine.push({ from, margin: piece.margin, page: piece.page });
       }
       next.set(id, mine);
+      const paragraph = index.paragraph(id);
+      if (mine.length > 1 && paragraph !== undefined) splitText.set(id, textOf(paragraph));
     }
-    const result = { pieces: next, pages: laid.pages };
+    const result = { pieces: next, pages: laid.pages, splitText };
     if (samePieces(result, layout)) {
       this.#layouts = 0;
       return;
@@ -973,6 +1033,7 @@ function plainLayout(x: PageLayout) {
 }
 
 function samePieces(a: PageLayout, b: PageLayout): boolean {
+  for (const [id, text] of a.splitText) if (b.splitText.get(id) !== text) return false;
   return sameLayout(plainLayout(a), plainLayout(b));
 }
 

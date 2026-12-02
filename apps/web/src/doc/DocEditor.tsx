@@ -6,7 +6,6 @@
 // changed are drawn again. What a keyboard in another language composes is the exception: the
 // browser draws it as it is composed, and it is put in the document when it is done.
 
-import type { Doc } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../sheet/editor.tsx';
@@ -23,7 +22,7 @@ import { PAGE_GAP, pixels } from './pages.ts';
 import { fitZoom } from './zoom.ts';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
-const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1 };
+const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitText: new Map() };
 
 export function DocEditor() {
   const editor = useEditor();
@@ -36,7 +35,7 @@ export function DocEditor() {
   const content = useRef<HTMLDivElement>(null);
 
   const [layout, setLayout] = useState(NOT_LAID_OUT);
-  const [frozen, setFrozen] = useState<Doc | undefined>(undefined);
+  const [frozen, setFrozen] = useState<DocIndex | undefined>(undefined);
   // How many times each paragraph was drawn again from scratch (its pieces' `key`).
   const [redrawn, setRedrawn] = useState<ReadonlyMap<string, number>>(new Map());
   const [layoutRefresh, setLayoutRefresh] = useState(0);
@@ -50,17 +49,18 @@ export function DocEditor() {
       }),
   );
 
-  const fresh = useMemo(
-    () => (version >= 0 ? readDoc({ workbook, sheet }) : undefined),
-    [workbook, sheet, version],
-  );
-  const doc = frozen ?? fresh;
-  const index = useMemo(() => (doc === undefined ? undefined : new DocIndex(doc)), [doc]);
+  const liveIndex = useMemo(() => {
+    const doc = version >= 0 ? readDoc({ workbook, sheet }) : undefined;
+    return doc === undefined ? undefined : new DocIndex(doc);
+  }, [workbook, sheet, version]);
+  // Only the drawing freezes. Peer changes still rebase the composing selection on live text.
+  const index = frozen ?? liveIndex;
+  const doc = index?.doc;
   const styleList = useMemo(() => workbook.docStyles(), [workbook]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
 
   useLayoutEffect(() => {
-    control.update({ editor, index, styles, layout, scale, page: doc?.page });
+    control.update({ editor, liveIndex, styles, page: doc?.page });
   });
   useLayoutEffect(() => control.attach(root.current, content.current), [control]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
@@ -102,7 +102,7 @@ export function DocEditor() {
     const style = styleOf(styles, paragraph);
     const json = JSON.stringify(paragraph);
     const again = redrawn.get(paragraph.id) ?? 0;
-    return piecesOf(paragraph, layout.pieces).map((piece) => (
+    return piecesOf(paragraph, layout).map((piece) => (
       <Piece
         key={`${paragraph.id}:${piece.first ? 0 : piece.from}:${again}`}
         paragraph={paragraph}

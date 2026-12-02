@@ -21,14 +21,15 @@ export type FindOptions = { matchCase: boolean; wholeWord: boolean };
 /** Where a match is: in one paragraph, from one offset to another (UTF-16). */
 export type Found = { paragraph: string; from: number; to: number };
 
-const WORD = /[\p{L}\p{N}_]/u;
+const WORD = String.raw`[\p{L}\p{N}_]`;
 
 /** Every match of `query` in the document, in its order. */
 export function findAll(index: DocIndex, query: string, options: FindOptions): Found[] {
   if (query === '') return [];
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(
-    query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    options.matchCase ? 'g' : 'gi',
+    options.wholeWord ? `(?<!${WORD})${literal}(?!${WORD})` : literal,
+    options.matchCase ? 'gu' : 'giu',
   );
   const found: Found[] = [];
   for (const paragraph of index.paragraphs) {
@@ -36,9 +37,6 @@ export function findAll(index: DocIndex, query: string, options: FindOptions): F
     for (const m of body.matchAll(pattern)) {
       const from = m.index;
       const to = from + m[0].length;
-      if (options.wholeWord && (WORD.test(body[from - 1] ?? '') || WORD.test(body[to] ?? ''))) {
-        continue;
-      }
       found.push({ paragraph: paragraph.id, from, to });
     }
   }

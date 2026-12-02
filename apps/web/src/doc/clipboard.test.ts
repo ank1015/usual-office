@@ -127,3 +127,14 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
     expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual([{ text: 'abcd', italic: true }]);
   });
 });
+
+test('an external bold run ends at its closing tag', () => {
+  const workbook = book([{ id: 'x', style: 'Normal' }]);
+  const runs = [{ text: 'one', bold: true }, { text: ' two' }];
+  const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 0 }), {
+    paragraphs: [{ id: 'p', style: 'Normal', runs }],
+    exact: false,
+  });
+  for (const op of edit?.ops ?? []) workbook.apply(op);
+  expect(workbook.doc(DOC).paragraphs[0]?.runs).toEqual(runs);
+});
