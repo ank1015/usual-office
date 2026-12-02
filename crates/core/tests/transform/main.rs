@@ -1,6 +1,7 @@
 //! Moving an operation past another made at the same time (`Workbook::transform`).
 
 mod cases;
+mod docs;
 mod random;
 
 use serde_json::{Value as Json, json};

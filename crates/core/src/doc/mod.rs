@@ -8,8 +8,8 @@
 
 mod label;
 mod model;
-mod styles;
-mod text;
+pub(crate) mod styles;
+pub(crate) mod text;
 
 use std::collections::BTreeSet;
 
@@ -118,7 +118,7 @@ impl Workbook {
 /// Makes an edit to a document: whether it changed it, or why it is refused (and then it
 /// changed nothing).
 #[allow(clippy::too_many_lines)] // One arm for each operation.
-fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     match op {
         Op::InsertText {
             paragraph,

@@ -306,9 +306,8 @@ pub(crate) fn visit(op: &mut Op, m: &mut impl Places) -> Kept {
         | Op::SetPageStyle { sheet, .. }
         | Op::SetPage { sheet, .. }
         // A document's edits name its tab, and places inside it (a paragraph and an offset)
-        // that no other tab's change moves. How they move past one another's edits
-        // (DOCS-MODEL-007, `spec/docs/engine.md`) comes next: until then they are applied as
-        // they are, as an edit past a change to something else is, and dropped with their tab.
+        // that no other tab's change moves: past those they are applied as they are, and
+        // dropped with their tab. Past one another's edits they are moved in `doc.rs`.
         | Op::InsertText { sheet, .. }
         | Op::DeleteText { sheet, .. }
         | Op::FormatText { sheet, .. }
