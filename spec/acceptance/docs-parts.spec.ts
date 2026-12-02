@@ -85,7 +85,7 @@ test('[DOCS-REF-001] contents entries lead to the heading and follow its edits',
   await tab(page, 'References');
   await button(page, 'Insert Table of Contents').click();
   await expect(page.getByRole('heading', { name: 'Contents' })).toBeVisible();
-  await page.getByRole('link', { name: 'Chapter 1' }).click();
+  await page.getByRole('link', { name: 'Chapter 1' }).click({ modifiers: ['ControlOrMeta'] });
   await page.keyboard.type('First ');
   await expect(page.getByRole('link', { name: 'First Chapter 1' })).toBeVisible();
   await button(page, 'Remove Table of Contents').click();
@@ -152,7 +152,7 @@ test('[DOCS-REF-001] contents and printed page numbers follow a heading across p
   for (let i = 0; i < 36; i++) await page.keyboard.press('Enter');
   const entry = page.getByRole('link', { name: 'Methods 2' });
   await expect(entry).toBeVisible();
-  await entry.click();
+  await entry.click({ modifiers: ['ControlOrMeta'] });
   await expect(page.getByRole('group', { name: 'Document status' })).toContainText('Page 2 of 2');
   await tab(page, 'Insert');
   await button(page, 'Page Numbers').click();
