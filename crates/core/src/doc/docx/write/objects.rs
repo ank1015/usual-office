@@ -26,10 +26,58 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         Some(DocObject::Pages) => Some("NUMPAGES"),
         _ => None,
     };
-    if let Some(instr) = field {
+    let tracked = marks.inserted.is_some() || marks.deleted.is_some();
+    // A revision can contain runs, but cannot contain a simple field or hyperlink.
+    if let Some(instr) = field.filter(|_| !tracked) {
         // Word computes these when it paginates. The engine has no page layout.
         x.open("w:fldSimple", &[("w:instr", instr), ("w:dirty", "true")]);
     }
+    if let Some(mark) = &marks.inserted {
+        stories.revision(x, "w:ins", mark, false);
+    }
+    if let Some(mark) = &marks.deleted {
+        stories.revision(x, "w:del", mark, false);
+    }
+    if let Some(instr) = field.filter(|_| tracked) {
+        field_marker(x, "begin");
+        x.open("w:r", &[]);
+        x.leaf(
+            if marks.deleted.is_some() {
+                "w:delInstrText"
+            } else {
+                "w:instrText"
+            },
+            &[],
+            instr,
+        );
+        x.close("w:r");
+        field_marker(x, "separate");
+    }
+    content(x, run, stories);
+    if field.is_some() && tracked {
+        field_marker(x, "end");
+    }
+    if marks.deleted.is_some() {
+        x.close("w:del");
+    }
+    if marks.inserted.is_some() {
+        x.close("w:ins");
+    }
+    if field.is_some() && !tracked {
+        x.close("w:fldSimple");
+    }
+    if marks.link.is_some() {
+        x.close("w:hyperlink");
+    }
+}
+
+fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
+    let marks = &run.marks;
+    let text = if marks.deleted.is_some() {
+        "w:delText"
+    } else {
+        "w:t"
+    };
     x.open("w:r", &[]);
     let style = if marks.link.is_some() {
         Some("Hyperlink")
@@ -61,19 +109,13 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
                 );
             }
         }
-        Some(DocObject::Page | DocObject::Pages) => x.leaf("w:t", &[], "1"),
+        Some(DocObject::Page | DocObject::Pages) => x.leaf(text, &[], "1"),
         Some(DocObject::Cell { .. }) => {
             unreachable!("cell display text is resolved before writing")
         }
-        None => x.leaf("w:t", &[("xml:space", "preserve")], &run.text),
+        None => x.leaf(text, &[("xml:space", "preserve")], &run.text),
     }
     x.close("w:r");
-    if field.is_some() {
-        x.close("w:fldSimple");
-    }
-    if marks.link.is_some() {
-        x.close("w:hyperlink");
-    }
 }
 
 fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, alt: Option<&str>) {
@@ -124,14 +166,15 @@ fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, al
     }
 }
 
+fn field_marker(x: &mut xml::Writer, kind: &str) {
+    x.open("w:r", &[]);
+    x.empty("w:fldChar", &[("w:fldCharType", kind)]);
+    x.close("w:r");
+}
+
 pub(super) fn toc(x: &mut xml::Writer, t: &Toc) {
-    let marker = |x: &mut xml::Writer, kind: &str| {
-        x.open("w:r", &[]);
-        x.empty("w:fldChar", &[("w:fldCharType", kind)]);
-        x.close("w:r");
-    };
     x.open("w:p", &[]);
-    marker(x, "begin");
+    field_marker(x, "begin");
     x.open("w:r", &[]);
     x.leaf(
         "w:instrText",
@@ -139,7 +182,7 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc) {
         &format!(r#" TOC \o "1-{}" "#, t.levels),
     );
     x.close("w:r");
-    marker(x, "separate");
+    field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
@@ -149,7 +192,7 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc) {
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
         x.close("w:r");
     }
-    marker(x, "end");
+    field_marker(x, "end");
     x.close("w:p");
 }
 

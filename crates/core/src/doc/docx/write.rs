@@ -3,6 +3,8 @@
 
 mod objects;
 mod parts;
+mod review;
+pub(crate) use review::Anchors;
 mod table;
 use super::names::{note_name, note_style};
 use crate::{DocBlock, DocTableStyle, NoteKind};
@@ -680,9 +682,22 @@ fn paragraph_element<'a>(
     note: Option<NoteKind>,
 ) {
     let list = stories.lists.get(&paragraph.id).copied();
-    x.open("w:p", &[]);
+    let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
+    // A suggestion on the first paragraph has no preceding Word paragraph mark.
+    let first = paragraph
+        .inserted
+        .as_ref()
+        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
+        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
+    if let Some(first) = first {
+        x.open("w:p", &[("uo:inserted", &first)]);
+    } else {
+        x.open("w:p", &[]);
+    }
     let style = style_id(&paragraph.style);
-    let sets = style != "Normal"
+    let sets = inserted.is_some()
+        || paragraph.joined.is_some()
+        || style != "Normal"
         || paragraph.page_break_before.is_some()
         || list.is_some()
         || paragraph.space_before.is_some()
@@ -719,6 +734,16 @@ fn paragraph_element<'a>(
         if let Some(align) = paragraph.align {
             x.empty("w:jc", &[("w:val", jc(align))]);
         }
+        if inserted.is_some() || paragraph.joined.is_some() {
+            x.open("w:rPr", &[]);
+            if let Some(mark) = inserted {
+                stories.revision(x, "w:ins", mark, true);
+            }
+            if let Some(mark) = &paragraph.joined {
+                stories.revision(x, "w:del", mark, true);
+            }
+            x.close("w:rPr");
+        }
         x.close("w:pPr");
     }
     let bookmark = stories
@@ -737,9 +762,13 @@ fn paragraph_element<'a>(
         x.empty(&format!("w:{}Ref", note_name(kind)), &[]);
         x.close("w:r");
     }
-    for run in &paragraph.runs {
+    for (i, run) in paragraph.runs.iter().enumerate() {
+        stories.anchors.write(x, &paragraph.id, i);
         objects::run(x, run, stories);
     }
+    stories
+        .anchors
+        .write(x, &paragraph.id, paragraph.runs.len());
     if let Some(id) = &bookmark {
         x.empty("w:bookmarkEnd", &[("w:id", id)]);
     }
@@ -947,7 +976,7 @@ mod tests {
     }
 
     fn parts(doc: &Doc) -> Vec<(String, Element)> {
-        let bytes = write(doc, "Memo & co", &[]);
+        let bytes = write(doc, "Memo & co", &[], &[], Anchors::default());
         let archive = Archive::new(&bytes).unwrap();
         archive
             .names()

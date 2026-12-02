@@ -3,7 +3,9 @@
 //! as its own formatting, what makes it look as it did; its lists; its page. What a document
 //! has no place for is left out, and counted.
 
+mod comments;
 mod fields;
+use super::review;
 mod parts;
 mod table;
 use super::R;
@@ -749,6 +751,8 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
 }
 
 struct Reader {
+    comment_anchors: HashMap<String, comments::Anchor>,
+    inserted_breaks: HashMap<String, Box<crate::Suggestion>>,
     styles: Styles,
     numbering: Numbering,
     ours: Vec<DocStyle>,
@@ -770,6 +774,7 @@ struct Reader {
 
 /// A run's text and marks, as it is read.
 struct Building<'a> {
+    place: crate::DocPlace,
     runs: Vec<Run>,
     boxes: Vec<&'a Element>,
 }
@@ -920,6 +925,25 @@ impl Reader {
         self.left_out.headers_and_footers += u32::try_from(parts).unwrap_or(u32::MAX);
     }
 
+    fn paragraph_mark(&mut self, p: &Element, ppr: Option<&Element>, paragraph: &mut Paragraph) {
+        paragraph.inserted = p
+            .attr(review::UO, "inserted")
+            .and_then(|s| serde_json::from_str(s).ok())
+            .filter(|mark| crate::doc::review::check_suggestions([Some(mark), None]).is_ok())
+            .map(Box::new);
+        if let Some(rpr) = ppr.and_then(|p| p.child(W, "rPr")) {
+            if let Some(ins) = rpr.child(W, "ins").and_then(review::suggestion) {
+                self.inserted_breaks.insert(paragraph.id.clone(), ins);
+            }
+            paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
+        }
+        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
+            if let Some(name) = e.attr(W, "name") {
+                self.bookmarks.insert(name.into(), paragraph.id.clone());
+            }
+        }
+    }
+
     fn paragraph(&mut self, p: &Element) {
         let ppr = p.child(W, "pPr");
         let direct = ppr.map(paragraph_props).unwrap_or_default();
@@ -943,12 +967,8 @@ impl Reader {
         let look = Look::from(&style_run, &style_para);
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
+        self.paragraph_mark(p, ppr, &mut paragraph);
         paragraph.page_break_before = direct.page_break.or(style_para.page_break);
-        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
-            if let Some(name) = e.attr(W, "name") {
-                self.bookmarks.insert(name.into(), paragraph.id.clone());
-            }
-        }
         // Its list: its own, or its style's.
         let num = direct.num.or(style_para.num).filter(|n| *n != 0);
         let level = direct.level.or(style_para.level).unwrap_or(0);
@@ -994,6 +1014,10 @@ impl Reader {
         }
 
         let mut building = Building {
+            place: crate::DocPlace {
+                paragraph: paragraph.id.clone(),
+                at: 0,
+            },
             runs: Vec::new(),
             boxes: Vec::new(),
         };
@@ -1047,8 +1071,25 @@ impl Reader {
             match e.name.as_str() {
                 "pPr" | "rPr" | "sdtPr" | "sdtEndPr" => {}
                 "r" => self.run(e, base, building),
-                "del" | "moveFrom" => self.left_out.tracked_changes += 1,
-                "ins" | "moveTo" => {
+                "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
+                "ins" | "del" => {
+                    if let Some(mark) = review::suggestion(e) {
+                        let mut tracked = base.clone();
+                        if e.name == "ins" {
+                            tracked.inserted = Some(mark);
+                        } else {
+                            tracked.deleted = Some(mark);
+                        }
+                        self.content(e, &tracked, building);
+                    } else {
+                        self.left_out.tracked_changes += 1;
+                        if e.name == "ins" {
+                            self.content(e, base, building);
+                        }
+                    }
+                }
+                "moveFrom" => self.left_out.tracked_changes += 1,
+                "moveTo" => {
                     self.left_out.tracked_changes += 1;
                     self.content(e, base, building);
                 }
@@ -1090,6 +1131,15 @@ impl Reader {
         }
     }
 
+    fn comment_marker(&mut self, e: &Element, building: &Building) {
+        if let Some(id) = e.attr(W, "id") {
+            self.comment_anchors
+                .entry(id.into())
+                .or_default()
+                .mark(&e.name, building.place.clone());
+        }
+    }
+
     fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
         let mut props = RunProps::default();
         let rpr = r.child(W, "rPr");
@@ -1127,8 +1177,7 @@ impl Reader {
             size: props.size.or(base.size),
             color: props.color.or_else(|| base.color.clone()),
             highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
-            link: base.link.clone(),
-            ..Marks::default()
+            ..base.clone()
         })
     }
     fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
@@ -1137,9 +1186,7 @@ impl Reader {
         };
         let mut text = String::new();
         self.run_content(r, &mut text, &marks, building);
-        if !text.is_empty() {
-            building.runs.push(Run { text, marks });
-        }
+        building.flush(&mut text, &marks);
     }
 
     fn run_content<'a>(
@@ -1160,7 +1207,7 @@ impl Reader {
                 continue;
             }
             let shown = self.fields.iter().all(fields::Field::shown);
-            if e.is(W, "t")
+            if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
                 && let Some(object) = fields::cached_object(&mut self.fields)
             {
@@ -1168,7 +1215,7 @@ impl Reader {
                 building.object(object, marks);
             }
             match e.name.as_str() {
-                "t" if shown => {
+                "t" | "delText" if shown => {
                     for node in &e.children {
                         if let Node::Text(t) = node {
                             text.extend(t.chars().map(|c| match c {
@@ -1194,7 +1241,7 @@ impl Reader {
                         text.push(c);
                     }
                 }
-                "instrText" => {
+                "instrText" | "delInstrText" => {
                     if let Some(f) = self.fields.last_mut() {
                         f.instruction(e);
                     }
@@ -1233,7 +1280,10 @@ impl Reader {
                         self.left_out.notes += 1;
                     }
                 }
-                "commentReference" => self.left_out.comments += 1,
+                "commentReference" => {
+                    building.flush(text, marks);
+                    self.comment_marker(e, building);
+                }
                 "ruby" => {
                     if let Some(base) = e.child(W, "rubyBase") {
                         self.run_content(base, text, marks, building);
@@ -1248,6 +1298,7 @@ impl Reader {
 impl Building<'_> {
     fn flush(&mut self, text: &mut String, marks: &Marks) {
         if !text.is_empty() {
+            self.place.at += text::length(text);
             self.runs.push(Run {
                 text: std::mem::take(text),
                 marks: marks.clone(),
@@ -1255,6 +1306,7 @@ impl Building<'_> {
         }
     }
     fn object(&mut self, object: DocObject, marks: &Marks) {
+        self.place.at += 1;
         self.runs.push(Run {
             text: "￼".into(),
             marks: Marks {

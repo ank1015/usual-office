@@ -4,6 +4,7 @@
 
 mod names;
 mod read;
+mod review;
 mod write;
 
 use serde::{Deserialize, Serialize};
@@ -108,7 +109,7 @@ pub struct DocxLeftOut {
     pub headers_and_footers: u32,
     /// Unsupported links, with their text kept.
     pub links: u32,
-    /// Insertions and deletions tracked: the document is read as if each was accepted.
+    /// Unsupported tracked changes, read as accepted.
     pub tracked_changes: u32,
     /// Page, column and section breaks.
     pub breaks: u32,
@@ -132,6 +133,7 @@ impl DocxLeftOut {
 pub struct DocxRead {
     /// Its paragraphs' IDs are `p1`, `p2`, … in order.
     pub doc: Doc,
+    pub comments: Vec<crate::CommentThread>,
     pub left_out: DocxLeftOut,
 }
 
@@ -181,6 +183,8 @@ impl Workbook {
     /// document.
     pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, Error> {
         let mut doc = self.doc_of(sheet)?.clone();
+        let comments = &self.sheet(sheet)?.objects.comments;
+        let anchors = write::Anchors::prepare(&mut doc, comments);
         let notes = doc.notes.iter().map(|n| n.id.clone()).collect();
         for block in &mut doc.blocks {
             if let crate::DocBlock::Paragraph(p) = block {
@@ -197,6 +201,8 @@ impl Workbook {
             &doc,
             &self.sheet(sheet)?.name,
             &self.doc_table_styles(),
+            comments,
+            anchors,
         ))
     }
 
@@ -208,6 +214,20 @@ impl Workbook {
     /// Why the tab or the document is refused, as `addTab` and `setDoc` refuse them, or
     /// [`Error::InvalidDoc`] when its page is not one.
     pub fn from_doc(id: &str, name: &str, doc: Doc) -> Result<Self, Error> {
+        Self::from_doc_with_comments(id, name, doc, Vec::new())
+    }
+
+    /// Opens the content and comment threads returned by [`doc_from_docx`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_doc`], or when a comment or its text range is invalid.
+    pub fn from_doc_with_comments(
+        id: &str,
+        name: &str,
+        doc: Doc,
+        comments: Vec<crate::CommentThread>,
+    ) -> Result<Self, Error> {
         if !super::is_page(&doc.page) {
             return Err(Error::InvalidDoc(
                 "the page is not one: its width and height are above 0, and its margins leave room"
@@ -223,6 +243,7 @@ impl Workbook {
             kind: SheetKind::Doc,
         })?;
         workbook.load_doc(id.to_owned(), doc)?;
+        workbook.load_threads(id, comments)?;
         Ok(workbook)
     }
 }

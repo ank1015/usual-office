@@ -148,6 +148,8 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
         styles,
+        comment_anchors: HashMap::new(),
+        inserted_breaks: HashMap::new(),
         numbering,
         ours: styles::all(),
         paragraphs: vec![],
@@ -174,6 +176,15 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         .child(W, "body")
         .ok_or_else(|| invalid("its document part has no body"))?;
     let links = Links::read(archive, main)?;
+    let related = |kind| {
+        links
+            .target(kind, None)
+            .map(|path| part(archive, path))
+            .transpose()
+            .map(Option::flatten)
+    };
+    let comments = related("comments")?;
+    let extended = related("commentsExtended")?;
     let mut reader = open_reader(archive, links)?;
     let mut note_parts = Vec::new();
     for (kind, rel) in [(NoteKind::Foot, "footnotes"), (NoteKind::End, "endnotes")] {
@@ -244,7 +255,15 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
     reader.resolve_anchors(&mut doc);
+    let comments = super::comments::threads(
+        &doc,
+        comments.as_ref(),
+        extended.as_ref(),
+        reader.comment_anchors,
+        &mut reader.left_out.comments,
+    );
     Ok(DocxRead {
+        comments,
         doc,
         left_out: reader.left_out,
     })
@@ -265,7 +284,17 @@ impl Reader {
                 self.left_out.links += count;
             }
         }
-        let resolve = |p: &mut Paragraph| {
+        let mut insertions: HashMap<_, _> = super::review::breaks(doc)
+            .filter_map(|(before, after)| {
+                Some((after.id.clone(), self.inserted_breaks.remove(&before.id)?))
+            })
+            .collect();
+        self.left_out.tracked_changes +=
+            u32::try_from(self.inserted_breaks.len()).unwrap_or(u32::MAX);
+        let mut resolve = |p: &mut Paragraph| {
+            if let Some(mark) = insertions.remove(&p.id) {
+                p.inserted = Some(mark);
+            }
             for r in &mut p.runs {
                 if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
                     r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));

@@ -26,7 +26,11 @@ impl Relationships {
         x.open("Relationships", &[("xmlns", RELATIONSHIPS)]);
         for (i, (kind, target)) in self.0.iter().enumerate() {
             let id = format!("rId{}", i + 1);
-            let ty = format!("{R}/{kind}");
+            let ty = if *kind == crate::doc::docx::review::COMMENTS_EXTENDED {
+                (*kind).to_owned()
+            } else {
+                format!("{R}/{kind}")
+            };
             let mut attrs = vec![
                 ("Id", id.as_str()),
                 ("Type", ty.as_str()),
@@ -44,6 +48,10 @@ impl Relationships {
 
 pub(super) struct Stories<'a> {
     pub(super) rels: Relationships,
+    pub(super) anchors: super::Anchors,
+    pub(super) next_revision: usize,
+    pub(super) inserted_breaks: BTreeMap<&'a str, &'a crate::Suggestion>,
+    pub(super) first_insertions: BTreeSet<&'a str>,
     pub(super) notes: BTreeMap<&'a str, (NoteKind, usize)>,
     pub(super) bookmarks: BTreeMap<&'a str, usize>,
     pub(super) lists: BTreeMap<String, (usize, u8)>,
@@ -51,7 +59,7 @@ pub(super) struct Stories<'a> {
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
 impl<'a> Stories<'a> {
-    fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>) -> Self {
+    fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>, anchors: super::Anchors) -> Self {
         let mut bookmarks = BTreeMap::new();
         for link in doc
             .paragraphs()
@@ -62,7 +70,23 @@ impl<'a> Stories<'a> {
             let n = bookmarks.len() + 1;
             bookmarks.entry(link).or_insert(n);
         }
+        let mut first_insertions: BTreeSet<_> = doc
+            .all_paragraphs()
+            .filter(|p| p.inserted.is_some())
+            .map(|p| p.id.as_str())
+            .collect();
+        let inserted_breaks = crate::doc::docx::review::breaks(doc)
+            .filter_map(|(before, after)| {
+                let mark = after.inserted.as_deref()?;
+                first_insertions.remove(after.id.as_str());
+                Some((before.id.as_str(), mark))
+            })
+            .collect();
         Self {
+            anchors,
+            next_revision: 0,
+            inserted_breaks,
+            first_insertions,
             rels: Relationships::default(),
             lists,
             media: Vec::new(),
@@ -98,9 +122,15 @@ impl<'a> Stories<'a> {
     }
 }
 
-pub(crate) fn write(doc: &Doc, title: &str, styles: &[DocTableStyle]) -> Vec<u8> {
+pub(crate) fn write(
+    doc: &Doc,
+    title: &str,
+    styles: &[DocTableStyle],
+    threads: &[crate::CommentThread],
+    anchors: super::Anchors,
+) -> Vec<u8> {
     let (lists, by_id) = Lists::document(doc);
-    let mut stories = Stories::new(doc, by_id);
+    let mut stories = Stories::new(doc, by_id, anchors);
     for (kind, name) in [
         ("styles", "styles.xml"),
         ("settings", "settings.xml"),
@@ -114,6 +144,7 @@ pub(crate) fn write(doc: &Doc, title: &str, styles: &[DocTableStyle]) -> Vec<u8>
     }
     let mut extra = Vec::new();
     let mut overrides = Vec::new();
+    add_comments(threads, &mut stories.rels, &mut extra, &mut overrides);
     for (kind, name, root, ps) in [
         ("header", "header1.xml", "w:hdr", &doc.header),
         ("footer", "footer1.xml", "w:ftr", &doc.footer),
@@ -186,6 +217,35 @@ pub(crate) fn write(doc: &Doc, title: &str, styles: &[DocTableStyle]) -> Vec<u8>
     out.finish()
 }
 
+fn add_comments(
+    threads: &[crate::CommentThread],
+    rels: &mut Relationships,
+    extra: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    if !threads.is_empty() {
+        let (comments, extended) = super::review::comments(threads);
+        for (rel, name, ty, data) in [
+            (
+                "comments",
+                "comments.xml",
+                format!("{MAIN}.comments+xml"),
+                comments,
+            ),
+            (
+                crate::doc::docx::review::COMMENTS_EXTENDED,
+                "commentsExtended.xml",
+                "application/vnd.ms-word.commentsExtended+xml".into(),
+                extended,
+            ),
+        ] {
+            rels.add(rel, name);
+            extra.push((format!("word/{name}"), data));
+            overrides.push((format!("/word/{name}"), ty));
+        }
+    }
+}
+
 fn notes_part<'a>(
     doc: &'a Doc,
     kind: NoteKind,
@@ -244,6 +304,9 @@ pub(super) fn open_story(x: &mut xml::Writer, root: &str) {
             ("xmlns:wp", WP),
             ("xmlns:a", A),
             ("xmlns:pic", PIC),
+            ("xmlns:mc", crate::doc::docx::review::MC),
+            ("xmlns:uo", crate::doc::docx::review::UO),
+            ("mc:Ignorable", "uo"),
         ],
     );
 }
