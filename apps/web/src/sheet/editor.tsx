@@ -32,7 +32,7 @@ import {
 } from 'react';
 
 import { TabPosition } from './tabPosition.ts';
-import { inPlace, moveSteps, type Step } from '../sync/moving.ts';
+import { inPlace, moveSteps, type Step, type TravelSelection } from '../sync/moving.ts';
 import { envelope } from './changes.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
@@ -57,6 +57,7 @@ export type Change = {
 
 /** How a change is applied. */
 export type ApplyOptions = {
+  selection?: TravelSelection | undefined;
   /**
    * Undone with the change before it when that one was applied with the same group, and
    * nothing came between: a document's typing, a word at a time (DOCS-EDIT-005). Each is still
@@ -111,7 +112,7 @@ export type Editor = {
    * Tells `listener` the operations each undo or redo applied, once applied: a document puts
    * its caret where they changed it. Returns how to stop.
    */
-  onTravel: (listener: (ops: Op[]) => void) => () => void;
+  onTravel: (listener: (ops: Op[], at?: TravelSelection['to']) => void) => () => void;
   /**
    * Tells `listener` of others' changes before they change the workbook (`receive`), as they
    * are made on it as it is: a document moves its caret past them. Returns how to stop.
@@ -202,7 +203,7 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
   const cellInput = useRef<HTMLTextAreaElement>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
   const keyboard = useRef<(() => void) | null>(null);
-  const [travelled] = useState(() => new Set<(ops: Op[]) => void>());
+  const [travelled] = useState(() => new Set<(ops: Op[], at?: TravelSelection['to']) => void>());
   const [receivers] = useState(() => new Set<(past: Op[]) => void>());
   const [sheets, setSheets] = useState(() => book.sheets());
   const [sheet, setSheet] = useState(() => firstShown(sheets));
@@ -339,11 +340,24 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     const { undos } = steps.current;
     const last = undos.at(-1);
     const group = options?.group;
+    const bookmark = options?.selection && {
+      from: options.selection.to,
+      to: options.selection.from,
+    };
     // Joined to the change before, its reverse first: undone, this one is undone before that.
     const joined =
       group !== undefined && last?.group === group && last.sheet === sheet
-        ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
-        : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
+        ? [
+            ...undos.slice(0, -1),
+            {
+              ...last,
+              selection: bookmark && { ...bookmark, to: last.selection?.to ?? bookmark.to },
+              ops: [...result.applied.reverse, ...last.ops],
+            },
+          ]
+        : [...undos, { ops: result.applied.reverse, sheet, group, selection: bookmark }].slice(
+            -HISTORY,
+          );
     record({ undos: joined, redos: [] });
     changed(result.applied.changed, ops, sheet);
     return true;
@@ -366,7 +380,12 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
       });
       return;
     }
-    const back = { ops: result.applied.reverse, sheet };
+    const bookmark = entry.selection;
+    const back = {
+      ops: result.applied.reverse,
+      sheet: bookmark ? entry.sheet : sheet,
+      selection: bookmark && { from: bookmark.to, to: bookmark.from },
+    };
     record(
       direction === 'undo'
         ? { undos: undos.slice(0, -1), redos: [...redos, back] }
@@ -375,7 +394,13 @@ export function useEditorState(book: Workbook, handlers: ChangeHandlers): Editor
     setError(undefined);
     // Back on the sheet the change was made on, when it is still there.
     changed(result.applied.changed, [], entry.sheet);
-    for (const listener of travelled) listener(entry.ops);
+    if (entry.sheet !== sheet && bookmark) {
+      const destination = positions.get(entry.sheet);
+      destination?.keep({
+        text: { marginPage: destination.saved.text?.marginPage ?? 1, selection: bookmark.to },
+      });
+    }
+    for (const listener of travelled) listener(entry.ops, bookmark?.to);
     focusGrid();
   }
 
