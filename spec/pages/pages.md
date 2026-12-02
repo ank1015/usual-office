@@ -60,7 +60,13 @@ none, what is not in its HTML does not load.
 
 A page reads the workbook's sheets, as they are now, and again each time they change:
 
-- In its scripts, `window.usual`: `getCell(address)` and `getRange(address)` (an address naming
+- In its scripts, `workbook` (decision 0027; `PageWorkbook` in `packages/sdk/api.d.ts`):
+  `workbook.range("Data!A1:C9")`, `workbook.sheet(name).range(address)`, `usedRange`, and
+  `table(name)` give handles whose `values`, `formulas`, `text`, `address` (and a table's `rows`,
+  objects by header, and `headers`) are promises of what the sheets hold now;
+  `workbook.onChange(fn)` calls `fn` after each change to the workbook, and gives a function that
+  stops it. A sheet or table that is not there is refused, naming those that are.
+- Pages written before keep `window.usual`: `getCell(address)` and `getRange(address)` (an address naming
   its sheet, `Sheet1!B2`) give a promise of the cells (rows of
   `{ address, input, display, value }`); `onChange(fn)` calls `fn` now and after each change to
   what it reads. An address that names no sheet is refused.

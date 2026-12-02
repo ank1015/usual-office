@@ -1,0 +1,74 @@
+# Agents: scripts
+
+How an agent works in workbooks (decisions 0025 and 0027): it runs a script. What a script can
+do is `packages/sdk/api.d.ts`; this says what the tools do with it.
+
+## The tools
+
+### AGENTS-RUN-001: Two tools
+
+The MCP endpoint (`/mcp`) has two tools: `run`, which runs a script, and `render_page`
+(PAGES-RENDER-001). The tools of decision 0014 (`list_files` … `apply_operations`) are not there.
+
+### AGENTS-RUN-002: run
+
+`run {script}` runs `script` as the body of an async function (so it may `await` and `return`),
+with the globals `workbooks`, `help` and `console`, and nothing else: no network, no timers.
+`run`'s description is `packages/sdk/guides/run.md`.
+
+### AGENTS-RUN-003: What run gives back
+
+One JSON text: `result`, what the script returned (left out when nothing); `logs`, what it
+logged; and `workbooks`, for each workbook it opened and changed: its name and link, its change
+(`{ placed: true, version }`, or `{ refused }` saying why), and `errorsAdded`, the formulas
+showing an error that did not before the script. A script that throws gives `isError`, the
+error's message and the script's line, and its logs.
+
+### AGENTS-RUN-004: All or nothing
+
+Each workbook a script opened and changed is sent its changes as one change when the script
+ends: one step to undo, one entry in the history, credited to the agent, seen at once by those
+with the file open. A script that throws, or stops at a limit, sends nothing.
+
+### AGENTS-RUN-005: Limits
+
+A script runs for at most 30 seconds, in at most 128 MB, with at most 5 workbooks opened and 200 KB
+of text. Its result is cut short past 20 000 characters, its logs past 10 000, each saying so.
+Stopping at a limit says which, and what to do.
+
+## Files
+
+### AGENTS-FILES-001: What an agent may open
+
+`workbooks.list` gives the files the agent may open (as `list_files` did, decision 0014): each
+one's ID, name, link, when it last changed, its tabs, and whether the agent may edit it or only
+view it. `open` takes an ID or a link; a file the agent may not open is refused as one that is
+not there. A change to a file the agent may only view is refused, saying so.
+
+### AGENTS-FILES-002: Agent links
+
+An agent connected by an agent link reaches its one file: `list` gives that file, and `create`
+and `duplicate` are refused.
+
+## Knowledge
+
+### AGENTS-HELP-001: help
+
+In a script, `help()` lists the topics; `help("Range")` gives that interface of `api.d.ts`;
+`help("Range.setFormat")` one member and the types it names; `help("api")` all of it; a guide by
+its name (`design`, `pages`, every file of `packages/sdk/guides/`); `help("functions")` the
+functions formulas have; `help("ops")` the engine's operations, and `help("op:addChart")` one's
+fields. An unknown topic is answered with the nearest ones.
+
+### AGENTS-HELP-002: Saying what there is
+
+A method or property a handle does not have throws naming what it has nearest
+(`Range has no getValues. Did you mean values (a property)?`); a tab, table or name that is not
+there throws naming those that are.
+
+## Pages
+
+### AGENTS-PAGES-001: The same API in a page
+
+A page's scripts have `workbook`, the `PageWorkbook` part of the same API (PAGES-TAB-006,
+PAGES-DATA-001), served by the same code as a script's.

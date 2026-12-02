@@ -30,6 +30,6 @@ one, and "Reaches cdn.example.com, +2" with more: the first by name, and how man
 
 ### PAGES-NET-005: Agents
 
-An agent reading a page (`read_page`) is given the sites allowed (`allowedDomains`), and allows
-and takes out a site with `apply_operations` (`allowDomain`, `removeDomain`), as a person does, its
+An agent's script reads the sites allowed (`workbook.allowedSites`), and allows and takes out a
+site (`allowSite`, `removeSite`), as a person does, its
 change credited to it.

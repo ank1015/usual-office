@@ -7,9 +7,11 @@ Step 3 of pages (`docs/decisions/0024-pages-change-cells-take-comments-and-are-s
 
 ### PAGES-DATA-001: A page changes cells
 
-In a page's scripts, `usual.setCell("Sheet1!B2", "42")`, `usual.setCells([{ address, input }, …])`
-(at most 500) and `usual.clearRange("Sheet1!A1:C9")` change cells of a sheet, as if typed there, and
-give a promise that is kept once the change is made. An address must name a sheet (a page has no
+In a page's scripts, `range.setValues(values)` (a grid, or one value for every cell),
+`range.clear()` (the contents) and `table.addRows(rows)` (decision 0027) change cells of a sheet,
+as if typed there, and give a promise that is kept once the change is made, or refused saying
+why; at most 500 cells a change. `window.usual`'s `setCell`, `setCells` and `clearRange` do the
+same for pages written before. An address must name a sheet (a page has no
 cells); one naming a page or nothing is refused, saying why, and nothing changes.
 
 ### PAGES-DATA-002: Only when a person acts
@@ -43,7 +45,7 @@ A page's elements with `data-bind`, in the Data pane: removed by decision 0026.
 ### PAGES-DATA-007: What the page read and changed
 
 A page's ribbon has a Data tab; its "Data Pane" opens the Data pane beside the page. It lists the
-ranges the running page's scripts read (`getRange`, `getCell`) and the cells
+ranges the running page's scripts read and the cells
 it changed, most recent first, since it started.
 
 ## Comments
@@ -62,9 +64,10 @@ element it is on; one whose element was taken out stays, saying so, until it is 
 
 ### PAGES-REVIEW-003: Agents and comments
 
-`read_page` gives the page's comment threads: each one's ID, element, whether it is resolved, and its
-messages (author, text, time). An agent replies, resolves and starts threads with
-`apply_operations` (`replyComment`, `resolveThread`, `addComment` with `element`), credited to it.
+In a script, `page.comments` gives the page's comment threads: each one's ID, where it is (its
+element's start tag and text), whether it is resolved, and its messages (author, text, time). An
+agent replies to and resolves them (`thread.reply`, `thread.resolve`), credited to it
+(`spec/agents/scripts.md`).
 
 ## The picture agents see
 

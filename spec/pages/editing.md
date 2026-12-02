@@ -5,7 +5,7 @@ clicking what it shows, and their changes and agents' merge. `spec/pages/pages.m
 
 ### PAGES-EDIT-001: Every element has an ID
 
-A page's HTML, however it is set (its code applied, an agent's `write_page`, a file opened), gives
+A page's HTML, however it is set (its code applied, an agent's `setHtml` or `editHtml`, a file opened), gives
 every element of its body without one an ID: a `data-uid` attribute, `u1`, `u2`, … after the
 highest already there; an element whose ID another element before it has gets a new one. The
 document's head, scripts, styles, templates and what is inside an `<svg>` get none. An ID given is
