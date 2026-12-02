@@ -34,9 +34,9 @@ use crate::{Error, Op, SheetKind, Workbook};
 
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
-    Doc, DocMargins, DocPage, DocPlace, DocRange, DocStyle, LETTER, MarkChanges, Marks,
-    NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run, Suggestion,
-    TextScript,
+    Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarkChanges,
+    Marks, NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run,
+    Suggestion, TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -352,11 +352,23 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         } => {
             let given = checked_marks(marks.given())?;
             let marks = marks.with_values(given);
+            if marks.picture_size.is_some_and(|size| !size.valid()) {
+                return Err(Error::InvalidDoc(
+                    "a picture needs positive dimensions".into(),
+                ));
+            }
             one(doc, &paragraph, |p| {
                 text::check_span(p, from, to)?;
                 let first = text::cut(&mut p.runs, from);
                 let last = text::cut(&mut p.runs, to);
                 for run in &mut p.runs[first..last] {
+                    if marks.changes_picture()
+                        && !matches!(run.marks.object, Some(DocObject::Picture { .. }))
+                    {
+                        return Err(Error::InvalidDoc(
+                            "only an existing picture can be changed".into(),
+                        ));
+                    }
                     marks.apply(&mut run.marks);
                 }
                 text::normalize(&mut p.runs);

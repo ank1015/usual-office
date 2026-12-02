@@ -4,6 +4,7 @@
 
 import type { ImageFormat } from '@usual-office/core';
 
+import { base64 } from '../../../image.ts';
 import type { Editor } from '../../editor.tsx';
 import { selectDrawing } from './objectStore.ts';
 
@@ -29,15 +30,6 @@ export function formatOf(name: string): ImageFormat | undefined {
     default:
       return undefined;
   }
-}
-
-/** A picture's bytes as the engine keeps them: base64. */
-export function base64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }
 
 /** The picture's size, made to fit `MAX_SIDE`; a guess when the browser cannot read it. */

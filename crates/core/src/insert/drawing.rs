@@ -113,6 +113,7 @@ pub enum ImageFormat {
     Bmp,
     Tiff,
     Ico,
+    Svg,
 }
 
 impl ImageFormat {
@@ -126,6 +127,17 @@ impl ImageFormat {
             Self::Bmp => starts(b"BM"),
             Self::Tiff => starts(b"II*\0") || starts(b"MM\0*"),
             Self::Ico => starts(b"\0\0\x01\0"),
+            Self::Svg => std::str::from_utf8(data).is_ok_and(|xml| {
+                xml.split('<').skip(1).any(|tag| {
+                    let name = tag.split([' ', '\t', '\r', '\n', '>', '/']).next();
+                    name.is_some_and(|name| {
+                        name == "svg"
+                            || name.split_once(':').is_some_and(|(prefix, local)| {
+                                local == "svg" && prefix.starts_with(char::is_alphabetic)
+                            })
+                    })
+                })
+            }),
         }
     }
 }

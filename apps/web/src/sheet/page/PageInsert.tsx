@@ -5,6 +5,7 @@
 
 import { useState } from 'react';
 
+import { base64 } from '../../image.ts';
 import { escapeHtmlAttr, escapeJsonForScript } from '../component/bridge.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import {
@@ -15,7 +16,6 @@ import {
   RibbonField,
   RibbonTab,
 } from '../ribbon/controls.tsx';
-import { base64 } from '../ribbon/insert/pictures.ts';
 import { parseReference, sheetPrefix } from '../ribbon/insert/reference.ts';
 import { insertOp, newElementId } from './pageEditing.ts';
 import { chooseElement, pageView, setPageView } from './pageView.ts';

@@ -1,5 +1,5 @@
 //! Inline objects and page setup for documents.
-use super::{DocMargins, DocPage};
+use super::{DocMargins, DocPage, DocPictureSize};
 use crate::{CellRef, Change, Error, ImageFormat, Workbook};
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +52,11 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             ..
         }) if bytes.len() > 4 * 1024 * 1024
             || !format.accepts(bytes)
-            || ![width, height].iter().all(|v| v.is_finite() && **v > 0.0) =>
+            || !(DocPictureSize {
+                width: *width,
+                height: *height,
+            })
+            .valid() =>
         {
             Err(Error::InvalidDoc(
                 "a picture needs matching image bytes and positive dimensions".into(),
