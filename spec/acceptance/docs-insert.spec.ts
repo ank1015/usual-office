@@ -77,6 +77,7 @@ test('[DOCS-INSERT-005] insert, follow, edit and remove a link, and link a typed
   await expect(link).toHaveCSS('color', 'rgb(5, 99, 193)');
   await expect(link).toHaveCSS('text-decoration-line', 'underline');
   await expect(documentText(page)).toBeFocused();
+  await page.keyboard.press('Shift+Home');
   await page.keyboard.press('ControlOrMeta+u');
   await expect(link).toHaveCSS('text-decoration-line', 'none');
   await page.keyboard.press('ControlOrMeta+u');
