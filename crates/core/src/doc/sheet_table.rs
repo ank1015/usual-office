@@ -240,13 +240,7 @@ impl Workbook {
                     check(r)?;
                 }
             }
-            crate::Op::SetDoc {
-                paragraphs:
-                    super::DocBody::Blocks { blocks: paragraphs }
-                    | super::DocBody::Paragraphs { paragraphs },
-                ..
-            }
-            | crate::Op::InsertParagraphs { paragraphs, .. } => {
+            crate::Op::InsertParagraphs { paragraphs, .. } => {
                 for block in paragraphs {
                     if let DocBlock::SheetTable(t) = block {
                         check(&t.reference)?;

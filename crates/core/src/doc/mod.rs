@@ -224,7 +224,28 @@ impl Workbook {
                     .collect(),
             );
         }
-        let mut back = inverse_with_notes(tab.doc.as_ref()?, op)?;
+        let doc = tab.doc.as_ref()?;
+        let mut back = inverse_with_notes(doc, op)?;
+        if back
+            .iter()
+            .any(|undo| self.check_sheet_table_sources(undo).is_err())
+        {
+            // A document opened without its source may already contain a dangling address.
+            // Restoring that body is valid even though inserting a new link to it is refused.
+            let mut cursor = doc.clone();
+            edit(&mut cursor, op.clone()).ok()?;
+            for undo in &mut back {
+                edit(&mut cursor, undo.clone()).ok()?;
+                if self.check_sheet_table_sources(undo).is_err() {
+                    *undo = Op::SetDoc {
+                        sheet: sheet.into(),
+                        paragraphs: DocBody::Blocks {
+                            blocks: cursor.blocks.clone(),
+                        },
+                    };
+                }
+            }
+        }
         if !tab.objects.comments.is_empty() {
             // A collapse loses information. Save only those anchors that reversing the
             // text itself cannot recover, leaving messages and concurrent replies alone.
