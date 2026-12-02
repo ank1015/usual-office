@@ -153,9 +153,15 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             version: if workbook
                 .sheets
                 .iter()
-                .any(|s| s.doc.as_ref().is_some_and(Doc::has_columns))
+                .any(|s| s.doc.as_ref().is_some_and(Doc::has_sheet_tables))
             {
                 LATEST
+            } else if workbook
+                .sheets
+                .iter()
+                .any(|s| s.doc.as_ref().is_some_and(Doc::has_columns))
+            {
+                23
             } else if workbook.sheets.iter().any(|s| {
                 s.doc
                     .as_ref()
@@ -609,6 +615,9 @@ fn read_tab(
                 .ok_or_else(|| invalid(format!("the page {:?} has no content", tab.name)))?,
         ),
         SheetKind::Doc if tab.page.is_none() => {
+            if version < 24 && tab.doc.as_ref().is_some_and(Doc::has_sheet_tables) {
+                return Err(invalid("sheet tables require file version 24"));
+            }
             if version < 23 && tab.doc.as_ref().is_some_and(Doc::has_columns) {
                 return Err(invalid("document columns require file version 23"));
             }

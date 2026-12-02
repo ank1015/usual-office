@@ -542,6 +542,24 @@ impl Workbook {
         self.inner.docx(sheet).map_err(error)
     }
 
+    /// Resolves the sheet and cells of a linked range.
+    ///
+    /// # Errors
+    /// When the source is invalid or missing.
+    #[wasm_bindgen(js_name = docSheetRange, unchecked_return_type = "DataRange")]
+    pub fn doc_sheet_range(&self, reference: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.doc_sheet_range(reference).map_err(error)?)
+    }
+
+    /// Reads a sheet table as the document currently shows it.
+    ///
+    /// # Errors
+    /// When the document or table is missing.
+    #[wasm_bindgen(js_name = docSheetTable, unchecked_return_type = "DocTable")]
+    pub fn doc_sheet_table(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.doc_sheet_table(sheet, id).map_err(error)?)
+    }
+
     /// Reads the formatted value of a document cell reference.
     ///
     /// # Errors

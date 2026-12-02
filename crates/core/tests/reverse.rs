@@ -142,7 +142,7 @@ fn rich() -> Workbook {
         ]}),
     ]);
     ops.push(json!({"type":"insertTable","sheet":"doc","after":"d","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}}));
-    ops.push(json!({"type":"insertParagraphs","sheet":"doc","paragraphs":[{"kind":"toc","id":"toc","levels":3}]}));
+    ops.push(json!({"type":"insertParagraphs","sheet":"doc","paragraphs":[{"kind":"toc","id":"toc","levels":3},{"kind":"sheetTable","id":"linked","ref":"Sheet1!A1:B3","formatting":true}]}));
     ops.push(json!({"type":"addComment","sheet":"doc","id":"review-thread","from":{"paragraph":"a","at":1},
         "to":{"paragraph":"a","at":4},"author":"Ana","text":"Which?","at":42}));
     ops.push(
@@ -381,6 +381,8 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type":"setTable","sheet":"doc","table":"grid","settings":{"indent":10}}),
         json!({"type":"setTableCell","sheet":"doc","cell":"a1","settings":{"shading":"#FFCC00"}}),
         json!({"type":"restoreDocTable","sheet":"doc","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}],"indent":15}}),
+        json!({"type":"setSheetTable","sheet":"doc","table":"linked","formatting":false}),
+        json!({"type":"convertSheetTable","sheet":"doc","block":{"kind":"table","id":"linked","columns":[50],"rows":[{"id":"rr","cells":[{"id":"cc","paragraphs":[{"id":"pp","style":"Normal"}]}]}]}}),
         json!({"type":"setToc","sheet":"doc","toc":"toc","levels":2}),
         json!({"type":"insertNote","sheet":"doc","paragraph":"p-a1","at":0,"note":{"id":"n","kind":"foot","paragraphs":[{"id":"nt","style":"Normal"}]}}),
         json!({"type":"restoreDocNote","sheet":"doc","id":"old-note","at":0,"note":{"id":"old-note","kind":"end","paragraphs":[{"id":"endp","style":"Normal"}]}}),

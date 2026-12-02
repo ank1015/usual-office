@@ -89,7 +89,7 @@ fn book() -> Workbook {
             "list": { "kind": "bullet", "level": 0 } },
     ] })));
     ops.push(op(json!({"type":"insertTable","sheet":DOC,"after":"p3","table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}]}})));
-    ops.push(op(json!({"type":"insertParagraphs","sheet":DOC,"paragraphs":[{"kind":"toc","id":"toc","levels":3}]})));
+    ops.push(op(json!({"type":"insertParagraphs","sheet":DOC,"paragraphs":[{"kind":"toc","id":"toc","levels":3},{"kind":"sheetTable","id":"linked","ref":"Data!A1:B3","formatting":true}]})));
     for row in 1..=10 {
         ops.push(set(ONE, &format!("A{row}"), &row.to_string()));
     }
@@ -310,6 +310,8 @@ fn variant(op: &Op) -> usize {
         Op::SetTable { .. } => 141,
         Op::SetTableCell { .. } => 142,
         Op::RestoreDocTable { .. } => 143,
+        Op::SetSheetTable { .. } => 151,
+        Op::ConvertSheetTable { .. } => 152,
         Op::SetToc { .. } => 144,
         Op::InsertNote { .. } => 145,
         Op::RestoreDocNote { .. } => 146,
@@ -322,7 +324,7 @@ fn variant(op: &Op) -> usize {
     }
 }
 
-const VARIANTS: usize = 151;
+const VARIANTS: usize = 153;
 
 /// The changes [`redo`] makes: something of every part a restore puts back, on both sheets,
 /// and a sheet added.
@@ -463,6 +465,8 @@ fn samples(book: &Workbook) -> Vec<Op> {
         json!({"type":"setTable","sheet":DOC,"table":"grid","settings":{"indent":10}}),
         json!({"type":"setTableCell","sheet":DOC,"cell":"a1","settings":{"shading":"#FFCC00"}}),
         json!({"type":"restoreDocTable","sheet":DOC,"table":{"id":"grid","columns":[60,60],"rows":[{"id":"r1","cells":[{"id":"a1","paragraphs":[{"id":"p-a1","style":"Normal"}]},{"id":"b1","paragraphs":[{"id":"p-b1","style":"Normal"}]}]},{"id":"r2","cells":[{"id":"ca2","paragraphs":[{"id":"p-ca2","style":"Normal"}],"span":2}]}],"indent":15}}),
+        json!({"type":"setSheetTable","sheet":DOC,"table":"linked","formatting":false}),
+        json!({"type":"convertSheetTable","sheet":DOC,"block":{"kind":"table","id":"linked","columns":[50],"rows":[{"id":"rr","cells":[{"id":"cc","paragraphs":[{"id":"pp","style":"Normal"}]}]}]}}),
         json!({"type":"setToc","sheet":DOC,"toc":"toc","levels":2}),
         json!({"type":"insertNote","sheet":DOC,"paragraph":"p-a1","at":0,"note":{"id":"n","kind":"foot","paragraphs":[{"id":"nt","style":"Normal"}]}}),
         json!({"type":"restoreDocNote","sheet":DOC,"id":"old-note","at":0,"note":{"id":"old-note","kind":"end","paragraphs":[{"id":"endp","style":"Normal"}]}}),

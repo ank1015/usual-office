@@ -9,7 +9,7 @@
 //!   reader stays, and a fixture of the new version is added. A workbook is written at
 //!   [`VERSION`] unless it holds what only a later version holds (version 16: a pivot table's
 //!   value filters; 17: a page; 18: sites its pages may reach; 19: comments on a page's
-//!   elements; 20: a document; 21: its blocks; 22: review; 23: text columns), so that an app of that version still opens what it could hold.
+//!   elements; 20: a document; 21: its blocks; 22: review; 23: text columns; 24: linked ranges), so that an app of that version still opens what it could hold.
 //! - A file of a newer version than this app reads is refused, never opened and overwritten.
 //!
 //! A file is read by applying operations to a new workbook, so a file, however it was made,
@@ -59,8 +59,8 @@ pub const SITES: u32 = 18;
 pub const PAGE_COMMENTS: u32 = 19;
 /// The version of a document with blocks and no review data (decision 0030).
 pub const DOC_BLOCKS: u32 = 21;
-/// The latest version this app reads and writes, for document columns.
-pub const LATEST: u32 = 23;
+/// The latest version this app reads and writes, for live document tables.
+pub const LATEST: u32 = 24;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
 #[derive(Deserialize)]
@@ -144,7 +144,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         19 => v19::read(json),
         20 => v20::read(json),
         21 => v21::read(json),
-        22 | 23 => v22::read(json),
+        22..=24 => v22::read(json),
         v if v > LATEST => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }

@@ -245,6 +245,8 @@ impl Workbook {
             | Op::SetTable { .. }
             | Op::SetTableCell { .. }
             | Op::RestoreDocTable { .. }
+            | Op::SetSheetTable { .. }
+            | Op::ConvertSheetTable { .. }
             | Op::SetToc { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
@@ -417,6 +419,7 @@ impl Workbook {
             .collect::<Vec<_>>();
         let objects = self.sheets[index].objects.moved(change)?;
         self.sheets[index].restructure(change)?;
+        self.move_sheet_tables(index, crate::doc::sheet_table::SourceChange::Move(change));
         self.objects_restructured(index, objects, change);
         self.move_pivot_sources(id, change, &source_tables);
         self.update_name_references(names);
@@ -531,6 +534,7 @@ impl Workbook {
             }
             self.set_rule_formulas(rules);
             self.set_filter_formulas(filters);
+            self.move_sheet_tables(index, crate::doc::sheet_table::SourceChange::Rename(&name));
             self.sheets[index].name = name;
             self.update_name_references(names);
             self.restore_moved_validations(validation);
@@ -543,6 +547,7 @@ impl Workbook {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
         let validation = self.validations_after_removal(index)?;
+        self.move_sheet_tables(index, crate::doc::sheet_table::SourceChange::Remove);
         let removed = self.sheets.remove(index);
         self.update_names_for_removed_sheet(id, &removed.name);
         self.restore_moved_validations(validation);

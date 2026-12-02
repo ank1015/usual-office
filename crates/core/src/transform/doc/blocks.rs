@@ -10,6 +10,8 @@ pub(super) fn phase_three(op: &Op) -> bool {
             | Op::SetDocPage { .. }
             | Op::InsertNote { .. }
             | Op::RestoreDocNote { .. }
+            | Op::SetSheetTable { .. }
+            | Op::ConvertSheetTable { .. }
             | Op::SetToc { .. }
             | Op::InsertTable { .. }
             | Op::RestoreDocTable { .. }
@@ -99,6 +101,20 @@ pub(super) fn overlapping_settings(op: &Op, past: &Op) -> Option<Vec<Op>> {
             },
         ) if a == b => {
             without!(ours, later, shading, borders, v_align);
+        }
+        (
+            Op::SetSheetTable {
+                table: a,
+                settings: ours,
+                ..
+            },
+            Op::SetSheetTable {
+                table: b,
+                settings: later,
+                ..
+            },
+        ) if a == b => {
+            without!(ours, later, reference, formatting, style);
         }
         (Op::SetToc { toc: a, .. }, Op::SetToc { toc: b, .. }) if a == b => return Some(Vec::new()),
         _ => return None,

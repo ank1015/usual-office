@@ -58,7 +58,7 @@ type Style = (
     Option<&'static str>,
     Option<&'static str>,
 );
-const STYLES: [Style; 5] = [
+pub(super) const STYLES: [Style; 5] = [
     ("Table Grid", Some("#000000"), None, None, None),
     ("Plain Table 1", None, None, None, None),
     (

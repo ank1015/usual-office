@@ -62,3 +62,25 @@ fn every_document_operation_converges_with_every_other() {
         }
     }
 }
+
+#[test]
+fn linking_a_range_converges_with_moving_or_renaming_its_source() {
+    let base = book();
+    for edit in [
+        json!({"type":"setSheetTable","sheet":DOC,"table":"linked","ref":"Data!A1:D4"}),
+        json!({"type":"insertParagraphs","sheet":DOC,"after":"p2","paragraphs":[{"kind":"sheetTable","id":"new-link","ref":"Data!A1:D4","formatting":false}]}),
+    ] {
+        let edit = op(edit);
+        let source = base.find_sheet("Data").unwrap();
+        for change in [
+            json!({"type":"insertRows","sheet":source,"at":2,"count":2}),
+            json!({"type":"deleteColumns","sheet":source,"start":0,"end":3}),
+            json!({"type":"renameSheet","sheet":source,"name":"A writer's data"}),
+            json!({"type":"removeSheet","sheet":source}),
+        ] {
+            let change = op(change);
+            concurrent(&base, &edit, &change);
+            concurrent(&base, &change, &edit);
+        }
+    }
+}
