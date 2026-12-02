@@ -88,3 +88,17 @@ test('[DOCS-LAYOUT-001] explicit breaks end a page even if its next paragraph wo
   expect(layout.pieces.get('c')).toEqual([{ line: 0, margin: 40, page: 2 }]);
   expect(layout.pages).toBe(3);
 });
+test('[DOCS-PAGE-101] a manual break starts a new page even when the paragraph fits', () => {
+  const layout = paginate(
+    [
+      { id: 'a', before: 0, after: 5, lines: lines(1) },
+      { id: 'b', before: 0, after: 0, lines: lines(1), pageBreakBefore: true },
+      { id: 'c', before: 0, after: 0, lines: lines(1) },
+    ],
+    HEIGHT,
+    STRIDE,
+  );
+  expect(layout.pages).toBe(2);
+  expect(layout.pieces.get('b')).toEqual([{ line: 0, margin: 95, page: 1 }]);
+  expect(layout.pieces.get('c')).toEqual([{ line: 0, margin: 0, page: 1 }]);
+});

@@ -1,5 +1,7 @@
 // A document's Insert tab (spec/docs/insert.md), as Word's: each group in a file of its own.
 
+import './insert.css';
+
 import { RibbonTab } from '../../sheet/ribbon/controls.tsx';
 import { PagesGroup } from './PagesGroup.tsx';
 import { TablesGroup } from './TablesGroup.tsx';
