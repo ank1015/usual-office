@@ -3,9 +3,6 @@
 // with their code and allows it in the browser; the agent then works on a workbook by running
 // scripts, and the person stops it from Connected agents in the account menu. An agent with an
 // agent link. And an agent's change, made by a script, seen at once in the file a person has open.
-//
-// The scripts use the scripts' API (packages/sdk/api.d.ts); until the SDK is merged, the server
-// runs them with its stand-in (src/mcp/sdk.ts), which has the part of the API they use.
 
 import {
   Client,
