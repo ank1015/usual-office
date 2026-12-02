@@ -140,4 +140,57 @@ describe('a script', () => {
       run(`(await workbooks.open('ro')).sheet('Data').range('A1').setValues('x');`),
     ).rejects.toThrow('You may only view "Read only": it cannot be changed.');
   });
+
+  test('whole columns and rows read to the used end; a grid on one cell fills from it', async () => {
+    const { run } = world();
+    const result = await run(`
+      const data = (await workbooks.open('book-1')).sheet('Data');
+      data.range('E1').setValues([[1, 2], [3, '=E2*F1']]);
+      return {
+        column: data.range('A:A').values.length,
+        rows: data.range('A:A').rowCount,
+        row: data.range('2:2').values,
+        address: data.range('B:C').address,
+        sheet: data.range('E1').sheet.name,
+        filled: data.range('E1:F2').values,
+      };
+    `);
+    expect(result).toEqual({
+      column: 4,
+      rows: 1048576,
+      row: [['EU', 1200, 1500, null, 3, 6]],
+      address: 'Data!B:C',
+      sheet: 'Data',
+      filled: [
+        [1, 2],
+        [3, 6],
+      ],
+    });
+  });
+
+  test('describe gives pages, and the formulas showing errors', async () => {
+    const { run } = world();
+    const result = await run(`
+      const wb = await workbooks.open('book-1');
+      wb.addPage('Live', { html: '<p>Hi</p>' });
+      wb.sheet('Notes').range('B2').setValues('=1/0');
+      const map = wb.describe();
+      return { page: map.tabs[2], errors: map.tabs[1].errors, blocks: map.tabs[1].blocks };
+    `);
+    expect(result).toEqual({
+      page: { name: 'Live', kind: 'page', hidden: false, size: 9 },
+      errors: [{ cell: 'B2', formula: '=1/0', error: '#DIV/0!' }],
+      blocks: [
+        {
+          address: 'A1:B2',
+          headers: null,
+          rows: 2,
+          first: [
+            ['Kept for later', null],
+            [null, '#DIV/0!'],
+          ],
+        },
+      ],
+    });
+  });
 });
