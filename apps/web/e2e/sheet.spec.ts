@@ -1,8 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
@@ -346,9 +348,7 @@ test('a saved workbook does not hide a failed rename, which can be resubmitted',
   const reader = await context.newPage();
   await reader.goto(page.url());
   await expect(cell(reader, 'A1')).toHaveText('Stored in the workbook');
-  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue(
-    'Untitled spreadsheet',
-  );
+  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue('Untitled workbook');
   await expect(page.getByRole('status')).toHaveText('Not saved');
 
   await name.press('Enter');

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 const doc = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
 const svg = (width: number, height: number) =>
@@ -10,7 +12,7 @@ const svg = (width: number, height: number) =>
 
 async function newDocument(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();

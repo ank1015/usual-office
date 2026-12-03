@@ -4,13 +4,15 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { optionsOf, selectIn } from './ribbon.ts';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('tab', { name: 'Formulas' }).click();
 }

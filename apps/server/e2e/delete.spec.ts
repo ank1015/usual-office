@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 /** Signs in through the dialog, with the code the test hook gives. */
 async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -23,7 +25,7 @@ async function signIn(page: Page, email: string) {
 /** A spreadsheet made signed out, then backed up to a new account on signing in. */
 async function backedUp(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Budget\n');
   await expect(page.getByRole('status').first()).toHaveText('All changes saved');
@@ -35,12 +37,12 @@ async function backedUp(page: Page) {
 }
 
 async function askToDelete(page: Page) {
-  await page.getByRole('button', { name: 'More actions for Untitled spreadsheet' }).click();
+  await page.getByRole('button', { name: 'More actions for Untitled workbook' }).click();
   await page
-    .getByRole('menu', { name: 'Actions for Untitled spreadsheet' })
+    .getByRole('menu', { name: 'Actions for Untitled workbook' })
     .getByRole('menuitem', { name: 'Delete' })
     .click();
-  return page.getByRole('dialog', { name: 'Delete Untitled spreadsheet?' });
+  return page.getByRole('dialog', { name: 'Delete Untitled workbook?' });
 }
 
 test('[WORKSPACE-HOME-011] a file of the account is deleted from the server too', async ({
@@ -51,15 +53,13 @@ test('[WORKSPACE-HOME-011] a file of the account is deleted from the server too'
   await expect(dialog).toContainText('deleted from your account, and for everyone it is shared');
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Untitled spreadsheet' })).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'On your account' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Untitled workbook' })).toHaveCount(0);
 
   // Not on the account either: after a reload, nothing comes back.
   const listed = page.waitForResponse((r) => r.url().endsWith('/api/files'));
   await page.reload();
   expect(((await (await listed).json()) as { files: unknown[] }).files).toEqual([]);
-  await expect(page.getByText('No files yet')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'On your account' })).toHaveCount(0);
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
 });
 
 test('[WORKSPACE-HOME-011] offline, a file of the account is kept, and the dialog says why', async ({
@@ -74,7 +74,7 @@ test('[WORKSPACE-HOME-011] offline, a file of the account is kept, and the dialo
     "You're offline. Connect to the internet to delete this file from your account.",
   );
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('link', { name: 'Untitled spreadsheet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Untitled workbook' })).toBeVisible();
 
   // Back online, it deletes.
   await context.setOffline(false);
@@ -82,5 +82,5 @@ test('[WORKSPACE-HOME-011] offline, a file of the account is kept, and the dialo
   await again.getByRole('button', { name: 'Delete' }).click();
   await expect(again).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText('No files yet')).toBeVisible();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
 });

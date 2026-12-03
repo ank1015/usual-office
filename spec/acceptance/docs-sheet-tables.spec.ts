@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 test('[DOCS-INSERT-010] a linked range updates from another tab and converts to an editable table', async ({
   page,
   context,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Document' }).click();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
@@ -55,7 +57,7 @@ test('[DOCS-INSERT-010] an unformatted range takes a table style and prints all 
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Document' }).click();
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test('the app works with no network once it has been opened', async ({ page, context }) => {
   await page.goto('/');
   // The service worker has taken charge of the page once it controls it.
@@ -15,7 +17,7 @@ test('the app works with no network once it has been opened', async ({ page, con
       return fonts.some((font) => font.status === 'loaded');
     }),
   ).toBe(true);
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('offline\n');
   await expect(page.getByRole('status')).toHaveText('All changes saved');

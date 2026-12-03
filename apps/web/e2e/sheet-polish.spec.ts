@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import { chooseImport } from '../../../spec/acceptance/workbooks.ts';
 import { loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
 import { convertToTable, selectIn, toggleFilter } from './ribbon.ts';
@@ -30,16 +32,16 @@ async function open(
   for (const op of more(sheet)) workbook.apply(op);
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Polish.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(workbook.toJson()),
   });
-  await page.getByRole('link', { name: 'Polish', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(grid(page)).toBeVisible();
   return sheet;
 }

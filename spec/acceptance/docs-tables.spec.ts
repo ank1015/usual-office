@@ -1,12 +1,14 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const body = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 
 async function openPicker(page: Page) {
   await page.goto('/');
-  await button(page, 'New spreadsheet').click();
+  await newSheet(page);
   await button(page, 'Add').click();
   await page.getByRole('menuitem', { name: 'Document' }).click();
   await expect(body(page)).toBeFocused();

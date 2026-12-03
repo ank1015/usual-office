@@ -1,11 +1,13 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 // Excel's reference window, where Home shows all its groups (spec/reference/excel).
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 

@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets' });
 const shown = (page: Page) => page.frameLocator('iframe[title="Page1"]');
 const status = (page: Page) => page.getByRole('group', { name: 'Page status' });
@@ -43,7 +45,7 @@ async function pageReaching(page: Page) {
     }),
   );
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page

@@ -6,6 +6,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 import { inFile, runOk } from './run.ts';
 
@@ -39,7 +41,7 @@ test('Claude comments on an element of a page, and the owner sees it, replies, a
 }) => {
   const email = `page-comments-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Start\n');
   await expect(page.getByRole('status').first()).toHaveText('All changes saved');
@@ -48,7 +50,7 @@ test('Claude comments on an element of a page, and the owner sees it, replies, a
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 
   const files = await page.request.get('/api/files');

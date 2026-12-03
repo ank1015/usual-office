@@ -4,6 +4,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { choose, insertComment } from './ribbon.ts';
 
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -11,7 +13,7 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 async function newSpreadsheet(page: Page, width = 1512) {
   await page.setViewportSize({ width, height: 806 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 

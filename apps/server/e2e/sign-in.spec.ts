@@ -3,6 +3,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 /** Asks for a code for `email` in the open Sign in dialog, and gives the code. */
 async function askForCode(page: Page, email: string): Promise<string> {
   const dialog = page.getByRole('dialog', { name: 'Sign in' });
@@ -43,7 +45,7 @@ test('signs in with a code, stays signed in, and signs out', async ({ page }) =>
   // The session outlives the page, and shows in the editor's top bar too.
   await page.reload();
   await expect(me).toBeVisible();
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await me.click();
   const menu = page.getByRole('menu', { name: 'Account' });

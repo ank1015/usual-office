@@ -1,5 +1,7 @@
 import { type Browser, expect, type Page } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets' });
 const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, exact: true });
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document' });
@@ -12,7 +14,7 @@ async function addDocument(page: Page) {
 /** A new workbook with a document added and open, the keyboard in its text. */
 async function newDocument(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await addDocument(page);
   await expect(text(page)).toBeFocused();
@@ -43,9 +45,9 @@ async function shared(page: Page, browser: Browser, first: string) {
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
   const anyone = share.getByRole('switch', { name: 'Anyone with the link' });
   await anyone.click();

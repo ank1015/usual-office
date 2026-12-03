@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
+
+import { chooseImport } from '../../../spec/acceptance/workbooks.ts';
 import { loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
 loadCoreSync(
@@ -23,16 +25,16 @@ async function open(page: Page, ops: (sheet: string) => Op[] = () => []) {
   for (const op of ops(sheet)) workbook.apply(op);
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Budget.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(workbook.toJson()),
   });
-  await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 

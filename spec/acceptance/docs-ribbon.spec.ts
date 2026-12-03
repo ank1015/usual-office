@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
+
+import { newSheet } from './workbooks.ts';
 import { addDocument, text } from './doc-fixtures.ts';
 
 test("[DOCS-TAB-002] every document tab fits the sheet's single-row ribbon", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const panel = page.getByRole('tabpanel');
   await expect(panel.getByRole('toolbar')).toBeVisible();
   const card = panel.locator('..');

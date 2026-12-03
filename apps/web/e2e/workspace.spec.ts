@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test.use({ timezoneId: 'UTC' });
 
 for (const version of [1, 2, 3, 4, 5]) {
@@ -88,14 +90,14 @@ for (const version of [1, 2, 3, 4, 5]) {
       .getByRole('menu', { name: 'Actions for Before upgrade' })
       .getByRole('menuitem', { name: 'Rename' })
       .click();
-    const name = page.getByRole('textbox', { name: 'File name' });
+    const name = page.getByRole('textbox', { name: 'Workbook name' });
     await name.fill('After upgrade');
     await name.press('Enter');
     await expect(page.getByRole('link', { name: 'After upgrade' })).toBeVisible();
 
     await page.reload();
-    await expect(page.getByRole('row', { name: 'Earlier', exact: true })).toBeVisible();
-    await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: 'Oct 28, 2025' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /^Today,/ })).toHaveCount(0);
     await page.getByRole('link', { name: 'After upgrade' }).click();
     await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
     if (version >= 5) {
@@ -131,7 +133,7 @@ for (const version of [1, 2, 3, 4, 5]) {
 }
 
 async function create(page: Page, name: string) {
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const title = page.getByRole('textbox', { name: 'File name' });
   await title.fill(name);
   await title.press('Enter');
@@ -167,10 +169,10 @@ test('a blocked database upgrade explains how to unblock it and recovers without
   });
   await page.goto('/');
   await expect(page.getByRole('alert')).toContainText('Close other Usual Office tabs');
-  await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeDisabled();
   await oldTab.close();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('No files yet')).toBeVisible();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
   await create(page, 'Recovered');
 });
 
@@ -194,17 +196,17 @@ test('a copy uses the source’s latest saved contents, even from another tab', 
   );
 });
 
-test('an open workspace regroups files at local midnight', async ({ page }) => {
+test('an open workspace updates open dates at local midnight', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-11-28T23:55:00Z') });
   await page.goto('/');
   await create(page, 'Yesterday');
-  await expect(page.getByRole('row', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /^Today,/ })).toBeVisible();
   await page.clock.fastForward(10 * 60_000);
-  await expect(page.getByRole('row', { name: 'Previous 7 days', exact: true })).toBeVisible();
-  await expect(page.getByRole('row', { name: 'Today', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Nov 28', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /^Today,/ })).toHaveCount(0);
   await (await menu(page, 'Yesterday')).getByRole('menuitem', { name: 'Make a copy' }).click();
-  await expect(page.getByRole('row', { name: 'Today', exact: true })).toBeVisible();
-  await expect(page.getByRole('row').nth(2)).toContainText('Copy of Yesterday');
+  await expect(page.getByRole('cell', { name: /^Today,/ })).toBeVisible();
+  await expect(page.getByRole('row').nth(1)).toContainText('Copy of Yesterday');
 });
 
 test('the last actual open wins even with identical timestamps', async ({ page }) => {
@@ -214,7 +216,7 @@ test('the last actual open wins even with identical timestamps', async ({ page }
   await create(page, 'Second');
   // Whichever order the table started in, open its second file first.
   const names = await page
-    .getByRole('table', { name: 'Files' })
+    .getByRole('table', { name: 'Workbooks' })
     .getByRole('link')
     .allTextContents();
   const last = names.at(-1);
@@ -222,11 +224,11 @@ test('the last actual open wins even with identical timestamps', async ({ page }
   await page.getByRole('link', { name: last, exact: true }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  await expect(page.getByRole('table', { name: 'Files' }).getByRole('link').first()).toHaveText(
+  await expect(page.getByRole('table', { name: 'Workbooks' }).getByRole('link').first()).toHaveText(
     last,
   );
   await page.reload();
-  await expect(page.getByRole('table', { name: 'Files' }).getByRole('link').first()).toHaveText(
+  await expect(page.getByRole('table', { name: 'Workbooks' }).getByRole('link').first()).toHaveText(
     last,
   );
 });
@@ -234,13 +236,13 @@ test('the last actual open wins even with identical timestamps', async ({ page }
 test('search uses locale lowercasing and treats punctuation literally', async ({ page }) => {
   await page.goto('/');
   await create(page, 'ΛΟΓΟΣ [budget]');
-  const search = page.getByRole('searchbox', { name: 'Search files' });
+  const search = page.getByRole('searchbox', { name: 'Search workbooks' });
   await search.fill('ΛΟΓΟΣ [');
   await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
   await search.fill('ς [');
   await expect(page.getByRole('link', { name: 'ΛΟΓΟΣ [budget]' })).toBeVisible();
   await search.fill('σ [');
-  await expect(page.getByText('No files match')).toBeVisible();
+  await expect(page.getByText('No workbooks match')).toBeVisible();
 });
 
 test.describe('with a Turkish browser locale', () => {
@@ -250,13 +252,13 @@ test.describe('with a Turkish browser locale', () => {
     await page.goto('/');
     await create(page, 'ISPARTA');
     await create(page, 'İZMİR');
-    const search = page.getByRole('searchbox', { name: 'Search files' });
+    const search = page.getByRole('searchbox', { name: 'Search workbooks' });
     await search.fill('ısparta');
     await expect(page.getByRole('link', { name: 'ISPARTA', exact: true })).toBeVisible();
     await search.fill('izmir');
     await expect(page.getByRole('link', { name: 'İZMİR', exact: true })).toBeVisible();
     await search.fill('isparta');
-    await expect(page.getByText('No files match')).toBeVisible();
+    await expect(page.getByText('No workbooks match')).toBeVisible();
   });
 });
 
@@ -307,15 +309,9 @@ test('a stored version 2 upload survives the upgrade and downloads its original 
   await page.goto('/');
   const file = page.getByRole('link', { name: 'Notes.txt', exact: true });
   await expect(file).toHaveAttribute('href', '#/file/notes');
-  await expect(page.getByRole('row').filter({ has: file })).toContainText('6 B');
-  await page.getByRole('button', { name: 'Kind: all' }).click();
-  await page
-    .getByRole('menu', { name: 'Kind' })
-    .getByRole('menuitem', { name: 'Documents' })
-    .click();
-  await expect(file).toBeVisible();
-  await page.getByRole('button', { name: 'Grid view' }).click();
-  await page.getByRole('list', { name: 'Files' }).getByRole('link', { name: 'Notes.txt' }).click();
+  await expect(page.getByRole('row').filter({ has: file })).toContainText('Owned');
+  await page.getByRole('button', { name: 'Owned', exact: true }).click();
+  await file.click();
   await expect(page.getByRole('heading', { name: "Notes.txt can't be opened yet" })).toBeVisible();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download' }).click();
@@ -352,7 +348,7 @@ test('a spreadsheet is kept as a saved copy and the changes after it, renewed on
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const cell = (name: string) => page.getByRole('gridcell', { name, exact: true });
   await cell('A1').click();
   await page.keyboard.type('one\n');

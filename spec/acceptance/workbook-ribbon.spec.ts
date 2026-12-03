@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 test('[SHEETS-RIBBON-001] six command tabs switch without losing the selection', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const tabs = page.getByRole('tablist', { name: 'Workbook commands' });
   await expect(tabs.getByRole('tab')).toHaveText([
     'Home',
@@ -26,7 +28,7 @@ test('[SHEETS-RIBBON-001] six command tabs switch without losing the selection',
 
 test('[SHEETS-RIBBON-005] a formula command opens Name Manager', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await page.getByRole('tab', { name: 'Formulas', exact: true }).click();
   await page.getByRole('button', { name: 'Name Manager', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Name Manager', exact: true })).toBeVisible();
@@ -36,7 +38,7 @@ test('[SHEETS-RIBBON-006] Data previews and applies a split to the selected colu
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const cell = (address: string) => page.getByRole('gridcell', { name: address, exact: true });
   await cell('A1').click();
   await page.keyboard.type('East,West');
@@ -56,7 +58,7 @@ test('[SHEETS-RIBBON-001] the Name box opens a distant cell in the virtual grid'
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   const name = page.getByRole('textbox', { name: 'Name box' });
   await name.fill('XFD1048576');
   await name.press('Enter');
@@ -70,7 +72,7 @@ test('[SHEETS-RIBBON-003] an inserted checkbox toggles in the grid and is undoab
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Checkbox', exact: true }).click();
   const checkbox = page.getByRole('checkbox', { name: 'Checkbox A1', exact: true });

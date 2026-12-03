@@ -2,6 +2,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 // The spec's dates are shown in the browser's language and time zone: these tests are in US
 // English, in UTC.
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
@@ -15,7 +17,7 @@ function noBrowserDialogs(page: Page) {
 }
 
 function files(page: Page) {
-  return page.getByRole('table', { name: 'Files' });
+  return page.getByRole('table', { name: 'Workbooks' });
 }
 
 /** The first cell of each row of the files table, header row left out: names, and group rows. */
@@ -29,10 +31,7 @@ async function rows(page: Page): Promise<string[]> {
 /** Makes a spreadsheet from the workspace, names it, and comes back to the workspace. */
 async function make(page: Page, name: string, a1?: string) {
   await page.goto('/');
-  await page
-    .getByRole('region', { name: 'New' })
-    .getByRole('button', { name: 'New spreadsheet' })
-    .click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   const title = page.getByRole('textbox', { name: 'File name' });
   await title.fill(name);
@@ -51,22 +50,12 @@ async function actions(page: Page, name: string) {
   return page.getByRole('menu', { name: `Actions for ${name}`, exact: true });
 }
 
-test('[WORKSPACE-HOME-001] the page has search, New with its three kinds, and the Inter font', async ({
-  page,
-}) => {
+test('[WORKSPACE-HOME-001] the page has workbook controls and the Inter font', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('searchbox', { name: 'Search files' })).toBeVisible();
-  const start = page.getByRole('region', { name: 'New' });
-  await expect(start.getByRole('button')).toHaveCount(3);
-  await expect(start.getByRole('button', { name: 'New spreadsheet' })).toBeVisible();
-  await expect(start.getByRole('button', { name: 'New document' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  await expect(start.getByRole('button', { name: 'New presentation' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
+  await expect(page.getByRole('searchbox', { name: 'Search workbooks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workbooks' })).toBeVisible();
+  for (const name of ['New workbook', 'Import', 'Sign in'])
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   // The font is the app's own, loaded: not one the browser happens to have.
   const inter = await page.evaluate(async () => {
     await document.fonts.ready;
@@ -77,28 +66,29 @@ test('[WORKSPACE-HOME-001] the page has search, New with its three kinds, and th
   expect(inter).toBe(true);
 });
 
-test('[WORKSPACE-HOME-002] New spreadsheet makes and opens one; the others do nothing', async ({
-  page,
-}) => {
-  await page.goto('/');
-  const start = page.getByRole('region', { name: 'New' });
-  // They are disabled (aria-disabled), and Playwright would wait for them to be enabled: a
-  // person's click lands anyway, so these click without waiting. It must do nothing.
-  await start.getByRole('button', { name: 'New document' }).click({ force: true });
-  await start.getByRole('button', { name: 'New presentation' }).click({ force: true });
-  await expect(start).toBeVisible();
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
+for (const kind of ['Sheet', 'Document', 'Page']) {
+  test(`[WORKSPACE-HOME-002] Start with ${kind} opens a single ${kind} tab`, async ({ page }) => {
+    await page.goto('/');
+    const open = page.getByRole('button', { name: 'New workbook', exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: 'New workbook' });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await open.click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await open.click();
+    await dialog.getByRole('button', { name: kind, exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Untitled workbook');
+    const tabs = page.getByRole('tablist', { name: 'Sheets' });
+    await expect(tabs.getByRole('tab')).toHaveCount(1);
+    await expect(tabs.getByRole('tab', { name: kind + '1', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+}
 
-  await start.getByRole('button', { name: 'New spreadsheet' }).click();
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue(
-    'Untitled spreadsheet',
-  );
-});
-
-test('[WORKSPACE-HOME-003] files are listed by when they were last opened, in groups', async ({
-  page,
-}) => {
+test('[WORKSPACE-HOME-003] files are listed by when they were last opened', async ({ page }) => {
   await page.clock.install({ time: new Date('2025-10-28T09:00:00Z') });
   await make(page, 'Old notes');
   await page.clock.setSystemTime(new Date('2026-11-25T09:00:00Z'));
@@ -107,26 +97,13 @@ test('[WORKSPACE-HOME-003] files are listed by when they were last opened, in gr
   await make(page, 'This morning');
 
   await page.reload();
-  expect(await rows(page)).toEqual([
-    'Today',
-    'This morning',
-    'Previous 7 days',
-    'Last week',
-    'Earlier',
-    'Old notes',
-  ]);
+  expect(await rows(page)).toEqual(['This morning', 'Last week', 'Old notes']);
   const row = (name: string) => files(page).getByRole('row').filter({ hasText: name });
-  await expect(row('This morning')).toContainText('10:00 AM');
+  await expect(row('This morning')).toContainText('Today, 10:00 AM');
   await expect(row('Last week')).toContainText('Nov 25');
   await expect(row('Old notes')).toContainText('Oct 28, 2025');
-  // A new spreadsheet is small: its size is in bytes.
-  await expect(row('This morning')).toContainText(/\b\d+ B\b/);
+  await expect(row('This morning').getByRole('cell', { name: 'Owned', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'More actions for This morning' })).toBeVisible();
-});
-
-test('[WORKSPACE-HOME-003] a group with no files has no row', async ({ page }) => {
-  await make(page, 'Only one');
-  expect(await rows(page)).toEqual(['Today', 'Only one']);
 });
 
 test('[WORKSPACE-HOME-004] opening a file makes it the most recently opened', async ({ page }) => {
@@ -135,19 +112,19 @@ test('[WORKSPACE-HOME-004] opening a file makes it the most recently opened', as
   await make(page, 'Older');
   await page.clock.setSystemTime(new Date('2026-11-28T10:00:00Z'));
   await make(page, 'Newer');
-  expect(await rows(page)).toEqual(['Today', 'Newer', 'Previous 7 days', 'Older']);
+  expect(await rows(page)).toEqual(['Newer', 'Older']);
 
   await page.getByRole('link', { name: 'Older', exact: true }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.goto('/');
-  expect(await rows(page)).toEqual(['Today', 'Older', 'Newer']);
+  expect(await rows(page)).toEqual(['Older', 'Newer']);
 
   // Open, in a file's actions, does the same.
   const menu = await actions(page, 'Newer');
   await menu.getByRole('menuitem', { name: 'Open' }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.goto('/');
-  expect(await rows(page)).toEqual(['Today', 'Newer', 'Older']);
+  expect(await rows(page)).toEqual(['Newer', 'Older']);
 });
 
 test('[WORKSPACE-HOME-005] files sort by name, A to Z, ignoring case, with no groups', async ({
@@ -167,7 +144,7 @@ test('[WORKSPACE-HOME-005] files sort by name, A to Z, ignoring case, with no gr
     .getByRole('menu', { name: 'Sort' })
     .getByRole('menuitem', { name: 'Last opened' })
     .click();
-  expect(await rows(page)).toEqual(['Today', 'cherry', 'Apple', 'banana']);
+  expect(await rows(page)).toEqual(['cherry', 'Apple', 'banana']);
 });
 
 test('[WORKSPACE-HOME-006] search lists the files whose names contain what is typed', async ({
@@ -176,7 +153,7 @@ test('[WORKSPACE-HOME-006] search lists the files whose names contain what is ty
   await make(page, 'Banana bread');
   await make(page, 'Apple pie');
   await make(page, 'Cherry tart');
-  const search = page.getByRole('searchbox', { name: 'Search files' });
+  const search = page.getByRole('searchbox', { name: 'Search workbooks' });
 
   await search.fill('AN');
   await expect(page.getByRole('link', { name: 'Banana bread' })).toBeVisible();
@@ -184,7 +161,7 @@ test('[WORKSPACE-HOME-006] search lists the files whose names contain what is ty
   await expect(page.getByRole('link', { name: 'Cherry tart' })).toHaveCount(0);
 
   await search.fill('zzz');
-  await expect(page.getByText('No files match')).toBeVisible();
+  await expect(page.getByText('No workbooks match')).toBeVisible();
 
   await search.fill('');
   for (const name of ['Banana bread', 'Apple pie', 'Cherry tart']) {
@@ -192,61 +169,23 @@ test('[WORKSPACE-HOME-006] search lists the files whose names contain what is ty
   }
 });
 
-test('[WORKSPACE-HOME-007] grid view shows tiles, and is still chosen after a reload', async ({
-  page,
-}) => {
-  await make(page, 'First', 'one');
-  await make(page, 'Second');
-  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-
-  await page.getByRole('button', { name: 'Grid view' }).click();
-  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
-  const tiles = page.getByRole('list', { name: 'Files' }).getByRole('listitem');
-  await expect(tiles).toHaveCount(2);
-  await expect(tiles.first()).toContainText('Second');
-  await expect(
-    tiles.first().getByRole('button', { name: 'More actions for Second' }),
-  ).toBeVisible();
-
-  await page.reload();
-  await expect(page.getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-
-  await page.getByRole('link', { name: 'First', exact: true }).click();
-  await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('one');
-});
-
 test("[WORKSPACE-HOME-008] a file's actions are Open, Rename, Make a copy and Delete", async ({
   page,
 }) => {
   await make(page, 'Budget');
   const menu = await actions(page, 'Budget');
-  // These four, in this order; spec/workspace/files.md adds Download before Delete.
-  const items = (await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim());
-  expect(items.filter((t) => ['Open', 'Rename', 'Make a copy', 'Delete'].includes(t))).toEqual([
+  await expect(menu.getByRole('menuitem')).toHaveText([
     'Open',
     'Rename',
     'Make a copy',
+    'Download',
     'Delete',
   ]);
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
   await actions(page, 'Budget');
-  await page.getByRole('searchbox', { name: 'Search files' }).click();
+  await page.getByRole('searchbox', { name: 'Search workbooks' }).click();
   await expect(page.getByRole('menu', { name: 'Actions for Budget' })).toHaveCount(0);
 });
 
@@ -258,7 +197,7 @@ test('[WORKSPACE-HOME-009] renaming keeps what Enter keeps, and nothing else', a
 
   let menu = await actions(page, 'Budget');
   await menu.getByRole('menuitem', { name: 'Rename' }).click();
-  const box = files(page).getByRole('textbox', { name: 'File name' });
+  const box = files(page).getByRole('textbox', { name: 'Workbook name' });
   await expect(box).toHaveValue('Budget');
   await expect(box).toHaveJSProperty('selectionStart', 0);
   await expect(box).toHaveJSProperty('selectionEnd', 'Budget'.length);
@@ -266,18 +205,18 @@ test('[WORKSPACE-HOME-009] renaming keeps what Enter keeps, and nothing else', a
   await box.press('Enter');
   await expect(page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
   // Renaming is not opening: Newer is still the most recently opened.
-  expect(await rows(page)).toEqual(['Today', 'Newer', 'Previous 7 days', 'Plan']);
+  expect(await rows(page)).toEqual(['Newer', 'Plan']);
 
   menu = await actions(page, 'Plan');
   await menu.getByRole('menuitem', { name: 'Rename' }).click();
-  await files(page).getByRole('textbox', { name: 'File name' }).fill('Other');
-  await files(page).getByRole('textbox', { name: 'File name' }).press('Escape');
+  await files(page).getByRole('textbox', { name: 'Workbook name' }).fill('Other');
+  await files(page).getByRole('textbox', { name: 'Workbook name' }).press('Escape');
   await expect(page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
 
   menu = await actions(page, 'Plan');
   await menu.getByRole('menuitem', { name: 'Rename' }).click();
-  await files(page).getByRole('textbox', { name: 'File name' }).fill('   ');
-  await files(page).getByRole('textbox', { name: 'File name' }).press('Enter');
+  await files(page).getByRole('textbox', { name: 'Workbook name' }).fill('   ');
+  await files(page).getByRole('textbox', { name: 'Workbook name' }).press('Enter');
   await expect(page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
 
   await page.reload();
@@ -293,7 +232,7 @@ test('[WORKSPACE-HOME-010] Make a copy makes "Copy of" with the same content, un
 
   await expect(page.getByRole('link', { name: 'Copy of Budget', exact: true })).toBeVisible();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
-  expect(await rows(page)).toEqual(['Today', 'Copy of Budget', 'Budget']);
+  expect(await rows(page)).toEqual(['Copy of Budget', 'Budget']);
 
   await page.getByRole('link', { name: 'Copy of Budget', exact: true }).click();
   await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('hello');
@@ -326,10 +265,9 @@ test('[WORKSPACE-HOME-011] Delete asks in the page, and Cancel keeps the file', 
 
 test('[WORKSPACE-HOME-012] with no files, the page says so, and New is there', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('No files yet')).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'New' }).getByRole('button', { name: 'New spreadsheet' }),
-  ).toBeVisible();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import' })).toBeVisible();
 });
 
 test('[WORKSPACE-HOME-013] a file the app kept before this change is listed and opens', async ({
@@ -372,10 +310,55 @@ test('[WORKSPACE-HOME-013] a file the app kept before this change is listed and 
 
   // The app opens it, and upgrades it.
   await page.goto('/');
-  expect(await rows(page)).toEqual(['Earlier', 'From before']);
+  expect(await rows(page)).toEqual(['From before']);
   await expect(files(page).getByRole('row').filter({ hasText: 'From before' })).toContainText(
     'Oct 28, 2025',
   );
   await page.getByRole('link', { name: 'From before', exact: true }).click();
   await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('kept');
+});
+
+test('[WORKSPACE-HOME-101] filtering combines with search and sort', async ({ page }) => {
+  await make(page, 'Alpha');
+  await make(page, 'Beta');
+  const group = page.getByRole('group', { name: 'Filter workbooks' });
+  await expect(group.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  await group.getByRole('button', { name: 'Owned' }).click();
+  await page.getByRole('button', { name: 'Sort: last opened' }).click();
+  await page.getByRole('menuitem', { name: 'Name' }).click();
+  expect(await rows(page)).toEqual(['Alpha', 'Beta']);
+  await page.getByRole('searchbox', { name: 'Search workbooks' }).fill('PH');
+  expect(await rows(page)).toEqual(['Alpha']);
+  await group.getByRole('button', { name: 'Shared' }).click();
+  await expect(group.getByRole('button', { name: 'Shared' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('No workbooks match')).toBeVisible();
+  await group.getByRole('button', { name: 'All' }).click();
+  expect(await rows(page)).toEqual(['Alpha']);
+});
+
+test('[WORKSPACE-HOME-102] the gallery opens a named template on its first tab', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New workbook' });
+  for (const name of [
+    'Budget',
+    'Invoice',
+    'Project tracker',
+    'Meeting notes',
+    'Sales dashboard',
+    'Team OKRs',
+    'Weekly planner',
+    'Habit tracker',
+  ])
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Budget', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Budget');
+  await expect(
+    page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab').first(),
+  ).toHaveAttribute('aria-selected', 'true');
 });

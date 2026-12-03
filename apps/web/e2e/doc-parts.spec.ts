@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test('a footnote in a table cell prints on the reference page with its workbook value', async ({
   page,
 }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   await page.goto('/');
-  await button('New spreadsheet').click();
+  await newSheet(page);
   await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Cell input' });
   await input.fill('42');

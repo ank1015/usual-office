@@ -8,6 +8,8 @@
 
 import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 import { inFile, runOk } from './run.ts';
 
@@ -86,7 +88,7 @@ test('people and Claude on one file see where each other is', async ({
 }) => {
   const email = `presence-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(grid(page)).toBeVisible();
   for (const row of [
     ['Region', 'Q1', 'Q2', 'Q3'],
@@ -109,12 +111,12 @@ test('people and Claude on one file see where each other is', async ({
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(page, 'A1')).toHaveText('Region');
 
   // Robin, a guest by a link that edits.
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
   const link = share.getByRole('switch', { name: 'Anyone with the link' });
   await link.click();
@@ -188,7 +190,7 @@ test('people and Claude on one file see where each other is', async ({
   // sheet, only a dot on its tab.
   const files = await page.request.get('/api/files');
   const { files: list } = (await files.json()) as { files: { id: string; name: string }[] };
-  const file = list.find((f) => f.name === 'Untitled spreadsheet')?.id ?? '';
+  const file = list.find((f) => f.name === 'Untitled workbook')?.id ?? '';
   const claude = await connectApp(page, baseURL, 'Claude', CLAUDE_CALLBACK);
   await runOk(claude, inFile(file, "return wb.range('Sheet1!B2:D4').values;"));
   const read = outlines(page, 'read');

@@ -5,6 +5,8 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test.use({ baseURL: `http://localhost:${Number(process.env['PREVIEW_PORT'] ?? 4173) + 1}` });
 
 /** Signs in through the dialog, with the code the test hook gives. */
@@ -37,7 +39,7 @@ test("a server file's ID opens its file here, or from the server once signed in"
 }) => {
   const email = `agent-link-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   const local = new URL(page.url()).hash;
   await page.keyboard.type('Budget\n');
@@ -60,7 +62,7 @@ test("a server file's ID opens its file here, or from the server once signed in"
   await expect(cell(page, 'A1')).toHaveText('Budget');
   await expect.poll(() => new URL(page.url()).hash).toBe(local);
   await page.goBack();
-  await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
 
   // Another browser, signed out: no such file, and signing in opens it from the server.
   const other = await newPage(browser);

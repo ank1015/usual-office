@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 import { type Download, expect, type Page, test } from '@playwright/test';
 
+import { chooseImport, legacyUpload, newSheet } from './workbooks.ts';
+
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
 type Given = { name: string; mimeType: string; buffer: Buffer };
@@ -16,12 +18,6 @@ function given(name: string, content: string | Buffer): Given {
   };
 }
 
-async function upload(page: Page, ...files: Given[]) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (await chooser).setFiles(files);
-}
-
 function link(page: Page, name: string) {
   return page.getByRole('link', { name, exact: true });
 }
@@ -32,7 +28,7 @@ async function bytesOf(download: Download): Promise<Buffer> {
 
 async function makeSpreadsheet(page: Page, name: string, a1: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('textbox', { name: 'File name' }).fill(name);
   await page.getByRole('textbox', { name: 'File name' }).press('Enter');
@@ -42,94 +38,7 @@ async function makeSpreadsheet(page: Page, name: string, a1: string) {
   await page.goto('/');
 }
 
-async function chooseKind(page: Page, current: string, kind: string) {
-  await page.getByRole('button', { name: `Kind: ${current}` }).click();
-  await page.getByRole('menu', { name: 'Kind' }).getByRole('menuitem', { name: kind }).click();
-}
-
-test('[WORKSPACE-FILES-001] uploaded files are added, said, and kept', async ({ page }) => {
-  await page.goto('/');
-  await upload(page, given('notes.txt', 'some notes'));
-  await expect(page.getByRole('status')).toHaveText('Uploaded notes.txt');
-  await expect(link(page, 'notes.txt')).toBeVisible();
-
-  await upload(page, given('Q3 sales.xlsx', 'xlsx bytes'), given('plan.pdf', 'pdf bytes'));
-  await expect(page.getByRole('status')).toHaveText('2 files uploaded');
-
-  await page.reload();
-  for (const name of ['notes.txt', 'Q3 sales.xlsx', 'plan.pdf']) {
-    await expect(link(page, name)).toBeVisible();
-  }
-});
-
-test('[WORKSPACE-FILES-002] files dropped on the page are uploaded', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
-  // Drag events, fired where a person's pointer would be: the middle of the page.
-  const drag = (event: 'dragenter' | 'dragover' | 'dragleave' | 'drop') =>
-    page.evaluate((type) => {
-      const data = new DataTransfer();
-      data.items.add(new File(['dropped'], 'dropped.txt', { type: 'text/plain' }));
-      const target = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
-      target.dispatchEvent(
-        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
-      );
-    }, event);
-
-  await drag('dragenter');
-  await drag('dragover');
-  await expect(page.getByText('Drop to upload')).toBeVisible();
-  await drag('dragleave');
-  await expect(page.getByText('Drop to upload')).toBeHidden();
-
-  await drag('dragenter');
-  await drag('dragover');
-  await drag('drop');
-  await expect(page.getByText('Drop to upload')).toBeHidden();
-  await expect(link(page, 'dropped.txt')).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('Uploaded dropped.txt');
-});
-
-test('[WORKSPACE-FILES-003] [WORKSPACE-FILES-004] the kind filter lists one kind', async ({
-  page,
-}) => {
-  await makeSpreadsheet(page, 'Made here', 'x');
-  await upload(
-    page,
-    given('a.xlsx', 'a'),
-    given('b.docx', 'b'),
-    given('c.pptx', 'c'),
-    given('d.zip', 'd'),
-    given('E.CSV', 'e'),
-  );
-  const all = ['Made here', 'a.xlsx', 'b.docx', 'c.pptx', 'd.zip', 'E.CSV'];
-  const listed = async (names: string[]) => {
-    for (const name of all) {
-      await expect(link(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
-    }
-  };
-  await listed(all);
-
-  await chooseKind(page, 'all', 'Spreadsheets');
-  await listed(['Made here', 'a.xlsx', 'E.CSV']);
-  await expect(page.getByRole('button', { name: 'Kind: spreadsheets' })).toBeVisible();
-
-  // With searching too: what both leave.
-  await page.getByRole('searchbox', { name: 'Search files' }).fill('a');
-  await listed(['Made here', 'a.xlsx']);
-  await page.getByRole('searchbox', { name: 'Search files' }).fill('');
-
-  await chooseKind(page, 'spreadsheets', 'Documents');
-  await listed(['b.docx']);
-  await chooseKind(page, 'documents', 'Presentations');
-  await listed(['c.pptx']);
-  await chooseKind(page, 'presentations', 'Other files');
-  await listed(['d.zip']);
-  await chooseKind(page, 'other files', 'All kinds');
-  await listed(all);
-});
-
-test('[WORKSPACE-FILES-005] [WORKSPACE-FILES-007] a spreadsheet downloads as .usheet, and uploads back', async ({
+test('[WORKSPACE-FILES-005] [WORKSPACE-FILES-007] [WORKSPACE-HOME-103] a spreadsheet downloads as .usheet, and uploads back', async ({
   page,
 }) => {
   await makeSpreadsheet(page, 'Budget', 'hello');
@@ -145,18 +54,24 @@ test('[WORKSPACE-FILES-005] [WORKSPACE-FILES-007] a spreadsheet downloads as .us
   expect(JSON.parse(bytes.toString('utf8'))).toMatchObject({ format: 'usual-office/workbook' });
 
   // The same file, uploaded under another name, is a spreadsheet named without .usheet.
-  await upload(page, given('Imported.usheet', bytes));
-  await expect(link(page, 'Imported')).toBeVisible();
-  await link(page, 'Imported').click();
+  await (await chooseImport(page)).setFiles(given('Imported.usheet', bytes));
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Imported');
   await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('hello');
 });
 
-test('[WORKSPACE-FILES-005] a .usheet the app cannot read is kept, not lost', async ({ page }) => {
+test('[WORKSPACE-FILES-005] an unreadable .usheet is refused', async ({ page }) => {
   await page.goto('/');
-  await upload(page, given('broken.usheet', 'this is not a workbook'));
-  await expect(link(page, 'broken.usheet')).toBeVisible();
-  await link(page, 'broken.usheet').click();
-  await expect(page.getByText("broken.usheet can't be opened yet")).toBeVisible();
+  await (await chooseImport(page)).setFiles(given('broken.usheet', 'this is not a workbook'));
+  await expect(page.getByRole('alert')).toHaveText("broken.usheet can't be read.");
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Import' })
+      .getByRole('button', { name: 'Import', exact: true }),
+  ).toBeDisabled();
 });
 
 test("[WORKSPACE-FILES-006] [WORKSPACE-FILES-007] a file that can't be opened yet downloads as it was", async ({
@@ -164,7 +79,7 @@ test("[WORKSPACE-FILES-006] [WORKSPACE-FILES-007] a file that can't be opened ye
 }) => {
   await page.goto('/');
   const bytes = Buffer.from([0, 1, 2, 3, 250, 251, 252, 253]);
-  await upload(page, given('Offer letter.docx', bytes), given('Q3 sales.xlsx', 'xlsx'));
+  await legacyUpload(page, 'Offer letter.docx', bytes);
 
   await link(page, 'Offer letter.docx').click();
   await expect(page.getByText("Offer letter.docx can't be opened yet")).toBeVisible();
@@ -175,24 +90,18 @@ test("[WORKSPACE-FILES-006] [WORKSPACE-FILES-007] a file that can't be opened ye
   expect((await bytesOf(download)).equals(bytes)).toBe(true);
 
   await page.getByRole('link', { name: 'Back to files' }).click();
-  await expect(page.getByRole('searchbox', { name: 'Search files' })).toBeVisible();
-
-  // A spreadsheet in another format cannot be opened yet either.
-  await link(page, 'Q3 sales.xlsx').click();
-  await expect(page.getByText("Q3 sales.xlsx can't be opened yet")).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search workbooks' })).toBeVisible();
 });
 
-test('[WORKSPACE-FILES-008] an uploaded file has its size, and copies with its bytes', async ({
+test('[WORKSPACE-FILES-008] a legacy upload persists and copies with its bytes', async ({
   page,
 }) => {
   await page.goto('/');
-  // 3000 bytes: 2.9 KB, shown in whole KB (spec/workspace/home.md, WORKSPACE-HOME-003).
   const bytes = Buffer.alloc(3000, 7);
-  await upload(page, given('notes.txt', bytes));
-  await expect(
-    page.getByRole('table', { name: 'Files' }).getByRole('row').filter({ hasText: 'notes.txt' }),
-  ).toContainText('3 KB');
-
+  await legacyUpload(page, 'notes.txt', bytes);
+  await expect(page.getByRole('row').filter({ has: link(page, 'notes.txt') })).toContainText(
+    'Owned',
+  );
   await page.getByRole('button', { name: 'More actions for notes.txt', exact: true }).click();
   await page
     .getByRole('menu', { name: 'Actions for notes.txt' })
@@ -210,4 +119,60 @@ test('[WORKSPACE-FILES-008] an uploaded file has its size, and copies with its b
     .getByRole('menuitem', { name: 'Download' })
     .click();
   expect((await bytesOf(await downloading)).equals(bytes)).toBe(true);
+});
+
+test('[WORKSPACE-HOME-103] dropping files chooses the first and refuses an unsupported extension', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    for (const name of ['Sales.xlsx', 'Valid.csv']) data.items.add(new File(['test'], name));
+    document.body.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }),
+    );
+  });
+  const dialog = page.getByRole('dialog', { name: 'Import' });
+  await expect(dialog.getByRole('alert')).toHaveText(
+    "Sales.xlsx can't be imported. Choose a .usheet, .docx or .csv file.",
+  );
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
+});
+
+test('[WORKSPACE-HOME-103] CSV fields are typed into cells and existing tabs gain numbered names', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const csv = given('Ledger.csv', '2,=A1*3\r\n"a,b","say ""hi"""\r\n"two\nlines",end\r\n');
+  const dialog = page.getByRole('dialog', { name: 'Import' });
+  const submit = dialog.getByRole('button', { name: 'Import', exact: true });
+  await (await chooseImport(page)).setFiles(csv);
+  await expect(dialog.getByRole('radio', { name: 'New workbook' })).toBeChecked();
+  await submit.click();
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Ledger');
+  for (const [name, value] of [
+    ['B1', '6'],
+    ['A2', 'a,b'],
+    ['B2', 'say "hi"'],
+    ['A3', 'two\nlines'],
+  ] as const)
+    await expect(page.getByRole('gridcell', { name, exact: true })).toHaveText(value);
+  for (const suffix of [2, 3]) {
+    await page.getByRole('link', { name: 'Back to the workspace' }).click();
+    await (await chooseImport(page)).setFiles(csv);
+    await dialog.getByRole('radio', { name: 'An existing workbook' }).check();
+    await expect(dialog.getByRole('option', { name: 'Ledger' })).toHaveJSProperty('selected', true);
+    await submit.click();
+    const tabs = page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab');
+    await expect(tabs).toHaveCount(suffix);
+    await expect(tabs.last()).toHaveText(`Sheet1 (${suffix})`);
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('gridcell', { name: 'B1', exact: true })).toHaveText('6');
+    await expect(page.getByRole('status')).toHaveText('All changes saved');
+  }
+  await page.reload();
+  await expect(page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab')).toHaveCount(3);
 });

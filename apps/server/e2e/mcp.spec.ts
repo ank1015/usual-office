@@ -14,6 +14,8 @@ import {
 } from '@modelcontextprotocol/client';
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 import { inFile, run, runOk } from './run.ts';
 
@@ -241,7 +243,7 @@ test("an agent's script changes a file a person has open, seen at once", async (
   await page.setViewportSize({ width: 1512, height: 806 });
   const email = `run-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Rent');
   await page.keyboard.press('Tab');
@@ -252,7 +254,7 @@ test("an agent's script changes a file a person has open, seen at once", async (
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   const cell = (address: string) => page.getByRole('gridcell', { name: address, exact: true });
   await expect(cell('B1')).toHaveText('1200');
 

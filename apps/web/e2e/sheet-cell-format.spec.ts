@@ -2,12 +2,14 @@ import { inflateSync } from 'node:zlib';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { chooseImport, newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { selectIn } from './ribbon.ts';
 
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1400, height: 820 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
@@ -484,8 +486,7 @@ test('Merge Across merges each row; Merge Cells merges the whole range', async (
 async function openLayout(page: Page, layout: Record<string, unknown>) {
   await page.setViewportSize({ width: 1400, height: 820 });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const chooser = await chooseImport(page);
   const sheet = {
     id: 'sheet-1',
     name: 'Sheet1',
@@ -499,14 +500,15 @@ async function openLayout(page: Page, layout: Record<string, unknown>) {
     merges: [],
   };
   const file = { format: 'usual-office/workbook', version: 2, sheets: [sheet] };
-  await (
-    await chooser
-  ).setFiles({
+  await chooser.setFiles({
     name: 'Layout.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(file)),
   });
-  await page.getByRole('link', { name: 'Layout', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
