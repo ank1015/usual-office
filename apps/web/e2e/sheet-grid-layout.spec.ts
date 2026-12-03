@@ -2,6 +2,8 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { chooseImport, newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 type Layout = {
   rowCount?: number;
   columnCount?: number;
@@ -23,7 +25,7 @@ const separator = (page: Page, name: string) => page.getByRole('separator', { na
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(grid(page)).toBeVisible();
 }
 
@@ -36,11 +38,8 @@ async function openLayout(
 ) {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Layout.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(
@@ -75,7 +74,10 @@ async function openLayout(
       }),
     ),
   });
-  await page.getByRole('link', { name: 'Layout', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(grid(page)).toBeVisible();
 }
 

@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { selectIn } from './ribbon.ts';
 
 test('applying a validation rule returns typing to the grid', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet', exact: true }).click();
+  await newSheet(page);
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Data Validation', exact: true });

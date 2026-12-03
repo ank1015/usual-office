@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { chooseImport, newSheet } from './workbooks.ts';
+
 const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const LEFT_OUT = /^Left out: 1 break\. Kept as text: 1 text box, 1 paragraph style\.$/;
@@ -32,17 +34,17 @@ async function expectReport(page: Page, name: string) {
   await expect(paragraphs(page).nth(2)).toContainText('We ship on time and well.');
 }
 
-test('[DOCS-FILE-011] a .docx uploaded is a workbook of its document, saying what was left out', async ({
+test('[WORKSPACE-HOME-103] [DOCS-FILE-011] a .docx imported is a workbook of its document, saying what was left out', async ({
   page,
 }) => {
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (await chooser).setFiles({ name: 'Report.docx', mimeType: DOCX, buffer: WORD });
-  await expect(page.getByRole('status')).toHaveText(
-    new RegExp(`^Uploaded Report\\.docx\\. ${LEFT_OUT.source.slice(1)}`),
-  );
-  await page.getByRole('link', { name: 'Report', exact: true }).click();
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({ name: 'Report.docx', mimeType: DOCX, buffer: WORD });
+  await expect(page.getByRole('dialog', { name: 'Import' }).getByText(LEFT_OUT)).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expectReport(page, 'Report');
 });
 
@@ -50,7 +52,7 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <tab name>.docx, a
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 
   // File › Open › "Open from this device…": the file opens, and says what was left out.

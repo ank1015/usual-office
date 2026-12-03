@@ -5,6 +5,8 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 /** Signs in through the dialog, with the code the test hook gives. */
@@ -44,7 +46,7 @@ async function newPage(browser: Browser) {
 /** A new spreadsheet with "Start" in A1, backed up on signing in, and open again. */
 async function serverFile(page: Page, email: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Start\n');
   await saved(page);
@@ -53,7 +55,7 @@ async function serverFile(page: Page, email: string) {
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(page, 'A1')).toHaveText('Start');
 }
 
@@ -118,7 +120,7 @@ function scope(page: Page) {
 /** Turns the file's link on, to edit, and gives its address. */
 async function editLink(page: Page) {
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
   const link = share.getByRole('switch', { name: 'Anyone with the link' });
   await link.click();
@@ -244,7 +246,7 @@ test('Show Changes fetches older changes, 50 at a time, as it scrolls', async ({
 
 test('Show Changes says only that changes are shown for files on the account', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await showChanges(page);
   await expect(changesPane(page).locator('.x-pane-body')).toHaveText(
@@ -302,8 +304,8 @@ test("Version History lists the server's versions; restoring one is a change for
   await other.page.goto('/');
   await signIn(other.page, email);
   await other.page
-    .getByRole('list', { name: 'On your account' })
-    .getByRole('button', { name: 'Untitled spreadsheet' })
+    .getByRole('table', { name: 'Workbooks' })
+    .getByRole('link', { name: 'Untitled workbook' })
     .click();
   await expect(cell(other.page, 'A1')).toHaveText('Changed');
 
@@ -353,7 +355,7 @@ test('someone who may only view a file looks at its versions, and cannot restore
   await page.keyboard.type('Changed\n');
   await saved(page);
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('textbox', { name: 'Add people by email' }).fill(viewerEmail);
   await share.getByRole('combobox', { name: 'Permission', exact: true }).selectOption('view');
   await share.getByRole('button', { name: 'Send' }).click();
@@ -363,9 +365,13 @@ test('someone who may only view a file looks at its versions, and cannot restore
   const viewer = await newPage(browser);
   await viewer.page.goto('/');
   await signIn(viewer.page, viewerEmail);
+  await viewer.page.getByRole('button', { name: 'Shared', exact: true }).click();
+  await expect(
+    viewer.page.getByRole('cell', { name: `Shared by ${email}`, exact: true }),
+  ).toBeVisible();
   await viewer.page
-    .getByRole('list', { name: 'On your account' })
-    .getByRole('button', { name: 'Untitled spreadsheet' })
+    .getByRole('table', { name: 'Workbooks' })
+    .getByRole('link', { name: 'Untitled workbook' })
     .click();
   await expect(cell(viewer.page, 'A1')).toHaveText('Changed');
   await openVersionHistory(viewer.page);

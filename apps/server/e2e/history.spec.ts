@@ -2,6 +2,8 @@
 // server's is listed by GET /api/files/:id/history, an undo marked as one.
 
 import { expect, type Page, test } from '@playwright/test';
+
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
 import type { HistoryPage } from '@usual-office/core/history';
 
 /** Signs in through the dialog, with the code the test hook gives. */
@@ -36,14 +38,14 @@ async function saved(page: Page) {
 test("a server file's history lists what was typed, and an undo of it as one", async ({ page }) => {
   const email = `history-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
   await signIn(page, email);
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 
   await goTo(page, 'B2');

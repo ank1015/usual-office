@@ -2,11 +2,13 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 const LAST = 'XFD1048576';
 
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(grid(page)).toBeVisible();
 }
 

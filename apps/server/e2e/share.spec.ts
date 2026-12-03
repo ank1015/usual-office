@@ -4,6 +4,8 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 /** Signs in through the dialog, with the code the test hook gives. */
 async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -36,7 +38,7 @@ test('a file backed up on signing in is shared by a link and opened without an a
   const email = `owner-${crypto.randomUUID().slice(0, 8)}@example.com`;
   // Signed out: a spreadsheet only in this browser.
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Budget\n');
   await expect(cell(page, 'A1')).toHaveText('Budget');
@@ -46,31 +48,32 @@ test('a file backed up on signing in is shared by a link and opened without an a
   // Signing in asks once which files to back up: all of them, checked.
   await signIn(page, email);
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
-  const choice = backup.getByRole('checkbox', { name: 'Untitled spreadsheet' });
+  const choice = backup.getByRole('checkbox', { name: 'Untitled workbook' });
   await expect(choice).toBeChecked();
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Untitled spreadsheet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Untitled workbook' })).toBeVisible();
   await expect(backup).toBeHidden();
 
   // The account's on another browser: listed there, and opened from the server.
   const other = await newPage(browser);
   await other.page.goto('/');
   await signIn(other.page, email);
-  const onAccount = other.page.getByRole('list', { name: 'On your account' });
-  await onAccount.getByRole('button', { name: 'Untitled spreadsheet' }).click();
+  const onAccount = other.page.getByRole('table', { name: 'Workbooks' });
+  await expect(onAccount.getByRole('cell', { name: 'Owned', exact: true })).toBeVisible();
+  await onAccount.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(other.page, 'A1')).toHaveText('Budget');
   await other.context.close();
 
   // The owner turns the link on and copies it.
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(page, 'A1')).toHaveText('Budget');
   // On the account: Excel's cloud after the name, with its tick once all is there.
   await expect(page.locator('.x-cloud')).toHaveAttribute('data-state', 'saved');
   await expect(page.locator('.x-cloud')).toHaveAttribute('data-tip', 'Saved to your account');
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await expect(share.getByRole('list', { name: 'People with access' })).toContainText(email);
   const link = share.getByRole('switch', { name: 'Anyone with the link' });
   await expect(link).not.toBeChecked();

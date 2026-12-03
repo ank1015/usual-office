@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Workbook commands' });
 const panel = (page: Page, name: string) => page.getByRole('tabpanel', { name });
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document' });
@@ -12,7 +14,7 @@ const printPages = (page: Page) =>
 
 async function newDocument(page: Page) {
   await page.goto('/');
-  await button(page, 'New spreadsheet').click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await button(page, 'Add').click();
   await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();

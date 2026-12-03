@@ -2,9 +2,11 @@
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { newSheet } from './workbooks.ts';
+
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 

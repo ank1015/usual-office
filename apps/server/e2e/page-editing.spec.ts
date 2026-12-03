@@ -5,6 +5,8 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 import { inFile, runOk } from './run.ts';
 
@@ -35,7 +37,7 @@ async function newPage(browser: Browser) {
 /** A new spreadsheet, backed up on signing in, and open again. */
 async function serverFile(page: Page, email: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Start\n');
   await expect(page.getByRole('status').first()).toHaveText('All changes saved');
@@ -44,7 +46,7 @@ async function serverFile(page: Page, email: string) {
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
@@ -89,7 +91,7 @@ test("a person's edit and Claude's change to a page both stay; others see what i
 
   // Robin, a guest by a link that edits, sees the heading outlined as the owner's.
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
   const link = share.getByRole('switch', { name: 'Anyone with the link' });
   await link.click();

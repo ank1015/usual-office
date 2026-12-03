@@ -5,11 +5,13 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
@@ -424,7 +426,7 @@ test.describe('the print view', () => {
     await view.getByRole('textbox', { name: 'Header right' }).click();
     await view.getByRole('button', { name: 'Insert File name' }).click();
     await expect(view.getByLabel('Page 1 of 3')).toContainText('Sheet1');
-    await expect(view.getByLabel('Page 1 of 3')).toContainText('Untitled spreadsheet');
+    await expect(view.getByLabel('Page 1 of 3')).toContainText('Untitled workbook');
 
     await view.getByRole('checkbox', { name: 'Different first page' }).check();
     const cover = view.getByRole('textbox', { name: 'First page header center' });
@@ -561,9 +563,7 @@ test.describe('the File menu', () => {
 
     await openFile(page, 'New', 'Blank workbook');
     await expect.poll(() => page.url()).not.toBe(first);
-    await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue(
-      'Untitled spreadsheet',
-    );
+    await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Untitled workbook');
     await expect(cell(page, 'A1')).toHaveText('');
 
     await openFile(page, 'Open');

@@ -4,13 +4,15 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { optionsOf } from './ribbon.ts';
 
 test.use({ viewport: { width: 1512, height: 806 } });
 
 async function newSpreadsheet(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
@@ -253,15 +255,13 @@ test.describe('the File menu', () => {
     await page.keyboard.press('Enter');
     await saved(page);
     await openFile(page, 'New', 'Blank workbook');
-    await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue(
-      'Untitled spreadsheet',
-    );
+    await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Untitled workbook');
 
     await openFile(page, 'Open');
     const open = page.getByRole('menu', { name: 'Open', exact: true });
     await expect(open.getByRole('menuitem', { name: 'First' })).toContainText(/\d/);
     await open.getByRole('menuitem', { name: 'Browse' }).click();
-    await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
   });
 
   test('Rename is a dialog with the name selected', async ({ page }) => {
@@ -270,7 +270,7 @@ test.describe('the File menu', () => {
     const dialog = page.getByRole('dialog', { name: 'Rename' });
     const box = dialog.getByRole('textbox', { name: 'File name' });
     await expect(box).toBeFocused();
-    await expect(box).toHaveValue('Untitled spreadsheet');
+    await expect(box).toHaveValue('Untitled workbook');
     // Selected: typing replaces it.
     await page.keyboard.type('Budget');
     await dialog.getByRole('button', { name: 'OK' }).click();
@@ -292,15 +292,13 @@ test.describe('the File menu', () => {
     await saved(page);
     const downloading = page.waitForEvent('download');
     await openFile(page, 'Create a Copy', 'Download a copy');
-    expect((await downloading).suggestedFilename()).toBe('Untitled spreadsheet.usheet');
-    await expect(page.getByRole('alert')).toHaveText('Downloading Untitled spreadsheet.usheet…');
+    expect((await downloading).suggestedFilename()).toBe('Untitled workbook.usheet');
+    await expect(page.getByRole('alert')).toHaveText('Downloading Untitled workbook.usheet…');
 
     const csv = page.waitForEvent('download');
     await openFile(page, 'Export', 'Download as CSV UTF-8 (.csv)');
-    expect((await csv).suggestedFilename()).toBe('Untitled spreadsheet - Sheet1.csv');
-    await expect(page.getByRole('alert')).toHaveText(
-      'Downloading Untitled spreadsheet - Sheet1.csv…',
-    );
+    expect((await csv).suggestedFilename()).toBe('Untitled workbook - Sheet1.csv');
+    await expect(page.getByRole('alert')).toHaveText('Downloading Untitled workbook - Sheet1.csv…');
   });
 
   test('Info tells of the file and opens its location; Options has the locale', async ({
@@ -314,7 +312,7 @@ test.describe('the File menu', () => {
     const terms = info.getByRole('term');
     await expect(terms).toHaveText(['Name', 'Location', 'Size', 'Sheets', 'Created', 'Modified']);
     const values = info.getByRole('definition');
-    await expect(values.nth(0)).toHaveText('Untitled spreadsheet');
+    await expect(values.nth(0)).toHaveText('Untitled workbook');
     await expect(values.nth(1)).toHaveText('This device');
     await expect(values.nth(2)).toHaveText(/^\d+(\.\d)? (bytes|KB)$/);
     await expect(values.nth(3)).toHaveText('1');
@@ -333,7 +331,7 @@ test.describe('the File menu', () => {
     await expect(dialog).toBeHidden();
 
     await openFile(page, 'Info', 'Open file location');
-    await expect(page.getByRole('button', { name: 'New spreadsheet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
   });
 
   test('Share and Move File stay disabled', async ({ page }) => {
@@ -385,7 +383,7 @@ test.describe('Version History', () => {
 
     const downloading = page.waitForEvent('download');
     await bar.getByRole('button', { name: 'Download' }).click();
-    expect((await downloading).suggestedFilename()).toBe('Untitled spreadsheet.usheet');
+    expect((await downloading).suggestedFilename()).toBe('Untitled workbook.usheet');
 
     await bar.getByRole('button', { name: 'Back' }).click();
     await expect(bar).toBeHidden();

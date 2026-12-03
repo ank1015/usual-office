@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { chooseImport } from '../../../spec/acceptance/workbooks.ts';
+
 import { type ChartSpec, loadCoreSync, type Op, Workbook } from '@usual-office/core';
 
 import { insertChart, redo } from './ribbon.ts';
@@ -44,16 +46,16 @@ async function open(
   for (const op of more(sheet)) workbook.apply(op);
   await page.setViewportSize({ width: 1400, height: 860 });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Charts.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(workbook.toJson()),
   });
-  await page.getByRole('link', { name: 'Charts', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   return sheet;
 }

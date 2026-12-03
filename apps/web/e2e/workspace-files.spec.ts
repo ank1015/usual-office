@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { legacyUpload, newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 async function actions(page: Page, name: string, action: string) {
   await page.getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
   await page
@@ -60,14 +62,9 @@ test('a version 1 database is upgraded without losing its spreadsheets or their 
 test('a newer workbook stays unchanged, even if renamed, until deleted', async ({ page }) => {
   await page.goto('/');
   const bytes = Buffer.from('{"format":"usual-office/workbook","version":4294967295}\r\n');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({ name: 'Newer.USHEET', mimeType: 'application/json', buffer: bytes });
-  await expect(page.getByRole('status')).toHaveText('Uploaded Newer.USHEET');
+  await legacyUpload(page, 'Newer.USHEET', bytes);
   await actions(page, 'Newer.USHEET', 'Rename');
-  const title = page.getByRole('textbox', { name: 'File name' });
+  const title = page.getByRole('textbox', { name: 'Workbook name' });
   await title.fill('Renamed.usheet');
   await title.press('Enter');
   await expect(page.getByRole('link', { name: 'Renamed.usheet', exact: true })).toBeVisible();
@@ -92,7 +89,7 @@ test('a newer workbook stays unchanged, even if renamed, until deleted', async (
   await confirmation.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('link', { name: 'Renamed.usheet', exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText('No files yet')).toBeVisible();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
 });
 
 for (const action of ['Download', 'Make a copy', 'Rename'] as const) {
@@ -101,11 +98,11 @@ for (const action of ['Download', 'Make a copy', 'Rename'] as const) {
     context,
   }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'New spreadsheet' }).click();
+    await newSheet(page);
     await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
     const address = page.url();
     await page.getByRole('link', { name: 'Back to the workspace' }).click();
-    const original = 'Untitled spreadsheet';
+    const original = 'Untitled workbook';
     await expect(page.getByRole('link', { name: original, exact: true })).toBeVisible();
 
     const editor = await context.newPage();
@@ -122,7 +119,7 @@ for (const action of ['Download', 'Make a copy', 'Rename'] as const) {
     } else {
       await actions(page, original, action);
       if (action === 'Rename') {
-        const name = page.getByRole('textbox', { name: 'File name' });
+        const name = page.getByRole('textbox', { name: 'Workbook name' });
         await name.fill('Renamed');
         await name.press('Enter');
       }
@@ -164,25 +161,19 @@ test('an open old tab blocks the upgrade with recovery instructions', async ({ p
   await workspace.goto('/');
   const recovery = 'Close other Usual Office tabs';
   await expect(workspace.getByRole('alert')).toContainText(recovery);
-  const chooser = workspace.waitForEvent('filechooser');
-  await workspace.getByRole('button', { name: 'Upload', exact: true }).click();
-  await (
-    await chooser
-  ).setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not yet stored') });
-  await expect(workspace.getByRole('alert')).toContainText(recovery);
-  await expect(workspace.getByRole('status')).toBeEmpty();
+  await expect(workspace.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await page.close();
   await workspace.reload();
-  await expect(workspace.getByText('No files yet')).toBeVisible();
+  await expect(workspace.getByText('No workbooks yet')).toBeVisible();
 });
 
 test('the drop overlay appears in the top layer above an open actions menu', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  await page.getByRole('button', { name: 'More actions for Untitled spreadsheet' }).click();
-  const menu = page.getByRole('menu', { name: 'Actions for Untitled spreadsheet' });
+  await page.getByRole('button', { name: 'More actions for Untitled workbook' }).click();
+  const menu = page.getByRole('menu', { name: 'Actions for Untitled workbook' });
   await expect(menu).toBeVisible();
   await menu.evaluate((target) => {
     const data = new DataTransfer();
@@ -191,7 +182,7 @@ test('the drop overlay appears in the top layer above an open actions menu', asy
       new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: data }),
     );
   });
-  const overlay = page.getByText('Drop to upload');
+  const overlay = page.getByText('Drop to import');
   await expect(overlay).toBeVisible();
   expect(await overlay.evaluate((node) => node.matches(':popover-open'))).toBe(true);
   await expect(menu).toBeVisible();

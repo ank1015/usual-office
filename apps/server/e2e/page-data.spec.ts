@@ -5,6 +5,8 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 /** Signs in through the dialog, with the code the test hook gives. */
@@ -57,7 +59,7 @@ test("a page's change is the person's, seen by others, and refused to those who 
 }) => {
   const email = `page-data-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page
@@ -78,7 +80,7 @@ test("a page's change is the person's, seen by others, and refused to those who 
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await tab(page, 'Page1').click();
 
   // The owner's click: in the history, theirs.
@@ -102,7 +104,7 @@ test("a page's change is the person's, seen by others, and refused to those who 
 
   // A guest who may edit: their click changes the cell, the owner sees it.
   await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled spreadsheet"' });
+  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
   await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
   const link = share.getByRole('switch', { name: 'Anyone with the link' });
   await link.click();

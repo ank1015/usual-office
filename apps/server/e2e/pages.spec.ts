@@ -6,6 +6,8 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
 import { CLAUDE_CALLBACK, connectApp } from './oauth.ts';
 import { inFile, run, runOk } from './run.ts';
 
@@ -36,7 +38,7 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
 }) => {
   const email = `pages-${crypto.randomUUID().slice(0, 8)}@example.com`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'New spreadsheet' }).click();
+  await newSheet(page);
   // Typed once the grid is there, and has the keyboard.
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
   await page.keyboard.type('Revenue');
@@ -49,7 +51,7 @@ test('a page Claude writes is shown live, and follows the cells it reads', async
   const backup = page.getByRole('dialog', { name: 'Back up your files' });
   await backup.getByRole('button', { name: 'Back up' }).click();
   await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled spreadsheet' }).click();
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(page, 'B1')).toHaveText('1200');
 
   const files = await page.request.get('/api/files');
