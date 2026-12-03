@@ -60,7 +60,6 @@ test('a version 1 database is upgraded without losing its spreadsheets or their 
 });
 
 test('a newer workbook stays unchanged, even if renamed, until deleted', async ({ page }) => {
-  await page.goto('/');
   const bytes = Buffer.from('{"format":"usual-office/workbook","version":4294967295}\r\n');
   await legacyUpload(page, 'Newer.USHEET', bytes);
   await actions(page, 'Newer.USHEET', 'Rename');

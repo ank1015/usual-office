@@ -1884,9 +1884,23 @@
                   >
                 </div>
               </div>
+              <div class="filter-row">
+                <div class="filters" role="group" aria-label="Filter workbooks">
+                  <button aria-pressed="true">All</button><button aria-pressed="false">Owned</button
+                  ><button aria-pressed="false">Shared</button>
+                </div>
+                <button
+                  class="sort"
+                  aria-label="Sort: last opened"
+                  aria-haspopup="menu"
+                  popovertarget="sort-options"
+                >
+                  Last opened<svg class="icon" aria-hidden="true"><use href="#caret" /></svg>
+                </button>
+              </div>
               <div class="empty">
                 <svg aria-hidden="true"><use href="#empty-book" /></svg>
-                <p>No workbooks yet.</p>
+                <p>No workbooks yet</p>
               </div>
             </main>
           </div>

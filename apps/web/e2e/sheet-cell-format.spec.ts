@@ -482,7 +482,7 @@ test('Merge Across merges each row; Merge Cells merges the whole range', async (
   expect(await box(cell(page, 'B2'))).toMatchObject({ width: 128, height: 40 });
 });
 
-/** Opens a workbook with this layout, through Upload. */
+/** Opens a workbook with this layout, through Import. */
 async function openLayout(page: Page, layout: Record<string, unknown>) {
   await page.setViewportSize({ width: 1400, height: 820 });
   await page.goto('/');

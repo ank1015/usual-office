@@ -301,8 +301,9 @@ test("Version History lists the server's versions; restoring one is a change for
 
   // Another of the owner's browsers has it open too.
   const other = await newPage(browser);
+  // This device shares the owner's session and starts with an empty file store.
+  await other.context.addCookies(await page.context().cookies());
   await other.page.goto('/');
-  await signIn(other.page, email);
   await other.page
     .getByRole('table', { name: 'Workbooks' })
     .getByRole('link', { name: 'Untitled workbook' })
@@ -389,6 +390,16 @@ test('someone who may only view a file looks at its versions, and cannot restore
   await expect(cards(viewer.page)).toHaveCount(1);
   await expect(cards(viewer.page).first()).toContainText(`${email}`);
   await expect(cards(viewer.page).first()).toContainText('Edited Sheet1 A1');
+  await viewer.page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect(
+    viewer.page.getByRole('cell', { name: `Shared by ${email}`, exact: true }),
+  ).toBeVisible();
+  await viewer.page.getByRole('button', { name: 'Import', exact: true }).click();
+  const importing = viewer.page.getByRole('dialog', { name: 'Import', exact: true });
+  await importing.getByRole('radio', { name: 'An existing workbook' }).check();
+  await expect(
+    importing.getByRole('listbox', { name: 'Workbook' }).getByRole('option'),
+  ).toHaveCount(0);
   await viewer.context.close();
 });
 

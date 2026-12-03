@@ -20,7 +20,7 @@ function files(page: Page) {
   return page.getByRole('table', { name: 'Workbooks' });
 }
 
-/** The first cell of each row of the files table, header row left out: names, and group rows. */
+/** The first cell of each row of the files table, header row left out: workbook names. */
 async function rows(page: Page): Promise<string[]> {
   // Read once the list is there: allInnerTexts does not wait.
   await expect(files(page).getByRole('row').nth(1)).toBeVisible();
@@ -107,7 +107,6 @@ test('[WORKSPACE-HOME-003] files are listed by when they were last opened', asyn
 });
 
 test('[WORKSPACE-HOME-004] opening a file makes it the most recently opened', async ({ page }) => {
-  // Two days before today: "Previous 7 days" (Nov 21 to 27), not "Earlier".
   await page.clock.install({ time: new Date('2026-11-26T09:00:00Z') });
   await make(page, 'Older');
   await page.clock.setSystemTime(new Date('2026-11-28T10:00:00Z'));
@@ -169,7 +168,7 @@ test('[WORKSPACE-HOME-006] search lists the files whose names contain what is ty
   }
 });
 
-test("[WORKSPACE-HOME-008] a file's actions are Open, Rename, Make a copy and Delete", async ({
+test("[WORKSPACE-HOME-008] a file's actions are Open, Rename, Make a copy, Download and Delete", async ({
   page,
 }) => {
   await make(page, 'Budget');
@@ -263,7 +262,9 @@ test('[WORKSPACE-HOME-011] Delete asks in the page, and Cancel keeps the file', 
   await expect(page.getByRole('link', { name: 'Budget', exact: true })).toHaveCount(0);
 });
 
-test('[WORKSPACE-HOME-012] with no files, the page says so, and New is there', async ({ page }) => {
+test('[WORKSPACE-HOME-012] the empty page still offers New workbook and Import', async ({
+  page,
+}) => {
   await page.goto('/');
   await expect(page.getByText('No workbooks yet')).toBeVisible();
   await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();

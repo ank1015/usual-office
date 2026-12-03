@@ -16,7 +16,7 @@ loadCoreSync(
   readFileSync(new URL('../../../packages/core/wasm/usual_wasm_bg.wasm', import.meta.url)),
 );
 
-/** Opens a spreadsheet of these cells (and operations) on its first sheet, through Upload. */
+/** Opens a spreadsheet of these cells (and operations) on its first sheet, through Import. */
 async function open(
   page: Page,
   cells: Record<string, string> = {},

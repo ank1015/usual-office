@@ -4,7 +4,7 @@
 
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+import { chooseImport, newSheet } from '../../../spec/acceptance/workbooks.ts';
 
 /** Signs in through the dialog, with the code the test hook gives. */
 async function signIn(page: Page, email: string) {
@@ -31,7 +31,7 @@ async function newPage(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('a file backed up on signing in is shared by a link and opened without an account', async ({
+test('[WORKSPACE-HOME-003] [WORKSPACE-HOME-103] a backed-up workbook opens on another device, receives imported tabs and opens by link', async ({
   page,
   browser,
 }) => {
@@ -58,13 +58,27 @@ test('a file backed up on signing in is shared by a link and opened without an a
 
   // The account's on another browser: listed there, and opened from the server.
   const other = await newPage(browser);
+  // This device shares the owner's session and starts with an empty file store.
+  await other.context.addCookies(await page.context().cookies());
   await other.page.goto('/');
-  await signIn(other.page, email);
   const onAccount = other.page.getByRole('table', { name: 'Workbooks' });
   await expect(onAccount.getByRole('cell', { name: 'Owned', exact: true })).toBeVisible();
   await onAccount.getByRole('link', { name: 'Untitled workbook' }).click();
   await expect(cell(other.page, 'A1')).toHaveText('Budget');
+  await (
+    await chooseImport(page)
+  ).setFiles({ name: 'Data.csv', mimeType: 'text/csv', buffer: Buffer.from('4,=A1*2') });
+  const dialog = page.getByRole('dialog', { name: 'Import' });
+  await dialog.getByRole('radio', { name: 'An existing workbook' }).check();
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet1 (2)', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await other.page.getByRole('tab', { name: 'Sheet1 (2)', exact: true }).click();
+  await expect(cell(other.page, 'B1')).toHaveText('8');
   await other.context.close();
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
 
   // The owner turns the link on and copies it.
   await page.getByRole('link', { name: 'Untitled workbook' }).click();

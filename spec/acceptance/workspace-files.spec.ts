@@ -77,7 +77,6 @@ test('[WORKSPACE-FILES-005] an unreadable .usheet is refused', async ({ page }) 
 test("[WORKSPACE-FILES-006] [WORKSPACE-FILES-007] a file that can't be opened yet downloads as it was", async ({
   page,
 }) => {
-  await page.goto('/');
   const bytes = Buffer.from([0, 1, 2, 3, 250, 251, 252, 253]);
   await legacyUpload(page, 'Offer letter.docx', bytes);
 
@@ -96,7 +95,6 @@ test("[WORKSPACE-FILES-006] [WORKSPACE-FILES-007] a file that can't be opened ye
 test('[WORKSPACE-FILES-008] a legacy upload persists and copies with its bytes', async ({
   page,
 }) => {
-  await page.goto('/');
   const bytes = Buffer.alloc(3000, 7);
   await legacyUpload(page, 'notes.txt', bytes);
   await expect(page.getByRole('row').filter({ has: link(page, 'notes.txt') })).toContainText(

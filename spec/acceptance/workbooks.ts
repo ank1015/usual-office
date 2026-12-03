@@ -17,32 +17,30 @@ export async function chooseImport(page: Page) {
 }
 
 /** Start with the file store written by the old upload flow. */
-export async function legacyUpload(page: Page, name: string, bytes: Buffer) {
+export async function legacyUpload(page: Page, fileName: string, bytes: Buffer) {
   await page.goto('/icon.svg');
   await page.evaluate(
     async ({ name, data }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('usual-office', 1);
-        request.onupgradeneeded = () => {
-          request.result
-            .createObjectStore('files', { keyPath: 'id' })
-            .put({
-              id: 'legacy-upload',
-              kind: 'upload',
-              name,
-              createdAt: 1,
-              updatedAt: 1,
-              content: new File([Uint8Array.from(data)], name),
-            });
-        };
-        request.onsuccess = () => {
+        request.addEventListener('upgradeneeded', () => {
+          request.result.createObjectStore('files', { keyPath: 'id' }).put({
+            id: 'legacy-upload',
+            kind: 'upload',
+            name,
+            createdAt: 1,
+            updatedAt: 1,
+            content: new File([Uint8Array.from(data)], name),
+          });
+        });
+        request.addEventListener('success', () => {
           request.result.close();
           resolve();
-        };
-        request.onerror = () => reject(request.error);
+        });
+        request.addEventListener('error', () => reject(request.error));
       });
     },
-    { name, data: Array.from(bytes) },
+    { name: fileName, data: Array.from(bytes) },
   );
   await page.goto('/');
 }
