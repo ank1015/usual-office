@@ -15,7 +15,7 @@ export function saveBlob(blob: Blob, name: string) {
 
 /** A file's name, made safe to save: what a file system refuses becomes `_`. */
 export function fileName(name: string, extension: string) {
-  const safe = name.replaceAll(/[\\/:*?"<>|]/g, '_').trim() || 'Untitled spreadsheet';
+  const safe = name.replaceAll(/[\\/:*?"<>|]/g, '_').trim() || 'Untitled workbook';
   return `${safe}.${extension}`;
 }
 

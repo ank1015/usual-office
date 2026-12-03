@@ -269,7 +269,7 @@ export function fileMenu(
   recent: FileRecord[],
 ): MenuEntry[] {
   const report = (cause: unknown) => reportTo(editor, cause);
-  const name = file?.name ?? 'Untitled spreadsheet';
+  const name = file?.name ?? 'Untitled workbook';
   const tab = editor.sheets.find((sheet) => sheet.id === editor.sheet);
   const documentName = tab?.kind === 'doc' ? tab.name : undefined;
   const others = recent.filter((entry) => entry.id !== file?.id).slice(0, RECENT);
@@ -297,7 +297,7 @@ export function fileMenu(
           icon: 'layout:workbook',
           run: () => {
             using workbook = Workbook.create();
-            void addAndOpen(newSheetRecord('Untitled spreadsheet', workbook.toJson()), report);
+            void addAndOpen(newSheetRecord('Untitled workbook', workbook.toJson()), report);
           },
         },
         { type: 'heading', label: 'Templates' },

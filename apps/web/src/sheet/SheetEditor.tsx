@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { AccountButton } from '../account/AccountButton.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
+import { applyPendingImport } from '../file/importTabs.ts';
 import { hrefOf } from '../route.ts';
 import { saveChanges, type SheetFile, updateFile } from '../storage.ts';
 import type { Pending } from '../sync/device.ts';
@@ -311,6 +312,14 @@ export function SheetEditor({
       flushed: () => saves.current,
     });
   }, [sync, workbook]);
+
+  useEffect(() => {
+    try {
+      applyPendingImport(file.id, live.current);
+    } catch (cause) {
+      reportTo(live.current, cause);
+    }
+  }, [file.id]);
 
   // A workbook opens with its gridlines shown: before its grid is first drawn; its pages at
   // their full width, their code closed.

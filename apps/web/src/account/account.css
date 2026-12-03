@@ -26,10 +26,6 @@
   font-size: 14px;
 }
 
-.workspace-header .account {
-  padding-right: 0;
-}
-
 .account button {
   font-family: inherit;
   cursor: default;

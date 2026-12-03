@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /** Listen on the whole workspace viewport, not only over its file list. */
-export function useFileDrop(upload: (files: File[]) => void): boolean {
+export function useFileDrop(choose: (file: File) => void): boolean {
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     let depth = 0;
@@ -27,7 +27,8 @@ export function useFileDrop(upload: (files: File[]) => void): boolean {
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      upload(Array.from(e.dataTransfer?.files ?? []));
+      const file = e.dataTransfer?.files[0];
+      if (file) choose(file);
     }
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -39,6 +40,6 @@ export function useFileDrop(upload: (files: File[]) => void): boolean {
       window.removeEventListener('dragleave', leave);
       window.removeEventListener('drop', drop);
     };
-  }, [upload]);
+  }, [choose]);
   return dragging;
 }

@@ -287,7 +287,7 @@ export function WorkbookOrVersion({
       <VersionBar
         key={`bar:${viewing.id}`}
         version={viewing}
-        name={file?.name ?? 'Untitled spreadsheet'}
+        name={file?.name ?? 'Untitled workbook'}
         restore={viewOnly ? undefined : () => restore(viewing)}
       />
       <VersionView key={`view:${viewing.id}`} version={viewing} />

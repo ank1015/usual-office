@@ -100,6 +100,9 @@ export async function backUp(
   };
 }
 
+export const renameServerFile = (id: string, name: string) =>
+  call<{ file: ServerFile }>(`/api/files/${enc(id)}/rename`, { name });
+
 /** Deletes a file of the account's from the server, for everyone it is shared with: its owner's. */
 export const deleteServerFile = (id: string) =>
   call<{ ok: true }>(`/api/files/${enc(id)}/delete`, {});

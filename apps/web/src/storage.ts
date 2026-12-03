@@ -442,12 +442,15 @@ export async function keepServerCopy(
   return found(kept);
 }
 
-export async function createSpreadsheet(content: string): Promise<SheetFile> {
+export async function createSpreadsheet(
+  content: string,
+  name = 'Untitled workbook',
+): Promise<SheetFile> {
   const now = Date.now();
   const file: SheetFile = {
     id: crypto.randomUUID(),
     kind: 'sheet',
-    name: 'Untitled spreadsheet',
+    name,
     content,
     createdAt: now,
     updatedAt: now,
