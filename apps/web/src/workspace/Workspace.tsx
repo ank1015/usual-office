@@ -1,51 +1,43 @@
-import { Workbook } from '@usual-office/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AccountButton } from '../account/AccountButton.tsx';
 import { useAccount } from '../account/account.ts';
-import { downloadFile, importFile } from '../file/transfer.ts';
-import { navigate } from '../route.ts';
+import { downloadFile, downloadWorkbook } from '../file/transfer.ts';
 import { askedToBackUp, BackupDialog } from '../share/BackupDialog.tsx';
-import { ServerFileList } from '../share/ServerFileList.tsx';
 import {
-  addFiles,
   copyFile,
   createSpreadsheet,
   deleteFile,
   type FileRecord,
   isUpgradeBlocked,
-  keepStorage,
   lastOpened,
   listFiles,
   type SheetFile,
   updateFile,
 } from '../storage.ts';
-import { deleteServerFile, listServerFiles, type ServerFile } from '../sync/serverFiles.ts';
+import {
+  deleteServerFile,
+  fetchWorkbook,
+  renameServerFile,
+  listServerFiles,
+  type ServerFile,
+} from '../sync/serverFiles.ts';
 import { Artwork } from './Artwork.tsx';
-import { FileList, type Sort, type View } from './FileList.tsx';
-import { kindOf } from './files.ts';
+import { FileList, type WorkbookRow } from './FileList.tsx';
+import { NewWorkbookDialog, ImportDialog } from './WorkbookDialogs.tsx';
 import { MenuButton } from './MenuButton.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import './workspace.css';
 
-const VIEW_KEY = 'usual-office.workspace.view';
-const NEW_KINDS = [
-  { label: 'Spreadsheet', icon: 'sheet' },
-  { label: 'Document', icon: 'doc' },
-  { label: 'Presentation', icon: 'slides' },
-] as const;
+const filters = ['All', 'Owned', 'Shared'] as const;
 
-const KINDS = [
-  ['all', 'All kinds'],
-  ['spreadsheets', 'Spreadsheets'],
-  ['documents', 'Documents'],
-  ['presentations', 'Presentations'],
-  ['other files', 'Other files'],
-] as const;
+function roleOf(row: WorkbookRow) {
+  return row.remote?.role ?? (row.local?.kind === 'sheet' ? row.local.server?.role : undefined);
+}
 
 /** What deleting a file does: an account's file goes from the server too (WORKSPACE-HOME-011). */
-function deleteNote(file: FileRecord): string {
-  const role = file.kind === 'sheet' ? file.server?.role : undefined;
+function deleteNote(file: WorkbookRow): string {
+  const role = roleOf(file);
   if (role === 'owner') {
     return 'This file cannot be brought back. It is deleted from your account, and for everyone it is shared with.';
   }
@@ -66,12 +58,17 @@ function notDeleted(error: string): Error {
   return new Error(`This file could not be deleted from your account (${error}). Try again.`);
 }
 
+async function download(file: WorkbookRow) {
+  if (file.remote) downloadWorkbook(file.name, (await fetchWorkbook(file.id)).content);
+  else await downloadFile(file.id);
+}
+
 function DeleteDialog({
   file,
   onDelete,
   onClose,
 }: {
-  file: FileRecord;
+  file: WorkbookRow;
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -135,13 +132,11 @@ function DeleteDialog({
 export function Workspace({ blocked }: { blocked: boolean }) {
   const [files, setFiles] = useState<FileRecord[]>();
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<(typeof KINDS)[number]>(KINDS[0]);
-  const [sort, setSort] = useState<Sort>('last opened');
-  const [view, setView] = useState<View>(() =>
-    localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list',
-  );
-  const [toDelete, setToDelete] = useState<FileRecord>();
-  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<(typeof filters)[number]>('All');
+  const [sort, setSort] = useState<'last opened' | 'name'>('last opened');
+  const [dialog, setDialog] = useState<'new' | 'import'>();
+  const [chosen, setChosen] = useState<File>();
+  const [toDelete, setToDelete] = useState<WorkbookRow>();
   const [error, setError] = useState<string>();
 
   const account = useAccount();
@@ -150,8 +145,6 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   // The account asked once on this device; dismissed, not again this page either.
   const [backupDone, setBackupDone] = useState<string>();
 
-  const picker = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState('');
   const add = useCallback((added: FileRecord[]) => {
     const ids = new Set(added.map(({ id }) => id));
     setFiles((current) => [...added, ...(current ?? []).filter(({ id }) => !ids.has(id))]);
@@ -197,100 +190,100 @@ export function Workspace({ blocked }: { blocked: boolean }) {
     account !== undefined && listedOnServer?.account === account.id ? listedOnServer.files : [];
   const elsewhere = serverFiles.filter(({ id }) => !here.has(id));
 
-  const upload = useCallback(
-    (chosen: File[]) => {
-      if (chosen.length === 0 || isUpgradeBlocked()) return;
-      setError(undefined);
-      setStatus('');
-      async function storeUploads() {
-        const now = Date.now();
-        const imported = await Promise.all(chosen.map((file) => importFile(file, now)));
-        const added = imported.map(({ record }) => record);
-        // Don't queue a batch after the upgrade alert tells the user to close other tabs.
-        if (isUpgradeBlocked()) return;
-        await addFiles(added);
-        add(added);
-        // What a .docx left out, said after it (DOCS-FILE-011).
-        const notes = imported.flatMap(({ note }, i) =>
-          note === undefined ? [] : [chosen.length === 1 ? note : `${chosen[i]?.name}: ${note}`],
-        );
-        const said =
-          chosen.length === 1 ? `Uploaded ${chosen[0]?.name}` : `${chosen.length} files uploaded`;
-        setStatus([said, ...notes].join('. '));
-        await keepStorage();
-      }
-      void storeUploads().catch(report);
-    },
-    [add, report],
-  );
-  const dragging = useFileDrop(upload);
+  const drop = useCallback((file: File) => {
+    if (isUpgradeBlocked()) return;
+    setChosen(file);
+    setDialog('import');
+  }, []);
+  const dragging = useFileDrop(drop);
+  const rows: WorkbookRow[] = (files ?? []).map((local) => {
+    const server = local.kind === 'sheet' ? local.server : undefined;
+    return {
+      local,
+      id: local.id,
+      name: local.name,
+      opened: lastOpened(local),
+      sequence: local.openSequence ?? 0,
+      shared: server !== undefined && server.role !== 'owner',
+      owner: serverFiles.find((f) => f.id === server?.id)?.owner,
+    };
+  });
+  for (const remote of elsewhere)
+    rows.push({
+      remote,
+      id: remote.id,
+      name: remote.name,
+      opened: remote.updatedAt,
+      sequence: 0,
+      shared: remote.role !== 'owner',
+      owner: remote.owner,
+    });
 
-  async function createSheet() {
-    setCreating(true);
-    setError(undefined);
-    try {
-      using workbook = Workbook.create();
-      const file = await createSpreadsheet(workbook.toJson());
-      void keepStorage().catch(report);
-      navigate({ page: 'sheet', id: file.id });
-    } catch (cause) {
-      report(cause);
-      setCreating(false);
-    }
+  async function rename(file: WorkbookRow, name: string) {
+    if (file.remote) {
+      const answer = await renameServerFile(file.remote.id, name);
+      if (!answer.ok) throw new Error(`Could not rename ${file.name} (${answer.error}).`);
+      setServerFiles(
+        (now) =>
+          now && {
+            ...now,
+            files: now.files.map((f) => (f.id === file.id ? answer.value.file : f)),
+          },
+      );
+    } else add([await updateFile(file.id, { name })]);
   }
-
-  async function rename(file: FileRecord, name: string) {
-    const renamed = await updateFile(file.id, { name });
-    setFiles((now) => now?.map((entry) => (entry.id === file.id ? renamed : entry)));
-  }
-
-  async function copy(file: FileRecord) {
-    const duplicate = await copyFile(file.id);
+  async function copy(file: WorkbookRow) {
+    const duplicate = file.remote
+      ? await createSpreadsheet((await fetchWorkbook(file.id)).content, `Copy of ${file.name}`)
+      : await copyFile(file.id);
     add([duplicate]);
   }
-
-  async function remove(file: FileRecord) {
-    const server = file.kind === 'sheet' ? file.server : undefined;
-    // The account's file goes from the server first: kept there, it would be listed again under
-    // "On your account". Already gone there (404), only this device's copy is left to delete.
-    if (server?.role === 'owner') {
-      const answer = await deleteServerFile(server.id);
-      if (!answer.ok && answer.status !== 404) throw notDeleted(answer.error);
-      setServerFiles(
-        (now) => now && { ...now, files: now.files.filter(({ id }) => id !== server.id) },
-      );
+  async function remove(file: WorkbookRow) {
+    if (roleOf(file) === 'owner') {
+      const server = file.remote ?? (file.local?.kind === 'sheet' ? file.local.server : undefined);
+      if (server) {
+        const answer = await deleteServerFile(server.id);
+        if (!answer.ok && answer.status !== 404) throw notDeleted(answer.error);
+        setServerFiles(
+          (now) => now && { ...now, files: now.files.filter((f) => f.id !== server.id) },
+        );
+      }
     }
-    await deleteFile(file.id);
-    setFiles((now) => now?.filter(({ id }) => id !== file.id));
+    if (file.local) {
+      await deleteFile(file.id);
+      setFiles((now) => now?.filter((f) => f.id !== file.id));
+    }
   }
-
-  const locale = navigator.language;
-  const lower = query.toLocaleLowerCase(locale);
+  const lower = query.toLocaleLowerCase(navigator.language);
   const collator = new Intl.Collator(navigator.languages, { sensitivity: 'accent' });
-  const listed = files
-    ?.filter(
-      (file) =>
-        (kind[0] === 'all' || kindOf(file) === kind[0]) &&
-        file.name.toLocaleLowerCase(locale).includes(lower),
+  const listed = rows
+    .filter(
+      (f) =>
+        (filter === 'All' || f.shared === (filter === 'Shared')) &&
+        f.name.toLocaleLowerCase(navigator.language).includes(lower),
     )
     .toSorted((a, b) =>
       sort === 'name'
         ? collator.compare(a.name, b.name)
-        : lastOpened(b) - lastOpened(a) || (b.openSequence ?? 0) - (a.openSequence ?? 0),
+        : b.opened - a.opened || b.sequence - a.sequence,
     );
-
+  const editable = (files ?? [])
+    .filter((f): f is SheetFile => f.kind === 'sheet' && f.server?.role !== 'view')
+    .toSorted(
+      (a, b) => lastOpened(b) - lastOpened(a) || (b.openSequence ?? 0) - (a.openSequence ?? 0),
+    );
   return (
-    <div className="workspace">
-      <header className="workspace-header">
-        <h1>
-          <img src="/icon.svg" width="24" height="24" alt="" />
+    <div className="home">
+      <header className="home-header">
+        <div className="brand">
+          <img src="/icon.svg" width="25" height="25" alt="" />
           Usual Office
-        </h1>
-        <label className="file-search">
-          <Artwork name="search" size={18} />
+        </div>
+        <label className="search">
+          <Artwork name="search" />
           <input
             type="search"
-            aria-label="Search files"
+            aria-label="Search workbooks"
             placeholder="Search"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
@@ -298,118 +291,91 @@ export function Workspace({ blocked }: { blocked: boolean }) {
         </label>
         <AccountButton />
       </header>
-
-      <section className="workspace-new" aria-label="New">
-        <h2>New</h2>
-        <div className="new-files">
-          {NEW_KINDS.map(({ label, icon }) => (
+      <main className="workspace">
+        <div className="title-row">
+          <h1>Workbooks</h1>
+          <div className="actions">
             <button
-              key={icon}
               type="button"
-              className="new-file"
-              aria-label={`New ${label.toLowerCase()}`}
-              aria-disabled={icon === 'sheet' ? undefined : true}
-              disabled={icon === 'sheet' && (blocked || creating)}
-              onClick={icon === 'sheet' ? () => void createSheet() : undefined}
+              className="btn primary"
+              disabled={blocked}
+              onClick={() => setDialog('new')}
             >
-              <span>
-                <Artwork name={icon} size={36} />
-              </span>
-              {label}
+              <Artwork name="plus" />
+              New workbook
             </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={blocked}
+              onClick={() => {
+                setChosen(undefined);
+                setDialog('import');
+              }}
+            >
+              <Artwork name="import" />
+              Import
+            </button>
+          </div>
+        </div>
+        <div className="filter-row">
+          <div className="filters" role="group" aria-label="Filter workbooks">
+            {filters.map((f) => (
+              <button
+                type="button"
+                key={f}
+                aria-pressed={filter === f}
+                onClick={() => setFilter(f)}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+          <MenuButton
+            label={`Sort: ${sort}`}
+            menuLabel="Sort"
+            className="sort"
+            items={[
+              { label: 'Last opened', action: () => setSort('last opened') },
+              { label: 'Name', action: () => setSort('name') },
+            ]}
+          >
+            {sort === 'name' ? 'Name' : 'Last opened'}
+            <Artwork name="caret" />
+          </MenuButton>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {files &&
+          (listed.length ? (
+            <FileList
+              files={listed}
+              actions={{
+                rename: (file, name) => void rename(file, name).catch(report),
+                copy: (file) => void copy(file).catch(report),
+                download: (file) => void download(file).catch(report),
+                remove: setToDelete,
+              }}
+            />
+          ) : (
+            <div className="empty">
+              <Artwork name="empty-book" />
+              <p>
+                {rows.length === 0 && !query && filter === 'All'
+                  ? 'No workbooks yet'
+                  : 'No workbooks match'}
+              </p>
+            </div>
           ))}
-        </div>
-      </section>
-
-      <main>
-        <div className="files-head">
-          <h2>Files</h2>
-          {listed !== undefined && (files?.length !== 0 || query !== '' || kind[0] !== 'all') && (
-            <>
-              <MenuButton
-                label={`Kind: ${kind[0]}`}
-                menuLabel="Kind"
-                className="toolbar-button"
-                items={KINDS.map((choice) => ({ label: choice[1], action: () => setKind(choice) }))}
-              >
-                {kind[1]}
-                <Artwork name="caret" size={16} />
-              </MenuButton>
-              <MenuButton
-                label={`Sort: ${sort}`}
-                menuLabel="Sort"
-                className="toolbar-button"
-                items={[
-                  { label: 'Last opened', action: () => setSort('last opened') },
-                  { label: 'Name', action: () => setSort('name') },
-                ]}
-              >
-                {sort === 'last opened' ? 'Last opened' : 'Name'}
-                <Artwork name="caret" size={16} />
-              </MenuButton>
-              <span className="view-separator" aria-hidden="true" />
-              {(['list', 'grid'] as const).map((choice) => (
-                <button
-                  key={choice}
-                  type="button"
-                  className="icon-button"
-                  aria-label={choice === 'list' ? 'List view' : 'Grid view'}
-                  aria-pressed={view === choice}
-                  onClick={() => {
-                    setView(choice);
-                    try {
-                      localStorage.setItem(VIEW_KEY, choice);
-                    } catch (cause) {
-                      report(cause);
-                    }
-                  }}
-                >
-                  <Artwork name={choice === 'list' ? 'list' : 'tiles'} size={18} />
-                </button>
-              ))}
-            </>
-          )}
-          <input
-            type="file"
-            ref={picker}
-            multiple
-            hidden
-            onChange={(e) => {
-              upload(Array.from(e.currentTarget.files ?? []));
-              e.currentTarget.value = '';
-            }}
-          />
-          <button type="button" className="upload" onClick={() => picker.current?.click()}>
-            <Artwork name="upload" size={16} />
-            Upload
-          </button>
-        </div>
-        {error !== undefined && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {listed === undefined ? null : listed.length === 0 ? (
-          <p className="empty">
-            {files?.length === 0 && query === '' && kind[0] === 'all'
-              ? 'No files yet'
-              : 'No files match'}
-          </p>
-        ) : (
-          <FileList
-            files={listed}
-            view={view}
-            sort={sort}
-            actions={{
-              rename: (file, name) => void rename(file, name).catch(report),
-              copy: (file) => void copy(file).catch(report),
-              download: (file) => void downloadFile(file.id).catch(report),
-              remove: setToDelete,
-            }}
-          />
-        )}
-        <ServerFileList files={elsewhere} report={report} />
       </main>
+      {dialog === 'new' && <NewWorkbookDialog close={() => setDialog(undefined)} />}
+      {dialog === 'import' && (
+        <ImportDialog
+          file={chosen}
+          choose={setChosen}
+          files={editable}
+          close={() => setDialog(undefined)}
+        />
+      )}
       {account !== undefined && toBackUp.length > 0 && (
         <BackupDialog
           accountId={account.id}
@@ -432,17 +398,14 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       )}
       {dragging && (
         <div
-          className="drop"
+          className="drop-overlay"
           popover="manual"
           aria-hidden="true"
           ref={(node) => node?.showPopover()}
         >
-          Drop to upload
+          Drop to import
         </div>
       )}
-      <div className="toast" role="status">
-        {status}
-      </div>
     </div>
   );
 }

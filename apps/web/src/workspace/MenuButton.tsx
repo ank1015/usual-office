@@ -1,6 +1,8 @@
 import { type ReactNode, useId, useRef } from 'react';
 
-type Item = { label: string; action: () => void; danger?: boolean };
+import { Artwork, type Mark } from './Artwork.tsx';
+
+type Item = { label: string; action: () => void; danger?: boolean; icon?: Mark };
 
 export function MenuButton({
   label,
@@ -76,7 +78,7 @@ export function MenuButton({
           buttons[next]?.focus();
         }}
       >
-        {items.map(({ label: item, action, danger }) => (
+        {items.map(({ label: item, action, danger, icon }) => (
           <button
             key={item}
             type="button"
@@ -89,6 +91,7 @@ export function MenuButton({
               action();
             }}
           >
+            {icon && <Artwork name={icon} />}
             {item}
           </button>
         ))}

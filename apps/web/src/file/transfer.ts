@@ -1,6 +1,7 @@
 import { CoreError, type Envelope, Workbook } from '@usual-office/core';
 
 import { type FileRecord, readSheet } from '../storage.ts';
+import { csvWorkbook } from './csv.ts';
 import { docxWorkbook, isDocx, withoutDocx } from './docx.ts';
 import { opening } from './opening.ts';
 
@@ -24,6 +25,25 @@ async function readWorkbook(file: File): Promise<string | undefined> {
   }
 }
 
+/** Read and validate before the workspace dialog enables Import. */
+export async function readImport(
+  file: File,
+): Promise<{ content: string; name: string; note?: string | undefined }> {
+  const name = file.name.replace(/\.[^.]*$/, '') || 'Untitled workbook';
+  if (!/\.(usheet|docx|csv)$/i.test(file.name)) {
+    throw new Error(`${file.name} can't be imported. Choose a .usheet, .docx or .csv file.`);
+  }
+  if (file.name.toLowerCase().endsWith('.csv'))
+    return { name, content: csvWorkbook(await file.text()) };
+  try {
+    const { record, note } = await importFile(file, Date.now());
+    if (record.kind === 'sheet') return { name, content: record.content, note };
+  } catch (cause) {
+    throw new Error(`${file.name} can't be read.`, { cause });
+  }
+  throw new Error(`${file.name} can't be read.`);
+}
+
 /** A file added to the workspace, and what the app says of it: what a .docx left out. */
 export type Imported = { record: FileRecord; note?: string };
 
@@ -42,7 +62,7 @@ export async function importFile(file: File, now: number): Promise<Imported> {
         record: {
           ...metadata,
           kind: 'sheet',
-          name: file.name.slice(0, -7) || 'Untitled spreadsheet',
+          name: file.name.slice(0, -7) || 'Untitled workbook',
           content,
         },
       };
@@ -67,14 +87,19 @@ export async function importFile(file: File, now: number): Promise<Imported> {
 
 export async function downloadFile(id: string): Promise<void> {
   const { file, changes } = await readSheet(id);
-  const url = URL.createObjectURL(
-    file.kind === 'sheet'
-      ? new Blob([current(file.content, changes)], { type: 'application/json' })
-      : file.content,
-  );
+  if (file.kind === 'sheet') downloadWorkbook(file.name, current(file.content, changes));
+  else saveBlob(file.content.name, file.content);
+}
+
+export function downloadWorkbook(name: string, content: string) {
+  saveBlob(`${name}.usheet`, new Blob([content], { type: 'application/json' }));
+}
+
+function saveBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = file.kind === 'sheet' ? `${file.name}.usheet` : file.content.name;
+  link.download = name;
   // Do not use the file's MIME type to render uploads in the app: only offer them as downloads.
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);

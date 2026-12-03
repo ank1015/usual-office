@@ -1,27 +1,25 @@
-import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
-
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { hrefOf, navigate } from '../route.ts';
-import { type FileRecord, lastOpened } from '../storage.ts';
-import { Artwork } from './Artwork.tsx';
+import { type FileRecord } from '../storage.ts';
+import type { ServerFile } from '../sync/serverFiles.ts';
+import { Artwork, WorkbookMark } from './Artwork.tsx';
 import { localDay, openDates, subscribeToLocalDay } from './display.ts';
-import { type Kind, kindOf, sizeOf } from './files.ts';
 import { MenuButton } from './MenuButton.tsx';
 
-export type View = 'list' | 'grid';
-export type Sort = 'last opened' | 'name';
-
-const icons = {
-  spreadsheets: 'sheet',
-  documents: 'doc',
-  presentations: 'slides',
-  'other files': 'other',
-} as const satisfies Record<Kind, string>;
+export type WorkbookRow = {
+  id: string;
+  name: string;
+  opened: number;
+  sequence: number;
+  shared: boolean;
+  owner?: string | undefined;
+} & ({ local: FileRecord; remote?: never } | { remote: ServerFile; local?: never });
 
 type Actions = {
-  rename: (file: FileRecord, name: string) => void;
-  copy: (file: FileRecord) => void;
-  download: (file: FileRecord) => void;
-  remove: (file: FileRecord) => void;
+  rename: (file: WorkbookRow, name: string) => void;
+  copy: (file: WorkbookRow) => void;
+  download: (file: WorkbookRow) => void;
+  remove: (file: WorkbookRow) => void;
 };
 
 function selectName(input: HTMLInputElement | null) {
@@ -29,26 +27,16 @@ function selectName(input: HTMLInputElement | null) {
   input?.select();
 }
 
-function FileEntry({
-  file,
-  view,
-  date,
-  actions,
-}: {
-  file: FileRecord;
-  view: View;
-  date: string;
-  actions: Actions;
-}) {
+function FileEntry({ file, date, actions }: { file: WorkbookRow; date: string; actions: Actions }) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
-  const route = { page: file.kind === 'sheet' ? 'sheet' : 'file', id: file.id } as const;
-  const icon = icons[kindOf(file)];
+  const route = { page: file.local?.kind === 'upload' ? 'file' : 'sheet', id: file.id } as const;
+
   const name = renaming ? (
     <input
       ref={selectName}
       className="file-name"
-      aria-label="File name"
+      aria-label="Workbook name"
       defaultValue={file.name}
       onBlur={() => setRenaming(false)}
       onKeyDown={(e) => {
@@ -80,117 +68,57 @@ function FileEntry({
       menuLabel={`Actions for ${file.name}`}
       className="icon-button"
       items={[
-        { label: 'Open', action: () => navigate(route) },
-        { label: 'Rename', action: () => setRenaming(true) },
-        { label: 'Make a copy', action: () => actions.copy(file) },
-        { label: 'Download', action: () => actions.download(file) },
-        { label: 'Delete', action: () => actions.remove(file), danger: true },
+        { label: 'Open', icon: 'open', action: () => navigate(route) },
+        { label: 'Rename', icon: 'rename', action: () => setRenaming(true) },
+        { label: 'Make a copy', icon: 'copy', action: () => actions.copy(file) },
+        { label: 'Download', icon: 'download', action: () => actions.download(file) },
+        { label: 'Delete', icon: 'delete', action: () => actions.remove(file), danger: true },
       ]}
     >
-      <Artwork name="dots" size={18} />
+      <Artwork name="dots" />
     </MenuButton>
   );
-
-  if (view === 'grid') {
-    return (
-      <li className="file-tile">
-        <div className="thumbnail">
-          {icon === 'sheet' || icon === 'doc' ? (
-            <Artwork
-              name={icon === 'sheet' ? 'thumb-sheet' : 'thumb-doc'}
-              size={160}
-              height={106}
-            />
-          ) : (
-            <Artwork name={icon} size={48} />
-          )}
-        </div>
-        <div className="tile-details">
-          <Artwork name={icon} size={18} />
-          <div>
-            {name}
-            <small>{date}</small>
-          </div>
-          {menu}
-        </div>
-      </li>
-    );
-  }
 
   return (
     <tr>
       <td>
-        <div className="row-name">
-          <Artwork name={icon} />
+        <div className="book-name">
+          <WorkbookMark />
           {name}
         </div>
       </td>
-      <td className="file-detail">{date} </td>
-      <td className="file-detail">{sizeOf(file)} </td>
-      <td className="file-actions">{menu}</td>
+      <td className="metadata">
+        {file.shared ? (file.owner ? `Shared by ${file.owner}` : 'Shared') : 'Owned'}
+      </td>
+      <td className="metadata">{date}</td>
+      <td className="row-action">{menu}</td>
     </tr>
   );
 }
 
-export function FileList({
-  files,
-  view,
-  sort,
-  actions,
-}: {
-  files: FileRecord[];
-  view: View;
-  sort: Sort;
-  actions: Actions;
-}) {
+export function FileList({ files, actions }: { files: WorkbookRow[]; actions: Actions }) {
   const today = useSyncExternalStore(subscribeToLocalDay, localDay);
-  const dates = openDates(new Date(today), navigator.languages);
-  function entry(file: FileRecord) {
-    return (
-      <FileEntry
-        key={file.id}
-        file={file}
-        view={view}
-        date={dates.format(lastOpened(file))}
-        actions={actions}
-      />
-    );
-  }
-
-  if (view === 'grid')
-    return (
-      <ul className="file-tiles" role="list" aria-label="Files">
-        {files.map(entry)}
-      </ul>
-    );
+  const format = openDates(new Date(today), navigator.languages);
   return (
-    <table className="files" aria-label="Files">
+    <table aria-label="Workbooks">
+      <colgroup>
+        <col className="name" />
+        <col className="type" />
+        <col className="opened" />
+        <col />
+      </colgroup>
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Last opened</th>
-          <th>Size</th>
-          <th>
-            <span className="hidden">Actions</span>
-          </th>
+          <th scope="col">Name</th>
+          <th scope="col">Type</th>
+          <th scope="col">Last opened</th>
+          <th scope="col" aria-label="Actions" />
         </tr>
       </thead>
       <tbody>
-        {files.map((file, i) => {
-          const group = dates.group(lastOpened(file));
-          const previous = files[i - 1];
-          return (
-            <Fragment key={file.id}>
-              {sort === 'last opened' &&
-                (previous === undefined || group !== dates.group(lastOpened(previous))) && (
-                  <tr className="file-group">
-                    <td colSpan={4}>{group}</td>
-                  </tr>
-                )}
-              {entry(file)}
-            </Fragment>
-          );
-        })}
+        {files.map((file) => (
+          <FileEntry key={file.id} file={file} date={format(file.opened)} actions={actions} />
+        ))}
       </tbody>
     </table>
   );
