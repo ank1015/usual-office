@@ -227,7 +227,7 @@ test('[SHEETS-CHROME-002] the header: the logo back to the workspace, the name, 
   );
 
   await back.click();
-  await expect(page.getByRole('region', { name: 'New' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workbooks' })).toBeVisible();
 });
 
 test('[SHEETS-CHROME-003] the Home ribbon keeps accessible formatting controls', async ({

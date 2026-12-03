@@ -11,7 +11,7 @@ loadCoreSync(
   readFileSync(new URL('../../../packages/core/wasm/usual_wasm_bg.wasm', import.meta.url)),
 );
 
-/** Opens a spreadsheet made by the given operations on its first sheet, through Upload. */
+/** Opens a spreadsheet made by the given operations on its first sheet, through Import. */
 async function open(page: Page, ops: (sheet: string) => Op[] = () => []) {
   using workbook = Workbook.create();
   const sheet = workbook.sheets()[0]?.id ?? '';

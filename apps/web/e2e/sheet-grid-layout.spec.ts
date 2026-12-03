@@ -29,7 +29,7 @@ async function newSpreadsheet(page: Page) {
   await expect(grid(page)).toBeVisible();
 }
 
-/** Opens a workbook with this layout, and these inputs and formats, through Upload. */
+/** Opens a workbook with this layout, and these inputs and formats, through Import. */
 async function openLayout(
   page: Page,
   layout: Layout,

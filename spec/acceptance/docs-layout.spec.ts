@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { chooseImport, newSheet } from './workbooks.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const paragraph = (id: string, text: string) => ({ id, style: 'Normal', runs: [{ text }] });
@@ -352,16 +352,16 @@ test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and pag
     footer: [{ id: 'f', style: 'Footer', runs: [{ text: '\uFFFC', object: { kind: 'page' } }] }],
   });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Upload').click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Memo.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(workbook.toJson()),
   });
-  await page.getByRole('link', { name: 'Memo', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(documentText(page).getByRole('link', { name: 'Conclusion 2' })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);

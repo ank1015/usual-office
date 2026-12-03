@@ -30,7 +30,7 @@ const SALES: Record<string, string> = {
   C4: '6',
 };
 
-/** Opens a spreadsheet of these cells (and operations) on its first sheet, through Upload. */
+/** Opens a spreadsheet of these cells (and operations) on its first sheet, through Import. */
 async function open(
   page: Page,
   cells: Record<string, string> = SALES,

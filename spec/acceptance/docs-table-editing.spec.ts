@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { chooseImport } from './workbooks.ts';
 import { newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -212,16 +213,16 @@ test('[DOCS-TABLE-101] an older file ending in a table accepts a click and text 
     ],
   });
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Upload').click();
-  await (
-    await chooser
-  ).setFiles({
+  const chooser = await chooseImport(page);
+  await chooser.setFiles({
     name: 'Terminal.usheet',
     mimeType: 'application/json',
     buffer: Buffer.from(book.toJson()),
   });
-  await page.getByRole('link', { name: 'Terminal', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Import' })
+    .getByRole('button', { name: 'Import', exact: true })
+    .click();
   await expect(cells(page)).toHaveText('Cell');
   const rect = await box(table(page));
   await page.mouse.click(rect.x + 15, rect.y + rect.height + 65);
