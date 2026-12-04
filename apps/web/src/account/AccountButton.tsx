@@ -1,7 +1,7 @@
 // The account, at the top bar's right, as Excel's: signed out, "Sign in", which opens the
 // sign-in dialog (an email, then the code sent to it); signed in, a circle with the account's
 // initials, whose menu has its email, Connected agents (the agents it let act for it, each with
-// Revoke) and Sign out.
+// Revoke, and New token, for an agent that cannot sign in) and Sign out.
 
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
@@ -10,7 +10,9 @@ import {
   type Account,
   type ConnectedAgent,
   connectedAgents,
+  createAgentToken,
   finishSignIn,
+  type MadeToken,
   messageOf,
   type Problem,
   type Result,
@@ -338,10 +340,14 @@ export function SignInDialog({ close }: { close: () => void }) {
 
 const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-/** The agents the account let act for it (Claude, through MCP), each with Revoke. */
+/**
+ * The agents the account let act for it (Claude, through MCP), each with Revoke; and New token,
+ * which makes an agent token (decision 0032), shown once, for an agent that cannot sign in.
+ */
 function AgentsDialog({ close }: { close: () => void }) {
   const [agents, setAgents] = useState<ConnectedAgent[]>();
   const [problem, setProblem] = useState<string>();
+  const [step, setStep] = useState<'list' | 'new' | MadeToken>('list');
   useEffect(() => {
     let live = true;
     void connectedAgents().then((result) => {
@@ -361,8 +367,24 @@ function AgentsDialog({ close }: { close: () => void }) {
     else setProblem(agentsMessage(result.problem));
   }
 
+  if (step === 'new') {
+    return (
+      <NewTokenDialog
+        close={close}
+        back={() => setStep('list')}
+        made={(made) => {
+          setAgents((shown) => [made.agent, ...(shown ?? [])]);
+          setStep(made);
+        }}
+      />
+    );
+  }
+  if (step !== 'list') {
+    return <MadeTokenDialog made={step} close={close} done={() => setStep('list')} />;
+  }
+
   return (
-    <AccountDialog title="Connected agents" close={close}>
+    <AccountDialog key="list" title="Connected agents" close={close}>
       {agents !== undefined && agents.length === 0 && <p>No agents are connected.</p>}
       {agents !== undefined && agents.length > 0 && (
         <ul className="account-agents" aria-label="Connected agents">
@@ -371,7 +393,8 @@ function AgentsDialog({ close }: { close: () => void }) {
               <span className="account-agent">
                 <span>{agent.name}</span>
                 <span className="account-agent-since">
-                  Connected {DAY_FORMAT.format(agent.connectedAt)}
+                  {agent.kind === 'token' ? 'Token made' : 'Connected'}{' '}
+                  {DAY_FORMAT.format(agent.connectedAt)}
                 </span>
               </span>
               <button
@@ -390,8 +413,131 @@ function AgentsDialog({ close }: { close: () => void }) {
           {problem}
         </p>
       )}
+      <div className="account-buttons">
+        <button type="button" onClick={() => setStep('new')}>
+          New token
+        </button>
+      </div>
     </AccountDialog>
   );
+}
+
+/** Names a new agent token; Create makes it. */
+function NewTokenDialog({
+  close,
+  back,
+  made,
+}: {
+  close: () => void;
+  back: () => void;
+  made: (made: MadeToken) => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  return (
+    <AccountDialog
+      key="new"
+      title="New token"
+      close={close}
+      onSubmit={() => {
+        setBusy(true);
+        setProblem(undefined);
+        void createAgentToken(name).then((result) => {
+          setBusy(false);
+          if (result.ok) made(result);
+          else setProblem(tokenMessage(result.problem));
+        });
+      }}
+    >
+      <label className="account-field">
+        <span>Name</span>
+        <input
+          value={name}
+          maxLength={100}
+          placeholder="Agent"
+          spellCheck={false}
+          onChange={(e) => setName(e.currentTarget.value)}
+        />
+      </label>
+      {problem !== undefined && (
+        <p className="account-error" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="account-buttons">
+        <button type="button" onClick={back}>
+          Cancel
+        </button>
+        <button type="submit" className="primary" disabled={busy}>
+          Create
+        </button>
+      </div>
+    </AccountDialog>
+  );
+}
+
+/** The token just made, shown this once, with the endpoint, each to copy. */
+function MadeTokenDialog({
+  made,
+  close,
+  done,
+}: {
+  made: MadeToken;
+  close: () => void;
+  done: () => void;
+}) {
+  return (
+    <AccountDialog key="made" title={`Token for ${made.agent.name}`} close={close}>
+      <p className="account-token-note">Copy the token now. It won't be shown again.</p>
+      <CopyField label="Endpoint" value={made.endpoint} />
+      <CopyField label="Token" value={made.token} />
+      <p className="account-token-note">
+        Send it as <code>Authorization: Bearer &lt;token&gt;</code>
+      </p>
+      <div className="account-buttons">
+        <button type="button" className="primary" onClick={done}>
+          Done
+        </button>
+      </div>
+    </AccountDialog>
+  );
+}
+
+function CopyField({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="account-field account-copy">
+      <label>
+        <span>{label}</span>
+        <input
+          readOnly
+          value={value}
+          spellCheck={false}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      </label>
+      <button
+        type="button"
+        aria-label={`Copy ${label.toLowerCase()}`}
+        onClick={() => {
+          navigator.clipboard.writeText(value).then(
+            () => setCopied(true),
+            // Not allowed to write the clipboard: it is shown, to copy by hand.
+            () => setCopied(false),
+          );
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  );
+}
+
+function tokenMessage(problem: Problem) {
+  return problem === 'offline'
+    ? "You're offline. Connect to the internet to make a token."
+    : "Tokens aren't available right now. Try again later.";
 }
 
 function agentsMessage(problem: Problem) {

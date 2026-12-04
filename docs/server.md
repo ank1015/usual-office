@@ -92,8 +92,19 @@ account menu of the app, lists it, with Revoke.
 claude mcp add --transport http usual-office https://usualoffice.com/mcp
 ```
 
-then `/mcp` in Claude Code, which opens the same sign-in in the browser. With an agent link
-instead (no sign-in; one file):
+then `/mcp` in Claude Code, which opens the same sign-in in the browser.
+
+**With an agent token** (decision [0032](decisions/0032-agent-tokens.md)), for an agent that
+cannot sign in in a browser: Connected agents › New token, in the app's account menu, makes one,
+`uot_…`, shown once with the endpoint. It acts for the person, as a connected agent does, and is
+revoked in the same list. Any MCP client sends it as its header:
+
+```sh
+claude mcp add --transport http usual-office https://usualoffice.com/mcp \
+  --header "Authorization: Bearer uot_…"
+```
+
+With an agent link instead (no sign-in; one file):
 
 ```sh
 claude mcp add --transport http usual-office-budget https://usualoffice.com/mcp \

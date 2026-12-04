@@ -273,3 +273,54 @@ test("an agent's script changes a file a person has open, seen at once", async (
   await expect(cell('B2')).toHaveText('14400');
   await claude.close();
 });
+
+test('a person makes an agent token, which an agent sends as its header, and revokes it', async ({
+  page,
+  baseURL,
+}) => {
+  const email = `token-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await page.goto('/');
+  await signInHere(page, email);
+  await page.getByRole('button', { name: `Account manager for ${email}` }).click();
+  await page
+    .getByRole('menu', { name: 'Account' })
+    .getByRole('menuitem', { name: 'Connected agents' })
+    .click();
+  const agents = page.getByRole('dialog', { name: 'Connected agents' });
+  await expect(agents.getByText('No agents are connected.')).toBeVisible();
+  await agents.getByRole('button', { name: 'New token' }).click();
+
+  const naming = page.getByRole('dialog', { name: 'New token' });
+  await naming.getByRole('textbox', { name: 'Name' }).fill('Build bot');
+  await naming.getByRole('button', { name: 'Create' }).click();
+
+  // Shown once, with the endpoint.
+  const made = page.getByRole('dialog', { name: 'Token for Build bot' });
+  await expect(made.getByText("Copy the token now. It won't be shown again.")).toBeVisible();
+  const endpoint = new URL('/mcp', baseURL);
+  await expect(made.getByRole('textbox', { name: 'Endpoint' })).toHaveValue(endpoint.toString());
+  const token = await made.getByRole('textbox', { name: 'Token' }).inputValue();
+  expect(token).toMatch(/^uot_/);
+  await expect(made.getByRole('button', { name: 'Copy token' })).toBeVisible();
+
+  // Any MCP client: the token in its Authorization header, no sign-in.
+  const bot = new Client({ name: 'build-bot', version: '1.0.0' });
+  await bot.connect(
+    new StreamableHTTPClientTransport(endpoint, {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    }),
+  );
+  expect(
+    await runOk(bot, "const wb = await workbooks.create({ name: 'Report' }); return wb.name;"),
+  ).toMatchObject({ result: 'Report' });
+
+  await made.getByRole('button', { name: 'Done' }).click();
+  const list = agents.getByRole('list', { name: 'Connected agents' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.getByRole('listitem')).toContainText('Build bot');
+  await expect(list.getByRole('listitem')).toContainText('Token made');
+  await agents.getByRole('button', { name: 'Revoke Build bot' }).click();
+  await expect(agents.getByText('No agents are connected.')).toBeVisible();
+  await expect(run(bot, 'return 1;')).rejects.toThrow();
+  await bot.close();
+});

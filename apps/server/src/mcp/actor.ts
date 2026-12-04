@@ -1,6 +1,6 @@
 // Who an MCP request acts for (decision 0009: an agent has no account; it acts for a person).
-// Either an agent the person connected through OAuth, which reaches what the person can, or an
-// agent link, which reaches one file, to view or edit.
+// Either an agent the person connected, through OAuth or with an agent token they made (0032),
+// which reaches what the person can, or an agent link, which reaches one file, to view or edit.
 
 import type { Author } from '@usual-office/core';
 import type { AgentBrand } from '@usual-office/core/protocol';
@@ -37,6 +37,13 @@ export const LINK_PREFIX = 'uoa_';
 
 export function isLinkToken(token: string): boolean {
   return token.startsWith(LINK_PREFIX);
+}
+
+/** An agent token's (decision 0032): a connection a person made without OAuth. */
+export const TOKEN_PREFIX = 'uot_';
+
+export function isAgentToken(token: string): boolean {
+  return token.startsWith(TOKEN_PREFIX);
 }
 
 /** `last_used_at` is moved on at most this often, not at every request. */
@@ -87,15 +94,20 @@ type ConnectionRow = {
   email: string;
 };
 
-function connectionRow(db: D1Database, id: string): Promise<ConnectionRow | null> {
+/** A connection, by its ID or (an agent token's) its token's hash. */
+function connectionRow(
+  db: D1Database,
+  by: 'id' | 'token_hash',
+  value: string,
+): Promise<ConnectionRow | null> {
   return db
     .prepare(
       `SELECT agent_connections.id, agent_connections.client_name, agent_connections.brand,
               agent_connections.last_used_at, accounts.id AS account_id, accounts.email
        FROM agent_connections JOIN accounts ON accounts.id = agent_connections.account_id
-       WHERE agent_connections.id = ?1`,
+       WHERE agent_connections.${by} = ?1`,
     )
-    .bind(id)
+    .bind(value)
     .first<ConnectionRow>();
 }
 
@@ -117,7 +129,15 @@ export async function actorOfLink(db: D1Database, token: string): Promise<Actor 
 }
 
 export async function actorOfConnection(db: D1Database, id: string): Promise<Actor | undefined> {
-  const row = await connectionRow(db, id);
+  const row = await connectionRow(db, 'id', id);
+  if (row === null) return undefined;
+  await touch(db, 'agent_connections', row.id, row.last_used_at);
+  return connectionActor(row);
+}
+
+/** An agent token's connection, while it is not revoked: it acts as one made with OAuth. */
+export async function actorOfToken(db: D1Database, token: string): Promise<Actor | undefined> {
+  const row = await connectionRow(db, 'token_hash', await sha256Hex(token));
   if (row === null) return undefined;
   await touch(db, 'agent_connections', row.id, row.last_used_at);
   return connectionActor(row);
@@ -135,7 +155,7 @@ export async function actorOfDevice(db: D1Database, device: string): Promise<Act
     const row = await linkRow(db, 'id', id);
     return row === null ? undefined : linkActor(row);
   }
-  const row = await connectionRow(db, id);
+  const row = await connectionRow(db, 'id', id);
   return row === null ? undefined : connectionActor(row);
 }
 
