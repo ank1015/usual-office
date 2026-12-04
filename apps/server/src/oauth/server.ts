@@ -18,7 +18,14 @@
 import { OAuthAuthorizationServer, OAuthResourceServer } from '@cloudflare/workers-oauth-provider';
 
 import type { Env } from '../env.ts';
-import { type Actor, actorOfConnection, actorOfLink, isLinkToken } from '../mcp/actor.ts';
+import {
+  type Actor,
+  actorOfConnection,
+  actorOfLink,
+  actorOfToken,
+  isAgentToken,
+  isLinkToken,
+} from '../mcp/actor.ts';
 import { mcp, SCOPE } from '../mcp/handler.ts';
 
 /** The path of the MCP endpoint, and the resource tokens are for. */
@@ -63,7 +70,12 @@ export function serversFor(origin: string): Servers {
         const actor = await actorOfLink(db, token);
         return actor === undefined ? null : { props: actor, audience: forResource, scope: [SCOPE] };
       }
-      // Before OAuth is set up (no KV), only agent links work.
+      // An agent token a person made (decision 0032): checked in D1 alone, as a link is.
+      if (isAgentToken(token)) {
+        const actor = await actorOfToken(db, token);
+        return actor === undefined ? null : { props: actor, audience: forResource, scope: [SCOPE] };
+      }
+      // Before OAuth is set up (no KV), only agent links and tokens work.
       if (env.OAUTH_KV === undefined) return null;
       const valid = await authorization.validateToken(forResource, token, env);
       if (valid === null) return null;

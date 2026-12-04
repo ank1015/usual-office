@@ -332,3 +332,54 @@
 .account-agents button:hover {
   background: var(--a-hover);
 }
+
+/* An agent token just made: each value in its field, with Copy at its right. */
+.account-copy {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.account-copy label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.account-copy input {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+}
+
+.account-copy button {
+  min-width: 72px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--a-stroke);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.account-copy button:hover {
+  background: var(--a-hover);
+}
+
+.account-token-note {
+  margin: 12px 0 0;
+  color: var(--a-text-3);
+  font-size: 12px;
+}
+
+.account-token-note:first-of-type {
+  margin-top: 0;
+  color: var(--a-text);
+  font-size: 14px;
+}
+
+.account-token-note code {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+}

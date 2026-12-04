@@ -188,8 +188,32 @@ export function messageOf(problem: Problem, retryAfter?: number): string {
   }
 }
 
-/** An agent the account connected (OAuth, decision 0014), which acts for it. */
-export type ConnectedAgent = { id: string; name: string; connectedAt: number };
+/**
+ * An agent the account connected, which acts for it: with OAuth (decision 0014), or an agent
+ * token it made (0032).
+ */
+export type ConnectedAgent = {
+  id: string;
+  name: string;
+  kind: 'oauth' | 'token';
+  connectedAt: number;
+};
+
+/** An agent token just made: the token is given only now, once. */
+export type MadeToken = { agent: ConnectedAgent; token: string; endpoint: string };
+
+/** Makes an agent token, which any MCP client sends as its bearer token to act for the account. */
+export async function createAgentToken(
+  name: string,
+): Promise<({ ok: true } & MadeToken) | { ok: false; problem: Problem }> {
+  const result = await call('/api/agents/tokens/create', { name });
+  if (result === 'offline') return { ok: false, problem: 'offline' };
+  const { agent, token, endpoint } = result.body ?? {};
+  if (!result.response.ok || typeof token !== 'string' || typeof endpoint !== 'string') {
+    return { ok: false, problem: 'unavailable' };
+  }
+  return { ok: true, agent: agent as ConnectedAgent, token, endpoint };
+}
 
 /** The account's connected agents, newest first. */
 export async function connectedAgents(): Promise<

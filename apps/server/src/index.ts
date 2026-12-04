@@ -7,7 +7,7 @@ import type { Env } from './env.ts';
 import { files, isFilesPath } from './files/routes.ts';
 import { failure } from './http.ts';
 import { createLink, listLinks, revokeLink } from './mcp/links.ts';
-import { listAgents, revokeAgent } from './oauth/connections.ts';
+import { createToken, listAgents, revokeAgent } from './oauth/connections.ts';
 import { agents, isAgentPath } from './oauth/route.ts';
 import { isRenderPath, renderFile } from './render/route.ts';
 
@@ -22,6 +22,7 @@ const ROUTES: Record<string, { method: 'GET' | 'POST'; run: Route }> = {
   '/api/me': { method: 'GET', run: (request, _env, db) => me(request, db) },
   '/api/agents': { method: 'GET', run: listAgents },
   '/api/agents/revoke': { method: 'POST', run: revokeAgent },
+  '/api/agents/tokens/create': { method: 'POST', run: createToken },
   '/api/agent-links': { method: 'GET', run: listLinks },
   '/api/agent-links/create': { method: 'POST', run: createLink },
   '/api/agent-links/revoke': { method: 'POST', run: revokeLink },

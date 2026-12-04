@@ -29,21 +29,22 @@ the OAuth provider's clients, grants and tokens in KV.
 Every answer is JSON and `Cache-Control: no-store`; a refusal is `{ "error": "<code>" }`, with
 a code the app matches on (`src/http.ts`), which never changes once shipped.
 
-| Route                          | Takes                  | Gives                                                  |
-| ------------------------------ | ---------------------- | ------------------------------------------------------ |
-| `POST /api/auth/start`         | `{email}`              | `{ok}`: a code is sent. 400, 429 (`Retry-After`), 503. |
-| `POST /api/auth/verify`        | `{email, code}`        | `{account}` and the session cookie. 400, 401, 429.     |
-| `GET /api/me`                  | the cookie             | `{account}`, or 401 `signed_out`.                      |
-| `POST /api/auth/sign-out`      | the cookie             | `{ok}`, and the cookie cleared.                        |
-| `GET /api/agents`              | the cookie             | `{agents: [{id, name, connectedAt, lastUsedAt}]}`.     |
-| `POST /api/agents/revoke`      | `{id}`                 | `{ok}`: the agent is refused at once. 404.             |
-| `GET /api/agent-links`         | `?file=`               | `{links}` of a file of the account's own. 404.         |
-| `POST /api/agent-links/create` | `{file, role, label?}` | `{link, token, endpoint}`, 201. 400, 404.              |
-| `POST /api/agent-links/revoke` | `{id}`                 | `{ok}`. 404.                                           |
-| `GET /api/render/:key`         | the key; no cookie     | `{page, version, file}`: a preview link's view. 404.   |
+| Route                            | Takes                  | Gives                                                    |
+| -------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `POST /api/auth/start`           | `{email}`              | `{ok}`: a code is sent. 400, 429 (`Retry-After`), 503.   |
+| `POST /api/auth/verify`          | `{email, code}`        | `{account}` and the session cookie. 400, 401, 429.       |
+| `GET /api/me`                    | the cookie             | `{account}`, or 401 `signed_out`.                        |
+| `POST /api/auth/sign-out`        | the cookie             | `{ok}`, and the cookie cleared.                          |
+| `GET /api/agents`                | the cookie             | `{agents: [{id, name, kind, connectedAt, lastUsedAt}]}`. |
+| `POST /api/agents/tokens/create` | `{name?}`              | `{agent, token, endpoint}`, 201: an agent token. 400.    |
+| `POST /api/agents/revoke`        | `{id}`                 | `{ok}`: the agent is refused at once. 404.               |
+| `GET /api/agent-links`           | `?file=`               | `{links}` of a file of the account's own. 404.           |
+| `POST /api/agent-links/create`   | `{file, role, label?}` | `{link, token, endpoint}`, 201. 400, 404.                |
+| `POST /api/agent-links/revoke`   | `{id}`                 | `{ok}`. 404.                                             |
+| `GET /api/render/:key`           | the key; no cookie     | `{page, version, file}`: a preview link's view. 404.     |
 
 Agents' addresses (`src/oauth/route.ts`), outside `/api`, each also in `run_worker_first`:
-`/mcp` (MCP's streamable HTTP; a bearer token: OAuth's, or an agent link's `uoa_…`), its
+`/mcp` (MCP's streamable HTTP; a bearer token: OAuth's, an agent token's `uot_…`, or an agent link's `uoa_…`), its
 metadata `/.well-known/oauth-protected-resource/mcp`, and OAuth's: `/.well-known/oauth-authorization-server`,
 `/oauth/register`, `/authorize`, `/oauth/token` (tokens and revocation). The tools and how to
 add the endpoint to Claude are in `docs/server.md`.

@@ -36,6 +36,7 @@ are changing before you change it. Something that looks wrong may be one of thes
 | 0029 | [Documents: a tab of paragraphs, edited as text, merged by the engine](0029-documents.md)                                           |
 | 0030 | [A document's blocks (tables, a table of contents), its other parts and objects in its text](0030-documents-blocks-and-objects.md)  |
 | 0031 | [Comments on a document's text, and suggestions to accept or reject](0031-comments-and-suggestions-in-documents.md)                 |
+| 0032 | [A person may make an agent token, which acts for them without OAuth](0032-agent-tokens.md)                                         |
 
 A new decision is a new file, `NNNN-short-name.md`, added to this table, with these parts:
 **Decided**, **Why**, **Not chosen** (and why not), and **What it means** for the code. A
