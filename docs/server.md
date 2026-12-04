@@ -127,6 +127,14 @@ errorsAdded?}`, `change` being `{placed, version}`, `{refused}` saying why, or `
 and `errorsAdded` the formulas it left showing an error. A script that throws, or stops at a
 limit, sends nothing and makes no file: a tool error, `{error: {message, line?}}`.
 
+**Feedback.** `await feedback('…')` in a script keeps the agent's message in D1
+(`agent_feedback`: the agent, its name as its changes are credited, the person's account and
+email, the message, when), for the people who make Usual Office to read:
+
+```sh
+pnpm --filter @usual-office/server exec wrangler d1 execute usual-office --remote --command "SELECT datetime(created_at / 1000, 'unixepoch') AS at, agent_name, message FROM agent_feedback ORDER BY created_at DESC LIMIT 50"
+```
+
 **Seeing a page.** `await page.preview()` in a script gives `{url, expires}`: a link to that page
 alone, `https://<the address the agent reached>/#/render/<key>`, good for an hour (`expires`,
 ISO 8601 UTC), which the agent opens in whatever browser it has. The key is kept in D1

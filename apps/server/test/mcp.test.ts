@@ -620,3 +620,51 @@ describe('[AGENTS-DOCS-011] documents, through run', () => {
     ]);
   });
 });
+
+describe('[AGENTS-FEEDBACK-001] feedback', () => {
+  type Kept = { agent: string; agent_name: string; email: string; message: string };
+  const kept = async () =>
+    (
+      await server.db
+        .prepare('SELECT agent, agent_name, email, message FROM agent_feedback ORDER BY created_at')
+        .all<Kept>()
+    ).results;
+
+  test('is kept with the agent and its person, even if the script then throws', async () => {
+    const connection = await server.db
+      .prepare('SELECT id FROM agent_connections')
+      .first<string>('id');
+    const answer = await scriptError(
+      agent,
+      "await feedback('  Range.sort could take a header option.  ');\nthrow new Error('stop');",
+    );
+    expect(answer.error).toMatchObject({ message: 'Error: stop', line: 2 });
+    expect(await kept()).toEqual([
+      {
+        agent: `agent:${String(connection)}`,
+        agent_name: 'Claude (for sam@example.com)',
+        email: 'sam@example.com',
+        message: 'Range.sort could take a header option.',
+      },
+    ]);
+  });
+
+  test('gives nothing back; an empty, too long or sixth message throws, saying why', async () => {
+    expect((await script(agent, "return await feedback('Smooth.');")).result).toBeUndefined();
+    expect((await scriptError(agent, "await feedback('  ');")).error?.message).toBe(
+      'Error: Give feedback as a string: feedback("…").',
+    );
+    expect((await scriptError(agent, "await feedback('x'.repeat(5001));")).error?.message).toBe(
+      'Error: Feedback is at most 5,000 characters; this is 5,001.',
+    );
+    const six = await scriptError(agent, "for (let i = 0; i < 6; i++) await feedback('again');");
+    expect(six.error?.message).toBe('Error: feedback is sent at most 5 times a script.');
+    expect(await kept()).toHaveLength(6);
+  });
+
+  test("is invited by run's description and the server's instructions", async () => {
+    const { tools } = await agent.listTools();
+    expect(tools[0]?.description).toContain("await feedback('…')");
+    expect(agent.getInstructions()).toContain('feedback("…")');
+  });
+});

@@ -1367,6 +1367,9 @@
         help(topic) {
           return call('help', [topic === undefined ? null : topic]);
         },
+        feedback(message) {
+          return call('feedback', [message]).then(() => undefined);
+        },
       };
     },
     /**

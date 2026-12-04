@@ -71,6 +71,7 @@ type Options = {
 export const AGENT_ORIGIN = 'http://localhost';
 
 const TABLES = [
+  'agent_feedback',
   'render_keys',
   'agent_links',
   'agent_connections',

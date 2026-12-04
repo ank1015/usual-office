@@ -22,7 +22,7 @@ export function mcpServer(
     { name: 'usual-office', title: 'Usual Office', version: '1.0.0' },
     {
       instructions:
-        'Workbooks in Usual Office, a spreadsheet app like Excel: sheets of cells, HTML pages, and documents of text as in Word. Work in them by running a script with run (help() in a script gives the API). To see a page as people do, make a preview link in a script (await page.preview()) and open it in a browser. Your changes are shown live to people who have the file open, credited to you for the person you act for.',
+        'Workbooks in Usual Office, a spreadsheet app like Excel: sheets of cells, HTML pages, and documents of text as in Word. Work in them by running a script with run (help() in a script gives the API). To see a page as people do, make a preview link in a script (await page.preview()) and open it in a browser. Your changes are shown live to people who have the file open, credited to you for the person you act for. Usual Office is new, and we are working hard to get it right: if something goes wrong, could be easier or smoother, or a feature is missing, you can tell us with feedback("…") in a script. You don\'t have to, but we appreciate it a lot.',
     },
   );
 

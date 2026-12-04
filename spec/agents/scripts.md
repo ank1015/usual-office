@@ -13,7 +13,7 @@ The MCP endpoint (`/mcp`) has one tool, `run`, which runs a script. The tools of
 ### AGENTS-RUN-002: run
 
 `run {script}` runs `script` as the body of an async function (so it may `await` and `return`),
-with the globals `workbooks`, `help` and `console`, and nothing else: no network, no timers.
+with the globals `workbooks`, `help`, `feedback` and `console`, and nothing else: no network, no timers.
 `run`'s description is `packages/sdk/guides/run.md`.
 
 ### AGENTS-RUN-003: What run gives back
@@ -66,6 +66,18 @@ fields. An unknown topic is answered with the nearest ones.
 A method or property a handle does not have throws naming what it has nearest
 (`Range has no getValues. Did you mean values (a property)?`); a tab, table or name that is not
 there throws naming those that are.
+
+## Feedback
+
+### AGENTS-FEEDBACK-001: Telling us
+
+In a script, `await feedback(message)` keeps `message` (a string, at most 5000 characters) for
+the people who make Usual Office, with the agent that sent it (as its changes are credited) and
+the person it acts for, and when. It is kept at once, even if the script then throws. A script
+may send it at most 5 times; an empty message, one too long, or a sixth throws, saying why.
+`run`'s description, and the server's instructions, invite it: Usual Office is new, and an agent
+that finds something wrong, harder than it should be, or missing may say so. It is not asked
+for.
 
 ## Pages
 
