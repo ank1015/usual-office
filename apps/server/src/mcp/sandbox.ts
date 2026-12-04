@@ -1,5 +1,5 @@
 // Where an agent's script runs (decision 0027): QuickJS, in this Worker, a new one per run, with
-// only what the scripts' API gives (`workbooks`, `help`, `console`): no network, no timers, and
+// only what the scripts' API gives (`workbooks`, `help`, `feedback`, `console`): no network, no timers, and
 // limits of time, memory and stack. The API's handles (the SDK's client, evaluated first) reach
 // the Worker through one host function, `call(method, args)`, its arguments and answer JSON; the
 // methods that load files (`workbooks.*`) answer with a promise, kept when the Worker has done
@@ -91,6 +91,7 @@ const PRELUDE = `(() => {
   const made = usual.scriptGlobals(call);
   g.workbooks = made.workbooks;
   g.help = made.help;
+  if (made.feedback !== undefined) g.feedback = made.feedback;
   const show = (value) => {
     if (typeof value === 'string') return value;
     if (value instanceof Error) return value.name + ': ' + value.message;

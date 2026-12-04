@@ -14,6 +14,7 @@ import { makeRenderKey } from '../render/keys.ts';
 import { MAX_CHANGE_BYTES } from '../rooms/limits.ts';
 import type { OpenWorkbook, WorkbookAccess } from './access.ts';
 import { type Actor, authorOf, deviceOf, nextCount } from './actor.ts';
+import { FEEDBACK_PER_RUN, keepFeedback } from './feedback.ts';
 import { newQuickJS } from './quickjs.ts';
 import { runScript } from './sandbox.ts';
 import { submitScriptChange } from './submit.ts';
@@ -104,6 +105,7 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
   /** Each workbook the script has, by file ID: undefined once the run ended before it loaded. */
   const held = new Map<string, Promise<Held | undefined>>();
   let over = false;
+  let feedbackSent = 0;
 
   /** What the script is given of a workbook. */
   async function metaOf(pending: Promise<Held | undefined>): Promise<WorkbookMeta> {
@@ -240,6 +242,16 @@ export async function runTool(deps: RunDeps, script: string): Promise<Result> {
           made: { name, content },
         };
       });
+    },
+
+    // What the agent tells the people who make Usual Office: kept at once, whatever the script
+    // does after (src/mcp/feedback.ts).
+    async feedback([message]) {
+      if (feedbackSent >= FEEDBACK_PER_RUN) {
+        throw new Error(`feedback is sent at most ${FEEDBACK_PER_RUN} times a script.`);
+      }
+      feedbackSent++;
+      await keepFeedback(db, actor, message);
     },
 
     // A preview link: a key to the page alone, for an hour, which the app's render view opens

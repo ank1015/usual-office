@@ -38,6 +38,8 @@ The API (`help('api')` for all of it):
 - Page: `html`, `setHtml(html)`, `editHtml(oldText, newText)`, `comments`, `await preview()` (a link to open it in a browser, for an hour). A page is a whole HTML document; its own JavaScript reads the workbook with `workbook` (`help('pages')`).
 - Doc (a document of paragraphs, as in Word): `markdown`, `setMarkdown(md)`, `insertMarkdown(md, {after?})`, `text`, `paragraphs`, `paragraph(idOrIndex)`, `appendParagraph(text, {style?})`, `find(text)`, `replace(text, replacement, {all?})`, `describe()`. Paragraph: `text`, `style`, `setText`, `setStyle('Heading 1')`, `setFormat({align})`, `formatText(from, to, {bold})`, `insertParagraphAfter(text)`, `delete()`.
 
+Usual Office is new, and we are working hard to get it right. If something goes wrong while you use it, could be easier or smoother, or a feature you need is missing, tell us in a script: `await feedback('…')`, in your own words. You don't have to, but we appreciate it a lot.
+
 Ask for more in a script: `return help()` lists the topics; `help('Range')` one interface; `help('Range.setFormat')` one method; `help('design')` how to make a workbook look finished (read it before making one); `help('pages')` how to build a page; `help('docs')` how to write a document; `help('functions')` the formula functions; `help('ops')` the operations.
 
 Rows and columns given as numbers count from 1, as the sheet labels them; offsets inside a range (`cell`, `row`, `offset`) count from 0. A change that breaks formulas (deleting a tab, rows, columns) gives back the formulas that now show an error, and the result lists errors the script left in each workbook: fix them in the next script. Return small results: values you need, not whole sheets.

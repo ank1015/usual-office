@@ -17,6 +17,15 @@ declare const workbooks: Workbooks;
  */
 declare function help(topic?: string): string;
 
+/**
+ * Tells the people who make Usual Office what you think of it. We are a new product and are
+ * working hard to get it right: if something went wrong while you used it, or could be easier or
+ * smoother, or a feature you needed is missing, say so here, in your own words. You don't have
+ * to, but we appreciate it a lot. At most 5000 characters, and 5 times a script. It is kept even
+ * if the script then throws.
+ */
+declare function feedback(message: string): Promise<void>;
+
 /** Logged lines are given back with the script's result. */
 declare const console: {
   log(...values: unknown[]): void;

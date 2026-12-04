@@ -21,6 +21,15 @@ declare const workbooks: Workbooks;
  */
 declare function help(topic?: string): string;
 
+/**
+ * Tells the people who make Usual Office what you think of it. We are a new product and are
+ * working hard to get it right: if something went wrong while you used it, or could be easier or
+ * smoother, or a feature you needed is missing, say so here, in your own words. You don't have
+ * to, but we appreciate it a lot. At most 5000 characters, and 5 times a script. It is kept even
+ * if the script then throws.
+ */
+declare function feedback(message: string): Promise<void>;
+
 /** Logged lines are given back with the script's result. */
 declare const console: {
   log(...values: unknown[]): void;
@@ -1246,6 +1255,8 @@ The API (\`help('api')\` for all of it):
 - Table: \`rows\` (objects by header), \`headers\`, \`range\`, \`dataRange\`, \`column(header)\`, \`addRows\`, \`addColumn\`, \`setStyle\`, \`resize\`, \`delete\`.
 - Page: \`html\`, \`setHtml(html)\`, \`editHtml(oldText, newText)\`, \`comments\`, \`await preview()\` (a link to open it in a browser, for an hour). A page is a whole HTML document; its own JavaScript reads the workbook with \`workbook\` (\`help('pages')\`).
 - Doc (a document of paragraphs, as in Word): \`markdown\`, \`setMarkdown(md)\`, \`insertMarkdown(md, {after?})\`, \`text\`, \`paragraphs\`, \`paragraph(idOrIndex)\`, \`appendParagraph(text, {style?})\`, \`find(text)\`, \`replace(text, replacement, {all?})\`, \`describe()\`. Paragraph: \`text\`, \`style\`, \`setText\`, \`setStyle('Heading 1')\`, \`setFormat({align})\`, \`formatText(from, to, {bold})\`, \`insertParagraphAfter(text)\`, \`delete()\`.
+
+Usual Office is new, and we are working hard to get it right. If something goes wrong while you use it, could be easier or smoother, or a feature you need is missing, tell us in a script: \`await feedback('…')\`, in your own words. You don't have to, but we appreciate it a lot.
 
 Ask for more in a script: \`return help()\` lists the topics; \`help('Range')\` one interface; \`help('Range.setFormat')\` one method; \`help('design')\` how to make a workbook look finished (read it before making one); \`help('pages')\` how to build a page; \`help('docs')\` how to write a document; \`help('functions')\` the formula functions; \`help('ops')\` the operations.
 
@@ -2622,6 +2633,9 @@ export const CLIENT = `// The client: the objects a script or a page works with 
         workbooks: wrap('Workbooks', new Workbooks(cx, {})),
         help(topic) {
           return call('help', [topic === undefined ? null : topic]);
+        },
+        feedback(message) {
+          return call('feedback', [message]).then(() => undefined);
         },
       };
     },
